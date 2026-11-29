@@ -62,7 +62,7 @@ export const ATTACHMENT_TEXT_EXTENSIONS: Readonly<Record<AttachmentTextMime, rea
   'application/xml': Object.freeze(['xml']),
   'application/yaml': Object.freeze(['yaml', 'yml']),
 });
-/** 파일명이 필수인 계열(문서 + 텍스트). 마이그레이션 0005의 `(mime IN …) = (filename IS NOT NULL)` CHECK와 같은 집합. */
+/** 파일명이 필수인 계열(문서 + 텍스트). 마이그레이션 0005(0010에서 텍스트 계열 확장)의 `(mime IN …) = (filename IS NOT NULL)` CHECK와 같은 집합. */
 export const ATTACHMENT_FILE_MIMES = Object.freeze([...ATTACHMENT_DOC_MIMES, ...ATTACHMENT_TEXT_MIMES] as const);
 export type AttachmentFileMime = AttachmentDocMime | AttachmentTextMime;
 /** 저장 가능한 모든 MIME(미디어 4 + 문서 + 텍스트). */
