@@ -25,7 +25,7 @@ export function installFileDropGuard(target: Target): () => void {
   };
 }
 
-/** 앱 셸 마운트 동안 window에 전역 드롭 가드를 건다. */
+/** 앱 루트(LiveApp) 마운트 동안 window에 전역 드롭 가드를 건다. */
 export function useFileDropGuard(): void {
   useEffect(() => installFileDropGuard(window), []);
 }

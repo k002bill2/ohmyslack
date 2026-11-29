@@ -4,6 +4,7 @@ import { createHttpDataSource, type HttpDataSource, type HttpDataSourceDeps } fr
 import type { FetchLike } from './data/api.js';
 import type { SocketLike } from './data/realtime.js';
 import { InviteAccept, LoginForm, parseInviteHash, type InviteAcceptRequest, type InviteResult, type LoginResult } from './features/auth';
+import { useFileDropGuard } from './features/conversation';
 import { AppShell } from './features/layout';
 import { resetPushMemory } from './features/pwa';
 import { createSessionBus, type SessionBus } from './features/sync';
@@ -65,6 +66,8 @@ export function LiveApp({
   history = browserHistory,
 }: LiveAppProps) {
   const [session] = useState(() => injected ?? createSessionBus());
+  // 로그인·초대 화면 포함 앱 전체에서 작성기 밖 파일 드롭으로 브라우저가 이동하지 않게(composer-dnd 사양 5).
+  useFileDropGuard();
   // 초대 링크(`#t=<token>`)면 세션 확인 없이 수락 폼부터 — 토큰 자체는 InviteAccept 메모리에만 둔다(D §4-2).
   const [invited] = useState(() => parseInviteHash(readHash()) !== null);
   const [phase, setPhase] = useState<Phase>(() => (invited ? { kind: 'invite' } : { kind: 'checking' }));
