@@ -5,7 +5,7 @@ import { ATTACHMENT_FILENAME_HEADER } from '../../src/shared.js';
 import type { Session } from '../auth/members-int-harness.js';
 import { as, createChannel, setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
 import { HOST, ORIGIN } from '../support/auth-app.js';
-import { counts, HTML, png } from './att-harness.js';
+import { counts, HTML, png, SVG } from './att-harness.js';
 import { buildOle, docTree, encryptedTree, hwpTree, oleStream, pptTree, xlsTree } from './fixtures/ole-builder.js';
 import { buildZip, docxEntries, hwpxEntries, pptxEntries, xlsxEntries } from './fixtures/zip-builder.js';
 
@@ -75,9 +75,12 @@ const ACCEPTED: readonly Accepted[] = [
 const encryptedZip = buildZip(docxEntries([{ name: 'word/secret.xml', data: Buffer.from('x'), flags: 1 }]));
 
 const REJECTED: readonly Rejected[] = [
-  // 허용목록 밖: 이진 일치 0 + 텍스트 아님, 텍스트인데 확장자 밖(.html은 extension_mismatch가 아님), ZIP·OLE인데 알려진 형식 아님, 선언 MIME 불일치.
+  // 허용목록 밖: 이진 일치 0 + 텍스트 아님, 텍스트인데 확장자 밖(.svg·.xhtml·.env는 extension_mismatch가 아님), ZIP·OLE인데 알려진 형식 아님, 선언 MIME 불일치.
   { label: 'binary', bytes: Buffer.from([0x00, 0x01, 0x02, 0x03, 0xff]), name: 'blob.bin', code: 'unsupported_media_type' },
-  { label: 'html', bytes: HTML, name: 'page.html', code: 'unsupported_media_type' },
+  // file-types-ext: .html은 허용 텍스트 계열이 됐다 — svg·xhtml·env는 명시 제외(415 unsupported).
+  { label: 'svg', bytes: SVG, name: 'icon.svg', code: 'unsupported_media_type' },
+  { label: 'xhtml', bytes: HTML, name: 'page.xhtml', code: 'unsupported_media_type' },
+  { label: 'env', bytes: Buffer.from('SECRET=x\n'), name: 'prod.env', code: 'unsupported_media_type' },
   { label: 'zip', bytes: buildZip([{ name: 'readme.txt', data: Buffer.from('x') }]), name: 'archive.docx', code: 'unsupported_media_type' },
   { label: 'excel5', bytes: buildOle([oleStream('Book')]), name: 'old.xls', code: 'unsupported_media_type' },
   { label: 'declared', bytes: pdf(), name: 'report.pdf', code: 'unsupported_media_type', declared: 'image/png' },

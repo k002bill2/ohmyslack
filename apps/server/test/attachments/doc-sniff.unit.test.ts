@@ -10,7 +10,7 @@ import { buildZip, docxEntries, hwpxEntries, pptxEntries, xlsxEntries } from './
  * 컨테이너 세부 규칙은 zip-list·ole-list 단위 테스트가 맡고, 여기서는 `classify`·`binaryMatches`·`checkExtension`을 거친 결과를 본다.
  */
 const [PDF, DOCX, DOCM, XLSX, XLSM, PPTX, PPTM, HWPX, HWP, DOC, XLS, PPT] = ATTACHMENT_DOC_MIMES;
-const [TXT, MD, CSV] = ATTACHMENT_TEXT_MIMES;
+const [TXT, MD, CSV, HTML_MIME, JSON_MIME, XML_MIME, YAML_MIME] = ATTACHMENT_TEXT_MIMES;
 const [, PNG] = ATTACHMENT_MIMES;
 
 const budget: SniffBudget = { now: () => 0, deadline: 1000 };
@@ -71,6 +71,10 @@ const NORMAL: readonly NormalCase[] = [
   { label: '텍스트 .txt', bytes: () => Buffer.from('hello\n안녕\n'), ext: 'txt', mime: TXT, extensions: ['txt'], hasMacros: false },
   { label: '텍스트 .md', bytes: () => Buffer.from('# 제목\n'), ext: 'md', mime: MD, extensions: ['md'], hasMacros: false },
   { label: '텍스트 .csv', bytes: () => Buffer.from('a,b\n1,2\n'), ext: 'csv', mime: CSV, extensions: ['csv'], hasMacros: false },
+  { label: '텍스트 .html', bytes: () => Buffer.from('<p>x</p>\n'), ext: 'html', mime: HTML_MIME, extensions: ['html'], hasMacros: false },
+  { label: '텍스트 .json', bytes: () => Buffer.from('{"a":1}\n'), ext: 'json', mime: JSON_MIME, extensions: ['json'], hasMacros: false },
+  { label: '텍스트 .xml', bytes: () => Buffer.from('<a/>\n'), ext: 'xml', mime: XML_MIME, extensions: ['xml'], hasMacros: false },
+  { label: '텍스트 .yaml', bytes: () => Buffer.from('a: 1\n'), ext: 'yaml', mime: YAML_MIME, extensions: ['yaml'], hasMacros: false },
 ];
 
 describe('classify — 형식별 정상 판정', () => {
@@ -151,10 +155,35 @@ describe('classify — 위장(이름 바꾸기·서명 변조)', () => {
     expectReject(() => classify(Buffer.from([0xed, 0xa0, 0x80]), 'txt', budget), 'unsupported_media_type', 'no_match');
   });
 
-  it('텍스트 내용이라도 허용 텍스트 확장자 밖이면 extension_mismatch가 아니라 415 unsupported', () => {
-    for (const ext of ['html', 'svg', 'js', '']) {
+  it('텍스트 내용이라도 허용 텍스트 확장자 밖이면 extension_mismatch가 아니라 415 unsupported(svg·xhtml·env·실행 파일 명시 제외)', () => {
+    for (const ext of ['svg', 'svgz', 'xhtml', 'xht', 'env', 'exe', 'bat', 'ps1', 'jar', '']) {
       expectReject(() => classify(Buffer.from('<svg/>'), ext, budget), 'unsupported_media_type', 'text_extension');
     }
+  });
+});
+
+describe('classify — 텍스트 계열 확장(file-types-ext)', () => {
+  it.each([
+    ['html', 'text/html', '<!doctype html><p>x</p>'],
+    ['htm', 'text/html', '<p>x</p>'],
+    ['json', 'application/json', '{"a":1}'],
+    ['xml', 'application/xml', '<?xml version="1.0"?><a/>'],
+    ['yaml', 'application/yaml', 'a: 1\n'],
+    ['yml', 'application/yaml', 'a: 1\n'],
+    ['log', 'text/plain', '2026-11-29 INFO ok\n'],
+    ['py', 'text/plain', 'print("안녕")\n'],
+    ['ts', 'text/plain', 'export const a = 1;\n'],
+    ['conf', 'text/plain', 'key = value\n'],
+  ] as const)('.%s → %s (확장자로 MIME 확정, 확장자 그대로 저장)', (ext, mime, body) => {
+    const m = classifyFile(Buffer.from(body), ext);
+    expect(m.mime).toBe(mime);
+    expect(m.hasMacros).toBe(false);
+    expect(checkExtension(m, ext)).toEqual({ ok: true, ext });
+  });
+
+  it('새 확장자도 텍스트 판정 ①②를 먼저 통과해야 한다(NUL·잘린 UTF-8은 no_match)', () => {
+    expectReject(() => classify(Buffer.from('<p>\0</p>'), 'html', budget), 'unsupported_media_type', 'no_match');
+    expectReject(() => classify(Buffer.from([0x7b, 0xe3, 0x81]), 'json', budget), 'unsupported_media_type', 'no_match');
   });
 });
 

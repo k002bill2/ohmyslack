@@ -109,7 +109,7 @@ export function judge(
   } catch (error) {
     if (!(error instanceof DocSniffError)) throw error;
     if (error.reason === SNIFF_DEADLINE_REASON) onDeadline();
-    // 파일명 없는 UTF-8 본문은 텍스트 계열로 확정할 수 없어 형식 밖(415 unsupported_media_type) — 기존 HTML 415 기대값 유지.
+    // 파일명 없는 UTF-8 본문은 텍스트 계열로 확정할 수 없어 형식 밖(415 unsupported_media_type). 텍스트 계열 선언(text/html 포함)은 위에서 400.
     throw new HttpError(415, error.code);
   }
   if (match.kind === 'media') {

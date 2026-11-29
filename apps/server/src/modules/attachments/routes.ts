@@ -8,6 +8,7 @@ import {
   ATTACHMENT_HUMAN_CONCURRENT_UPLOADS,
   attachmentUploadQuerySchema,
   isAttachmentFileMime,
+  isAttachmentTextMime,
   type AttachmentUploadResponse,
   type AttachmentView,
 } from '../../shared.js';
@@ -112,11 +113,18 @@ export interface DownloadOptions {
   readonly opaqueFiles?: boolean;
 }
 
+/**
+ * 봇 다운로드에서 활성 콘텐츠로 해석될 수 있는 텍스트 계열(file-types-ext ★): 저장 MIME은 그대로 두고 응답만 `text/plain`으로 내린다.
+ * attachment + sandbox CSP + nosniff는 그대로(THREAT_MODEL TM-ATT-12).
+ */
+const INERT_TEXT_MIMES: ReadonlySet<string> = new Set(['text/html', 'application/xml']);
+
 function downloadContentType(mime: string, file: boolean, options: DownloadOptions): string {
   if (!file) return mime;
   // iOS 홈 화면 앱은 범위 안 PDF·텍스트를 창 안에 열어 돌아올 수 없다 — octet-stream이면 다운로드 시트로 받는다(실기 r3).
   if (options.opaqueFiles === true) return ATTACHMENT_OPAQUE_FILE_TYPE;
-  return mime.startsWith('text/') ? `${mime}; charset=utf-8` : mime;
+  if (!isAttachmentTextMime(mime)) return mime;
+  return `${INERT_TEXT_MIMES.has(mime) ? 'text/plain' : mime}; charset=utf-8`;
 }
 
 /** 다운로드 처리 본문(사람·봇 공용). 첨부는 가드가 해석·판정해 둔 것을 쓴다. */

@@ -132,7 +132,9 @@ describe('service', () => {
     const store = fakeStore();
     const service = createAttachmentsService({ store, conversations: allow, clock: () => 1000 });
     await expect(service.upload('u1', 'c1', 'image/jpeg', png())).rejects.toMatchObject({ statusCode: 415 });
-    await expect(service.upload('u1', 'c1', 'text/html', HTML)).rejects.toMatchObject({ statusCode: 415 });
+    // text/html은 텍스트 계열(file-types-ext)이라 파일명 헤더 없이 선언하면 판정 전 400(TRD §6-1-1 (5)), 미디어 선언 위장은 415.
+    await expect(service.upload('u1', 'c1', 'text/html', HTML)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(service.upload('u1', 'c1', 'image/png', HTML)).rejects.toMatchObject({ statusCode: 415 });
     await expect(service.upload('u1', 'c1', 'image/png', Buffer.alloc(0))).rejects.toMatchObject({ statusCode: 400 });
     await expect(service.upload('u1', 'c1', 'image/png', png(2, 3, ATTACHMENT_MAX_BYTES))).rejects.toMatchObject({ statusCode: 413 });
     expect(store.inserted).toHaveLength(0);
