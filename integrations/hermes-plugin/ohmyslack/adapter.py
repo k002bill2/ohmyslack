@@ -59,6 +59,8 @@ INBOUND_IMAGE_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".
 ATTACHMENTS_PER_MESSAGE_MAX = 4  # shared/attachments.ts
 # 수신 문서·텍스트(shared/attachments.ts ATTACHMENT_FILE_MIMES = ATTACHMENT_DOC_MIMES + ATTACHMENT_TEXT_MIMES, 값 복제):
 # MIME → 파일명이 없을 때 쓸 기본 확장자(stem은 shared ATTACHMENT_FILENAME_FALLBACK_STEM "document").
+# text/plain 확장자(.py 등)는 MIME이 같아 표에 없다 — 서버 파일명을 그대로 써서 확장자가 보존된다.
+# HTML·JSON·XML·YAML은 바이트 그대로 Hermes 문서 캐시에 둔다(어댑터는 렌더·파싱·실행하지 않는다).
 INBOUND_DOC_DEFAULT_EXT = {
     "application/pdf": ".pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
@@ -75,6 +77,10 @@ INBOUND_DOC_DEFAULT_EXT = {
     "text/plain": ".txt",
     "text/markdown": ".md",
     "text/csv": ".csv",
+    "text/html": ".html",
+    "application/json": ".json",
+    "application/xml": ".xml",
+    "application/yaml": ".yaml",
 }
 INBOUND_DOC_MIMES = frozenset(INBOUND_DOC_DEFAULT_EXT)
 INBOUND_DOC_FALLBACK_STEM = "document"  # shared/attachments.ts ATTACHMENT_FILENAME_FALLBACK_STEM
