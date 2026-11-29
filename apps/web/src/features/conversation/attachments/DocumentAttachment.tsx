@@ -64,10 +64,10 @@ export function DocumentAttachment({ attachment }: { readonly attachment: Attach
   const onDownloadClick = useExpiryCheckedClick(href, () => setGone(true));
   const expired = attachment.expired || goneSinceRender;
   const filename = attachment.filename ?? ATTACHMENT_FILENAME_FALLBACK_STEM;
-  const kind = documentKindLabel(attachment.mime) ?? '';
+  const kind = documentKindLabel(attachment.mime, attachment.filename) ?? '';
   const macros = attachment.has_macros === true;
   const size = formatBytes(attachment.byte_size);
-  const format = documentFormat(attachment.mime);
+  const format = documentFormat(attachment.mime, attachment.filename);
   return (
     <div className={expired ? 'attachment doc-attachment doc-attachment-expired' : 'attachment doc-attachment'}>
       {format !== null && <FileKindTile kind={format.kind} ext={format.ext} />}

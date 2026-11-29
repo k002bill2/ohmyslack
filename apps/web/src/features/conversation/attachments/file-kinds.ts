@@ -3,6 +3,7 @@ import {
   ATTACHMENT_FILE_MIMES,
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_MIMES,
+  ATTACHMENT_TEXT_EXTENSIONS,
   isAttachmentFileMime,
   type AttachmentFileMime,
 } from '../../../../../../packages/shared/src/index.js';
@@ -11,6 +12,7 @@ import { DOCUMENT_KIND_COPY, type DocumentKind } from '../../../ui/copy.js';
 /**
  * 작성기·문서 행의 형식 표(ADR-002 §4-2, TRD §6-1-1 (1) 표의 확장자 열, UI_STATES §2-13).
  * 키 집합은 shared MIME 상수에서 오고(`Record`가 누락을 타입 오류로 만든다), 이 파일은 MIME→확장자·표지 대응만 둔다.
+ * 텍스트 계열 확장자는 shared `ATTACHMENT_TEXT_EXTENSIONS`(서버 판정과 같은 표)를 그대로 쓴다.
  * 서버가 내용으로 최종 판정한다 — 이 표는 사전 거부·`accept`·표지용이다.
  */
 type ComposerImageMime = Extract<(typeof ATTACHMENT_MIMES)[number], `image/${string}`>;
@@ -34,17 +36,28 @@ const FILE_FORMATS: Readonly<Record<AttachmentFileMime, { readonly ext: readonly
   'application/msword': { ext: ['doc'], kind: 'word' },
   'application/vnd.ms-excel': { ext: ['xls'], kind: 'excel' },
   'application/vnd.ms-powerpoint': { ext: ['ppt'], kind: 'powerpoint' },
-  'text/plain': { ext: ['txt'], kind: 'txt' },
-  'text/markdown': { ext: ['md'], kind: 'md' },
-  'text/csv': { ext: ['csv'], kind: 'csv' },
+  'text/plain': { ext: ATTACHMENT_TEXT_EXTENSIONS['text/plain'], kind: 'txt' },
+  'text/markdown': { ext: ATTACHMENT_TEXT_EXTENSIONS['text/markdown'], kind: 'md' },
+  'text/csv': { ext: ATTACHMENT_TEXT_EXTENSIONS['text/csv'], kind: 'csv' },
+  'text/html': { ext: ATTACHMENT_TEXT_EXTENSIONS['text/html'], kind: 'html' },
+  'application/json': { ext: ATTACHMENT_TEXT_EXTENSIONS['application/json'], kind: 'json' },
+  'application/xml': { ext: ATTACHMENT_TEXT_EXTENSIONS['application/xml'], kind: 'xml' },
+  'application/yaml': { ext: ATTACHMENT_TEXT_EXTENSIONS['application/yaml'], kind: 'yaml' },
 });
+
+/** `text/plain` 중 표지 「TXT」로 남는 확장자. 나머지(소스 코드·설정)는 「코드」 — 표시 전용, 저장 MIME은 `text/plain` 그대로. */
+const PLAIN_TXT_EXTENSIONS: ReadonlySet<string> = new Set(['txt', 'log']);
+
+function kindOf(mime: AttachmentFileMime, ext: string): DocumentKind {
+  return mime === 'text/plain' && !PLAIN_TXT_EXTENSIONS.has(ext) ? 'code' : FILE_FORMATS[mime].kind;
+}
 
 const IMAGE_EXT_SET: ReadonlySet<string> = new Set(Object.values(IMAGE_EXTENSIONS).flat());
 const DOC_EXT_KIND: ReadonlyMap<string, DocumentKind> = new Map(
-  ATTACHMENT_FILE_MIMES.flatMap((m) => FILE_FORMATS[m].ext.map((e) => [e, FILE_FORMATS[m].kind] as const)),
+  ATTACHMENT_FILE_MIMES.flatMap((m) => FILE_FORMATS[m].ext.map((e) => [e, kindOf(m, e)] as const)),
 );
 
-/** 파일 선택 `accept`(G-54): 이미지 3종 + 문서 + 텍스트 3종 확장자. */
+/** 파일 선택 `accept`(G-54): 이미지 3종 + 문서 + 텍스트 계열 확장자(shared 표에서 자동 반영). */
 export const COMPOSER_ACCEPT: string = [...IMAGE_EXT_SET, ...DOC_EXT_KIND.keys()].map((e) => `.${e}`).join(',');
 
 /** 마지막 `.` 뒤 확장자(소문자, 점 제외). 없으면 ''. */
@@ -73,9 +86,10 @@ export function maxBytesFor(kind: ComposerFileKind): number {
   return kind === 'image' ? ATTACHMENT_MAX_BYTES : ATTACHMENT_DOC_MAX_BYTES;
 }
 
-/** 메시지 첨부 행의 형식 표지(G-59, 서버 판정 mime 기준). 문서·텍스트가 아니면 null. */
-export function documentKindLabel(mime: string): string | null {
-  return isAttachmentFileMime(mime) ? DOCUMENT_KIND_COPY[FILE_FORMATS[mime].kind] : null;
+/** 메시지 첨부 행의 형식 표지(G-59, 서버 판정 mime + 파일명 확장자 — `documentFormat`과 같은 규칙). 문서·텍스트가 아니면 null. */
+export function documentKindLabel(mime: string, filename?: string | null): string | null {
+  const format = documentFormat(mime, filename);
+  return format === null ? null : DOCUMENT_KIND_COPY[format.kind];
 }
 
 /** 작성기 문서 칩의 형식(확장자 기준). 이미지·허용 밖은 null. */
@@ -83,11 +97,16 @@ export function composerDocumentKind(name: string): DocumentKind | null {
   return DOC_EXT_KIND.get(extensionOf(name)) ?? null;
 }
 
-/** 메시지 첨부의 형식·대표 확장자(서버 판정 mime 기준, 타일 글자용). 문서·텍스트가 아니면 null. */
-export function documentFormat(mime: string): { readonly kind: DocumentKind; readonly ext: string } | null {
+/**
+ * 메시지 첨부의 형식·확장자(타일 글자용). 서버 판정 mime이 정하고, 파일명 확장자가 그 mime의 허용 확장자면 그 확장자
+ * (report.py → py, page.htm → htm), 아니면 대표 확장자. 문서·텍스트가 아니면 null.
+ */
+export function documentFormat(mime: string, filename?: string | null): { readonly kind: DocumentKind; readonly ext: string } | null {
   if (!isAttachmentFileMime(mime)) return null;
-  const { kind, ext } = FILE_FORMATS[mime];
-  return { kind, ext: ext[0] ?? '' };
+  const allowed = FILE_FORMATS[mime].ext;
+  const own = filename == null ? '' : extensionOf(filename);
+  const ext = allowed.includes(own) ? own : (allowed[0] ?? '');
+  return { kind: kindOf(mime, ext), ext };
 }
 
 /** 파일명 → 이름부·확장자부(점 포함). 확장자가 없거나 이름부가 비면 전체가 이름부(UI_STATES §2-13 말줄임 규칙). */

@@ -16,6 +16,11 @@ export const FILE_TILE_TONES: Readonly<Record<DocumentKind, FileTileTone>> = Obj
   txt: 'neutral',
   md: 'neutral',
   csv: 'neutral',
+  html: 'neutral',
+  json: 'neutral',
+  xml: 'neutral',
+  yaml: 'neutral',
+  code: 'neutral',
 });
 
 /** 타일 글자 수 상한(확장자 대문자 앞부분). */
@@ -28,7 +33,7 @@ export function fileTileLabel(ext: string): string {
 
 export interface FileKindTileProps {
   readonly kind: DocumentKind;
-  /** 확장자(점 없이). 메시지는 서버 판정 mime의 대표 확장자, 작성기는 파일명 확장자. */
+  /** 확장자(점 없이). 메시지는 서버 판정 mime의 허용 확장자 중 파일명 확장자(없으면 대표 확장자), 작성기는 파일명 확장자. */
   readonly ext: string;
   /** 업로드 중: 오른쪽 위 모서리 작은 원형 스피너(장식). 상태 문구는 칩의 「업로드 중」 텍스트가 맡는다. */
   readonly busy?: boolean;

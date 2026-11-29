@@ -366,8 +366,8 @@ export const ATTACHMENT_COPY = {
   tooLarge: '파일이 너무 큽니다(최대 10MB)',
   /** 문서·텍스트 크기 초과(G-55). 서버 413만 오고 형식을 모르면 이 문구. */
   docTooLarge: '파일이 너무 큽니다(최대 25MB)',
-  /** 허용 형식 안내(G-54 + 텍스트 계열 3종, TRD §6-1-1 R3.6). 415 `macro_extension_mismatch` 외 모든 415·사전 거부. */
-  unsupported: '지원하지 않는 형식입니다(이미지 PNG·JPEG·WebP, 문서 PDF·Word·Excel·PowerPoint·한글, 텍스트 TXT·MD·CSV)',
+  /** 허용 형식 안내(G-54 + 텍스트 계열, TRD §6-1-1 R3.6·file-types-ext). 415 `macro_extension_mismatch` 외 모든 415·사전 거부. */
+  unsupported: '지원하지 않는 형식입니다(이미지 PNG·JPEG·WebP, 문서 PDF·Word·Excel·PowerPoint·한글, 텍스트 TXT·MD·CSV·HTML·JSON·XML·YAML·코드)',
   /** 415 `macro_extension_mismatch`(G-56). */
   macroExtension: '매크로가 들어 있는 문서입니다. .docm·.xlsm·.pptm 확장자로 저장해 다시 보내 주세요.',
   /** 네트워크·5xx 실패(G-57) — 뒤에 원인 1문장(`failureText`)을 붙인다. */
@@ -394,6 +394,12 @@ export const DOCUMENT_KIND_COPY = {
   txt: 'TXT',
   md: 'MD',
   csv: 'CSV',
+  html: 'HTML',
+  json: 'JSON',
+  xml: 'XML',
+  yaml: 'YAML',
+  /** `text/plain` 소스 코드·설정 확장자(txt·log 밖). */
+  code: '코드',
 } as const;
 export type DocumentKind = keyof typeof DOCUMENT_KIND_COPY;
 
