@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ATTACHMENTS_PER_MESSAGE_MAX, type AttachmentView } from '../../../../../packages/shared/src/index.js';
 import type { ActionResult } from '../../../src/data/index.js';
 import { Composer, useFileDropGuard } from '../../../src/features/conversation';
+import { installFileDropGuard } from '../../../src/features/conversation/attachments/drop-guard.js';
 import { attachment } from './fixtures.js';
 
 afterEach(cleanup);
@@ -151,5 +152,28 @@ describe('전역 드롭 가드', () => {
     const { unmount } = render(<Guarded />);
     unmount();
     expect(fireOn('drop', document.body, transfer([file('page.html', 'text/html')]))).toBe(false);
+  });
+});
+
+describe('전역 가드 + 작성기 dropEffect (QA P2)', () => {
+  it('window 가드가 걸려도 작성기 위 Files dragover의 최종 dropEffect는 copy, 밖은 none', async () => {
+    const dispose = installFileDropGuard(window);
+    try {
+      const { card } = mount(ok());
+      const over = (el: Element) => {
+        const data = { ...transfer([file('cat.png', 'image/png')]), dropEffect: 'move' };
+        const ev = createEvent.dragOver(el, { dataTransfer: data, bubbles: true });
+        fireEvent(el, ev);
+        return { data, prevented: ev.defaultPrevented };
+      };
+      const inside = over(card());
+      expect(inside.data.dropEffect).toBe('copy');
+      expect(inside.prevented).toBe(true);
+      const outside = over(document.body);
+      expect(outside.data.dropEffect).toBe('none');
+      expect(outside.prevented).toBe(true);
+    } finally {
+      dispose();
+    }
   });
 });
