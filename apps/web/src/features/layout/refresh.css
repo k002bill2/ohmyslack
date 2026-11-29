@@ -609,3 +609,9 @@
 .dialog .error-state button:hover {
   background: var(--bg-hover-strong);
 }
+
+/* 파일 끌어다 놓기(UI_STATES §2-6): 위 카드 면 규칙(wide·compact 작성기 배경)보다 구체적으로 — 강조 면이 가려지지 않게. */
+.app-shell [data-composer] > .composer[data-dropping='true'] {
+  border-color: var(--accent-solid);
+  background: var(--accent-bg);
+}

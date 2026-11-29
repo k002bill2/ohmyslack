@@ -37,3 +37,4 @@ export { isAtBottom, PIN_THRESHOLD_PX, usePinBottom } from './pin-bottom.js';
 export { useMessageRoving } from './message-keys.js';
 export { MessageMenu, type MessageMenuItem, type MessageMenuProps } from './MessageMenu.js';
 export type { AttachmentDraftStore, UploadFn } from './attachments/composer-upload.js';
+export { useFileDropGuard } from './attachments/drop-guard.js';
