@@ -8,7 +8,7 @@ export interface ClipboardLike {
 }
 
 /** 이름이 비었거나 확장자가 허용 밖인 허용 이미지는 브라우저 관례 이름 `image.<ext>`로 바꾼다. 그 외는 그대로. */
-function named(file: File): File {
+export function named(file: File): File {
   const ext = imageExtensionFor(file.type);
   if (ext === null || (file.name !== '' && composerFileKind(file.name) !== null)) return file;
   return new File([file], `image.${ext}`, { type: file.type });
