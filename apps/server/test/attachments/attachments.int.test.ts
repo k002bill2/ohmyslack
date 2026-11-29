@@ -40,7 +40,8 @@ describe('첨부(FR-OPS-05)', () => {
 
     // 1) 허용목록 밖·선언 불일치·위장은 415, 상한+1바이트는 413 — 모두 저장 0.
     const rejected: [Buffer, string, number][] = [
-      [HTML, 'text/html', 415],
+      // file-types-ext: text/html은 텍스트 계열 — 파일명 헤더 없이 선언하면 400(TRD §6-1-1 (5)).
+      [HTML, 'text/html', 400],
       [SVG, 'image/svg+xml', 415],
       [HTML, 'image/png', 415], // 선언만 허용 형식
       [png(), 'image/jpeg', 415], // 내용 PNG, 선언 JPEG

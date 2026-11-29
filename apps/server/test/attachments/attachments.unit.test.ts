@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPgAttachmentsStore, bindInTx, boundIdsOf, purgeMessageBlobsInTx } from '../../src/modules/attachments/repo.js';
 import type { AttachmentMeta, AttachmentsStore } from '../../src/modules/attachments/repo.js';
 import { attachmentCspOnSend, downloadAs, parseRange, registerUploadRoute, toAttachmentView, uploadAs } from '../../src/modules/attachments/routes.js';
-import { createAttachmentsService, isExpired, retentionMs, startRetentionTimer } from '../../src/modules/attachments/service.js';
+import { createAttachmentsService, isExpired, judge, retentionMs, startRetentionTimer } from '../../src/modules/attachments/service.js';
 import { declaredType, sniff } from '../../src/modules/attachments/sniff.js';
 import type { ConversationsService } from '../../src/modules/conversations/service.js';
 import { ATTACHMENT_MAX_BYTES } from '../../src/shared.js';
@@ -93,6 +93,33 @@ describe('sniff', () => {
   });
 });
 
+/**
+ * SEC-01 회귀 표(file-types-ext): 판정에 쓴 확장자 = 저장 파일명 확장자 불변식. 입력 파일명 → (저장 mime, 저장 filename) 또는 415.
+ * 선언은 octet-stream, 본문은 유효 UTF-8(이진 판정기 0개 일치 → 확장자로 텍스트 계열 확정). 정본: TRD §6-1-1 (1)·(5).
+ */
+describe('judge — 파일명 우회 표(SEC-01)', () => {
+  const TEXT = Buffer.from('<p>hello</p>\n');
+  const run = (name: string) => judge('application/octet-stream', TEXT, encodeURIComponent(name), () => 0);
+  it.each([
+    ['a.html.', 'text/html', 'a.html'],
+    ['a.HTML', 'text/html', 'a.html'],
+    ['a.html.txt', 'text/plain', 'a.html.txt'],
+    ['a.txt.html', 'text/html', 'a.txt.html'],
+    ['evil\u202Elmth.txt', 'text/plain', 'evillmth.txt'],
+  ] as const)('%j → mime %s, 저장 %j', (name, mime, filename) => {
+    expect(run(name)).toMatchObject({ mime, filename, hasMacros: false });
+  });
+  it.each(['a.ｈｔｍｌ', 'a.ht\u200Bml', 'a.SVG.', 'a.xhtml', 'prod.env'])('%j → 415 unsupported_media_type', (name) => {
+    let thrown: unknown;
+    try {
+      run(name);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({ statusCode: 415, code: 'unsupported_media_type' });
+  });
+});
+
 describe('parseRange', () => {
   it('단일 범위·접미·열린 끝은 범위, 다중·문법 오류·역순은 전체, 범위 밖은 416', () => {
     expect(parseRange(undefined, 10)).toBe('full');
@@ -132,7 +159,9 @@ describe('service', () => {
     const store = fakeStore();
     const service = createAttachmentsService({ store, conversations: allow, clock: () => 1000 });
     await expect(service.upload('u1', 'c1', 'image/jpeg', png())).rejects.toMatchObject({ statusCode: 415 });
-    await expect(service.upload('u1', 'c1', 'text/html', HTML)).rejects.toMatchObject({ statusCode: 415 });
+    // text/html은 텍스트 계열(file-types-ext)이라 파일명 헤더 없이 선언하면 판정 전 400(TRD §6-1-1 (5)), 미디어 선언 위장은 415.
+    await expect(service.upload('u1', 'c1', 'text/html', HTML)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(service.upload('u1', 'c1', 'image/png', HTML)).rejects.toMatchObject({ statusCode: 415 });
     await expect(service.upload('u1', 'c1', 'image/png', Buffer.alloc(0))).rejects.toMatchObject({ statusCode: 400 });
     await expect(service.upload('u1', 'c1', 'image/png', png(2, 3, ATTACHMENT_MAX_BYTES))).rejects.toMatchObject({ statusCode: 413 });
     expect(store.inserted).toHaveLength(0);

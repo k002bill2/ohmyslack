@@ -1,4 +1,4 @@
-import { DOC_ZIP_EOCD_SCAN_BYTES, type AttachmentFileMime } from '../../shared.js';
+import { ATTACHMENT_TEXT_EXTENSIONS, ATTACHMENT_TEXT_MIMES, DOC_ZIP_EOCD_SCAN_BYTES, type AttachmentFileMime } from '../../shared.js';
 import { reject, type SniffBudget } from './doc-budget.js';
 import { listOle, readOleStreamPrefix, rootChildren, type OleListing } from './ole-list.js';
 import { MEDIA_SNIFFERS, type Sniffed } from './sniff.js';
@@ -6,7 +6,7 @@ import { listZip, readStoredPrefix, type ZipListing } from './zip-list.js';
 
 /**
  * 문서·텍스트 판정 공통 진입점(정본: TRD §6-1-1 (1)·(3)·(4), B10). 이진 판정기 13종(미디어 4 + 문서 9)을 모두 돌려
- * **정확히 하나**만 일치해야 한다(폴리글랏 차단). 0개면 텍스트 판정(UTF-8·NUL 0·확장자 txt/md/csv).
+ * **정확히 하나**만 일치해야 한다(폴리글랏 차단). 0개면 텍스트 판정(UTF-8·NUL 0·확장자 — shared `ATTACHMENT_TEXT_EXTENSIONS` 표).
  * 압축 해제·XML 파싱·변환은 0 — ZIP·OLE는 목록과 고정 길이 두 곳만 읽는다.
  */
 export type DocMatch =
@@ -135,12 +135,13 @@ export function binaryMatches(b: Buffer, budget: SniffBudget): DocMatch[] {
 }
 
 const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-/** 확장자는 사용자 입력이라 `Map`으로만 조회한다(일반 객체는 `constructor`·`__proto__` 같은 상속 속성이 걸린다). */
-const TEXT_KINDS: ReadonlyMap<string, AttachmentFileMime> = new Map([
-  ['txt', 'text/plain'],
-  ['md', 'text/markdown'],
-  ['csv', 'text/csv'],
-]);
+/**
+ * 확장자 → 텍스트 계열 MIME. 정본은 shared `ATTACHMENT_TEXT_EXTENSIONS`(웹 accept·표지와 같은 표)에서 파생한다.
+ * 확장자는 사용자 입력이라 `Map`으로만 조회한다(일반 객체는 `constructor`·`__proto__` 같은 상속 속성이 걸린다).
+ */
+const TEXT_KINDS: ReadonlyMap<string, AttachmentFileMime> = new Map(
+  ATTACHMENT_TEXT_MIMES.flatMap((mime) => ATTACHMENT_TEXT_EXTENSIONS[mime].map((ext) => [ext, mime] as const)),
+);
 
 /** 텍스트 판정 ①②: 유효 UTF-8(BOM 허용, 잘린·과장·서로게이트 실패) + NUL 0. */
 export function isUtf8Text(b: Buffer): boolean {

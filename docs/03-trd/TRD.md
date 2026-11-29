@@ -61,7 +61,7 @@ UUID는 공개 개체 ID, `timestamptz`는 UTC 시각입니다. 아래는 구현
 | `thread_unread_targets` | `(root_message_id,user_id)` PK, `qualified_at timestamptz NOT NULL` | PRD §7-7의 스레드 대상 자격을 기록; 편집·삭제 뒤에도 자격 유지. root/user FK `RESTRICT` |
 | `message_mentions` | `(message_id,user_id)` PK | 메시지와 멤버 FK `RESTRICT`; 수정 시 재계산, 삭제 시 같은 트랜잭션에서 제거 |
 | `bot_tokens` | `id uuid PK`, `bot_user_id uuid NOT NULL` FK users `ON DELETE CASCADE`, `token_hash text UNIQUE NOT NULL`(SHA-256), `label text NOT NULL`, `created_at`, nullable `last_used_at`, nullable `revoked_at`; 부분 unique: 봇당 미폐기 토큰 **최대 2개**(회전 겹침용, 서비스 검사) | 봇 인증(§5-2). 원문 미저장 |
-| `attachments` | `id uuid PK`, `conversation_id uuid NOT NULL`, `uploader_id uuid NOT NULL`, nullable `message_id uuid`(결속 전 NULL), `mime text CHECK (mime IN ('audio/mpeg','image/png','image/jpeg','image/webp'))`, `byte_size integer CHECK (byte_size BETWEEN 1 AND 10485760)`, `sha256 text NOT NULL`, nullable `duration_ms`/`width`/`height`, `created_at`, `expires_at timestamptz NOT NULL`, nullable `deleted_at` | 첨부 메타데이터(§6-1). `(conversation_id,message_id)`→messages 복합 FK `RESTRICT`. 문서 확장(`filename`·`has_macros`·MIME 12종 = 문서 9 + 텍스트 3·상한 26,214,400)은 §6-1-1 마이그레이션 `0005`(1b 구현 시 반영). nullable `bind_order smallint`(R3.7, 마이그레이션 `0007`): 결속 때 요청 `attachment_ids`에서의 0부터 위치. 0007 이전에 결속된 행은 NULL(백필 없음) |
+| `attachments` | `id uuid PK`, `conversation_id uuid NOT NULL`, `uploader_id uuid NOT NULL`, nullable `message_id uuid`(결속 전 NULL), `mime text CHECK (mime IN ('audio/mpeg','image/png','image/jpeg','image/webp'))`, `byte_size integer CHECK (byte_size BETWEEN 1 AND 10485760)`, `sha256 text NOT NULL`, nullable `duration_ms`/`width`/`height`, `created_at`, `expires_at timestamptz NOT NULL`, nullable `deleted_at` | 첨부 메타데이터(§6-1). `(conversation_id,message_id)`→messages 복합 FK `RESTRICT`. 문서 확장(`filename`·`has_macros`·MIME 12종 = 문서 9 + 텍스트 3·상한 26,214,400)은 §6-1-1 마이그레이션 `0005`(1b 구현 시 반영). 텍스트 계열 7종 확장(R3.12)은 마이그레이션 `0010`. nullable `bind_order smallint`(R3.7, 마이그레이션 `0007`): 결속 때 요청 `attachment_ids`에서의 0부터 위치. 0007 이전에 결속된 행은 NULL(백필 없음) |
 | `attachment_blobs` | `attachment_id uuid PK` FK `ON DELETE CASCADE`, `bytes bytea NOT NULL` | 바이트 분리 저장(목록 조회가 bytea를 읽지 않게). 보존 만료·메시지 삭제 시 행 삭제 |
 | `push_subscriptions` | `id uuid PK`, `user_id uuid NOT NULL` FK `CASCADE`, `session_id uuid` FK sessions `CASCADE`, `endpoint text UNIQUE NOT NULL`, `p256dh text NOT NULL`, `auth text NOT NULL`, `vapid_key_id text NOT NULL`, `created_at`, nullable `last_success_at` | 기기(세션)별 구독(§6-2). 로그아웃·세션 폐기 시 함께 삭제 |
 | `metric_daily` | `day date`, `event text`, `dims jsonb`(검증된 allowlist 필드만), `count integer` — PK `(day, event, dims)` | 로컬 계측 일 단위 집계(PRD §10, 마이그레이션 0009). 식별자·본문 열 없음. 일자는 UTC, 오늘 포함 7일 밖 행은 기동 시·24시간마다 삭제. 서버는 프로세스 메모리에서 합산한 뒤 주기 flush(`METRIC_FLUSH_INTERVAL_MS`)로 행마다 `count + n`을 올리고, 종료 시 마지막 flush를 시도한다(실패분은 다음 flush에 재합산하는 최선 노력, 버퍼 키 상한 `METRIC_MAX_KEYS`). 저장 호출 1회는 쓰기 상한 `METRIC_WRITE_TIMEOUT_MS`(flush 주기보다 짧음)로 끊어 실패·재합산하고, 계측 쿼리는 트랜잭션 로컬 서버측 `statement_timeout`(`METRIC_STATEMENT_TIMEOUT_MS` < 쓰기 상한)으로 DB에서 취소된다(pool 전역 설정 불변). 포기했지만 정착하지 않은 저장 호출이 `METRIC_MAX_ABANDONED`(2)개면 그 주기 저장을 건너뛴다(계측이 쥐는 연결·대기 자리 기록기 단독 ≤ 2·retention 겹침 시 ≤ 3, 정착하지 않으면 정지하되 주기마다 `metric_write_failed`). 상한(연결 대기 포함)이 COMMIT 왕복과 겹치면 그 flush의 1행이 과대 집계될 수 있다(상한 초과 flush마다 최대 1행) |
@@ -286,17 +286,22 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 | Word 97–2003 | `.doc` | `application/msword` | OLE 컨테이너 + 루트 `WordDocument` 스트림 |
 | Excel 97–2003 | `.xls` | `application/vnd.ms-excel` | OLE 컨테이너 + 루트 `Workbook` 스트림(`Book` = Excel 5/95 이하는 415) |
 | PowerPoint 97–2003 | `.ppt` | `application/vnd.ms-powerpoint` | OLE 컨테이너 + 루트 `PowerPoint Document` 스트림 |
-| 텍스트 (R3.6) | `.txt` | `text/plain`(응답 `text/plain; charset=utf-8`) | 텍스트 판정(아래 「텍스트 계열」) + 확장자 `.txt` |
-| 마크다운 (R3.6) | `.md` | `text/markdown`(응답 `text/markdown; charset=utf-8`) | 텍스트 판정 + 확장자 `.md` |
-| CSV (R3.6) | `.csv` | `text/csv`(응답 `text/csv; charset=utf-8`) | 텍스트 판정 + 확장자 `.csv` |
+| 텍스트 (R3.6, R3.12 확장자 확대) | `.txt`·`.log`·`.js`·`.mjs`·`.cjs`·`.ts`·`.tsx`·`.jsx`·`.py`·`.rb`·`.go`·`.rs`·`.java`·`.kt`·`.swift`·`.c`·`.h`·`.cpp`·`.hpp`·`.cs`·`.php`·`.sh`·`.sql`·`.css`·`.scss`·`.toml`·`.ini`·`.conf` | `text/plain`(봇 응답 `text/plain; charset=utf-8`) | 텍스트 판정(아래 「텍스트 계열」) + 확장자가 왼쪽 목록 중 하나 |
+| 마크다운 (R3.6) | `.md` | `text/markdown`(봇 응답 `text/markdown; charset=utf-8`) | 텍스트 판정 + 확장자 `.md` |
+| CSV (R3.6) | `.csv` | `text/csv`(봇 응답 `text/csv; charset=utf-8`) | 텍스트 판정 + 확장자 `.csv` |
+| HTML (R3.12) | `.html`·`.htm` | `text/html`(봇 응답 `text/plain; charset=utf-8` — `text/html`로 보내지 않음) | 텍스트 판정 + 확장자 `.html`·`.htm` |
+| JSON (R3.12) | `.json` | `application/json`(봇 응답 `application/json; charset=utf-8`) | 텍스트 판정 + 확장자 `.json` |
+| XML (R3.12) | `.xml` | `application/xml`(봇 응답 `text/plain; charset=utf-8` — `application/xml`로 보내지 않음) | 텍스트 판정 + 확장자 `.xml` |
+| YAML (R3.12) | `.yaml`·`.yml` | `application/yaml`(봇 응답 `application/yaml; charset=utf-8`) | 텍스트 판정 + 확장자 `.yaml`·`.yml` |
 
+- 텍스트 계열 7종의 응답 `Content-Type`(R3.12): 사람 다운로드는 아래 (6)대로 모두 `application/octet-stream`, 위 표의 「봇 응답」은 봇 경로 값입니다. 확장자 목록 정본은 shared `ATTACHMENT_TEXT_EXTENSIONS`(MIME 목록은 `ATTACHMENT_TEXT_MIMES`).
 - **읽는 범위(불변식):** ZIP은 EOCD·중앙 디렉터리 **목록만**, OLE는 헤더·FAT/DIFAT·디렉터리 엔트리 **목록만** 읽습니다. 예외는 두 곳의 고정 길이 읽기뿐입니다: HWPX `mimetype`(무압축 저장 엔트리 19바이트), HWP `FileHeader` 첫 32바이트(미니 스트림 경유 가능). **압축 해제·XML 파싱·형식 변환·미리보기·썸네일·텍스트 추출은 서버에서 0입니다**(ADR-002 §5-7).
 - **ZIP 컨테이너 규칙:** 오프셋 0이 로컬 헤더 `PK\x03\x04`. EOCD(`PK\x05\x06`)는 파일 끝에서 22+주석 길이 위치에 정확히 하나이고 그 뒤 잔여 바이트 0. `cd_offset + cd_size = EOCD 오프셋`. 분할(다중 디스크)·ZIP64(`PK\x06\x06`/`PK\x06\x07`)·암호화 플래그(general purpose bit 0) 엔트리는 415. 엔트리 이름 중복·NUL 포함은 415.
 - **OLE 컨테이너 규칙:** 오프셋 0이 `D0 CF 11 E0 A1 B1 1A E1`, 바이트 순서 `FE FF`, 메이저 버전 3(섹터 512B) 또는 4(섹터 4,096B)만. 섹터 번호는 파일 섹터 수 미만이어야 하고 체인 순환은 방문 표식으로 즉시 415. 루트에 `EncryptionInfo`·`EncryptedPackage`가 있으면(암호 걸린 OOXML) 415.
 - **단일 일치 규칙(폴리글랏 차단):** 모든 이진 판정기(§6-1 미디어 4종 + 위 문서 9종)를 돌려 **정확히 하나**만 일치해야 저장합니다(텍스트 판정은 아래처럼 이 집합 밖의 마지막 단계). 0개 또는 2개 이상(예: ZIP 안에 `word/document.xml`과 `xl/workbook.xml` 동시 존재)은 415입니다. ZIP 판정은 오프셋 0 `PK\x03\x04`를 요구하므로 `%PDF-`로 시작하고 끝에 ZIP을 붙인 파일은 PDF 행의 EOCD 서명 검사로 415가 됩니다.
-- **텍스트 계열(R3.6, ADR-002 §4-3 Q12 ★):** 이진 판정기 13종이 **모두 0개 일치**일 때만 텍스트 판정을 돌립니다(이진 판정기가 1개라도 일치하면 텍스트로 보지 않고, 2개 이상이면 위 규칙대로 415). 조건(모두 만족): ① 버퍼 전체가 유효 UTF-8(선두 BOM `EF BB BF` 허용, 잘린 다중 바이트·과장 인코딩·서로게이트 코드 포인트는 실패) ② NUL(0x00) 바이트 0개 ③ 원 파일명 확장자가 `.txt`·`.md`·`.csv` 중 하나 — 저장 MIME은 이 확장자로 정합니다(내용으로 셋을 구분하지 않음). 확장자가 셋 밖이면(예 `.html`·`.svg`·`.js`) `extension_mismatch`가 아니라 `unsupported_media_type` 415입니다(허용 형식이 아님). `has_macros = false` 고정, 상한은 문서와 같은 25 MiB(`ATTACHMENT_DOC_MAX_BYTES`), 보존은 문서와 같은 90일(`document`). 내용이 HTML·SVG·스크립트여도 다운로드는 항상 아래 (6)의 `attachment` + `nosniff` + sandbox CSP라 브라우저 렌더는 0입니다(THREAT_MODEL TM-ATT-12).
+- **텍스트 계열(R3.6, ADR-002 §4-3 Q12 ★; R3.12 7종으로 확대):** 이진 판정기 13종이 **모두 0개 일치**일 때만 텍스트 판정을 돌립니다(이진 판정기가 1개라도 일치하면 텍스트로 보지 않고, 2개 이상이면 위 규칙대로 415). 조건(모두 만족): ① 버퍼 전체가 유효 UTF-8(선두 BOM `EF BB BF` 허용, 잘린 다중 바이트·과장 인코딩·서로게이트 코드 포인트는 실패) ② NUL(0x00) 바이트 0개 ③ 원 파일명 확장자가 위 표 텍스트 계열 7종(`text/plain`·`text/markdown`·`text/csv`·`text/html`·`application/json`·`application/xml`·`application/yaml`) 행의 확장자 중 하나 — 저장 MIME은 이 확장자로 정합니다(내용으로 7종을 구분하지 않음). 확장자가 목록 밖이면(예 `.svg`·`.xhtml`·`.env`) `extension_mismatch`가 아니라 `unsupported_media_type` 415입니다(허용 형식이 아님). 명시적 제외(R3.12): `.svg`(스크립트 가능 이미지)·`.xhtml`·`.env`(`.env` 파일)·실행 파일. `has_macros = false` 고정, 상한은 문서와 같은 25 MiB(`ATTACHMENT_DOC_MAX_BYTES`), 보존은 문서와 같은 90일(`document`). 내용이 HTML·SVG·스크립트여도 다운로드는 항상 아래 (6)의 `attachment` + `nosniff` + sandbox CSP라 브라우저 렌더는 0입니다(THREAT_MODEL TM-ATT-12).
 - **선언 값:** 업로드 `Content-Type`은 판정 결과 MIME 또는 `application/octet-stream`일 때만 통과(그 밖은 415). 텍스트 계열은 매개변수(`; charset=…`)를 무시하고 미디어 타입만 비교합니다. 브라우저마다 문서 MIME 선언이 달라 미디어(§6-1, 선언=판정 일치 필수)보다 완화하되, 저장·응답 MIME은 항상 판정 결과입니다.
-- **확장자-형식 일치(415):** 원 파일명의 마지막 확장자(대소문자 무시)가 판정 형식의 허용 확장자여야 합니다. 매크로가 감지된 OOXML은 `.docm/.xlsm/.pptm`만 허용(`.docx` 등으로 오면 415 — ADR-002 §4-3-1). 매크로가 없는 OOXML은 `x`·`m` 두 확장자 모두 허용하고 원래 확장자를 유지합니다. 그 밖의 형식은 표의 확장자 1개만(텍스트 계열도 행마다 1개).
+- **확장자-형식 일치(415):** 원 파일명의 마지막 확장자(대소문자 무시)가 판정 형식의 허용 확장자여야 합니다. 매크로가 감지된 OOXML은 `.docm/.xlsm/.pptm`만 허용(`.docx` 등으로 오면 415 — ADR-002 §4-3-1). 매크로가 없는 OOXML은 `x`·`m` 두 확장자 모두 허용하고 원래 확장자를 유지합니다. 그 밖의 형식은 표의 확장자 1개만(텍스트 계열은 그 행에 적힌 확장자 중 하나 — R3.12).
 
 **(2) 판정기 자원 상한(★, 상수는 `packages/shared` 문서 첨부 모듈)**
 
@@ -319,14 +324,14 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 - OOXML: 엔트리 이름이 `vbaProject.bin`으로 끝나는 것(대소문자 무시, 예 `word/vbaProject.bin`) 또는 `xl/macrosheets/` 아래 엔트리 → `has_macros = true`.
 - OLE(.doc/.xls/.ppt/.hwp): 디렉터리 어디든 `Macros`·`_VBA_PROJECT_CUR`·`VBA` 저장소 → `true`. ★ HWP는 `Scripts` 저장소(스크립트 매크로)도 `true`, HWPX는 `Scripts/` 아래 엔트리도 `true`. 주의(확인 필요): 일반 HWP 저장본에도 `Scripts` 저장소(`DefaultJScript`·`JScriptVersion`)가 기본으로 들어 있을 수 있어, 그렇다면 사실상 「`.hwp`는 항상 `true`」(아래 `.xls`·`.ppt`와 같은 거짓 양성)가 됩니다. 1b S1이 매크로 없는 표본으로 확인한 뒤 스트림 크기 기준 등으로 좁힐지 정합니다.
 - ★ **목록으로 판정할 수 없는 경우 보수 표시:** `.xls`(Excel 4.0 매크로 시트는 `Workbook` 스트림 안)와 `.ppt`(VBA 저장소가 `PowerPoint Document` 스트림 안에 압축 저장)는 목록만으로 매크로 부재를 증명할 수 없으므로 항상 `has_macros = true`로 저장합니다(거짓 양성 수용).
-- PDF는 `has_macros = false`(PDF 능동 콘텐츠는 파싱하지 않음 — 다운로드 전용으로만 완화, THREAT_MODEL TM-ATT-07). 텍스트 계열 3종도 `false`.
+- PDF는 `has_macros = false`(PDF 능동 콘텐츠는 파싱하지 않음 — 다운로드 전용으로만 완화, THREAT_MODEL TM-ATT-07). 텍스트 계열 7종도 `false`.
 - 응답 projection에 `has_macros`를 싣고 웹은 첨부 행에 텍스트 표지를 표시합니다(문구는 UI 명세·COPY_GAPS 소관).
 
 **(4) 상한**
 
 | 항목 | 값 | 비고 |
 |---|---|---|
-| 문서 파일당 | **25 MiB = 26,214,400바이트** (상수 `ATTACHMENT_DOC_MAX_BYTES`) | ADR-002 §4-3-4. 텍스트 계열 3종도 같은 상한(R3.6) |
+| 문서 파일당 | **25 MiB = 26,214,400바이트** (상수 `ATTACHMENT_DOC_MAX_BYTES`) | ADR-002 §4-3-4. 텍스트 계열 7종도 같은 상한(R3.6, R3.12) |
 | 이미지·음성 파일당 | 10 MiB = 10,485,760바이트 (기존 `ATTACHMENT_MAX_BYTES`) | 유지. 판정이 미디어인데 10 MiB 초과면 413 |
 | 메시지당 개수 | 4개(기존 `ATTACHMENTS_PER_MESSAGE_MAX`, 문서·미디어 합산) | 유지 |
 | 업로드 라우트 body 상한 | 26,214,400 | 사람 `POST /api/attachments`, 봇 `POST /api/bot/v1/attachments` 모두 같은 상수. 전역 64 KiB는 유지 |
@@ -338,16 +343,18 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 **(5) 원 파일명 저장·정규화**
 
 - 현재 `attachments`에는 파일명 컬럼이 없습니다(`apps/server/migrations/0003_attachments.sql:5-27`, 마지막 번호 `0004_push.sql`). 마이그레이션 ★`0005_attachment_documents.sql`: `attachments.mime` CHECK에 위 문서 9종 + 텍스트 3종(R3.6) MIME 추가, `byte_size` CHECK를 `BETWEEN 1 AND 26214400`으로(미디어 10 MiB는 서비스 검사), 컬럼 `filename text NULL`(기존 미디어 행은 NULL), `has_macros boolean NOT NULL DEFAULT false` 추가, `CHECK ((mime IN (<문서 9종·텍스트 3종>)) = (filename IS NOT NULL))`, `CHECK (filename IS NULL OR (char_length(filename) BETWEEN 1 AND 200 AND octet_length(filename) <= 255))`.
-- 전달: ★ 요청 헤더 `X-Attachment-Filename`에 UTF-8 퍼센트 인코딩 값(인코딩 후 ≤ 1,024바이트, 초과·잘못된 UTF-8은 400). 쿼리 문자열은 프록시·이력에 남을 수 있어 쓰지 않습니다. 문서·텍스트 계열인데 헤더가 없으면 400(텍스트는 확장자로 형식을 정하므로 헤더가 필수입니다).
-- ★ 정규화(서버, 순서대로): ① 퍼센트 디코드 → 유효 UTF-8 ② NFC ③ 마지막 `/`·`\` 뒤만 남김(basename) ④ C0(U+0000–001F)·DEL·C1(U+0080–009F)·양방향 제어(U+061C, U+200E–200F, U+202A–202E, U+2066–2069) 제거 ⑤ 앞뒤 공백·점 제거 ⑥ 확장자 분리 후 확장자는 판정 형식의 소문자 정규형으로 교체(예 `보고서.PDF` → `보고서.pdf`) ⑦ 줄기(stem)를 code point 경계에서 잘라 전체 ≤ 200 code point·≤ 255 UTF-8 바이트 ⑧ 줄기가 비면 `document`.
+- (R3.12) 마이그레이션 `0010_attachment_text_types.sql`: `attachments_mime_check`와 `attachments_filename_presence_check`를 DROP 후 ADD해 텍스트 계열 새 MIME 4종(`text/html`·`application/json`·`application/xml`·`application/yaml`)을 넣습니다. 일방향·스키마 중립(컬럼 변화 없음)이며 기존 행에는 영향이 없습니다.
+  - 운영 적용 메모(SEC-03): `ADD CONSTRAINT … CHECK`(NOT VALID 없음)는 트랜잭션 끝까지 `attachments`에 ACCESS EXCLUSIVE 잠금을 잡고 메타 행 전체를 스캔합니다(바이트는 `attachment_blobs`라 스캔 대상 아님). 사람이 적용 직전 `SELECT count(*) FROM attachments`로 행 수를 확인하고, 업로드·조회가 없는 유휴 시간에 `migrate`(`docs/runbooks/BOOTSTRAP_OWNER.md` §0-3)를 실행합니다. 장기 트랜잭션 뒤에서 대기가 걱정되면 `lock_timeout='5s'`를 겁니다 — `migrate`는 자기 연결을 열므로 별도 psql 세션의 `SET`은 효과가 없고, 같은 셸에서 `PGOPTIONS='-c lock_timeout=5s' pnpm --filter @ohmyslack/server migrate`로 그 연결에 적용합니다(pg 클라이언트가 읽는 표준 환경변수, 연결 문자열에 `options`가 있으면 그쪽 우선). 초과 시 `MIGRATE FAILED 55P03`(트랜잭션 롤백, 변경 0) → 유휴 시간에 재시도. 0010은 허용 집합을 넓히기만 하므로 백필·재작성은 0입니다. 롤백은 ★코드만 revert하고 0010은 유지합니다(넓어진 CHECK는 앱 판정이 다시 좁혀 무해, CHECK를 좁히는 새 마이그레이션은 새 MIME 행 삭제가 필요해 사람 승인 대상).
+- 전달: ★ 요청 헤더 `X-Attachment-Filename`에 UTF-8 퍼센트 인코딩 값(인코딩 후 ≤ 1,024바이트, 초과·잘못된 UTF-8은 400). 쿼리 문자열은 프록시·이력에 남을 수 있어 쓰지 않습니다. 문서·텍스트 계열인데 헤더가 없으면 400(텍스트는 확장자로 형식을 정하므로 헤더가 필수입니다). 텍스트 계열 7종 중 하나를 `Content-Type`으로 선언했는데(예 `text/html`) 헤더가 없으면 판정 전에 400 `invalid_request`입니다(R3.12 새 4종 포함).
+- ★ 정규화(서버, 순서대로): ① 퍼센트 디코드 → 유효 UTF-8 ② NFC ③ 마지막 `/`·`\` 뒤만 남김(basename) ④ C0(U+0000–001F)·DEL·C1(U+0080–009F)·양방향 제어(U+061C, U+200E–200F, U+202A–202E, U+2066–2069) 제거 ⑤ 앞뒤 공백·점 제거 ⑥ 확장자 분리 후 확장자는 판정 형식의 소문자 정규형으로 교체(예 `보고서.PDF` → `보고서.pdf`; 허용 확장자가 여럿인 형식은 원래 확장자를 소문자로 유지, 예 `page.HTM` → `page.htm`) ⑦ 줄기(stem)를 code point 경계에서 잘라 전체 ≤ 200 code point·≤ 255 UTF-8 바이트 ⑧ 줄기가 비면 `document`.
 - 파일명은 첨부 projection(`attachments[]`의 `filename`)에만 싣고 로그·계측·push payload에는 넣지 않습니다(B6, TR-SEC-15). 로그 카나리아(`check:log-leak`)에 합성 파일명을 추가합니다.
 
 **(6) 다운로드 응답(문서·텍스트 계열)**
 
 - `Content-Disposition: attachment; filename="<ASCII 대체>"; filename*=UTF-8''<퍼센트 인코딩>`(RFC 6266 §4.3 순서, RFC 5987 `attr-char` 밖은 모두 `%XX`). ASCII 대체는 정규화 이름에서 출력 가능 ASCII 밖 문자와 `"` `\` `%` `;`를 `_`로 바꾼 값입니다. 헤더 값에 원문 문자열을 그대로 넣지 않습니다(CR·LF 주입 불가).
 - 헤더 파일명 길이: 저장 시 NFD로 바꿔 255바이트에서 자르는 클라이언트(iOS 「파일」)에서 한글 음절이 자모로 깨지지 않도록, `NFD(이름)`의 UTF-8이 `ATTACHMENT_FILENAME_MAX_BYTES`(255)를 넘으면 줄기를 자소(한글 음절·결합 문자·이모지 시퀀스) 경계에서 줄여 `NFD(줄기 + "." + 확장자)` ≤ 255바이트로 맞춥니다. 확장자는 항상 보존, ASCII 대체도 같은 줄인 이름에서 만듭니다. 저장 이름(DB·projection)은 그대로입니다(`fitDownloadFilename`, `apps/server/src/modules/attachments/filename.ts`).
-- `Content-Type`은 저장된 판정 MIME(텍스트 계열은 `; charset=utf-8`을 붙임 — 봇 경로·미디어. 사람 경로의 문서·텍스트는 아래 octet-stream), `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` 유지. **문서·텍스트 계열은 `inline` 금지**(현재 다운로드는 형식과 무관하게 `inline` 고정 — `apps/server/src/modules/attachments/routes.ts:99`. 형식 분기 누락을 테스트로 고정). Range(206)는 §6-1 그대로.
-- 사람 다운로드(`GET·HEAD /api/attachments/:id`)의 문서·텍스트는 `Content-Type: application/octet-stream`으로 보냅니다(파일명은 위 `Content-Disposition` 그대로, 본래 MIME은 projection `mime`에 남음) — iOS 홈 화면 앱은 앱 범위 안 PDF·텍스트를 창 안에 열어 돌아올 수 없게 되고, octet-stream이면 다운로드 시트로 받습니다(실기 r3, 2026-11-14). 봇 경로(`/api/bot/v1/attachments/:id`)는 위 판정 MIME 그대로입니다.
+- `Content-Type`은 저장된 판정 MIME(봇 경로·미디어. 사람 경로의 문서·텍스트는 아래 octet-stream). 봇 경로 텍스트 계열은 R3.12부터 `startsWith('text/')`가 아니라 `ATTACHMENT_TEXT_MIMES` 소속으로 판정합니다: `text/plain`·`text/markdown`·`text/csv`·`application/json`·`application/yaml` → `<mime>; charset=utf-8`, `text/html`·`application/xml` → `text/plain; charset=utf-8`(활성 콘텐츠로 해석될 수 없는 비활성 타입). 어느 경로에서도 `text/html`로 내보내지 않습니다. `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'` 유지. **문서·텍스트 계열은 `inline` 금지**(현재 다운로드는 형식과 무관하게 `inline` 고정 — `apps/server/src/modules/attachments/routes.ts:99`. 형식 분기 누락을 테스트로 고정). Range(206)는 §6-1 그대로.
+- 사람 다운로드(`GET·HEAD /api/attachments/:id`)의 문서·텍스트는 `Content-Type: application/octet-stream`으로 보냅니다(파일명은 위 `Content-Disposition` 그대로, 본래 MIME은 projection `mime`에 남음) — iOS 홈 화면 앱은 앱 범위 안 PDF·텍스트를 창 안에 열어 돌아올 수 없게 되고, octet-stream이면 다운로드 시트로 받습니다(실기 r3, 2026-11-14). R3.12 새 텍스트 4종(`text/html`·`application/json`·`application/xml`·`application/yaml`)도 같습니다. 봇 경로(`/api/bot/v1/attachments/:id`)는 위 판정 MIME(텍스트 계열은 위 소속 규칙)이고 `attachment` + sandbox CSP + `nosniff`는 두 경로 공통입니다.
 - SW 우회(`/api/attachments/**`)·지속 캐시 0 유지(FR-CLIENT-04).
 - 웹의 「받기」는 `<a href="/api/attachments/{id}" download>` 일반 링크이며 JS fetch·blob을 쓰지 않습니다(UI-D5, UI_STATES §2-13). 저장 여부는 위 `attachment` 응답이 정합니다.
 
@@ -429,6 +436,7 @@ SQL migration은 순서형 파일로 관리하고 시작 시 암묵 변경하지
 | R3.9 (push-preview) | 2026-11-26 | push 알림 본문 미리보기(영환님 지시 「미리보기 진행」): §3 `GET /api/messages/{id}/preview`, §6-2 표시 문구(제목 고정·본문 = 세션 조회 미리보기, 실패 시 고정 문구). payload 계약 변화 없음 |
 | R3.10 (push-quiet) | 2026-11-28 | 푸시 수신 규칙 축소(영환님 요청): §6-2 봇 스레드 답글은 결정 요청(승인·clarify·`[결정 필요]`)일 때만 원문 작성자에게. 봇 최상위 게시·멘션·payload 계약 변화 없음 |
 | R3.11 (push-quiet2) | 2026-11-28 | 브리핑 스레드 푸시(영환님 요청 「아침 브리핑·점검 결과·결정할 건만 푸시」): §6-2 봇 스레드 답글 중 `[BR-` 시작·`[알림]` 포함도 알림. 봇 원문 스레드면 대화 사람 멤버 전원, 사람 원문이면 원문 작성자만. 진행 표시·payload·묶음 변화 없음 |
+| R3.12 (file-types-ext) | 2026-11-29 | 텍스트 계열 첨부 7종(3→7): §6-1-1 (1) 표에 HTML(`text/html`)·JSON·XML·YAML 행 추가, `text/plain` 확장자 확대(로그·소스 코드·설정), 명시적 제외 `.svg`·`.xhtml`·`.env`·실행 파일(415 `unsupported_media_type`), (5) 마이그레이션 `0010`(CHECK 2개 DROP/ADD, 기존 행 영향 없음)·텍스트 선언 + 파일명 헤더 없음 400, (6) 사람 다운로드 octet-stream 유지·봇 경로 텍스트 Content-Type을 `ATTACHMENT_TEXT_MIMES` 소속으로 판정(`text/html`·`application/xml`은 `text/plain; charset=utf-8`). 정본 상수 shared `ATTACHMENT_TEXT_EXTENSIONS` |
 
 ## 리뷰 반영 기록
 

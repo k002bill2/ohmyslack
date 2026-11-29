@@ -57,12 +57,14 @@ function mount(upload: Upload) {
 }
 
 describe('FR-OPS-09 작성기 문서 칩', () => {
-  it('UI-AC-01 첨부 버튼 이름 「파일 첨부」, accept = G-54 목록(텍스트 3종 포함)', () => {
+  it('UI-AC-01 첨부 버튼 이름 「파일 첨부」, accept = G-54 목록(텍스트 계열 포함)', () => {
     const { input } = mount(vi.fn());
     expect(screen.getByRole('button', { name: ATTACHMENT_COPY.attach })).toBeTruthy();
     expect(ATTACHMENT_COPY.attach).toBe('파일 첨부');
-    // COPY_GAPS G-54 accept 목록(인용).
-    const g54 = '.png,.jpg,.jpeg,.webp,.pdf,.docx,.docm,.xlsx,.xlsm,.pptx,.pptm,.doc,.xls,.ppt,.hwp,.hwpx,.txt,.md,.csv';
+    // COPY_GAPS G-54 accept 목록(인용, file-types-ext로 HTML·JSON·XML·YAML·로그·코드 확장자 추가).
+    const g54 =
+      '.png,.jpg,.jpeg,.webp,.pdf,.docx,.docm,.xlsx,.xlsm,.pptx,.pptm,.doc,.xls,.ppt,.hwp,.hwpx,.txt,.md,.csv,' +
+      '.html,.htm,.json,.xml,.yaml,.yml,.log,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.rb,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.hpp,.cs,.php,.sh,.sql,.css,.scss,.toml,.ini,.conf';
     expect(input.getAttribute('accept')?.split(',').sort()).toEqual(g54.split(',').sort());
     expect(input.multiple).toBe(true);
   });
@@ -94,7 +96,7 @@ describe('FR-OPS-09 작성기 문서 칩', () => {
     expect(upload).toHaveBeenCalledTimes(1);
   });
 
-  it.each(ATTACHMENT_TEXT_MIMES.map((m, i) => [m, ['note.txt', 'readme.md', 'table.csv'][i] as string]))(
+  it.each(ATTACHMENT_TEXT_MIMES.map((m, i) => [m, ['note.txt', 'readme.md', 'table.csv', 'page.html', 'data.json', 'feed.xml', 'conf.yaml'][i] as string]))(
     '텍스트 계열 %s(%s)는 파일명·octet-stream으로 업로드하고 칩 표지가 확장자 대문자',
     async (_mime, name) => {
       const upload = vi.fn<Upload>(() => new Promise<Result>(() => undefined));
