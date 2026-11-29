@@ -88,6 +88,7 @@ PDF, PowerPoint, Excel, Word, 한글을 Jarvis ↔ 영환님 사이에서 주고
 4. **크기 상한 — 적용.** 문서 전용 상한 **25 MiB/파일**(★안 수치, 정본 TRD §6-1에서 상수로 확정). 이미지·음성 10 MiB는 유지. 업로드 라우트 body 상한·봇 리스너 상한도 같은 값으로 맞춘다. PostgreSQL `attachment_blobs` 저장이라 백업·복원 드릴(FR-OPS-02) 시간 영향을 1b 레인에서 측정한다.
 5. **보존 — 90일.** 경과 시 바이트 삭제, 메타데이터는 「만료된 첨부」 자리표시자로 유지(FR-OPS-05 ⑤와 같은 규칙). 메시지 삭제 시 즉시 바이트 삭제.
 - (Q12 추가 ★, Jarvis 2026-11-13) 텍스트 계열 `.txt`·`.md`·`.csv`도 받는다 — 영환님 D-2 「등」 범위 해석, 사후 조정 가능. 위 1–5 결정은 그대로 적용하며 계약은 TRD §6-1-1 R3.6.
+- (file-types-ext ★, 2026-11-29) 텍스트 계열을 7종으로 넓힌다: `.html`·`.htm`(`text/html`)·`.json`(`application/json`)·`.xml`(`application/xml`)·`.yaml`·`.yml`(`application/yaml`) 추가, `text/plain`에 `.log`와 소스 코드·설정 확장자(`.js`·`.ts`·`.py`·`.sql`·`.css`·`.toml`·`.ini`·`.conf` 등) 추가. `.svg`·`.xhtml`·`.env`·실행 파일은 받지 않는다(415). 판정·`has_macros=false`·25 MiB·90일·`attachment` 다운로드는 위와 같고, `text/html`·`application/xml`은 어느 경로에서도 활성 콘텐츠 타입으로 내보내지 않는다. 계약은 TRD §6-1-1 R3.12.
 
 ### 4-4. 확인 필요
 - iPhone 홈 화면 PWA에서 `Content-Disposition: attachment` 응답의 저장·「파일」 앱 열기 동작(실기).

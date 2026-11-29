@@ -367,7 +367,7 @@
 
 - 범위: PDF·Word·Excel·PowerPoint·한글(구형 Office 포함)을 **다운로드 전용**으로 주고받는다(ADR-002 §4-1, 인라인 미리보기 없음). 형식 판정·상한·보존은 서버 정본(ADR-002 §4-2·§4-3 → TRD §6-1 개정 대상, REPORT ④)이며 이 절은 값을 인용만 한다: 문서 25 MiB/파일, 이미지 10 MiB 유지, 메시지당 4개(T §6-1), 보존 90일.
 - 데이터원: 첨부 projection의 `filename`·`has_macros`(계약 T §6-1-1 (3)·(5), 1b 구현 대기). 현재 구현 projection(T §4 `attachments[{id,mime,byte_size,…,expires_at,expired}]`)에는 둘 다 없다.
-- 텍스트 계열(T §6-1-1 (1) R3.6, ADR-002 §4-3 Q12 ★): `.txt`·`.md`·`.csv`도 이 절의 문서 칩·문서 행·「[문서]」(G-58)·만료 규칙을 그대로 따른다. `has_macros`는 항상 false라 「매크로 포함」 표지가 붙지 않는다. 형식 표지는 「TXT」·「MD」·「CSV」(G-59).
+- 텍스트 계열(T §6-1-1 (1) R3.6, ADR-002 §4-3 Q12 ★): `.txt`·`.md`·`.csv`도 이 절의 문서 칩·문서 행·「[문서]」(G-58)·만료 규칙을 그대로 따른다. `has_macros`는 항상 false라 「매크로 포함」 표지가 붙지 않는다. 형식 표지는 「TXT」·「MD」·「CSV」(G-59). (2026-11-29 file-types-ext, T §6-1-1 R3.12) 텍스트 계열 7종: `.html`·`.htm`·`.json`·`.xml`·`.yaml`·`.yml`와 `text/plain` 소스 코드·설정 확장자(`.js`·`.ts`·`.py`·`.sql`·`.css`·`.toml`·`.conf` 등, 목록 정본 shared `ATTACHMENT_TEXT_EXTENSIONS`)도 같은 규칙이고 작성기 `accept`에 자동 포함된다. 형식 표지는 「HTML」·「JSON」·「XML」·「YAML」·「코드」(txt·log 밖의 `text/plain` 확장자, G-59). `.svg`·`.xhtml`·`.env`는 허용 목록 밖(사전 거부·415).
 - 봇이 보낸 문서와 사람이 보낸 문서는 **같은 행**으로 그린다. 봇 구분은 작성자 이름 옆 CMP-26 배지뿐이며 문서 행에는 봇 전용 표시·색이 없다(UI-D9).
 
 **작성기 문서 칩** (CMP-11 확장, §2-6 「Composer 첨부」와 같은 칩)
@@ -392,9 +392,9 @@
 
 **문서 형식 타일** (2026-11-25 doc-attach-card — 메시지 카드·작성기 칩 공통 `FileKindTile`)
 
-- 둥근 정사각 2.5rem(작성기 이미지 썸네일과 같은 크기), 글자 = **확장자 대문자**(4자 초과는 앞 4자: XLSX·PPTX·PDF·DOCX·HWP·TXT·MD·CSV). 상표 로고·브랜드 이니셜·브랜드 색 흉내 금지(CLEANROOM).
-- 장식(`aria-hidden="true"`) — 형식은 옆 보조줄 텍스트(G-59)가 읽힌다. 메시지 카드는 **서버 판정 mime**의 대표 확장자, 작성기 칩은 파일명 확장자.
-- 색: 형식별 색조 → DESIGN_REFERENCE §3-3 `--file-tile-{tone}`/`--on-file-tile-{tone}`(라이트·다크 글자 대비 4.5:1 이상). 대응표 = 웹 `FILE_TILE_TONES` 한 곳: 엑셀 green · 워드 blue · 파워포인트 orange · PDF red · 한글 cyan · TXT/MD/CSV neutral. 새 형식 추가 = 형식 표(`FILE_FORMATS`) + 색조 표 한 줄씩.
+- 둥근 정사각 2.5rem(작성기 이미지 썸네일과 같은 크기), 글자 = **확장자 대문자**(4자 초과는 앞 4자: XLSX·PPTX·PDF·DOCX·HWP·TXT·MD·CSV·HTML·JSON·XML·YAML·PY 등). 상표 로고·브랜드 이니셜·브랜드 색 흉내 금지(CLEANROOM).
+- 장식(`aria-hidden="true"`) — 형식은 옆 보조줄 텍스트(G-59)가 읽힌다. 메시지 카드는 파일명 확장자가 **서버 판정 mime**의 허용 확장자 목록에 있으면 그 확장자(2026-11-29 file-types-ext — 예 `report.py` → PY, `page.htm` → HTM), 없으면 그 mime의 대표 확장자. 작성기 칩은 파일명 확장자.
+- 색: 형식별 색조 → DESIGN_REFERENCE §3-3 `--file-tile-{tone}`/`--on-file-tile-{tone}`(라이트·다크 글자 대비 4.5:1 이상). 대응표 = 웹 `FILE_TILE_TONES` 한 곳: 엑셀 green · 워드 blue · 파워포인트 orange · PDF red · 한글 cyan · TXT/MD/CSV neutral · HTML/JSON/XML/YAML/코드 neutral(2026-11-29 file-types-ext — 새 토큰 없음). 새 형식 추가 = 형식 표(`FILE_FORMATS`) + 색조 표 한 줄씩.
 - 첫 페이지 미리보기 썸네일·빈 미리보기 자리는 없다(서버 변환 필요 — 별도 단계).
 
 **메시지 안 문서 카드** (CMP-27 `AttachmentList`의 `listitem` 하나)
