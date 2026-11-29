@@ -29,10 +29,39 @@ export const ATTACHMENT_DOC_MIMES = Object.freeze([
   'application/vnd.ms-excel',
   'application/vnd.ms-powerpoint',
 ] as const);
-/** 텍스트 계열 3종(R3.6). 응답 Content-Type은 `; charset=utf-8`을 붙인다. */
-export const ATTACHMENT_TEXT_MIMES = Object.freeze(['text/plain', 'text/markdown', 'text/csv'] as const);
+/**
+ * 텍스트 계열 7종(R3.6 + file-types-ext). 판정은 UTF-8 유효 + NUL 0 + 확장자로 MIME 확정. 봇 응답 Content-Type은 `; charset=utf-8`을
+ * 붙이고, 사람 응답은 문서와 같이 octet-stream이다(TRD §6-1-1 (6)).
+ */
+export const ATTACHMENT_TEXT_MIMES = Object.freeze([
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'text/html',
+  'application/json',
+  'application/xml',
+  'application/yaml',
+] as const);
 export type AttachmentDocMime = (typeof ATTACHMENT_DOC_MIMES)[number];
 export type AttachmentTextMime = (typeof ATTACHMENT_TEXT_MIMES)[number];
+
+/**
+ * 텍스트 계열 MIME → 허용 확장자(소문자, 점 제외, 첫 번째가 정규형) 정본. 서버 판정(`doc-sniff` TEXT_KINDS)과 웹 `accept`·표지가
+ * 이 표 하나에서 파생한다(중복 하드코딩 금지). 명시적 제외: svg(스크립트 가능 이미지), xhtml, env, 실행 파일.
+ */
+export const ATTACHMENT_TEXT_EXTENSIONS: Readonly<Record<AttachmentTextMime, readonly string[]>> = Object.freeze({
+  'text/plain': Object.freeze([
+    'txt', 'log',
+    'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'swift',
+    'c', 'h', 'cpp', 'hpp', 'cs', 'php', 'sh', 'sql', 'css', 'scss', 'toml', 'ini', 'conf',
+  ]),
+  'text/markdown': Object.freeze(['md']),
+  'text/csv': Object.freeze(['csv']),
+  'text/html': Object.freeze(['html', 'htm']),
+  'application/json': Object.freeze(['json']),
+  'application/xml': Object.freeze(['xml']),
+  'application/yaml': Object.freeze(['yaml', 'yml']),
+});
 /** 파일명이 필수인 계열(문서 + 텍스트). 마이그레이션 0005의 `(mime IN …) = (filename IS NOT NULL)` CHECK와 같은 집합. */
 export const ATTACHMENT_FILE_MIMES = Object.freeze([...ATTACHMENT_DOC_MIMES, ...ATTACHMENT_TEXT_MIMES] as const);
 export type AttachmentFileMime = AttachmentDocMime | AttachmentTextMime;
@@ -71,6 +100,10 @@ export type Attachment415Code = (typeof ATTACHMENT_415_CODES)[number];
 
 export function isAttachmentFileMime(value: string): value is AttachmentFileMime {
   return (ATTACHMENT_FILE_MIMES as readonly string[]).includes(value);
+}
+
+export function isAttachmentTextMime(value: string): value is AttachmentTextMime {
+  return (ATTACHMENT_TEXT_MIMES as readonly string[]).includes(value);
 }
 
 export function isAttachmentMime(value: string): value is AttachmentMime {
