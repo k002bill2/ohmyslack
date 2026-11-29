@@ -14,7 +14,7 @@ afterEach(cleanup);
 
 const accepted = new Set(COMPOSER_ACCEPT.split(','));
 
-describe('작성기 accept·형식(file-types-ext)', () => {
+describe('FR-OPS-09 작성기 accept·형식(file-types-ext)', () => {
   it('accept에 shared 텍스트 계열 표의 모든 확장자가 자동 반영된다', () => {
     for (const m of ATTACHMENT_TEXT_MIMES) for (const e of ATTACHMENT_TEXT_EXTENSIONS[m]) expect(accepted.has(`.${e}`), e).toBe(true);
     for (const e of ['.html', '.htm', '.json', '.xml', '.yaml', '.yml', '.log', '.py', '.tsx', '.conf']) expect(accepted.has(e), e).toBe(true);
@@ -56,7 +56,7 @@ describe('작성기 accept·형식(file-types-ext)', () => {
   });
 });
 
-describe('메시지 첨부 형식·타일 글자(파일명 확장자 우선)', () => {
+describe('FR-OPS-09 메시지 첨부 형식·타일 글자(파일명 확장자 우선)', () => {
   it.each([
     ['text/plain', 'report.py', 'code', 'py', '코드'],
     ['text/plain', 'server.log', 'txt', 'log', 'TXT'],
