@@ -12,6 +12,7 @@ import { MENTION_DRAFT_SUFFIX, filterCandidates, insertMention, mentionIdsIn, me
 import { ComposerAttachments } from './attachments/ComposerAttachments.js';
 import { useComposerAttachments, type AttachmentDraft, type UploadFn } from './attachments/composer-upload.js';
 import { pastedFiles } from './attachments/clipboard-files.js';
+import { useComposerDrop } from './attachments/composer-drop.js';
 import { COMPOSER_COPY, MENTION_EMPTY_TEXT, MENTION_POPOVER_COPY, overText, remainingText } from '../../ui/copy.js';
 import './composer-copy.css';
 
@@ -197,11 +198,21 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
     if (!files.full) files.add(pasted);
   };
 
+  /** 파일 끌어다 놓기 → 같은 경로. 드롭 후 포커스는 입력란(사양 6). */
+  const drop = useComposerDrop({
+    enabled: onUpload !== undefined,
+    full: files.full,
+    onFiles: (dropped) => {
+      files.add(dropped);
+      area.current?.focus();
+    },
+  });
+
   const length = codePointLength(text);
   const overLimit = length > MESSAGE_BODY_MAX_CODE_POINTS;
   const counter = counterText(length, MESSAGE_BODY_MAX_CODE_POINTS);
   return (
-    <div className="composer">
+    <div className="composer" {...(drop.dropping ? { 'data-dropping': 'true' } : {})} {...drop.handlers}>
       <textarea
         ref={area}
         className="field composer-input"

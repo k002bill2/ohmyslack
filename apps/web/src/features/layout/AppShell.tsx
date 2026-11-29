@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, Space, UploadAttachmentOptions } from '../../data';
 import { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from '../conversation/attachments/composer-upload.js';
-import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, isAtBottom, MessageItem, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
+import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, isAtBottom, MessageItem, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, useFileDropGuard, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
 import { Sidebar } from '../sidebar';
 import { PanelRightIcon } from '../sidebar/icons.js';
 import { ConnectionBanner } from '../sync';
@@ -322,6 +322,8 @@ interface MembershipProps {
 export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv: injectedPushEnv }: AppShellProps) {
   const [drafts] = useState(() => injectedDrafts ?? createDraftStore());
   const [attachmentDrafts] = useState(createAttachmentDraftStore);
+  // 작성기 밖에 떨어뜨린 파일로 브라우저가 이동하지 않게(composer-dnd 사양 5).
+  useFileDropGuard();
   // 셸이 내려가면(로그아웃·401 — LiveApp이 셸 대신 로그인 화면을 그린다) 글 초안과 함께 첨부 초안도 버리고 진행 중 업로드를 끊는다.
   useEffect(() => () => attachmentDrafts.discardAll(), [attachmentDrafts]);
   const snap = useSyncExternalStore(dataSource.subscribe, dataSource.getSnapshot, dataSource.getSnapshot);

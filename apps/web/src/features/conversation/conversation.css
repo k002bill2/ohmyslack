@@ -478,6 +478,11 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+/* 파일 끌어다 놓기(UI_STATES §2-6 「끌어다 놓기」): 포커스와 같은 accent 테두리 + 옅은 accent 면. 새 문구 없음. */
+.composer[data-dropping='true'] {
+  border-color: var(--accent-solid);
+  background: var(--accent-bg);
+}
 .composer .composer-send {
   margin-inline-start: auto;
   width: 44px;
