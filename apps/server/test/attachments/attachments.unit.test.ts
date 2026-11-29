@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPgAttachmentsStore, bindInTx, boundIdsOf, purgeMessageBlobsInTx } from '../../src/modules/attachments/repo.js';
 import type { AttachmentMeta, AttachmentsStore } from '../../src/modules/attachments/repo.js';
 import { attachmentCspOnSend, downloadAs, parseRange, registerUploadRoute, toAttachmentView, uploadAs } from '../../src/modules/attachments/routes.js';
-import { createAttachmentsService, isExpired, retentionMs, startRetentionTimer } from '../../src/modules/attachments/service.js';
+import { createAttachmentsService, isExpired, judge, retentionMs, startRetentionTimer } from '../../src/modules/attachments/service.js';
 import { declaredType, sniff } from '../../src/modules/attachments/sniff.js';
 import type { ConversationsService } from '../../src/modules/conversations/service.js';
 import { ATTACHMENT_MAX_BYTES } from '../../src/shared.js';
@@ -90,6 +90,33 @@ describe('sniff', () => {
   it('declaredType은 매개변수를 떼고 소문자로 만든다', () => {
     expect(declaredType('Image/PNG; charset=binary')).toBe('image/png');
     expect(declaredType(undefined)).toBe('');
+  });
+});
+
+/**
+ * SEC-01 회귀 표(file-types-ext): 판정에 쓴 확장자 = 저장 파일명 확장자 불변식. 입력 파일명 → (저장 mime, 저장 filename) 또는 415.
+ * 선언은 octet-stream, 본문은 유효 UTF-8(이진 판정기 0개 일치 → 확장자로 텍스트 계열 확정). 정본: TRD §6-1-1 (1)·(5).
+ */
+describe('judge — 파일명 우회 표(SEC-01)', () => {
+  const TEXT = Buffer.from('<p>hello</p>\n');
+  const run = (name: string) => judge('application/octet-stream', TEXT, encodeURIComponent(name), () => 0);
+  it.each([
+    ['a.html.', 'text/html', 'a.html'],
+    ['a.HTML', 'text/html', 'a.html'],
+    ['a.html.txt', 'text/plain', 'a.html.txt'],
+    ['a.txt.html', 'text/html', 'a.txt.html'],
+    ['evil\u202Elmth.txt', 'text/plain', 'evillmth.txt'],
+  ] as const)('%j → mime %s, 저장 %j', (name, mime, filename) => {
+    expect(run(name)).toMatchObject({ mime, filename, hasMacros: false });
+  });
+  it.each(['a.ｈｔｍｌ', 'a.ht\u200Bml', 'a.SVG.', 'a.xhtml', 'prod.env'])('%j → 415 unsupported_media_type', (name) => {
+    let thrown: unknown;
+    try {
+      run(name);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({ statusCode: 415, code: 'unsupported_media_type' });
   });
 });
 
