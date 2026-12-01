@@ -17,6 +17,7 @@ const TRD_TABLES = [
   'conversations',
   'invites',
   'message_mentions',
+  'message_reactions',
   'messages',
   'metric_daily',
   'push_subscriptions',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { attachmentIdsSchema, attachmentViewSchema } from './attachments.js';
+import { messageReactionSchema } from './reactions.js';
 
 /** 메시지 HTTP 계약(정본: TRD §3 messages route, §5 본문 상한). 테스트는 이 상수를 읽는다(정본 수치 복제 금지). */
 export const MESSAGE_BODY_MAX = 4000;
@@ -87,6 +88,11 @@ export const messageSchema = z.object({
   root_reply_count: z.number().int().nullable(),
   /** 첨부 projection(TRD §4). 선택 필드가 아니라 기본 빈 배열이다(첨부 이전 서버 응답도 같은 모양으로 읽힌다). */
   attachments: z.array(attachmentViewSchema).default([]),
+  /**
+   * 반응 집계(FR-MSG-11, TRD §4). 사람 경로(이력·답글·snapshot·sync·WS)는 항상 싣고 삭제 메시지는 빈 배열.
+   * 봇 API·봇 WS에는 싣지 않는다(FR-BOT-03·09 범위 불변) — 그래서 선택 필드다.
+   */
+  reactions: z.array(messageReactionSchema).optional(),
 });
 
 export type MessageView = z.infer<typeof messageSchema>;

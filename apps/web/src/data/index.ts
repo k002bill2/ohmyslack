@@ -4,7 +4,7 @@
  */
 import type { PendingMessage } from '../features/conversation';
 import type { PushServerApi } from '../features/pwa';
-import type { AttachmentView } from '../../../../packages/shared/src/index.js';
+import type { AttachmentView, MessageReactionView } from '../../../../packages/shared/src/index.js';
 
 export type SpaceKind = 'channel' | 'dm';
 
@@ -48,6 +48,8 @@ export interface Message {
   readonly authorKind?: 'human' | 'bot';
   /** 서버 projection `attachments`(W-21/W-22). 사람·봇 메시지 공통 CMP-27. */
   readonly attachments?: readonly AttachmentView[];
+  /** 서버 반응 집계(FR-MSG-11, TRD R3.13). 없거나 비면 키를 두지 않는다. */
+  readonly reactions?: readonly MessageReactionView[];
 }
 
 /** 디자인 §6-4 연결 상태 4종. */
@@ -201,6 +203,8 @@ export interface DataSource extends SpacesApi, MembershipApi {
   editMessage?(messageId: string, body: string): Promise<ActionResult<null>>;
   /** `DELETE /api/messages/:id`(본인 메시지, W-10i). 2xx면 자리표시자로 이미 바뀌었다. */
   deleteMessage?(messageId: string): Promise<ActionResult<null>>;
+  /** 반응 토글(FR-MSG-11): add=true → PUT, false → DELETE `/api/messages/{id}/reactions/{emoji}`. 성공하면 서버 집계로 덮어쓴다. */
+  react?(messageId: string, emoji: string, add: boolean): Promise<ActionResult<null>>;
 }
 
 export interface MemoryDataSource extends DataSource {

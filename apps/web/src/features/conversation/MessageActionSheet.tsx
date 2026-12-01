@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../../ui/Dialog.js';
-import { CANCEL_LABEL, MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY } from '../../ui/copy.js';
+import { QUICK_REACTIONS } from '../../../../../packages/shared/src/index.js';
+import { CANCEL_LABEL, MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
+import { SmilePlusIcon } from './MessageItemReactions.js';
+import { ReactionPicker } from './ReactionPicker.js';
+import { isMine, type Reactions } from './reactions.js';
+
+/** compact 시트의 반응(§2-15-5): 맨 위 빠른 반응 행 + 같은 Dialog 안 선택기 화면 전환. */
+export interface MessageSheetReactions {
+  readonly shown: Reactions;
+  readonly selfId: string | undefined;
+  readonly disabled: boolean;
+  readonly view: 'actions' | 'picker';
+  readonly onView: (view: 'actions' | 'picker') => void;
+  readonly onPick: (emoji: string) => void;
+}
 import { CONVERSATION_DESIGN_COPY } from '../../ui/copy.js';
 
 /** 시트 항목 — 고른 뒤 시트를 먼저 닫고(언마운트) 소유자가 동작을 적용한다(Dialog 중첩 금지). */
@@ -19,16 +33,68 @@ export interface MessageActionSheetProps {
   readonly canCopyLink?: boolean;
   readonly onSelect: (action: MessageSheetAction) => void;
   readonly onClose: () => void;
+  /** 있으면 반응 행·선택기 화면(canReact). */
+  readonly reactions?: MessageSheetReactions;
 }
 
 /**
  * 시안 08 / UI_STATES §3 「메시지 액션」 compact 액션 시트. 공통 Dialog(포커스 트랩·Esc·트리거 복귀)를
  * MessageItemDelete와 같은 portal로 body에 — 앱 전체가 inert가 된다. 추가 래퍼로 감싸지 않는다.
  */
-export function MessageActionSheet({ author, body, canReply, canEdit, canDelete, canCopyText = false, canCopyLink = false, onSelect, onClose }: MessageActionSheetProps) {
+export function MessageActionSheet({ author, body, canReply, canEdit, canDelete, canCopyText = false, canCopyLink = false, onSelect, onClose, reactions }: MessageActionSheetProps) {
+  const addButton = useRef<HTMLButtonElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const prevView = useRef(reactions?.view);
+  useEffect(() => {
+    // 선택기 → 「뒤로」면 포커스는 「반응 추가」(§2-15-5 3).
+    if (prevView.current === 'picker' && reactions?.view === 'actions') addButton.current?.focus();
+    prevView.current = reactions?.view;
+  }, [reactions?.view]);
+  if (reactions !== undefined && reactions.view === 'picker') {
+    return createPortal(
+      <Dialog title={REACTION_COPY.picker} onClose={onClose}>
+        <div className="msg-action-sheet msg-sheet-picker">
+          <button ref={backButton} type="button" className="msg-sheet-back" onClick={() => reactions.onView('actions')}>
+            {REACTION_COPY.back}
+          </button>
+          <ReactionPicker variant="sheet" reactions={reactions.shown} selfId={reactions.selfId} onPick={reactions.onPick} />
+        </div>
+      </Dialog>,
+      document.body,
+    );
+  }
   return createPortal(
     <Dialog title={CONVERSATION_DESIGN_COPY.messageActions} onClose={onClose}>
       <div className="msg-action-sheet">
+        {reactions !== undefined && (
+          <div className="msg-sheet-reactions">
+            {QUICK_REACTIONS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="msg-sheet-reaction"
+                aria-label={REACTION_COPY.quick(emoji)}
+                aria-pressed={isMine(reactions.shown, emoji, reactions.selfId)}
+                {...(reactions.disabled ? { 'aria-disabled': true } : {})}
+                onClick={() => reactions.onPick(emoji)}
+              >
+                {emoji}
+              </button>
+            ))}
+            <button
+              ref={addButton}
+              type="button"
+              className="msg-sheet-reaction msg-sheet-reaction-add"
+              aria-label={REACTION_COPY.add}
+              {...(reactions.disabled ? { 'aria-disabled': true } : {})}
+              onClick={() => {
+                if (!reactions.disabled) reactions.onView('picker');
+              }}
+            >
+              <SmilePlusIcon />
+            </button>
+          </div>
+        )}
         <div className="msg-sheet-preview">
           <span className="msg-sheet-author">{author}</span>
           <p className="msg-sheet-body">{body}</p>

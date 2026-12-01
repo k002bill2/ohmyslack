@@ -13,7 +13,7 @@ import {
 import { accountGuard, requireAuth } from '../auth/guards.js';
 import type { AuthService } from '../auth/service.js';
 import type { AccessAction, ConversationsService } from '../conversations/service.js';
-import { toView } from '../messages/index.js';
+import { BOT_VIEW, toView, type ViewOptions } from '../messages/index.js';
 import type { SyncService } from './service.js';
 
 export interface SyncRouteDeps {
@@ -55,11 +55,14 @@ export function conversationRefOf(request: FastifyRequest, from: 'query' | 'body
  * sync·snapshot·read-state 처리 본문(사람·봇 라우트 공용, TRD §5-2 6항 "같은 스키마·같은 서비스").
  * 행위자 id는 호출자가 인증 경계에서 정해 넘긴다 — 이 함수는 인증 정보를 읽지 않는다.
  */
-export async function syncAs(service: SyncService, userId: string, rawQuery: unknown): Promise<SyncResponse> {
+export async function syncAs(service: SyncService, userId: string, rawQuery: unknown, audience: 'human' | 'bot' = 'human'): Promise<SyncResponse> {
   const query = parseOr400(syncQuerySchema, rawQuery);
-  const page = await service.sync(userId, query.after, query.through, query.limit);
+  // 봇: 반응 변경(op 'react')은 스캔에서 빼고 projection에도 reactions를 싣지 않는다(FR-MSG-11, FR-BOT-03·09 불변).
+  const bot = audience === 'bot';
+  const page = await service.sync(userId, query.after, query.through, query.limit, bot ? ['react'] : []);
+  const view: ViewOptions | undefined = bot ? BOT_VIEW : undefined;
   return {
-    changes: page.changes.map((c) => ({ change_id: c.changeId, op: c.op, conversation_id: c.message.conversationId, message: toView(c.message) })),
+    changes: page.changes.map((c) => ({ change_id: c.changeId, op: c.op, conversation_id: c.message.conversationId, message: toView(c.message, view) })),
     through_cursor: page.throughCursor,
     scanned_through: page.scannedThrough,
     has_more: page.hasMore,
@@ -68,13 +71,14 @@ export async function syncAs(service: SyncService, userId: string, rawQuery: unk
 }
 
 /** 대화 접근은 호출자의 assertAccess 가드가 먼저 판정한다. */
-export async function snapshotOf(service: SyncService, rawQuery: unknown): Promise<SnapshotResponse> {
+export async function snapshotOf(service: SyncService, rawQuery: unknown, audience: 'human' | 'bot' = 'human'): Promise<SnapshotResponse> {
+  const view: ViewOptions | undefined = audience === 'bot' ? BOT_VIEW : undefined;
   const query = parseOr400(snapshotQuerySchema, rawQuery);
   const page = await service.snapshot(query.conversation_id, query.before_seq, query.limit);
   return {
     snapshot_cursor: page.snapshotCursor,
     conversation_id: query.conversation_id,
-    messages: page.messages.map(toView),
+    messages: page.messages.map((m) => toView(m, view)),
     has_more: page.hasMore,
     next_before_seq: page.hasMore ? (page.messages[0]?.seq ?? null) : null,
   };

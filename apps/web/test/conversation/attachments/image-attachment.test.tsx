@@ -102,7 +102,7 @@ describe('CMP-27 AttachmentList', () => {
 
   it('fold: projection attachments → 화면 메시지 attachments(없거나 비면 키 없음)', () => {
     const a = attachment();
-    const empty = { applied: new Map(), messages: new Map() };
+    const empty = { applied: new Map(), reactionsApplied: new Map(), messages: new Map() };
     const withA = foldMessage(empty, 1, { ...message(1), author_kind: 'bot', attachments: [a] } as never, () => 'J');
     expect([...withA.messages.values()][0]?.attachments).toEqual([a]);
     const none = foldMessage(empty, 1, { ...message(2), author_kind: 'human', attachments: [] } as never, () => 'B');

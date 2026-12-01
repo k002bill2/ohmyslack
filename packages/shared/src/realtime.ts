@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { messageSchema } from './messages.js';
+import { messageReactionSchema } from './reactions.js';
 
 /** WebSocket 프레임 계약(정본: TRD §4 이벤트 표, §5 frame 64 KiB, §7 heartbeat 제안값). */
 export const WS_PATH = '/api/ws';
@@ -36,6 +37,14 @@ export const wsServerFrameSchema = z.discriminatedUnion('type', [
     message_id: z.uuid(),
     seq: z.number().int(),
     deleted_at: z.string(),
+  }),
+  /** 사람 연결 전용(FR-MSG-11): 메시지의 반응 전체 집계. 클라이언트는 해당 메시지의 reactions를 교체한다. */
+  z.object({
+    type: z.literal('message.reactions_updated'),
+    conversation_id: z.uuid(),
+    change_id: cursor,
+    message_id: z.uuid(),
+    reactions: z.array(messageReactionSchema),
   }),
   z.object({
     type: z.literal('read.updated'),

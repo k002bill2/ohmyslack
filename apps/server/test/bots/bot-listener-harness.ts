@@ -15,6 +15,7 @@ import {
 import { createPgSyncStore } from '../../src/modules/sync/index.js';
 import { HOST } from '../support/auth-app.js';
 import { setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
+import { freePort } from '../realtime/ws-int-harness.js';
 
 /** 봇 리스너 통합 테스트: 메인 앱 + 봇 앱을 실제 루프백 포트(0=임시)로 띄우고 node:http로 헤더를 그대로 보낸다. */
 export interface BotListenerContext {
@@ -37,6 +38,8 @@ export interface BotListenerOptions {
   readonly limiter?: BotRateLimiter;
   /** 봇 업로드 단계 신호·배리어(경쟁 순서 고정용). */
   readonly uploadProbe?: BotUploadProbe;
+  /** true면 메인 앱이 사람 WS 접속을 받도록 실제 포트의 Host를 허용한다(사람 WS와 봇 WS를 나란히 관찰할 때). */
+  readonly humanWs?: boolean;
 }
 
 export interface HttpResult {
@@ -46,7 +49,8 @@ export interface HttpResult {
 }
 
 export async function setupBotListener(options: BotListenerOptions = {}): Promise<BotListenerContext> {
-  const conv = await setupConvInt();
+  const mainWanted = options.humanWs === true ? await freePort() : 0;
+  const conv = await setupConvInt(options.humanWs === true ? { extraHosts: [`127.0.0.1:${mainWanted}`] } : {});
   const botEvents = createBotEvents();
   const service = createBotService({ pool: conv.schema.pool, events: botEvents });
   const bot = await service.createBot({ displayName: 'Listener Bot', slug: 'listener-bot' });
@@ -63,7 +67,7 @@ export async function setupBotListener(options: BotListenerOptions = {}): Promis
   const botApp = buildBotApp({ bots: service, ...services, logger: { log: () => undefined }, realtime, ...(options.limiter === undefined ? {} : { limiter: options.limiter }), ...(options.uploadProbe === undefined ? {} : { uploadProbe: options.uploadProbe }) });
   const env = { HOST: '127.0.0.1' };
   const botAddress = await listenBot(botApp, env, 0);
-  await conv.app.listen({ host: '127.0.0.1', port: 0 });
+  await conv.app.listen({ host: '127.0.0.1', port: mainWanted });
   const mainPort = (conv.app.server.address() as AddressInfo).port;
   return { conv, botApp, service, bot, token: issued.token, tokenId: issued.tokenId, botPort: botAddress.port, mainPort, botEvents };
 }

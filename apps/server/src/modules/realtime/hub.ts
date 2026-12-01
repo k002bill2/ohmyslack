@@ -2,8 +2,8 @@ import type { AuthEvents } from '../auth/events.js';
 import type { AuthService } from '../auth/service.js';
 import type { ConversationEvents } from '../conversations/events.js';
 import type { ConversationsService } from '../conversations/service.js';
-import type { MessageChange, MessageDeleted, MessageEvents } from '../messages/events.js';
-import { toView } from '../messages/index.js';
+import type { MessageChange, MessageDeleted, MessageEvents, MessageReactionsUpdated } from '../messages/events.js';
+import { BOT_VIEW, reactionViews, toView, type ViewOptions } from '../messages/index.js';
 import type { MessageRecord } from '../messages/store.js';
 import type { ReadEvents, ReadUpdated } from '../sync/events.js';
 import type { SyncStore } from '../sync/store.js';
@@ -83,8 +83,13 @@ export interface Hub {
   dispose(): void;
 }
 
-function messageFrame(kind: 'message.created' | 'message.updated', changeId: number, m: MessageRecord): WsServerFrame {
-  return { type: kind, conversation_id: m.conversationId, change_id: changeId, message: toView(m) };
+function messageFrame(kind: 'message.created' | 'message.updated', changeId: number, m: MessageRecord, view?: ViewOptions): WsServerFrame {
+  return { type: kind, conversation_id: m.conversationId, change_id: changeId, message: toView(m, view) };
+}
+
+/** 사람 연결 전용 반응 프레임(FR-MSG-11): 전체 집계로 교체 접기. */
+function reactionsFrame(e: MessageReactionsUpdated): WsServerFrame {
+  return { type: 'message.reactions_updated', conversation_id: e.conversationId, change_id: e.changeId, message_id: e.messageId, reactions: reactionViews(e.reactions) };
 }
 
 function deletedFrame(e: MessageDeleted): WsServerFrame {
@@ -99,11 +104,11 @@ function deletedFrame(e: MessageDeleted): WsServerFrame {
 }
 
 /** replay 행(접힌 현재 상태)을 이벤트로: 삭제 → deleted(본문 없음), 수정됨 → updated, 그 외 created. */
-function replayFrame(changeId: number, m: MessageRecord): WsServerFrame {
+function replayFrame(changeId: number, m: MessageRecord, view?: ViewOptions): WsServerFrame {
   if (m.deletedAt !== null) {
     return deletedFrame({ changeId, conversationId: m.conversationId, messageId: m.id, seq: m.seq, deletedAt: m.deletedAt });
   }
-  return messageFrame(m.editedAt === null ? 'message.created' : 'message.updated', changeId, m);
+  return messageFrame(m.editedAt === null ? 'message.created' : 'message.updated', changeId, m, view);
 }
 
 /**
@@ -111,6 +116,9 @@ function replayFrame(changeId: number, m: MessageRecord): WsServerFrame {
  * 진실의 원천은 DB다. 모든 전달 직전에 세션(비연장)·멤버십을 다시 확인한다.
  */
 export function createHub(deps: HubDeps): Hub {
+  /** 봇 허브(botScope 있음)는 반응 필드·반응 변경을 전달하지 않는다(FR-MSG-11, FR-BOT-03·09 불변). */
+  const bot = deps.botScope !== undefined;
+  const view: ViewOptions | undefined = bot ? BOT_VIEW : undefined;
   const { auth, conversations, syncStore, clock } = deps;
   const sweepMs = deps.sweepMs ?? SESSION_SWEEP_MS;
   const sweepReason = deps.endReason ?? 'session_ended';
@@ -294,14 +302,19 @@ export function createHub(deps: HubDeps): Hub {
         e.message.conversationId,
         e.changeId,
         e.message.id,
-        () => messageFrame('message.created', e.changeId, e.message),
+        () => messageFrame('message.created', e.changeId, e.message, view),
         deps.onMessageDelivered === undefined ? undefined : (delivered) => deps.onMessageDelivered?.(e.message, delivered),
       ),
     ),
     deps.messageEvents.on('updated', (e: MessageChange) =>
-      fanoutMessage(e.message.conversationId, e.changeId, e.message.id, () => messageFrame('message.updated', e.changeId, e.message)),
+      fanoutMessage(e.message.conversationId, e.changeId, e.message.id, () => messageFrame('message.updated', e.changeId, e.message, view)),
     ),
     deps.messageEvents.on('deleted', (e: MessageDeleted) => fanoutMessage(e.conversationId, e.changeId, e.messageId, () => deletedFrame(e))),
+    // 반응은 사람 허브만(봇 WS 전달 0, FR-MSG-11).
+    deps.messageEvents.on('reactions', (e: MessageReactionsUpdated) => {
+      if (bot) return;
+      fanoutMessage(e.conversationId, e.changeId, e.messageId, () => reactionsFrame(e));
+    }),
     deps.readEvents.onUpdated(onRead),
     deps.authEvents.onSessionRevoked((ids) => {
       const revoked = new Set(ids);
@@ -339,14 +352,14 @@ export function createHub(deps: HubDeps): Hub {
   const replay = async (conn: Connection, conversationId: string, sub: Subscription, after: number, through: number): Promise<boolean> => {
     let cursor = after;
     while (cursor < through) {
-      const page = await syncStore.scan({ userId: conn.userId, after: cursor, through, limit: SYNC_LIMIT_MAX });
+      const page = await syncStore.scan({ userId: conn.userId, after: cursor, through, limit: SYNC_LIMIT_MAX, ...(bot ? { excludeOps: ['react'] as const } : {}) });
       if (!(await replayStillValid(conn, conversationId, sub))) return false;
       const inConv = page.changes.filter((c) => c.message.conversationId === conversationId);
       const visible = deps.botScope === undefined ? undefined : await deps.botScope.visibleMessageIds(conn.userId, inConv.map((c) => c.message.id));
       // 가시성 조회(비동기) 동안 멤버십이 끝났을 수 있다 — 전송 직전에 다시 확인한다(Codex P2).
       if (visible !== undefined && !(await replayStillValid(conn, conversationId, sub))) return false;
       const mine = visible === undefined ? inConv : inConv.filter((c) => visible.has(c.message.id));
-      for (const change of [...mine].sort((x, y) => x.changeId - y.changeId)) send(conn, replayFrame(change.changeId, change.message));
+      for (const change of [...mine].sort((x, y) => x.changeId - y.changeId)) send(conn, replayFrame(change.changeId, change.message, view));
       if (page.scannedThrough <= cursor) break;
       cursor = page.scannedThrough;
     }

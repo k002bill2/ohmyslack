@@ -675,3 +675,194 @@
     transition: none;
   }
 }
+
+/* CMP-36 메시지 반응(UI_STATES §2-15). 기존 토큰만, 마크업 style 속성 0(CSP). */
+.message-list,
+.thread-panel {
+  container-type: inline-size;
+}
+.msg-toolbar-sep {
+  align-self: stretch;
+  inline-size: 1px;
+  margin-block: var(--space-2);
+  background: var(--border-subtle);
+}
+.msg-action-reaction {
+  font-size: var(--text-md);
+}
+.msg-action-reaction[aria-pressed='true'],
+.msg-sheet-reaction[aria-pressed='true'] {
+  background: var(--accent-bg);
+  box-shadow: inset 0 0 0 2px var(--accent-strong);
+}
+/* 숨김은 .msg-item .msg-toolbar .msg-action(refresh.css, 0,3,0)의 display보다 특이도가 높아야 한다 — 0,4,0. */
+@container (width < 560px) {
+  .msg-item .msg-toolbar .msg-action.msg-action-reaction,
+  .msg-item .msg-toolbar .msg-toolbar-sep {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .msg-item .msg-toolbar .msg-action.msg-action-reaction,
+  .msg-item .msg-toolbar .msg-toolbar-sep {
+    display: none;
+  }
+}
+.msg-reactions {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+}
+.msg-reaction,
+.msg-reaction-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  justify-content: center;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+@media (pointer: fine) and (width > 640px) {
+  .msg-reaction,
+  .msg-reaction-add {
+    min-block-size: 2rem;
+    min-inline-size: 2rem;
+  }
+}
+.msg-reaction:hover,
+.msg-reaction-add:hover {
+  background: var(--bg-hover-strong);
+}
+.msg-reaction-emoji {
+  font-size: var(--text-md);
+}
+.msg-reaction-count {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.msg-reaction[aria-pressed='true'] {
+  background: var(--accent-bg);
+  border: 2px solid var(--accent-strong);
+  padding: 0 calc(var(--space-2) - 1px);
+}
+.msg-reaction[aria-pressed='true'] .msg-reaction-count {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.msg-reaction[aria-disabled='true'],
+.msg-reaction-add[aria-disabled='true'],
+.msg-action-reaction[aria-disabled='true'],
+.msg-action-react-add[aria-disabled='true'],
+.msg-sheet-reaction[aria-disabled='true'],
+.reaction-cell[aria-disabled='true'] {
+  cursor: not-allowed;
+  border-color: var(--border-subtle);
+}
+.reaction-picker-popover {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 100%;
+  inset-inline-end: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  max-block-size: var(--reaction-picker-max, none);
+  padding: var(--space-1);
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  animation: reaction-picker-in var(--motion-fast) ease-out;
+}
+/* 스크롤 영역 아래로 넘치면 위로 펼친다(ReactionPicker가 data-flip·--reaction-picker-max를 CSSOM으로 설정). */
+.reaction-picker-popover[data-flip='up'] {
+  inset-block-start: auto;
+  inset-block-end: 100%;
+}
+@keyframes reaction-picker-in {
+  from {
+    opacity: 0;
+  }
+}
+.reaction-picker-note {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+/* 포커스 링(outline 2px + offset 2px)이 잘리지 않게 안쪽 여백, 세로 스크롤 막대 자리를 미리 잡아 가로 넘침 0. */
+.reaction-grid {
+  min-block-size: 0;
+  max-block-size: 13.5rem;
+  padding: var(--space-1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scroll-padding: var(--space-1);
+}
+.reaction-row {
+  display: grid;
+  grid-template-columns: repeat(8, 2.25rem);
+}
+.reaction-picker-sheet .reaction-grid {
+  max-block-size: 60vh;
+}
+.reaction-picker-sheet .reaction-row {
+  grid-template-columns: repeat(auto-fill, 2.75rem);
+}
+.reaction-cell {
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  font-size: var(--text-lg);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+.reaction-picker-sheet .reaction-cell {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+}
+.reaction-cell:hover,
+.reaction-cell:focus-visible {
+  background: var(--bg-hover);
+}
+[aria-selected='true'] > .reaction-cell {
+  background: var(--accent-bg);
+  box-shadow: inset 0 0 0 2px var(--accent-strong);
+}
+.reaction-cell[aria-disabled='true'] {
+  border-style: dashed;
+}
+.msg-sheet-reactions {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+.msg-sheet-reaction {
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  font-size: var(--text-lg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  cursor: pointer;
+}
+.msg-sheet-back {
+  min-block-size: 2.75rem;
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}

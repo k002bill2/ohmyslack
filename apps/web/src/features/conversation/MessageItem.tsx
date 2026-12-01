@@ -2,12 +2,15 @@ import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ActionResult } from '../../data/index.js';
 import { BotBadge, withBotLabel } from '../../ui/BotBadge.js';
 import { NameParts } from '../../ui/NameParts.js';
-import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY } from '../../ui/copy.js';
+import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
 import { CONVERSATION_DESIGN_COPY } from '../../ui/copy.js';
 import { MessageBody } from './MessageBody.js';
 import { COPY_NOTE_MS, writeClipboard } from './clipboard.js';
 import { AttachmentList } from './attachments/index.js';
-import type { AttachmentView } from '../../../../../packages/shared/src/index.js';
+import type { AttachmentView, MessageReactionView } from '../../../../../packages/shared/src/index.js';
+import { MessageItemReactions } from './MessageItemReactions.js';
+import { ReactionPicker } from './ReactionPicker.js';
+import { useReactions } from './use-reactions.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
 import { DeleteMessageDialog } from './MessageItemDelete.js';
 import { MessageEditor } from './MessageItemEditor.js';
@@ -35,6 +38,8 @@ export interface MessageItemData {
   readonly authorKind?: 'human' | 'bot';
   /** 서버 `attachments`(W-22). 삭제 자리표시자에서는 그리지 않는다. */
   readonly attachments?: readonly AttachmentView[];
+  /** 서버 반응 집계(FR-MSG-11). 호출자는 안정 참조를 넘긴다(memo). */
+  readonly reactions?: readonly MessageReactionView[];
 }
 
 export interface MessageItemProps {
@@ -74,6 +79,14 @@ export interface MessageItemProps {
   readonly rovingActive?: boolean;
   /** 이 메시지로 바로 가는 주소(R4 메뉴 「메시지 링크 복사」). 없으면 그 항목을 렌더하지 않는다. */
   readonly messageLink?: (id: string) => string;
+  /** 반응 토글(FR-MSG-11). 없으면 반응 UI를 그리지 않는다. */
+  readonly onReact?: (id: string, emoji: string, add: boolean) => Promise<ActionResult<null>>;
+  /** 반응자 이름(없으면 G-51). */
+  readonly reactionNameOf?: (userId: string) => string | undefined;
+  /** 연결 끊김 — 반응 버튼·칩 `aria-disabled`(§2-15-1). */
+  readonly reactDisabled?: boolean;
+  /** 토글 결과 낭독(G-89, AppShell live 영역). */
+  readonly announce?: (text: string) => void;
 }
 
 const TIME = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
@@ -147,7 +160,7 @@ function MessageItemView(props: MessageItemProps) {
   const copyable = message.deleted !== true && pending === undefined && !isEditing;
   const { messageLink } = props;
   const canCopyLink = copyable && messageLink !== undefined;
-  const hasActions = showReply || (actionable && !isEditing) || copyable;
+  const hasActions = showReply || (actionable && !isEditing) || copyable || (message.deleted !== true && pending === undefined && props.onReact !== undefined);
   const menuEnabled = !sheetMode && copyable;
   const menu = useMessageMenu(item, menuEnabled);
   const [copyNote, setCopyNote] = useState<string | null>(null);
@@ -156,6 +169,39 @@ function MessageItemView(props: MessageItemProps) {
     const t = setTimeout(() => setCopyNote(null), COPY_NOTE_MS);
     return () => clearTimeout(t);
   }, [copyNote]);
+  /** §2-15-1 canReact. 편집 중이면 툴바 반응 버튼·칩 끝 「반응 추가」만 숨긴다. */
+  const canReact = message.deleted !== true && pending === undefined && props.onReact !== undefined && selfId !== undefined;
+  const reactDisabled = props.reactDisabled === true;
+  const rx = useReactions({
+    messageId: message.id,
+    server: message.reactions,
+    selfId,
+    onReact: props.onReact,
+    disabled: reactDisabled,
+    announce: props.announce,
+    note: setCopyNote,
+  });
+  /** 열린 선택기(popover)와 연 요소. sheet 모드는 시트 안 화면 전환으로 연다. */
+  const [picker, setPicker] = useState<{ readonly from: HTMLElement | null } | null>(null);
+  const pickerFrom = useRef<HTMLElement | null>(null);
+  const [sheetView, setSheetView] = useState<'actions' | 'picker'>('actions');
+  const openPicker = (from: HTMLElement | null) => {
+    if (reactDisabled) {
+      setCopyNote(REACTION_COPY.offline);
+      return;
+    }
+    pickerFrom.current = from ?? menu.returnTo.current ?? item.current;
+    if (sheetMode) {
+      setSheetView('picker');
+      setSheetOpen(true);
+    } else setPicker({ from: pickerFrom.current });
+  };
+  useEffect(() => {
+    if (!canReact && picker !== null) {
+      setPicker(null);
+      item.current?.focus();
+    }
+  }, [canReact, picker]);
   const copy = (text: string, done: string) => {
     void writeClipboard(text).then((ok) => setCopyNote(ok ? done : MESSAGE_MENU_COPY.copyFailed));
   };
@@ -179,6 +225,7 @@ function MessageItemView(props: MessageItemProps) {
   }, [sheetOpen, pendingAction, onReply, message.id]);
 
   const longPress = useLongPress(sheetMode && hasActions && !sheetOpen, () => {
+    setSheetView('actions');
     // Dialog는 마운트 시 activeElement를 복귀 대상으로 잡는다 — 길게 누르기로 열면 항목으로 돌아오게.
     item.current?.focus();
     setSheetOpen(true);
@@ -229,6 +276,18 @@ function MessageItemView(props: MessageItemProps) {
         <MessageContent message={message} mentionNames={props.mentionNames} />
       )}
       {placement === 'below' && <MessageTime message={message} placement="below" />}
+      {canReact && rx.shown.length > 0 && (
+        <MessageItemReactions
+          reactions={rx.shown}
+          selfId={selfId}
+          nameOf={props.reactionNameOf}
+          disabled={reactDisabled}
+          onToggle={rx.toggle}
+          {...(isEditing ? {} : { onAdd: (b: HTMLButtonElement) => openPicker(b) })}
+          addExpanded={picker !== null}
+          itemRef={item}
+        />
+      )}
       {/* CMP-14: 원문 아래 별도 줄(액션 줄과 분리, UI_STATES §2-7). */}
       {onOpenThread !== undefined && (message.replyCount ?? 0) >= 1 && (
         <div className="msg-thread">
@@ -258,7 +317,10 @@ function MessageItemView(props: MessageItemProps) {
           type="button"
           className="msg-sheet-trigger"
           {...(showReply ? { 'data-reply-for': message.id } : {})}
-          onClick={() => setSheetOpen(true)}
+          onClick={() => {
+            setSheetView('actions');
+            setSheetOpen(true);
+          }}
         >
           {CONVERSATION_DESIGN_COPY.messageActions}
         </button>
@@ -272,6 +334,21 @@ function MessageItemView(props: MessageItemProps) {
           canDelete={canDelete}
           canCopyText={copyable}
           canCopyLink={canCopyLink}
+          {...(canReact
+            ? {
+                reactions: {
+                  shown: rx.shown,
+                  selfId,
+                  disabled: reactDisabled,
+                  view: sheetView,
+                  onView: setSheetView,
+                  onPick: (emoji: string) => {
+                    setSheetOpen(false);
+                    rx.toggle(emoji);
+                  },
+                },
+              }
+            : {})}
           onClose={() => setSheetOpen(false)}
           onSelect={(action) => {
             setSheetOpen(false);
@@ -287,7 +364,8 @@ function MessageItemView(props: MessageItemProps) {
       {!sheetMode && (
         <MessageItemToolbar
           messageId={message.id}
-          caps={{ reply: showReply, edit: canEdit, delete: canDelete, menu: menuEnabled }}
+          caps={{ reply: showReply, edit: canEdit, delete: canDelete, menu: menuEnabled, react: canReact && !isEditing }}
+          reactions={{ isMine: rx.mine, disabled: reactDisabled, pickerOpen: picker !== null, onQuick: rx.toggle, onAdd: openPicker }}
           actions={{
             onReply: () => onReply?.(message.id),
             onEdit: () => setEditing(true),
@@ -296,6 +374,20 @@ function MessageItemView(props: MessageItemProps) {
             ...(messageLink === undefined ? {} : { onCopyLink: () => copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink) }),
           }}
           menu={menu}
+        />
+      )}
+      {picker !== null && canReact && (
+        <ReactionPicker
+          variant="popover"
+          reactions={rx.shown}
+          selfId={selfId}
+          returnFocus={pickerFrom}
+          fallbackFocus={item}
+          onClose={() => setPicker(null)}
+          onPick={(emoji) => {
+            setPicker(null);
+            rx.toggle(emoji);
+          }}
         />
       )}
       {copyNote !== null && (

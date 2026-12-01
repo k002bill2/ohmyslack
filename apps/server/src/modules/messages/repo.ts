@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { withTransaction as inTransaction, type TxOutcome } from '../../db/pool.js';
-import { ATTACHMENT_UNBOUND_TTL_MS } from '../../shared.js';
+import { ATTACHMENT_UNBOUND_TTL_MS, REACTION_DISTINCT_MAX } from '../../shared.js';
 import { ATTACHMENTS_PROJECTION_SQL, bindInTx, boundIdsOf, purgeMessageBlobsInTx, type AttachmentProjectionRow } from '../attachments/index.js';
 import type {
   MessageEdit,
@@ -10,6 +10,9 @@ import type {
   NewMessage,
   Page,
   PageRequest,
+  ReactionResult,
+  ReactionsStore,
+  ReactionWrite,
   ReplyRoot,
   SendResult,
   WriteResult,
@@ -22,6 +25,14 @@ import type {
  */
 type Queryable = Pick<pg.Pool | pg.PoolClient, 'query'>;
 
+/**
+ * 반응 집계 projection(FR-MSG-11, TRD §4). 이모지별 count·user_ids(반응 시각 순), 이모지는 첫 반응 시각 오름차순.
+ * 삭제 메시지는 빈 배열(삭제 트랜잭션이 행도 지운다 — 여기는 방어선). `m`은 messages 별칭.
+ */
+export const REACTIONS_PROJECTION_SQL = `COALESCE((SELECT json_agg(json_build_object('emoji', g.emoji, 'count', g.n, 'user_ids', g.user_ids) ORDER BY g.first_at, g.emoji)
+  FROM (SELECT mr.emoji, count(*)::int AS n, array_agg(mr.user_id::text ORDER BY mr.created_at, mr.user_id) AS user_ids, min(mr.created_at) AS first_at
+    FROM message_reactions mr WHERE mr.message_id = m.id AND m.deleted_at IS NULL GROUP BY mr.emoji) g), '[]'::json) AS reactions`;
+
 /** 현재 상태 projection. mention은 삭제 시 행이 지워지므로 tombstone은 자연히 빈 배열이다. */
 export const MESSAGE_COLUMNS = `m.id, m.conversation_id, m.seq::text AS seq, m.author_id,
   (SELECT u.kind FROM users u WHERE u.id = m.author_id) AS author_kind, m.client_message_id, m.thread_root_id, m.body,
@@ -30,7 +41,8 @@ export const MESSAGE_COLUMNS = `m.id, m.conversation_id, m.seq::text AS seq, m.a
     AS mention_user_ids,
   (CASE WHEN m.thread_root_id IS NULL THEN (SELECT count(*) FROM messages r
      WHERE r.conversation_id = m.conversation_id AND r.thread_root_id = m.id AND r.deleted_at IS NULL) END)::text AS root_reply_count,
-  ${ATTACHMENTS_PROJECTION_SQL}`;
+  ${ATTACHMENTS_PROJECTION_SQL},
+  ${REACTIONS_PROJECTION_SQL}`;
 
 /** mention 대상: 요청 ID 중 현재 활성 참여자이며 작성자 본인이 아닌 사용자(중복 제거·정렬). */
 export const MENTION_FILTER_SQL = `SELECT u.id FROM conversation_members cm JOIN users u ON u.id = cm.user_id
@@ -61,7 +73,17 @@ export interface MessageRow {
   root_reply_count: string | null;
   /** SELECT가 MESSAGE_COLUMNS를 쓰면 항상 있다(가짜 행은 생략 가능). */
   attachments?: AttachmentProjectionRow[];
+  /** SELECT가 MESSAGE_COLUMNS를 쓰면 항상 있다(가짜 행은 생략 가능). */
+  reactions?: ReactionProjectionRow[];
 }
+
+interface ReactionProjectionRow {
+  emoji: string;
+  count: number;
+  user_ids: string[];
+}
+
+const toReactions = (rows: readonly ReactionProjectionRow[]) => rows.map((g) => ({ emoji: g.emoji, count: Number(g.count), userIds: g.user_ids }));
 
 export function toRecord(r: MessageRow): MessageRecord {
   return {
@@ -90,6 +112,7 @@ export function toRecord(r: MessageRow): MessageRecord {
       expiresAt: new Date(a.expires_at),
       expired: a.expired,
     })),
+    reactions: toReactions(r.reactions ?? []),
   };
 }
 
@@ -284,12 +307,70 @@ async function removeIn(client: pg.PoolClient, id: string, actorId: string, at: 
   if (typeof locked === 'string') return { commit: false, value: { kind: locked } };
   await client.query('UPDATE messages SET body = NULL, deleted_at = $2 WHERE id = $1', [id, at]);
   await client.query('DELETE FROM message_mentions WHERE message_id = $1', [id]);
+  // 삭제 메시지의 반응 행도 같은 트랜잭션에서 정리한다(FR-MSG-11, projection도 삭제 행은 빈 배열).
+  await client.query('DELETE FROM message_reactions WHERE message_id = $1', [id]);
   // 메시지 삭제 시 첨부 바이트 즉시 삭제(TRD §6-1). SQL은 attachments 모듈 소유(B10).
   await purgeMessageBlobsInTx(client, id, at);
   const changeId = await recordChange(client, locked.conversationId, id, 'delete', at);
   const message = await load(client, id);
   if (message === undefined) throw new Error('삭제한 메시지를 다시 읽지 못했습니다');
   return { commit: true, value: { kind: 'ok', message, changeId, ...(await replyRoot(client, locked.threadRootId)) } };
+}
+
+/** 반응 대상 잠금: 살아 있는 메시지 + 살아 있는 대화 + 현재 참여자일 때만 대화 id. 그 밖은 존재 은폐(undefined → 404). */
+async function lockReactable(client: pg.PoolClient, id: string, userId: string): Promise<string | undefined> {
+  const res = await client.query<{ conversation_id: string; deleted_at: Date | null }>(
+    'SELECT conversation_id, deleted_at FROM messages WHERE id = $1 FOR NO KEY UPDATE',
+    [id],
+  );
+  const row = res.rows[0];
+  if (row === undefined || row.deleted_at !== null) return undefined;
+  const live = await client.query('SELECT 1 FROM conversations WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [row.conversation_id]);
+  if ((live.rowCount ?? 0) === 0) return undefined;
+  return (await isActiveMember(client, row.conversation_id, userId)) ? row.conversation_id : undefined;
+}
+
+async function reactionsOf(db: Queryable, id: string): Promise<ReturnType<typeof toReactions>> {
+  const res = await db.query<{ reactions: ReactionProjectionRow[] }>(`SELECT ${REACTIONS_PROJECTION_SQL} FROM messages m WHERE m.id = $1`, [id]);
+  return toReactions(res.rows[0]?.reactions ?? []);
+}
+
+/** 반응 추가(멱등). 메시지 행 잠금이 같은 메시지의 동시 반응을 직렬화하므로 상한 검사와 삽입 사이에 경쟁이 없다. */
+async function addReactionIn(client: pg.PoolClient, w: ReactionWrite): Promise<TxOutcome<ReactionResult>> {
+  const conversationId = await lockReactable(client, w.messageId, w.userId);
+  if (conversationId === undefined) return { commit: false, value: { kind: 'not_found' } };
+  const state = await client.query<{ n: number; has: boolean | null; mine: boolean | null }>(
+    `SELECT count(DISTINCT emoji)::int AS n, bool_or(emoji = $2) AS has, bool_or(emoji = $2 AND user_id = $3) AS mine
+       FROM message_reactions WHERE message_id = $1`,
+    [w.messageId, w.emoji, w.userId],
+  );
+  const s = state.rows[0];
+  if (s?.mine === true) return { commit: false, value: { kind: 'unchanged', conversationId, reactions: await reactionsOf(client, w.messageId) } };
+  if (s?.has !== true && (s?.n ?? 0) >= REACTION_DISTINCT_MAX) return { commit: false, value: { kind: 'limit' } };
+  const inserted = await client.query(
+    'INSERT INTO message_reactions (message_id, user_id, emoji, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+    [w.messageId, w.userId, w.emoji, w.at],
+  );
+  if ((inserted.rowCount ?? 0) === 0) return { commit: false, value: { kind: 'unchanged', conversationId, reactions: await reactionsOf(client, w.messageId) } };
+  const changeId = await recordChange(client, conversationId, w.messageId, 'react', w.at);
+  return { commit: true, value: { kind: 'changed', conversationId, changeId, reactions: await reactionsOf(client, w.messageId) } };
+}
+
+/** 반응 제거(멱등). 없던 반응이면 변경·change 기록 0. */
+async function removeReactionIn(client: pg.PoolClient, w: ReactionWrite): Promise<TxOutcome<ReactionResult>> {
+  const conversationId = await lockReactable(client, w.messageId, w.userId);
+  if (conversationId === undefined) return { commit: false, value: { kind: 'not_found' } };
+  const removed = await client.query('DELETE FROM message_reactions WHERE message_id = $1 AND user_id = $2 AND emoji = $3', [w.messageId, w.userId, w.emoji]);
+  if ((removed.rowCount ?? 0) === 0) return { commit: false, value: { kind: 'unchanged', conversationId, reactions: await reactionsOf(client, w.messageId) } };
+  const changeId = await recordChange(client, conversationId, w.messageId, 'react', w.at);
+  return { commit: true, value: { kind: 'changed', conversationId, changeId, reactions: await reactionsOf(client, w.messageId) } };
+}
+
+export function createPgReactionsStore(pool: pg.Pool): ReactionsStore {
+  return {
+    add: (w) => inTransaction(pool, (client) => addReactionIn(client, w)),
+    remove: (w) => inTransaction(pool, (client) => removeReactionIn(client, w)),
+  };
 }
 
 /** seq 범위 페이지. `scope`는 `m.`로 시작하는 WHERE 조각, `$1`은 scope 인자. 결과는 항상 seq 오름차순. */
@@ -321,6 +402,7 @@ async function pageOf(db: Queryable, scope: string, arg: string, page: PageReque
 
 export function createPgMessagesStore(pool: pg.Pool): MessagesStore {
   return {
+    reactions: createPgReactionsStore(pool),
     async locate(messageId) {
       const res = await pool.query<{ conversation_id: string; author_id: string; thread_root_id: string | null }>(
         'SELECT conversation_id, author_id, thread_root_id FROM messages WHERE id = $1',

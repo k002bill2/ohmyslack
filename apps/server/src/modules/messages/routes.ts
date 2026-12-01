@@ -13,6 +13,7 @@ import {
   type MessagePreviewResponse,
   type MessageView,
   type MessageWriteResponse,
+  type ReactionWriteResponse,
   type RepliesResponse,
   isAttachmentFileMime,
 } from '../../shared.js';
@@ -22,7 +23,7 @@ import { conversationGuard } from '../conversations/routes.js';
 import type { AccessAction, ConversationsService } from '../conversations/service.js';
 import type { MetricsRecorder } from '../ops/metrics.js';
 import type { MessagesService, WriteOutcome } from './service.js';
-import type { MessageRecord, PageRequest } from './store.js';
+import type { MessageReaction, MessageRecord, PageRequest } from './store.js';
 
 export interface MessageRouteDeps {
   readonly auth: AuthService;
@@ -73,8 +74,21 @@ export function messageGuard(messages: MessagesService, action: AccessAction): p
 
 const iso = (d: Date | null): string | null => (d === null ? null : d.toISOString());
 
-export function toView(m: MessageRecord): MessageView {
+/** 봇 경로는 reactions를 싣지 않는다(FR-BOT-03·09 범위 불변, FR-MSG-11). 사람 경로 기본값 true. */
+export interface ViewOptions {
+  readonly reactions: boolean;
+}
+
+const HUMAN_VIEW: ViewOptions = Object.freeze({ reactions: true });
+/** 봇 경로 projection(반응 필드 없음). */
+export const BOT_VIEW: ViewOptions = Object.freeze({ reactions: false });
+
+export const reactionViews = (rs: readonly MessageReaction[]): MessageView['reactions'] & object =>
+  rs.map((r) => ({ emoji: r.emoji, count: r.count, user_ids: [...r.userIds] }));
+
+export function toView(m: MessageRecord, options: ViewOptions = HUMAN_VIEW): MessageView {
   return {
+    ...(options.reactions ? { reactions: m.deletedAt === null ? reactionViews(m.reactions ?? []) : [] } : {}),
     id: m.id,
     conversation_id: m.conversationId,
     seq: m.seq,
@@ -103,8 +117,8 @@ export function toView(m: MessageRecord): MessageView {
   };
 }
 
-function writeResponse(outcome: WriteOutcome): MessageWriteResponse {
-  return { message: toView(outcome.message), seq: outcome.message.seq, change_id: outcome.changeId, mention_user_ids: [...outcome.message.mentionUserIds] };
+function writeResponse(outcome: WriteOutcome, view: ViewOptions): MessageWriteResponse {
+  return { message: toView(outcome.message, view), seq: outcome.message.seq, change_id: outcome.changeId, mention_user_ids: [...outcome.message.mentionUserIds] };
 }
 
 interface PageQuery {
@@ -134,6 +148,7 @@ export async function sendAs(
   rawBody: unknown,
   reply: FastifyReply,
   observer?: SendObserver,
+  view: ViewOptions = HUMAN_VIEW,
 ): Promise<MessageWriteResponse> {
   const startedAt = observer?.clock() ?? 0;
   let flags = { hasThread: false, hasAttachment: false };
@@ -147,7 +162,7 @@ export async function sendAs(
   try {
     const body = parseOr400(messageCreateRequestSchema, rawBody);
     flags = { hasThread: (body.thread_root_id ?? null) !== null, hasAttachment: (body.attachment_ids ?? []).length > 0 };
-    const response = await sendParsed(messages, authorId, conversationId, body, reply);
+    const response = await sendParsed(messages, authorId, conversationId, body, reply, view);
     report(reply.statusCode === 201 ? 'ok' : 'duplicate');
     return response;
   } catch (error) {
@@ -158,7 +173,14 @@ export async function sendAs(
 
 type MessageCreateBody = ReturnType<typeof messageCreateRequestSchema.parse>;
 
-async function sendParsed(messages: MessagesService, authorId: string, conversationId: string, body: MessageCreateBody, reply: FastifyReply): Promise<MessageWriteResponse> {
+async function sendParsed(
+  messages: MessagesService,
+  authorId: string,
+  conversationId: string,
+  body: MessageCreateBody,
+  reply: FastifyReply,
+  view: ViewOptions,
+): Promise<MessageWriteResponse> {
   const outcome = await messages.send(authorId, conversationId, {
     clientMessageId: body.client_message_id,
     body: body.body,
@@ -168,25 +190,31 @@ async function sendParsed(messages: MessagesService, authorId: string, conversat
     attachmentIds: (body.attachment_ids ?? []).map((id) => id.toLowerCase()),
   });
   reply.code(outcome.created ? 201 : 200);
-  return writeResponse(outcome);
+  return writeResponse(outcome, view);
 }
 
-export async function historyOf(messages: MessagesService, conversationId: string, rawQuery: unknown): Promise<HistoryResponse> {
+export async function historyOf(messages: MessagesService, conversationId: string, rawQuery: unknown, view: ViewOptions = HUMAN_VIEW): Promise<HistoryResponse> {
   // roots_only는 계약상 받지만 이력은 항상 원문만 낸다(답글은 페이지 크기를 쓰지 않는다, FR-MSG-04·06).
   const query = parseOr400(historyQuerySchema, rawQuery);
   const page = await messages.history(conversationId, pageRequest(query));
-  return { messages: page.messages.map(toView), has_more: page.hasMore };
+  return { messages: page.messages.map((m) => toView(m, view)), has_more: page.hasMore };
 }
 
-export async function repliesOf(messages: MessagesService, rootId: string, rawQuery: unknown): Promise<RepliesResponse> {
+export async function repliesOf(messages: MessagesService, rootId: string, rawQuery: unknown, view: ViewOptions = HUMAN_VIEW): Promise<RepliesResponse> {
   const query = parseOr400(repliesQuerySchema, rawQuery);
   const { root, page } = await messages.replies(rootId, pageRequest(query));
-  return { root: toView(root), replies: page.messages.map(toView), has_more: page.hasMore };
+  return { root: toView(root, view), replies: page.messages.map((m) => toView(m, view)), has_more: page.hasMore };
 }
 
-export async function editAs(messages: MessagesService, editorId: string, messageId: string, rawBody: unknown): Promise<MessageWriteResponse> {
+export async function editAs(
+  messages: MessagesService,
+  editorId: string,
+  messageId: string,
+  rawBody: unknown,
+  view: ViewOptions = HUMAN_VIEW,
+): Promise<MessageWriteResponse> {
   const body = parseOr400(messageEditRequestSchema, rawBody);
-  return writeResponse(await messages.edit(editorId, messageId, body.body, body.mention_user_ids ?? []));
+  return writeResponse(await messages.edit(editorId, messageId, body.body, body.mention_user_ids ?? []), view);
 }
 
 /** 사람 전송 계측: conv_kind는 conversationGuard가 판정한 접근 행에서 읽는다(추가 질의 없음). 가드 전 거부는 conv_kind를 몰라 기록하지 않는다. */
@@ -228,6 +256,16 @@ async function preview(deps: MessageRouteDeps, request: FastifyRequest, reply: F
   return { text };
 }
 
+const reactionParams = z.object({ emoji: z.string().min(1).max(64) });
+
+/** 반응 추가·제거(FR-MSG-11, TRD §3). 사람 쿠키 경로 전용 — 봇 라우트에는 두지 않는다. 형식 밖 이모지는 400 `invalid_reaction`. */
+async function react(deps: MessageRouteDeps, request: FastifyRequest, op: 'add' | 'remove'): Promise<ReactionWriteResponse> {
+  const parsed = reactionParams.safeParse(request.params);
+  if (!parsed.success) throw new HttpError(400, 'invalid_reaction');
+  const outcome = await deps.messages.react(requireAuth(request).user.id, pathId(request), parsed.data.emoji, op);
+  return { message_id: outcome.messageId, change_id: outcome.changeId, reactions: reactionViews(outcome.reactions) };
+}
+
 /** 메시지 라우트(정본: TRD §3, DEV_DESIGN §2-4). replies의 경로 변수는 TRD `{root_id}`와 같은 위치의 `:id`다. */
 export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDeps): void {
   const account = accountGuard(deps.auth);
@@ -244,4 +282,9 @@ export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDe
   app.get('/api/messages/:id/preview', { config: { access: 'message' }, preHandler: onMessage('read') }, (request, reply) => preview(deps, request, reply));
   app.patch('/api/messages/:id', { config: { access: 'message' }, preHandler: onMessage('write') }, (request) => edit(deps, request));
   app.delete('/api/messages/:id', { config: { access: 'message' }, preHandler: onMessage('write') }, (request) => remove(deps, request));
+  if (deps.messages.reactionsEnabled) {
+    const path = '/api/messages/:id/reactions/:emoji';
+    app.put(path, { config: { access: 'message' }, preHandler: onMessage('write') }, (request) => react(deps, request, 'add'));
+    app.delete(path, { config: { access: 'message' }, preHandler: onMessage('write') }, (request) => react(deps, request, 'remove'));
+  }
 }
