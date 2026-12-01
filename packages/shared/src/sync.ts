@@ -22,7 +22,7 @@ export const syncQuerySchema = z
 export type SyncQuery = z.infer<typeof syncQuerySchema>;
 
 /** sync change 종류(DB `conversation_changes.op`). R3.3 추가 필드 — 기존 소비자는 무시해도 된다. */
-export const SYNC_CHANGE_OPS = Object.freeze(['create', 'edit', 'delete'] as const);
+export const SYNC_CHANGE_OPS = Object.freeze(['create', 'edit', 'delete', 'react'] as const);
 export type SyncChangeOp = (typeof SYNC_CHANGE_OPS)[number];
 
 /**

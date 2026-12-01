@@ -7,6 +7,8 @@ export interface ScanRequest {
   readonly after: number;
   readonly through: number;
   readonly limit: number;
+  /** 스캔에서 뺄 op(봇 경로는 'react' — 반응 변경 전달 0, FR-MSG-11). 생략 = 전부. */
+  readonly excludeOps?: readonly SyncChangeOp[];
 }
 
 export interface FoldedChange {

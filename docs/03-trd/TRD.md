@@ -55,11 +55,12 @@ UUID는 공개 개체 ID, `timestamptz`는 UTC 시각입니다. 아래는 구현
 | `conversation_members` | `(conversation_id,user_id)` PK, `joined_at`, `joined_seq bigint`, nullable `left_at` | 양 FK `RESTRICT`; 재참여 시 `joined_seq=last_seq`로 갱신. 접근은 현재 `left_at IS NULL`만 허용 |
 | `messages` | `id uuid PK`, `conversation_id uuid NOT NULL`, `seq bigint NOT NULL`, `author_id uuid NOT NULL`, `client_message_id uuid NOT NULL`, nullable `thread_root_id uuid`, nullable `body text`, `created_at timestamptz NOT NULL`, nullable `edited_at timestamptz`, nullable `deleted_at timestamptz`; unique `(conversation_id,id)`, `(conversation_id,seq)`, `(conversation_id,author_id,client_message_id)` | 대화 FK `RESTRICT`, 작성자 FK `RESTRICT`, `(conversation_id,thread_root_id)` 자기참조 FK `RESTRICT`; tombstone 외에는 body NOT NULL |
 | `sync_clock` | singleton `id integer PRIMARY KEY CHECK(id=1)`, `last_change_id bigint NOT NULL DEFAULT 0` | 전역 커서 할당 잠금 행. 서비스 시작 시 1행 생성 |
-| `conversation_changes` | `change_id bigint UNIQUE NOT NULL`, `conversation_id uuid NOT NULL`, `message_id uuid NOT NULL`, `op text CHECK (op IN ('create','edit','delete')) NOT NULL`, `created_at timestamptz NOT NULL` | 전역 변경 로그. message FK `RESTRICT`; 메시지 본문·mention snapshot은 저장하지 않음 |
+| `conversation_changes` | `change_id bigint UNIQUE NOT NULL`, `conversation_id uuid NOT NULL`, `message_id uuid NOT NULL`, `op text CHECK (op IN ('create','edit','delete','react')) NOT NULL`(R3.13 `react` = 반응 변경, 마이그레이션 `0011`), `created_at timestamptz NOT NULL` | 전역 변경 로그. message FK `RESTRICT`; 메시지 본문·mention snapshot은 저장하지 않음 |
 | `conversation_read_state` | `(conversation_id,user_id)` PK, `last_read_seq bigint NOT NULL`, `updated_at` | 대화 본문 읽음 위치 |
 | `thread_read_state` | `(root_message_id,user_id)` PK, `last_read_seq bigint NOT NULL`, `updated_at` | 스레드별 읽음 위치. root FK `RESTRICT` |
 | `thread_unread_targets` | `(root_message_id,user_id)` PK, `qualified_at timestamptz NOT NULL` | PRD §7-7의 스레드 대상 자격을 기록; 편집·삭제 뒤에도 자격 유지. root/user FK `RESTRICT` |
 | `message_mentions` | `(message_id,user_id)` PK | 메시지와 멤버 FK `RESTRICT`; 수정 시 재계산, 삭제 시 같은 트랜잭션에서 제거 |
+| `message_reactions` | `(message_id,user_id,emoji)` PK, `emoji text CHECK (char_length(emoji) BETWEEN 1 AND 16)`, `created_at timestamptz NOT NULL`; 인덱스 `(message_id,created_at)` | R3.13, P1 FR-MSG-11, 마이그레이션 `0011`. 메시지 FK `ON DELETE CASCADE`, 사용자 FK `RESTRICT`. emoji는 shared `REACTION_EMOJI`의 정본 문자열만(정규화는 서버 경계). 메시지 삭제 트랜잭션에서 행 제거 |
 | `bot_tokens` | `id uuid PK`, `bot_user_id uuid NOT NULL` FK users `ON DELETE CASCADE`, `token_hash text UNIQUE NOT NULL`(SHA-256), `label text NOT NULL`, `created_at`, nullable `last_used_at`, nullable `revoked_at`; 부분 unique: 봇당 미폐기 토큰 **최대 2개**(회전 겹침용, 서비스 검사) | 봇 인증(§5-2). 원문 미저장 |
 | `attachments` | `id uuid PK`, `conversation_id uuid NOT NULL`, `uploader_id uuid NOT NULL`, nullable `message_id uuid`(결속 전 NULL), `mime text CHECK (mime IN ('audio/mpeg','image/png','image/jpeg','image/webp'))`, `byte_size integer CHECK (byte_size BETWEEN 1 AND 10485760)`, `sha256 text NOT NULL`, nullable `duration_ms`/`width`/`height`, `created_at`, `expires_at timestamptz NOT NULL`, nullable `deleted_at` | 첨부 메타데이터(§6-1). `(conversation_id,message_id)`→messages 복합 FK `RESTRICT`. 문서 확장(`filename`·`has_macros`·MIME 12종 = 문서 9 + 텍스트 3·상한 26,214,400)은 §6-1-1 마이그레이션 `0005`(1b 구현 시 반영). 텍스트 계열 7종 확장(R3.12)은 마이그레이션 `0010`. nullable `bind_order smallint`(R3.7, 마이그레이션 `0007`): 결속 때 요청 `attachment_ids`에서의 0부터 위치. 0007 이전에 결속된 행은 NULL(백필 없음) |
 | `attachment_blobs` | `attachment_id uuid PK` FK `ON DELETE CASCADE`, `bytes bytea NOT NULL` | 바이트 분리 저장(목록 조회가 bytea를 읽지 않게). 보존 만료·메시지 삭제 시 행 삭제 |
@@ -107,6 +108,7 @@ UUID는 공개 개체 ID, `timestamptz`는 UTC 시각입니다. 아래는 구현
 | `POST /api/conversations/{id}/messages` — 비활성 상대 DM | DM 상대(보내는 사람 외 멤버, 봇 owner DM의 봇 포함)가 비활성이면 루트·답글 모두 403 `forbidden`(새 오류 코드 없음). DB·이벤트·push 변화 없음. 판정 전에 같은 멱등 키 재시도는 원결과를 반환. 편집·삭제·읽기·읽음·첨부 업로드/다운로드는 변경 없음 |
 | `PATCH /api/messages/{id}` | 작성자만 수정. 새 `change_id`, 수정된 mention ID 반환 |
 | `DELETE /api/messages/{id}` | 작성자만 tombstone 처리. 과거 본문/mention replay 방지 |
+| `PUT /api/messages/{id}/reactions/{emoji}`, `DELETE /api/messages/{id}/reactions/{emoji}` | R3.13, P1 FR-MSG-11. 반응 추가·제거(둘 다 멱등). `access: message`(action `write`, `assertAccess` 단일 판정), 쿠키 세션 + Origin·CSRF(다른 상태 변경과 동일), 메인 리스너 전용(봇 리스너 미등록). `{emoji}`는 URL 인코딩한 이모지 문자열 — 서버가 NFC·U+FE0F 무시로 정규화해 shared `REACTION_EMOJI` 정본 문자열로 바꾸고, 목록 밖은 400 `invalid_reaction`(저장 0). 응답 200 `{message_id, change_id, reactions}`(shared `reactionWriteResponseSchema`); 변화 없는 멱등 재요청은 `change_id: null`(change·이벤트 0). 비참여자·없는·삭제된 메시지·삭제 채널 404 `not_found`(존재 은폐; 전송 확정 전 메시지는 서버 ID가 없어 같은 404). 메시지당 서로 다른 이모지 `REACTION_DISTINCT_MAX`(20) 초과의 **새** 이모지 409 `reaction_limit`(기존 이모지에 사람 추가는 허용). 계정별 쓰기 상한 초과 429 `rate_limited`(§5). 원문·답글 모두 가능. `edited_at`·unread·멘션·push 영향 0 |
 | `GET /api/sync?after={change_id}&through={change_id?}&limit=` | 계정 전역 catch-up. 첫 페이지에서 watermark `through_cursor` 확정, 후속 페이지에 그대로 전달 |
 | `GET /api/sync/snapshot?conversation_id=&before_seq=&limit=` | cursor 만료(410) 또는 새 기기 초기화. 응답에 요청 시작점의 `snapshot_cursor`, 선택 대화의 현재 메시지 상태 페이지, `has_more`와 `next_before_seq` 포함 |
 | `PUT /api/read-state` | `{conversation_id,thread_root_id?,last_read_seq}`; 유효 위치 검사 후 단조 병합 |
@@ -123,7 +125,7 @@ UUID는 공개 개체 ID, `timestamptz`는 UTC 시각입니다. 아래는 구현
 
 새 기기에 저장된 sync checkpoint가 없으면 먼저 현재 conversation list와 read snapshot을 읽고, 활성 대화별 `GET /api/sync/snapshot?conversation_id=...`에서 최근 100개 메시지 단위의 현재 상태를 채웁니다. 오래된 이력은 일반 messages paging으로 요청합니다. 첫 snapshot 응답의 `snapshot_cursor` 이후 모든 대화 snapshot 완료까지 `/api/sync?after=snapshot_cursor`로 다시 catch-up하고, conversation list/read snapshot을 한 번 더 읽은 뒤 catch-up watermark를 기기 checkpoint로 저장합니다. cursor 만료(410)도 같은 절차를 사용합니다. 체크포인트는 기기별 숫자 metadata만 저장할 수 있고 메시지 본문·인증 응답은 지속 저장하지 않습니다. 이 절차가 끝날 때까지 UI는 최신으로 표시하지 않습니다.
 
-상태 코드는 400 입력/범위 오류, 401 인증 또는 비활성 계정, 403 참여자가 관리자 권한/타인 메시지 쓰기를 요청한 경우, 404 비멤버가 대화 단위 자원에 접근한 경우(존재 은폐), 409 멱등 충돌, 410 만료 cursor, 413 첨부 상한 초과(§6-1), 415 허용목록 밖 첨부 형식(§6-1), 429 로그인 제한·봇 rate limit(§5-2)·사람 동시 업로드 상한(§6-1-1), 5xx 일반 오류입니다. 모든 route에 schema와 payload 상한 검증을 적용합니다.
+상태 코드는 400 입력/범위 오류, 401 인증 또는 비활성 계정, 403 참여자가 관리자 권한/타인 메시지 쓰기를 요청한 경우, 404 비멤버가 대화 단위 자원에 접근한 경우(존재 은폐), 409 멱등 충돌·반응 상한(`reaction_limit`, R3.13), 410 만료 cursor, 413 첨부 상한 초과(§6-1), 415 허용목록 밖 첨부 형식(§6-1), 429 로그인 제한·봇 rate limit(§5-2)·사람 동시 업로드 상한(§6-1-1)·사람 반응 쓰기 상한(§5, R3.13), 5xx 일반 오류입니다. 모든 route에 schema와 payload 상한 검증을 적용합니다.
 
 415 하위 코드(R3.6): 첨부 업로드의 415는 `{error:{code,request_id}}`의 `code`로 아래 4개 중 하나를 냅니다(사람·봇 업로드 라우트 공통, 본문·파일명 미포함). 판정 순서는 §6-1-1 (4)를 따르고 한 요청에는 처음 걸린 사유 하나만 보냅니다.
 
@@ -147,6 +149,7 @@ Endpoint는 same-origin `/api/ws`입니다. handshake에서 cookie session, 정�
 | `message.created` | server→client: `conversation_id`, `change_id`, `message{id,seq,author_id,author_kind,client_message_id,thread_root_id,body,created_at,mention_user_ids,root_reply_count?,attachments[{id,mime,byte_size,duration_ms?,width?,height?,expires_at,expired:boolean}]}`; `author_kind`는 `users.kind`에서 서버가 채움(이력·sync projection 동일). 첨부 projection은 바이트 삭제 후에도 메타데이터를 유지하며 `expires_at`(보존 기한)과 `expired`(바이트 삭제됨 = `deleted_at` 존재 또는 `expires_at` 경과)를 이력·sync·이벤트에 공통으로 싣습니다. `expired=true`면 바이트 라우트는 404이고 웹은 만료 자리표시자를 그립니다(UI_STATES §2-5) |
 | `message.updated` | server→client: `conversation_id`, `change_id`, 현재 message projection(`author_kind`·`attachments` 포함) 및 `mention_user_ids` |
 | `message.deleted` | server→client: `conversation_id`, `change_id`, `message_id`, `seq`, `deleted_at`; body·mention 없음 |
+| `message.reactions_updated` | R3.13, P1 FR-MSG-11. server→client: `conversation_id`, `change_id`, `message_id`, `reactions[{emoji,count,user_ids}]`(그 메시지의 **전체** 집계 — 클라이언트는 교체 접기). DB 커밋 후 대화 구독자(사람 연결)에만 팬아웃, 봇 연결에는 보내지 않음. 같은 변경은 `conversation_changes`에 op `react`로 남고, `GET /api/sync`·WS replay는 그 메시지의 현재 projection(반응 집계 포함, 사람 경로 `op: 'react'`)으로 접어 싣습니다. 봇 sync·봇 WS replay는 op `react` 행을 스캔에서 제외합니다. 메시지 projection(이력·답글·snapshot·sync·`message.created/updated`)의 `reactions`는 사람 경로에서 항상 있고(삭제 메시지 빈 배열, 정렬: 남아 있는 행 기준 첫 반응 시각 오름차순), 봇 경로에서는 필드가 없습니다. 메시지 삭제는 기존 `message.deleted`로 충분합니다(반응 행은 같은 트랜잭션에서 제거) |
 | `read.updated` | server→client: `conversation_id`, `thread_root_id?`, `last_read_seq`, `updated_at`; null root은 본문 읽음 |
 | `sync.required` | server→client: REST catch-up 수행 지시 |
 | `membership.changed` | server→client: `conversation_id`, `state: 'joined' \| 'left'`. 영향받는 봇의 모든 연결에만 보냄(대화 구독자 팬아웃 아님, P1 FR FR-BOT-09). `left`는 기존 멤버십 종료 처리(`error not_found` + 구독 삭제) 뒤에 보냄 |
@@ -160,6 +163,8 @@ Endpoint는 same-origin `/api/ws`입니다. handshake에서 cookie session, 정�
 cursor 만료 시 410 snapshot 절차를 사용하고 완료 전 최신 상태로 표시하지 않습니다. 모바일이 5분 이상 백그라운드에 있다가 복귀할 때 인증·메시지 변경·삭제·읽음 snapshot을 동기화합니다. WebSocket은 commit 후 알림만 담당하고, 이벤트 유실은 DB 변경 로그에서 회복합니다. 메모리 연결 목록은 전달 최적화입니다.
 
 ## 5. 인증·TR-SEC
+
+- **사람 반응 쓰기 상한(R3.13, FR-MSG-11):** 계정별 60초 창 `REACTION_WRITES_PER_MINUTE`(60)회(추가·제거 합산, 메모리). 초과 429 `rate_limited`, 저장 0. 정본 상수 shared `packages/shared/src/reactions.ts`.
 
 - 최초 owner 계정은 원격 HTTP 가입이 아니라 로컬 운영 런북에서 한 번만 생성합니다. 빈 DB에서만 성공하는 로컬 명령과 비노출 credential 입력을 사용하고, 이미 owner가 있으면 기존 계정·비밀번호를 덮어쓰지 않고 실패해야 합니다. secret은 로그에 쓰지 않고 password hash만 저장합니다. 초기 생성 성공·재실행 거부·원격 생성 거부·이후 초대 시작의 증거는 개발설계서 준비/인증 게이트에 기록합니다. 복구 절차는 외부 이메일 없이 로컬 운영으로 제한하며 상세 방법은 착수 전 확정합니다.
 - 앱 인증은 tailnet 인증과 독립입니다. PRD 입력에 따라 이메일+비밀번호입니다. password hash는 검토된 Node 지원 해시 라이브러리를 사용하고, 착수 때 알고리즘·파라미터·라이브러리 버전을 보안 결정 기록에 고정합니다.
@@ -437,6 +442,7 @@ SQL migration은 순서형 파일로 관리하고 시작 시 암묵 변경하지
 | R3.10 (push-quiet) | 2026-11-28 | 푸시 수신 규칙 축소(영환님 요청): §6-2 봇 스레드 답글은 결정 요청(승인·clarify·`[결정 필요]`)일 때만 원문 작성자에게. 봇 최상위 게시·멘션·payload 계약 변화 없음 |
 | R3.11 (push-quiet2) | 2026-11-28 | 브리핑 스레드 푸시(영환님 요청 「아침 브리핑·점검 결과·결정할 건만 푸시」): §6-2 봇 스레드 답글 중 `[BR-` 시작·`[알림]` 포함도 알림. 봇 원문 스레드면 대화 사람 멤버 전원, 사람 원문이면 원문 작성자만. 진행 표시·payload·묶음 변화 없음 |
 | R3.12 (file-types-ext) | 2026-11-29 | 텍스트 계열 첨부 7종(3→7): §6-1-1 (1) 표에 HTML(`text/html`)·JSON·XML·YAML 행 추가, `text/plain` 확장자 확대(로그·소스 코드·설정), 명시적 제외 `.svg`·`.xhtml`·`.env`·실행 파일(415 `unsupported_media_type`), (5) 마이그레이션 `0010`(CHECK 2개 DROP/ADD, 기존 행 영향 없음)·텍스트 선언 + 파일명 헤더 없음 400, (6) 사람 다운로드 octet-stream 유지·봇 경로 텍스트 Content-Type을 `ATTACHMENT_TEXT_MIMES` 소속으로 판정(`text/html`·`application/xml`은 `text/plain; charset=utf-8`). 정본 상수 shared `ATTACHMENT_TEXT_EXTENSIONS` |
+| R3.13 (rx-server) | 2026-12-01 | 메시지 이모지 반응(P1 FR-MSG-11, 영환님 요청 — ADR-002 보류 해제): §2 `message_reactions`·`conversation_changes.op` `react`(마이그레이션 `0011`), §3 `PUT/DELETE /api/messages/{id}/reactions/{emoji}`·409 `reaction_limit`·400 `invalid_reaction`, §4 `message.reactions_updated`·projection `reactions`(사람 경로만), §5 사람 반응 쓰기 상한. 정본 상수 shared `REACTION_EMOJI`·`QUICK_REACTIONS`·`REACTION_DISTINCT_MAX`·`REACTION_WRITES_PER_MINUTE` |
 
 ## 리뷰 반영 기록
 

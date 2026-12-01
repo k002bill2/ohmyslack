@@ -347,6 +347,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | CMP-29 | `ImageAttachment` | 이미지(png·jpeg·webp) 썸네일(가로 넘침 0) + 탭 시 CMP-18 Dialog 확대 | 썸네일 / 확대 / 만료. 대체 텍스트 결정 필요(Q-H3) | OPS-05 |
 | CMP-30 | `PushSettings` | 설정(`/settings`)의 이 기기 알림 구독 카드. iOS 미설치 시 CMP-20 연결 | 미지원 / 홈 화면 미설치(iOS) / 권한 미결정 / 거부됨 / 구독됨 / 등록 실패. 문구·위치 결정 필요(Q-H4·Q-H5) | CLIENT-05 |
 | CMP-32 | `DocumentAttachment` | 문서(PDF·Office·한글) 다운로드 전용 행: 형식 표지 텍스트·파일명(확장자 분리 말줄임)·크기·「매크로 포함」 텍스트 표지·「받기」 링크. 작성기 칩 확장. 봇·사람 동일 표시(ADR-002 1b·§4) | 준비 / 준비·매크로 포함 / 만료 + 칩: 업로드 중 / 첨부 대기 / 실패(크기·형식·매크로 확장자·네트워크)(§6-5, UI_STATES §2-13) | OPS-09 |
+| CMP-36 | `MessageReactions` · `ReactionPicker` | 메시지 아래 반응 칩 행(OS 기본 이모지 + 개수, `aria-pressed` 토글, 끝에 「반응 추가」) + 반응 선택기(medium·wide 비모달 grid popover, compact 액션 시트 안 화면). 이모지는 `REACTION_EMOJI`·`QUICK_REACTIONS` 상수만, 이미지·폰트 파일 0(ADR-002 C-7). 새 토큰 0 | 반응 0(행 숨김) / 반응 있음 / 내 반응(2px `--accent-strong` 테두리 + 굵은 개수) / 요청 중(낙관적) / 실패 되돌림 / 결과 미확인 / 상한 도달 / 연결 끊김 비활성 / 삭제·전송 전(숨김) (UI_STATES §2-15, COPY_GAPS G-80–G-92) | 미정(PRD 개정 시 부여) |
 
 ### 6-3. 메시지 전송 상태 매트릭스 (FR-MSG-02·03 정본, HTTP 결과 기준)
 

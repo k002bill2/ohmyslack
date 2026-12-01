@@ -27,8 +27,9 @@ import { adoptAccount, clearCheckpoints, readCheckpoint, writeCheckpoint, type S
 import { pushSubscriptionCreatedSchema, pushSubscriptionCreateSchema, vapidPublicKeyResponseSchema } from '../../../../packages/shared/src/push.js';
 import { ATTACHMENT_FILENAME_HEADER } from '../../../../packages/shared/src/attachments.js';
 import { messageWriteResponseSchema } from '../../../../packages/shared/src/messages.js';
+import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
-import { emptyFold, foldDeleted, foldMessage, orderedMessages, type FoldState } from './fold.js';
+import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
 import type { Account, ActionResult, ConnectionState, DataSource, ListState, Message, Snapshot, Space } from './index.js';
 import { createRealtimeClient, type SocketLike } from './realtime.js';
 import { probeMark } from '../measure/hook.js';
@@ -291,7 +292,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         changed = true;
       }
     }
-    if (changed) fold = { applied: fold.applied, messages };
+    if (changed) fold = { ...fold, messages };
     spaces = withLeft(summaries.map((c) => toSpace(c, names, reads, inactiveNames)));
     emit();
   };
@@ -603,7 +604,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     // 오프라인 큐의 메시지가 online 복귀 때 삭제된 대화로 POST되지 않게 버리고, 접힌 본문도 지운다(agy r2).
     sendController.discardConversation(conversationId);
     if ([...fold.messages.values()].some((m) => m.conversationId === conversationId)) {
-      fold = { applied: fold.applied, messages: new Map([...fold.messages].filter(([, m]) => m.conversationId !== conversationId)) };
+      fold = { ...fold, messages: new Map([...fold.messages].filter(([, m]) => m.conversationId !== conversationId)) };
     }
     emit();
   };
@@ -666,6 +667,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         fold = foldDeleted(fold, frame);
         emit();
         return;
+      case 'message.reactions_updated':
+        fold = foldReactions(fold, frame);
+        emit();
+        return;
       case 'sync.required':
         void resume('reconnect');
         return;
@@ -701,6 +706,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       case 'message.deleted':
         scheduleReload();
         return true;
+      // 배경 대화 반응: unread·멘션 불변(UI_STATES §2-15-4) — 재조회 없이 버린다(열 때 이력이 집계를 준다).
+      case 'message.reactions_updated':
       case 'conversation.subscribed':
         return true;
       case 'error':
@@ -1189,6 +1196,12 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   };
 
   /** 요청 실패를 ActionResult로. 401은 api가 이미 세션 종료를 처리했다. */
+  /** 반응 결과 미확인(timedOut)이면 서버 기준으로 맞추려 catch-up을 건다(§2-15-6, B4). */
+  const attemptReact = async (run: () => Promise<null>): Promise<ActionResult<null>> => {
+    const result = await attempt(run);
+    if (!result.ok && result.status === 'network' && result.timedOut === true && !ended) void resume('reconnect');
+    return result;
+  };
   const attempt = async <T>(run: () => Promise<T>): Promise<ActionResult<T>> => {
     try {
       return { ok: true, value: await run() };
@@ -1464,6 +1477,24 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           fold = foldDeleted(fold, res);
           emit();
         }
+        return null;
+      }),
+    react: (messageId, emoji, add) =>
+      attemptReact(async () => {
+        const path = `/api/messages/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(emoji)}`;
+        const raw = add ? await api.put<unknown>(path, {}) : await api.del<unknown>(path);
+        const parsed = reactionWriteResponseSchema.safeParse(raw);
+        if (!parsed.success) throw new ResponseContractError();
+        const res = parsed.data;
+        if (ended) return null;
+        // change_id null = 변화 없음(멱등): 버전 없는 집계는 순서를 판정할 수 없어 fold에 병합하지 않고(동시 응답·410 재초기화 경계, rx-sec2),
+        // 버전 있는 catch-up으로 서버 진실에 수렴한다(B4). 이미 복귀 중이면 그 catch-up에 합친다(중복 요청 없음).
+        if (res.change_id === null) {
+          if (!resuming) void resume('reconnect');
+          return null;
+        }
+        fold = foldReactions(fold, { change_id: res.change_id, message_id: res.message_id, reactions: res.reactions });
+        emit();
         return null;
       }),
     retry: (clientMessageId) => sendController.retry(clientMessageId),

@@ -5,7 +5,7 @@ import { HttpError } from '../../http/errors.js';
 import { ATTACHMENT_DOC_MAX_BYTES, historyQuerySchema, messageCreateRequestSchema, readStateRequestSchema, type BotMe, type HistoryResponse, type RepliesResponse, type SnapshotResponse, type SyncResponse } from '../../shared.js';
 import { attachmentCspOnSend, attachmentPathId, downloadAs, registerUploadRoute, uploadAs, type AttachmentsService, type InTxCheck } from '../attachments/index.js';
 import type { AccessAction, ConversationsService } from '../conversations/service.js';
-import { editAs, historyOf, repliesOf, sendAs, type SendObserver } from '../messages/routes.js';
+import { BOT_VIEW, editAs, historyOf, repliesOf, sendAs, type SendObserver } from '../messages/routes.js';
 import type { MessagesService } from '../messages/service.js';
 import type { MetricsRecorder } from '../ops/metrics.js';
 import { conversationRefOf, markReadAs, snapshotOf, syncAs } from '../sync/routes.js';
@@ -254,7 +254,7 @@ async function botHistory(deps: BotRouteDeps, request: FastifyRequest): Promise<
   const botId = requireBot(request).botUserId;
   const conversationId = pathId(request);
   const query = await clampAfterSeq(deps, botId, conversationId, request.query as Record<string, unknown>);
-  const page = await historyOf(deps.messages, conversationId, query);
+  const page = await historyOf(deps.messages, conversationId, query, BOT_VIEW);
   const messages = await visibleOnly(deps, botId, page.messages);
   return messages.length > 0 ? { ...page, messages } : { messages: [], has_more: false };
 }
@@ -272,7 +272,7 @@ async function clampAfterSeq(deps: BotRouteDeps, botId: string, conversationId: 
 async function botReplies(deps: BotRouteDeps, request: FastifyRequest): Promise<RepliesResponse> {
   const rootId = pathId(request).toLowerCase();
   await assertMessageVisible(deps.bots, requireBot(request).botUserId, rootId);
-  return repliesOf(deps.messages, rootId, request.query);
+  return repliesOf(deps.messages, rootId, request.query, BOT_VIEW);
 }
 
 /**
@@ -281,7 +281,7 @@ async function botReplies(deps: BotRouteDeps, request: FastifyRequest): Promise<
  */
 async function botSnapshot(deps: BotRouteDeps, request: FastifyRequest): Promise<SnapshotResponse> {
   const botId = requireBot(request).botUserId;
-  const page = await snapshotOf(deps.sync, request.query);
+  const page = await snapshotOf(deps.sync, request.query, 'bot');
   const joined = await deps.bots.joinedSeq(botId, page.conversation_id);
   const messages = joined === undefined ? [] : await visibleOnly(deps, botId, page.messages);
   const next = page.next_before_seq;
@@ -291,7 +291,7 @@ async function botSnapshot(deps: BotRouteDeps, request: FastifyRequest): Promise
 
 async function botSync(deps: BotRouteDeps, request: FastifyRequest): Promise<SyncResponse> {
   const botId = requireBot(request).botUserId;
-  const page = await syncAs(deps.sync, botId, request.query);
+  const page = await syncAs(deps.sync, botId, request.query, 'bot');
   const visible = await deps.bots.visibleMessageIds(botId, page.changes.map((c) => c.message.id));
   return { ...page, changes: page.changes.filter((c) => visible.has(c.message.id)) };
 }
@@ -329,10 +329,10 @@ export function registerBotRoutes(app: FastifyInstance, deps: BotRouteDeps): voi
   app.post(
     `${p}conversations/:id/messages`,
     { config, preHandler: [...guarded('conversation', 'write'), threadRootGuard(deps), rateGuard(deps.limiter, 'create')] },
-    (request, reply) => sendAs(deps.messages, requireBot(request).botUserId, pathId(request), request.body, reply, botSendObserver(deps)),
+    (request, reply) => sendAs(deps.messages, requireBot(request).botUserId, pathId(request), request.body, reply, botSendObserver(deps), BOT_VIEW),
   );
   app.patch(`${p}messages/:id`, { config, preHandler: [...guarded('message', 'write'), visibleTargetGuard(deps), rateGuard(deps.limiter, 'edit')] }, (request) =>
-    editAs(deps.messages, requireBot(request).botUserId, pathId(request), request.body),
+    editAs(deps.messages, requireBot(request).botUserId, pathId(request), request.body, BOT_VIEW),
   );
   app.get(`${p}sync`, { config, preHandler: token }, (request) => botSync(deps, request));
   app.get(`${p}sync/snapshot`, { config, preHandler: guarded('query', 'read') }, (request) => botSnapshot(deps, request));

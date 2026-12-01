@@ -35,6 +35,37 @@ export interface MessageRecord {
   readonly rootReplyCount: number | null;
   /** 결속된 첨부(생략 = 없음). */
   readonly attachments?: readonly MessageAttachment[];
+  /** 반응 집계(FR-MSG-11). 첫 반응 시각 오름차순, 삭제 메시지는 빈 배열. 생략 = 없음. */
+  readonly reactions?: readonly MessageReaction[];
+}
+
+export interface MessageReaction {
+  readonly emoji: string;
+  readonly count: number;
+  /** 반응 시각 오름차순. */
+  readonly userIds: readonly string[];
+}
+
+export interface ReactionWrite {
+  readonly messageId: string;
+  readonly userId: string;
+  /** 허용 목록 정본 문자열(서비스가 정규화한 뒤). */
+  readonly emoji: string;
+  readonly at: Date;
+}
+
+export type ReactionResult =
+  | { readonly kind: 'changed'; readonly conversationId: string; readonly changeId: number; readonly reactions: readonly MessageReaction[] }
+  | { readonly kind: 'unchanged'; readonly conversationId: string; readonly reactions: readonly MessageReaction[] }
+  /** 없는·삭제된 메시지, 삭제 채널, 비참여자(존재 은폐). */
+  | { readonly kind: 'not_found' }
+  /** 서로 다른 이모지 상한(REACTION_DISTINCT_MAX) 초과의 새 이모지. */
+  | { readonly kind: 'limit' };
+
+/** 반응 저장소(TRD §2 message_reactions). 메시지 행 잠금 → 멤버십 재확인 → 반응 행 → change_id(op 'react')를 한 트랜잭션으로. */
+export interface ReactionsStore {
+  add(write: ReactionWrite): Promise<ReactionResult>;
+  remove(write: ReactionWrite): Promise<ReactionResult>;
 }
 
 export interface NewMessage {
@@ -111,4 +142,6 @@ export interface MessagesStore {
   get(messageId: string): Promise<MessageRecord | undefined>;
   /** 한 원문의 답글, seq 오름차순. */
   replies(rootId: string, page: PageRequest): Promise<Page>;
+  /** 반응 저장소(FR-MSG-11). 없으면 반응 라우트를 등록하지 않는다(가짜 store 테스트 호환). */
+  readonly reactions?: ReactionsStore;
 }

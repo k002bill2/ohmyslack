@@ -1,5 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
-import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY } from '../../ui/copy.js';
+import { QUICK_REACTIONS } from '../../../../../packages/shared/src/index.js';
+import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
+import { SmilePlusIcon } from './MessageItemReactions.js';
 import { MessageMenu, type MessageMenuItem } from './MessageMenu.js';
 
 /** 툴바·메뉴가 고를 수 있는 동작. 판정(본인·삭제·전송 상태)은 MessageItem이 한다. */
@@ -9,6 +11,18 @@ export interface MessageToolbarCaps {
   readonly delete: boolean;
   /** 메뉴(텍스트 복사 등)를 열 수 있는가 — 삭제 자리표시자·전송 대기·편집 중이면 false. */
   readonly menu: boolean;
+  /** 반응 가능(§2-15-1 canReact && 편집 중 아님). */
+  readonly react?: boolean;
+}
+
+/** 툴바 반응 버튼 상태·동작(§2-15-2). */
+export interface MessageToolbarReactions {
+  readonly isMine: (emoji: string) => boolean;
+  readonly disabled: boolean;
+  readonly pickerOpen: boolean;
+  readonly onQuick: (emoji: string) => void;
+  /** 「반응 추가」 버튼 또는 메뉴 경유(null = 메뉴 항목, 포커스는 메뉴 복귀 대상). */
+  readonly onAdd: (button: HTMLElement | null) => void;
 }
 
 export interface MessageToolbarActions {
@@ -87,10 +101,13 @@ export function MessageItemToolbar(props: {
   readonly caps: MessageToolbarCaps;
   readonly actions: MessageToolbarActions;
   readonly menu: ReturnType<typeof useMessageMenu>;
+  readonly reactions?: MessageToolbarReactions;
 }) {
-  const { caps, actions, menu } = props;
+  const { caps, actions, menu, reactions } = props;
+  const react = caps.react === true && reactions !== undefined;
   const more = useRef<HTMLButtonElement>(null);
   const items: MessageMenuItem[] = [
+    ...(react ? [{ key: 'react', label: REACTION_COPY.addMenuItem, onSelect: () => reactions.onAdd(null) }] : []),
     ...(caps.reply ? [{ key: 'reply', label: MESSAGE_MENU_COPY.replyInThread, shortcut: 'R', onSelect: actions.onReply }] : []),
     { key: 'copy-text', label: MESSAGE_MENU_COPY.copyText, onSelect: actions.onCopyText },
     ...(actions.onCopyLink === undefined ? [] : [{ key: 'copy-link', label: MESSAGE_MENU_COPY.copyLink, onSelect: actions.onCopyLink }]),
@@ -102,8 +119,38 @@ export function MessageItemToolbar(props: {
   const open = menu.menu !== null;
   return (
     <>
-      {(caps.reply || caps.edit || caps.menu) && (
-        <div className="msg-toolbar" role="toolbar" aria-label={MESSAGE_MENU_COPY.menu} data-open={open ? 'true' : undefined}>
+      {(caps.reply || caps.edit || caps.menu || react) && (
+        <div className="msg-toolbar" role="toolbar" aria-label={MESSAGE_MENU_COPY.menu} data-open={open || (react && reactions.pickerOpen) ? 'true' : undefined}>
+          {react &&
+            QUICK_REACTIONS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="msg-action msg-action-icon msg-action-reaction"
+                aria-label={REACTION_COPY.quick(emoji)}
+                title={REACTION_COPY.quick(emoji)}
+                aria-pressed={reactions.isMine(emoji)}
+                {...(reactions.disabled ? { 'aria-disabled': true } : {})}
+                onClick={() => reactions.onQuick(emoji)}
+              >
+                {emoji}
+              </button>
+            ))}
+          {react && (
+            <button
+              type="button"
+              className="msg-action msg-action-icon msg-action-react-add"
+              aria-label={REACTION_COPY.add}
+              title={REACTION_COPY.add}
+              aria-haspopup="dialog"
+              aria-expanded={reactions.pickerOpen}
+              {...(reactions.disabled ? { 'aria-disabled': true } : {})}
+              onClick={(e) => reactions.onAdd(e.currentTarget)}
+            >
+              <SmilePlusIcon />
+            </button>
+          )}
+          {react && <span className="msg-toolbar-sep" aria-hidden="true" />}
           {caps.reply && (
             <button type="button" className="msg-action msg-action-reply" data-reply-for={props.messageId} title={`${MESSAGE_MENU_COPY.reply} (R)`} onClick={actions.onReply}>
               <ReplyIcon />

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from '../../http/errors.js';
+import { normalizeReactionEmoji, REACTION_WRITES_PER_MINUTE } from '../../shared.js';
 import type { AccessAction, ConversationsService } from '../conversations/service.js';
 import type { MessageEvents } from './events.js';
 import { toPreviewText } from './preview.js';
-import type { MessageLocator, MessageRecord, MessagesStore, Page, PageRequest, WriteResult } from './store.js';
+import type { MessageLocator, MessageReaction, MessageRecord, MessagesStore, Page, PageRequest, ReactionResult, WriteResult } from './store.js';
 
 export interface MessagesServiceDeps {
   readonly store: MessagesStore;
@@ -27,7 +28,18 @@ export interface WriteOutcome {
   readonly created: boolean;
 }
 
+export interface ReactionOutcome {
+  readonly messageId: string;
+  /** 변화가 없으면(멱등 재요청) null — change·이벤트 0. */
+  readonly changeId: number | null;
+  readonly reactions: readonly MessageReaction[];
+}
+
 export interface MessagesService {
+  /** 반응 지원 여부(저장소에 reactions가 있을 때만 라우트 등록). */
+  readonly reactionsEnabled: boolean;
+  /** 반응 추가·제거(FR-MSG-11). 접근 판정은 호출자의 messageGuard가 먼저 한다. 이모지는 여기서 정규화(경계 한 곳). */
+  react(userId: string, messageId: string, rawEmoji: string, op: 'add' | 'remove'): Promise<ReactionOutcome>;
   /**
    * `message` 메타 라우트의 접근 판정(B2): 메시지 ID로 대화를 해석한 뒤 `conversations.service.assertAccess` **하나**로 판정한다.
    * 없는 메시지는 존재를 숨기고 404.
@@ -63,7 +75,36 @@ export function createMessagesService(deps: MessagesServiceDeps): MessagesServic
     if (root !== undefined && root.deletedAt === null) events.updated({ changeId, message: root });
   };
 
+  const reactionWindows = new Map<string, number[]>();
+  /** 사람 계정별 반응 쓰기 상한(TRD §5, 메모리 60초 창). 검사·기록은 같은 동기 구간(await 없음). */
+  const takeReaction = (userId: string): void => {
+    const at = clock();
+    const recent = (reactionWindows.get(userId) ?? []).filter((t) => at - t < 60_000);
+    if (recent.length >= REACTION_WRITES_PER_MINUTE) {
+      reactionWindows.set(userId, recent);
+      throw new HttpError(429, 'rate_limited');
+    }
+    reactionWindows.set(userId, [...recent, at]);
+  };
+  const reacted = (messageId: string, result: ReactionResult): ReactionOutcome => {
+    if (result.kind === 'not_found') throw notFound();
+    if (result.kind === 'limit') throw new HttpError(409, 'reaction_limit');
+    if (result.kind === 'unchanged') return { messageId, changeId: null, reactions: result.reactions };
+    events.reactions({ changeId: result.changeId, conversationId: result.conversationId, messageId, reactions: result.reactions });
+    return { messageId, changeId: result.changeId, reactions: result.reactions };
+  };
+
   return {
+    reactionsEnabled: store.reactions !== undefined,
+    async react(userId, messageId, rawEmoji, op) {
+      const reactions = store.reactions;
+      if (reactions === undefined) throw notFound();
+      const emoji = normalizeReactionEmoji(rawEmoji);
+      if (emoji === null) throw new HttpError(400, 'invalid_reaction');
+      takeReaction(userId);
+      const write = { messageId, userId, emoji, at: now() };
+      return reacted(messageId, op === 'add' ? await reactions.add(write) : await reactions.remove(write));
+    },
     async resolveAccess(userId, messageId, action) {
       const located = await store.locate(messageId);
       if (located === undefined) throw notFound();

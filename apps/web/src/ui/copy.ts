@@ -269,6 +269,30 @@ export const MESSAGE_MENU_COPY = {
   copyFailed: '복사하지 못했습니다',
 } as const;
 
+/**
+ * 메시지 반응(FR-MSG-11, UI_STATES §2-15, COPY_GAPS G-80–G-92·G-91b). `{emoji}`는 데이터(G-80 예외) — 고정 문구엔 이모지 0.
+ */
+export const REACTION_COPY = {
+  quick: (emoji: string): string => `${emoji} 반응`,
+  add: '반응 추가',
+  addMenuItem: '반응 추가…',
+  picker: '반응 선택',
+  group: '반응',
+  self: '나',
+  back: '뒤로',
+  chipLabel: (emoji: string, n: number, names: string | null, mine: boolean): string =>
+    `${emoji} 반응 ${n}명${names === null ? '' : `: ${names}`}. 눌러서 ${mine ? '취소' : '추가'}`,
+  others: (k: number): string => `외 ${k}명`,
+  limit: (n: number): string => `반응은 ${n}가지까지 달 수 있습니다`,
+  added: (emoji: string): string => `${emoji} 반응을 추가했습니다`,
+  removed: (emoji: string): string => `${emoji} 반응을 취소했습니다`,
+  offline: '연결되면 반응할 수 있습니다',
+  addFailed: (cause: string): string => `반응을 추가하지 못했습니다. ${cause}`,
+  removeFailed: (cause: string): string => `반응을 취소하지 못했습니다. ${cause}`,
+  unconfirmed: '반응 결과를 확인하지 못했습니다.',
+  deletedTarget: '삭제된 메시지에는 반응할 수 없습니다',
+} as const;
+
 /** 메시지 본문 코드 블록 복사 아이콘 버튼(CMP-08): 접근 이름·툴팁 `label`, 성공 낭독 `copied`. 실패 낭독은 MESSAGE_MENU_COPY.copyFailed. */
 export const CODE_BLOCK_COPY = {
   label: '코드 복사',

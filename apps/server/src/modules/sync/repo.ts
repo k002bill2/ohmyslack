@@ -14,7 +14,7 @@ const RETENTION_FLOOR_SQL = `SELECT GREATEST(
     0)::text AS floor`;
 
 const SCAN_SQL = `SELECT change_id::text AS change_id, conversation_id, message_id, op FROM conversation_changes
-  WHERE change_id > $1 AND change_id <= $2 ORDER BY change_id LIMIT $3`;
+  WHERE change_id > $1 AND change_id <= $2 AND NOT (op = ANY($4::text[])) ORDER BY change_id LIMIT $3`;
 
 const ACTIVE_OF_SQL = `SELECT m.conversation_id FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
   WHERE m.user_id = $1 AND m.left_at IS NULL AND c.deleted_at IS NULL AND m.conversation_id = ANY($2::uuid[])`;
@@ -64,8 +64,8 @@ export function createPgSyncStore(pool: pg.Pool): SyncStore {
       const res = await pool.query<{ floor: string }>(RETENTION_FLOOR_SQL, [now, SYNC_RETENTION_ROWS, SYNC_RETENTION_DAYS]);
       return Number(res.rows[0]?.floor ?? 0);
     },
-    async scan({ userId, after, through, limit }) {
-      const scanned = (await pool.query<ScanRow>(SCAN_SQL, [after, through, limit])).rows;
+    async scan({ userId, after, through, limit, excludeOps = [] }) {
+      const scanned = (await pool.query<ScanRow>(SCAN_SQL, [after, through, limit, [...excludeOps]])).rows;
       const scannedThrough = scanned.length < limit ? through : Number(scanned.at(-1)?.change_id ?? through);
       if (scanned.length === 0) return { scannedThrough, changes: [] };
       const conversationIds = [...new Set(scanned.map((r) => r.conversation_id))];

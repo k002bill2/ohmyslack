@@ -75,7 +75,7 @@ function threadFrom(history: RouteHistory | undefined): string | null {
 }
 
 /** 메시지 항목 공통 props(W-10i): 본인 액션·스레드 요약. */
-type ItemActions = Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'onOpenThread' | 'threadHolding' | 'messageLink'>;
+type ItemActions = Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'onOpenThread' | 'threadHolding' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce'>;
 
 /** R4 메뉴 「메시지 링크 복사」 주소: `/c/:id(?thread=:root)#message-:id`(알림 탭 앵커와 같은 형식, message-anchor.ts). */
 function messageLinkIn(conversationId: string, rootId: string | null): (id: string) => string {
@@ -520,6 +520,10 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     ...(snap.account === undefined ? {} : { selfId: snap.account.id }),
     ...(dataSource.editMessage === undefined ? {} : { onEdit: (id: string, body: string) => dataSource.editMessage!(id, body) }),
     ...(dataSource.deleteMessage === undefined ? {} : { onDelete: (id: string) => dataSource.deleteMessage!(id) }),
+    ...(dataSource.react === undefined ? {} : { onReact: (id: string, emoji: string, add: boolean) => dataSource.react!(id, emoji, add) }),
+    reactionNameOf: (userId: string) => mentionCandidates?.find((c) => c.id === userId)?.displayName,
+    reactDisabled: snap.connection === 'offline',
+    announce: setAnnouncement,
   };
   // 전송 FSM 재사용(W-10a): 다시 시도는 같은 client_message_id로 1회 재전송, 삭제는 대기 항목 제거.
   const retry = (clientMessageId: string) => dataSource.retry?.(clientMessageId);
