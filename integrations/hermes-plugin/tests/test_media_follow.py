@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import pytest
@@ -275,10 +276,6 @@ async def test_window_boundary_inclusive_at_60_seconds(server, make_adapter, mon
         assert len(_top_level(ok)) == 2
 
 
-# (#57 c) 교차 실행(첫 조각 post_message 응답 대기 중 첨부)은 가짜 서버에 게시 응답 지연 훅이 없어 쓰지 않았다
-# — conftest 필요(REPORT 참고).
-
-
 # 14 (#57 d) send_document·send_video 대체 글도 본문 스레드에 붙는다(업로드 없음).
 @pytest.mark.parametrize("method, name, data", [("send_document", "a.mp3", MP3), ("send_video", "b.png", PNG)])
 async def test_document_and_video_fallback_lands_in_text_thread(server, make_adapter, monkeypatch, tmp_path,
@@ -331,3 +328,108 @@ async def test_attachment_after_partial_text_follows_first_chunk_thread(server, 
     assert ok[0].get("thread_root_id") is None
     assert ok[1]["thread_root_id"] == ids[0] and ok[1].get("attachment_ids")
     assert len(_top_level(ok)) == 1
+
+
+# ---- #67-1 교차 실행: 최상위 글 첫 조각의 게시 응답을 기다리는 동안 온 첨부(가짜 서버 `hold_post` 훅) ----
+def _attachment_posts(posts) -> list[dict]:
+    return [p for p in posts if p.get("attachment_ids")]
+
+
+IN_FLIGHT_LOG = "ohmyslack: attachment follow skipped (top-level post in flight)"
+
+
+# 17 (#67-1 i) 창 안 기록 0건 + 첫 조각 응답 대기 중 첨부 → 최상위(붙을 본문 id가 아직 없다).
+async def test_inflight_first_post_without_records_keeps_attachment_top_level(server, make_adapter, monkeypatch,
+                                                                              tmp_path, caplog):
+    adapter, _ = await _connected(server, make_adapter, monkeypatch)
+    gate = server.hold_post()
+    text = asyncio.create_task(adapter.send(CHANNEL_ID, "브리핑 T1"))
+    try:
+        await wait_for(lambda: server.post_holding == 1)
+        assert adapter._top_pending == {CHANNEL_ID: 1} and adapter._top_posts == {}
+        with caplog.at_level(logging.WARNING, logger="ohmyslack.adapter"):
+            voice = await adapter.send_voice(CHANNEL_ID, _file(tmp_path, "b.mp3", MP3))
+    finally:
+        gate.set()
+    assert voice.success is True and (await text).success is True
+    ok = _posts_ok(server)
+    assert len(ok) == 2 and len(_top_level(ok)) == 2
+    assert ok[0].get("attachment_ids") and ok[1]["body"] == "브리핑 T1"  # 첨부 글이 먼저 저장됐다
+    assert [r.getMessage() for r in caplog.records if "attachment follow skipped" in r.getMessage()] == [IN_FLIGHT_LOG]
+    assert adapter._top_pending == {}
+    assert [e[2] for e in adapter._top_posts[CHANNEL_ID]] == ["media", "text"]
+
+
+# 18 (#67-1 ii) 창 안 본문 T0 + T1 첫 조각 응답 대기 중 첨부 → 모호, 최상위(수정 전: T0 스레드에 붙음).
+async def test_inflight_first_post_with_prior_text_keeps_attachment_top_level(server, make_adapter, monkeypatch,
+                                                                              tmp_path, caplog):
+    adapter, _ = await _connected(server, make_adapter, monkeypatch)
+    assert (await adapter.send(CHANNEL_ID, "브리핑 T0")).success is True
+    gate = server.hold_post()
+    text = asyncio.create_task(adapter.send(CHANNEL_ID, "브리핑 T1"))
+    try:
+        await wait_for(lambda: server.post_holding == 1)
+        assert adapter._top_pending == {CHANNEL_ID: 1}
+        with caplog.at_level(logging.WARNING, logger="ohmyslack.adapter"):
+            voice = await adapter.send_voice(CHANNEL_ID, _file(tmp_path, "b.mp3", MP3))
+    finally:
+        gate.set()
+    assert voice.success is True and (await text).success is True
+    ok = _posts_ok(server)
+    assert [p["body"] for p in ok] == ["브리핑 T0", "b.mp3", "브리핑 T1"]
+    assert len(_top_level(ok)) == 3 and ok[1].get("attachment_ids")
+    assert [r.getMessage() for r in caplog.records if "attachment follow skipped" in r.getMessage()] == [IN_FLIGHT_LOG]
+    assert adapter._top_pending == {}
+    assert [e[2] for e in adapter._top_posts[CHANNEL_ID]] == ["text", "media", "text"]
+
+
+# 19 (#67-1) 첫 조각 게시가 실패하면 표지가 내려간다 → 뒤 첨부는 다시 유일한 본문 T0 스레드에 붙는다.
+async def test_inflight_marker_cleared_after_failed_post(server, make_adapter, monkeypatch, tmp_path):
+    adapter, _ = await _connected(server, make_adapter, monkeypatch)
+    assert (await adapter.send(CHANNEL_ID, "브리핑 T0")).success is True
+    ids = _posted_ids(server)
+    server.post_status = [400]  # T1 첫 조각만 실패 — 재시도 대상 아님
+    assert (await adapter.send(CHANNEL_ID, "브리핑 T1")).success is False
+    assert adapter._top_pending == {}
+    assert (await adapter.send_voice(CHANNEL_ID, _file(tmp_path, "b.mp3", MP3))).success is True
+    attached = _attachment_posts(_posts_ok(server))
+    assert len(attached) == 1 and attached[0]["thread_root_id"] == ids[0]
+
+
+# 20 (#67-1) 첫 조각 응답 대기 중 취소돼도 표지가 내려간다.
+async def test_inflight_marker_cleared_after_cancelled_post(server, make_adapter, monkeypatch, tmp_path):
+    adapter, _ = await _connected(server, make_adapter, monkeypatch)
+    assert (await adapter.send(CHANNEL_ID, "브리핑 T0")).success is True
+    ids = _posted_ids(server)
+    gate = server.hold_post()
+    text = asyncio.create_task(adapter.send(CHANNEL_ID, "브리핑 T1"))
+    try:
+        await wait_for(lambda: server.post_holding == 1)
+        assert adapter._top_pending == {CHANNEL_ID: 1}
+        text.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await text
+    finally:
+        gate.set()
+    assert adapter._top_pending == {}
+    assert (await adapter.send_voice(CHANNEL_ID, _file(tmp_path, "b.mp3", MP3))).success is True
+    attached = _attachment_posts(_posts_ok(server))
+    assert len(attached) == 1 and attached[0]["thread_root_id"] == ids[0]
+
+
+# 21 (#67-1) 표지는 첫 조각 응답까지만이다: 나머지 조각을 보내는 동안 온 첨부는 그 본문 첫 조각 스레드에 붙는다(#52 유지).
+async def test_inflight_marker_cleared_before_remaining_chunks(server, make_adapter, monkeypatch, tmp_path):
+    adapter, _ = await _connected(server, make_adapter, monkeypatch)
+    gate = server.hold_post(after=1)  # 두 번째 조각을 붙잡는다
+    text = asyncio.create_task(adapter.send(CHANNEL_ID, _long_body()))
+    try:
+        await wait_for(lambda: server.post_holding == 1)
+        assert adapter._top_pending == {}
+        first_id = _posted_ids(server)[0]
+        voice = await adapter.send_voice(CHANNEL_ID, _file(tmp_path, "b.mp3", MP3))
+    finally:
+        gate.set()
+    assert voice.success is True and (await text).success is True
+    attached = _attachment_posts(_posts_ok(server))
+    assert len(attached) == 1 and attached[0]["thread_root_id"] == first_id
+    assert len(_top_level(_posts_ok(server))) == 1
