@@ -146,13 +146,64 @@ XTRACE_ON = (
 XTRACE_SELFTEST_ENV = "envs+=(SHELLOPTS=xtrace)"
 
 
+def _scan_bash(text: str) -> tuple[list[str], str]:
+    """bash 원문 → (주석을 지우고 줄 잇기를 합친 줄들, 끝난 시점의 인용 상태 `""`·`'`·`"`). 줄 수·줄 번호는 유지한다.
+
+    - 주석: 인용 밖에서 줄 맨 앞이나 공백 뒤의 `#` 부터 줄 끝까지(`${#a[@]}`·`$#` 는 남김). 인용 문자열 속 ` #` 는 주석이
+      아니다 — 그 뒤 같은 줄의 구문을 지우지 않는다(#67-2).
+    - 줄 잇기: 작은따옴표 밖의 `\\` + 줄바꿈은 bash 처럼 둘 다 없애 다음 줄을 이 줄에 붙이고, 붙여 온 줄 자리는 빈 줄로
+      둔다(#67-2: `set \\` 다음 줄 `-x`).
+    인용 상태가 줄을 넘어가도 따라간다. heredoc 은 해석하지 않는다(래퍼는 heredoc 을 쓰지 않는다).
+    """
+    out: list[str] = []
+    cur: list[str] = []
+    pad, quote, i, n = 0, "", 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\n":
+            out.append("".join(cur))
+            out.extend([""] * pad)
+            cur, pad = [], 0
+        elif quote == "'":
+            cur.append(ch)
+            quote = "" if ch == "'" else quote
+        elif ch == "\\" and i + 1 < n:
+            if text[i + 1] == "\n":
+                pad += 1
+            else:
+                cur.append(text[i:i + 2])
+            i += 1
+        elif quote == '"':
+            cur.append(ch)
+            quote = "" if ch == '"' else quote
+        elif ch == "#" and (i == 0 or text[i - 1] in " \t\n"):
+            end = text.find("\n", i)
+            i = (n if end < 0 else end) - 1
+        else:
+            cur.append(ch)
+            quote = ch if ch in "'\"" else ""
+        i += 1
+    if text and not text.endswith("\n"):
+        out.append("".join(cur))
+        out.extend([""] * pad)
+    return out, quote
+
+
 def _code_lines(text: str) -> list[str]:
-    """주석 제거한 bash 줄(줄 번호 유지). `#` 는 줄 맨 앞이나 공백 뒤에서만 주석(`${#a[@]}`·`$#` 는 남김)."""
-    return [re.sub(r"(^|\s)#.*$", "", line) for line in text.splitlines()]
+    """주석 제거·줄 잇기 합친 bash 줄(줄 번호 유지). 규칙은 `_scan_bash`."""
+    return _scan_bash(text)[0]
+
+
+def _dequote(line: str) -> str:
+    """인용 부호·역슬래시를 뺀 줄 — `set -o "xtrace"`·`set '-x'`·`set -o xtr""ace`·`set -o \\xtrace` 를 평문과 같게 본다."""
+    return re.sub(r"[\"'\\]", "", line)
 
 
 def _xtrace_on_hits(lines: list[str]) -> list[str]:
-    return [line for line in lines if any(p.search(line.replace(XTRACE_SELFTEST_ENV, "")) for p in XTRACE_ON)]
+    """xtrace 를 다시 켜는 구문이 있는 줄. 원문과 인용 부호를 뺀 형태 둘 다 본다(#67-2)."""
+    def hit(line: str) -> bool:
+        return any(p.search(form.replace(XTRACE_SELFTEST_ENV, "")) for form in (line, _dequote(line)) for p in XTRACE_ON)
+    return [line for line in lines if hit(line)]
 
 
 def test_wrapper_never_reenables_xtrace_before_write_secret():
@@ -187,6 +238,51 @@ def test_wrapper_never_reenables_xtrace_before_write_secret():
     for ok in ("set -euo pipefail", "( set -C; printf '%s' \"$x\" > \"$ISO/snapshot-pytest.sb\" )", "set -- .",
                "set -- \"$label\"", "builtin set +x +o xtrace", "[ \"$c\" != xtrace_env ] || envs+=(SHELLOPTS=xtrace)"):
         assert not _xtrace_on_hits([ok]), ok
+
+
+# Issue #67-2: 정적 단언의 빈틈 세 가지 — 줄 잇기, 인용된 옵션, 인용 문자열 속 ` #` 뒤 구문. 각각 xtrace 를 다시 켜는 줄이다.
+XTRACE_GAP_CASES = {
+    "continuation_set_x": "set \\\n  -x",
+    "continuation_o_xtrace": "set -o \\\nxtrace",
+    "continuation_shopt": "shopt -s -o \\\n  xtrace",
+    "quoted_double_o_xtrace": 'set -o "xtrace"',
+    "quoted_single_o_xtrace": "set -o 'xtrace'",
+    "quoted_short_option": 'set "-x"',
+    "quoted_split_word": 'set -o xtr""ace',
+    "escaped_word": "set -o \\xtrace",
+    "hash_in_double_quotes": 'echo "a #"; set -x',
+    "hash_in_single_quotes": "printf '%s #\\n' x; set -o xtrace",
+    "hash_in_multiline_string": 'msg="첫 줄\n # 둘째 줄"; set -x',
+}
+# 대조군: 진짜 주석 속 구문은 켜는 줄이 아니다(주석 제거가 여전히 동작).
+XTRACE_GAP_CONTROLS = {
+    "trailing_comment": "echo ok # set -x",
+    "comment_line": "# set -o xtrace",
+    "comment_after_closed_string": 'echo "a" # "; set -x',
+    "length_expansion_not_comment": "n=${#a[@]}; echo $#",
+    "continued_harmless_set": "set \\\n  -euo pipefail",
+}
+
+
+@pytest.mark.parametrize("name", sorted(XTRACE_GAP_CASES))
+def test_xtrace_static_scan_catches_reenable_in_known_gaps(name):
+    assert _xtrace_on_hits(_code_lines(XTRACE_GAP_CASES[name])), name
+
+
+@pytest.mark.parametrize("name", sorted(XTRACE_GAP_CONTROLS))
+def test_xtrace_static_scan_ignores_comments_and_harmless_set(name):
+    assert _xtrace_on_hits(_code_lines(XTRACE_GAP_CONTROLS[name])) == [], name
+
+
+def test_static_scan_keeps_line_numbers_and_ends_outside_quotes():
+    """스캐너 대조군(#67-2): 실제 세 스크립트에서 줄 수가 원문과 같고(줄 번호 기반 단언의 전제), 인용 상태가 닫힌 채 끝난다
+    (인용 추적이 어긋나면 주석·구문 판정 전체가 틀어진다)."""
+    for name in ("isolated-pytest.sh", "_iso_fs.sh", "live-e2e.sh"):
+        with open(os.path.join(SCRIPTS, name), encoding="utf-8") as fh:
+            text = fh.read()
+        lines, quote = _scan_bash(text)
+        assert quote == "", name
+        assert len(lines) == len(text.splitlines()), name
 
 
 @pytest.mark.parametrize("case", sorted(HASH_MISMATCH))

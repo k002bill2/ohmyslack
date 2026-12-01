@@ -331,6 +331,8 @@ class OhmySlackAdapter(BasePlatformAdapter):
         # #52: 채널별 최근 최상위 게시 (단조 시각, 첫 조각 id, "text"|"media", 벽시계 시각(#57 fix1)).
         # 창 밖 항목은 기록·조회 때 버린다.
         self._top_posts: dict[str, list[tuple[float, str, str, float]]] = {}
+        # #67-1: 채널별 「진행 중」 표지 — 첫 조각 게시 응답을 기다리는 최상위 글 수. 0이 되면 키를 지운다.
+        self._top_pending: dict[str, int] = {}
 
     # ---------- lifecycle ----------
     async def connect(self, *, is_reconnect: bool = False) -> bool:
@@ -858,11 +860,38 @@ class OhmySlackAdapter(BasePlatformAdapter):
         kept.append((self._window_clock(), first_id, kind, self._clock()))  # 단조·벽시계 함께 기록(#57 fix1)
         self._top_posts[str(chat_id)] = kept
 
+    def _begin_top_post(self, chat_id: str, root: Optional[str]) -> bool:
+        """채널 최상위 글의 첫 조각을 보내기 직전에 「진행 중」 표지를 올린다(#67-1). 올렸으면 True.
+
+        첫 조각 응답 전에는 `_top_posts`에 이 글이 없다. 표지가 없으면 그 사이에 온 첨부가 창 안의 더 오래된
+        본문 스레드에 붙는다 — 표지가 있는 동안 `_media_follow_metadata`는 모호로 보고 최상위로 둔다.
+        """
+        cid = str(chat_id)
+        if root is not None or self._kinds.get(cid) != "channel":
+            return False
+        self._top_pending[cid] = self._top_pending.get(cid, 0) + 1
+        return True
+
+    def _end_top_post(self, chat_id: str, pending: bool) -> bool:
+        """`_begin_top_post`가 올린 표지를 내린다(올린 적 없으면 아무것도 하지 않음).
+
+        항상 False를 돌려준다 — 호출자가 `pending`에 다시 넣어 두 번 내리지 않게.
+        """
+        cid = str(chat_id)
+        if pending:
+            left = self._top_pending.get(cid, 0) - 1
+            if left > 0:
+                self._top_pending[cid] = left
+            else:
+                self._top_pending.pop(cid, None)
+        return False
+
     def _media_follow_metadata(self, chat_id: str, caption: Optional[str], reply_to: Optional[str],
                                metadata: Optional[dict]) -> tuple[Optional[dict], bool]:
         """live 경로 후속 첨부 루트 판정(#52) → (넘길 metadata, 따라붙었나).
 
-        조건 전부: 루트 지정 없음·caption 비어 있음·allowlist 채널·창 안 최상위 기록이 정확히 1개이고 text이며 id 있음.
+        조건 전부: 루트 지정 없음·caption 비어 있음·allowlist 채널·창 안 최상위 기록이 정확히 1개이고 text이며 id 있음·
+        첫 조각 응답을 기다리는 최상위 글 없음(#67-1 「진행 중」 표지 — 있으면 모호).
         충족하면 `metadata["thread_id"]`에 그 본문 첫 조각 id를 넣어 돌려준다. 아니면 입력 그대로(기존 동작).
         동기 함수 — 판정과 사용 사이에 다른 작업이 끼지 않도록 첨부 메서드 진입 시 await 전에 부른다.
         """
@@ -872,6 +901,9 @@ class OhmySlackAdapter(BasePlatformAdapter):
         if self._kinds.get(cid) != "channel" or not self._is_post_channel(cid):
             return metadata, False
         recent = self._recent_top_posts(cid)
+        if self._top_pending.get(cid):
+            logger.warning("ohmyslack: attachment follow skipped (top-level post in flight)")
+            return metadata, False
         if len(recent) > 1:
             logger.warning("ohmyslack: attachment follow skipped (ambiguous recent top-level posts)")
             return metadata, False
@@ -896,12 +928,14 @@ class OhmySlackAdapter(BasePlatformAdapter):
             return refused
         ids: list[str] = []
         chunks = self.truncate_message(content or "", self.MAX_MESSAGE_LENGTH)
+        pending = self._begin_top_post(chat_id, root)  # #67-1: 첫 조각 게시 "전"에 표지
         try:
             for i, chunk in enumerate(chunks):
                 res = await self._client.post_message(
                     str(chat_id), chunk, thread_root_id=self._chunk_root(chat_id, root, ids[0]) if i else root)
                 ids.append(str((res.get("message") or {}).get("id") or ""))
                 if i == 0 and root is None:
+                    pending = self._end_top_post(chat_id, pending)  # 응답 도착: 표지를 아래 기록으로 바꾼다(사이에 await 없음)
                     # #52: 첫 조각 id를 얻은 즉시(나머지 조각 await 전) 기록 → 후속 첨부가 이 본문 스레드를 찾는다.
                     # 부분 게시(#57 O-5): 뒤 조각이 실패해도 기록은 남는다 → 뒤 첨부는 게시된 첫 조각 스레드에 붙는다(의도).
                     self._record_top_post(chat_id, ids[0], top_kind)
@@ -914,6 +948,8 @@ class OhmySlackAdapter(BasePlatformAdapter):
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
             return self._failed_send(ids, f"ohmyslack: {type(exc).__name__}", retryable=True, kind="transient",
                                      total=len(chunks))
+        finally:
+            self._end_top_post(chat_id, pending)  # 첫 조각 실패·취소(성공이면 이미 내려가 있다)
         for mid in ids:
             if root:
                 self._root_of[mid] = root

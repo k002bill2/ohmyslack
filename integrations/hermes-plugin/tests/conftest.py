@@ -134,6 +134,10 @@ class FakeBotServer:
         self.sync_403 = 0  # 다음 N회 /sync를 403으로(권한 거부 — 인증 실패 아님)
         self.post_status: list[int] = []  # 다음 게시 응답 상태를 순서대로 강제(예: [403])
         self.post_retry_after = "1"  # post_status로 강제한 429 응답의 Retry-After 값
+        # 게시 응답 지연 훅(#67-1, `hold_post`): 다음 게시 요청들에 순서대로 적용할 표지(None = 그대로 통과).
+        self._post_holds: list[Optional[asyncio.Event]] = []
+        self._post_gates: list[asyncio.Event] = []  # 내준 Event 전부 — stop() 이 풀어 준다(안 푼 훅이 종료를 막지 않게)
+        self.post_holding = 0  # 지금 붙잡혀 있는 게시 요청 수(테스트가 「응답 대기 중」 시점을 잡는 데 쓴다)
         self.ws_fail = 0
         self.ws_status = 503
         self.post_429 = 0
@@ -233,6 +237,15 @@ class FakeBotServer:
             await ws.close()
         self.sockets.clear()
 
+    def hold_post(self, after: int = 0) -> asyncio.Event:
+        """게시 요청 1건의 응답을 늦춘다(#67-1). 앞의 `after`건은 그대로 통과하고, 그다음 요청을 돌려준 Event 가
+        set 될 때까지 붙잡는다. 붙잡는 시점은 요청 본문을 받은 직후(저장·응답 전) — `posts`·`changes` 에는 풀린 뒤에
+        나타난다. 여러 번 부르면 순서대로 이어 붙는다. 같은 루프에서 도는 `server` fixture 전용(`thread_server` 아님)."""
+        gate = asyncio.Event()
+        self._post_holds.extend([*([None] * after), gate])
+        self._post_gates.append(gate)
+        return gate
+
     # ---- handlers ----
     def _log(self, request: web.Request) -> None:
         self.requests.append((request.method, request.path, dict(request.headers)))
@@ -279,6 +292,13 @@ class FakeBotServer:
     async def post(self, request):
         self._log(request)
         payload = await request.json()
+        gate = self._post_holds.pop(0) if self._post_holds else None
+        if gate is not None:
+            self.post_holding += 1
+            try:
+                await gate.wait()
+            finally:
+                self.post_holding -= 1
         if self.post_status:
             status = self.post_status.pop(0)
             self.posts.append({**payload, "_status": status})
@@ -563,6 +583,8 @@ class FakeBotServer:
         self.base = f"http://127.0.0.1:{port}"
 
     async def stop(self) -> None:
+        for gate in self._post_gates:
+            gate.set()
         await self.drop_all()
         if self._runner:
             await self._runner.cleanup()
