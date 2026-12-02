@@ -10,6 +10,8 @@ export const LOG_ALLOWED_FIELDS = Object.freeze([
   'duration_ms',
   'request_id',
   'error_code',
+  /** 음성 입력 업로드 바이트 수(TRD §6-3). 크기만 — 내용 없음. */
+  'byte_size',
 ] as const);
 
 export type LogField = (typeof LOG_ALLOWED_FIELDS)[number];
