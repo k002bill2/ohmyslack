@@ -23,7 +23,7 @@
    - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-3, 재현 `apps/server/test/messages/idempotency.int.test.ts`, `apps/server/test/sync/read-merge.int.test.ts`.
 5. **로그는 `ops` 로거만, 본문·토큰·쿠키·ID·파일명 금지.** `console.*`·직접 직렬화로 새는 경로를 지적.
    - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B6, `tools/check-log-leak.ts`, 재현 `apps/server/test/ops/log-redaction.int.test.ts`.
-6. **웹은 대화 본문·인증 응답을 브라우저 저장소에 넣지 않는다**(예외는 B7의 두 파일뿐).
+6. **웹은 대화 본문·인증 응답을 브라우저 저장소에 넣지 않는다**(예외는 DEV_DESIGN §2-2 B7에 적힌 파일뿐).
    - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B7, `docs/03-trd/TRD.md` TR-SEC-08, `tools/check-no-persist-cache.ts`.
 7. **API·WS 계약은 `packages/shared` zod 스키마가 단일 정의.** 서버·웹에 같은 필드를 손으로 중복 정의하거나 경계 밖에서 snake/camel 변환하면 지적.
    - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B5, `docs/03-trd/TRD.md` §3–4.
