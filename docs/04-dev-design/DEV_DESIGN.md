@@ -214,7 +214,7 @@ pnpm audit --prod --audit-level=high
 
 **`check:no-persist-cache` (Fable D-3):**
 1. eslint `no-restricted-globals`·`no-restricted-properties`로 `localStorage`·`sessionStorage`·`indexedDB`·`caches` 사용을 `apps/web/src/**`에서 금지합니다. 예외는 B7의 세 파일뿐입니다.
-2. 단위 테스트: `sw.ts`가 `/api/**`·`/api/ws` 요청을 캐시 없이 통과시키는지, precache 목록에 해시된 정적 자원만 있는지 단언합니다. `checkpoint.ts`가 음이 아닌 정수 문자열 외 값을 저장하지 않고 로그아웃 때 지우는지 단언합니다. `split-prefs.ts`가 허용 3필드(레이아웃 폭 숫자·접힘) 외 키를 저장하지 않고 손상·범위 밖 값을 버리는지 단언합니다(`apps/web/test/layout/split-prefs`).
+2. 단위 테스트: `sw.ts`가 `/api/**`·`/api/ws` 요청을 캐시 없이 통과시키는지, precache 목록에 해시된 정적 자원만 있는지 단언합니다. `checkpoint.ts`가 음이 아닌 정수 문자열 외 값을 저장하지 않고 로그아웃 때 지우는지 단언합니다. `split-prefs.ts`가 허용 3필드(레이아웃 폭 숫자·접힘) 외 키를 저장하지 않고, 저장 값도 읽기 규칙으로 정규화하며(문자열·비정수·범위 밖 → null/false), 손상·범위 밖 값을 버리는지 단언합니다(`apps/web/test/layout/split-prefs`).
 3. 빌드 산출물 검사: `apps/web/dist`의 SW precache manifest에 `/api` 경로가 0건인지 봅니다.
 - 스크립트는 1–3을 묶어 실행합니다. 실기기 저장소 확인은 `QA-FR-CLIENT-04`로 남깁니다(브라우저 없는 자동 검사로는 런타임 저장소를 볼 수 없음).
 

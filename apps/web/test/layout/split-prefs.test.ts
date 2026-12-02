@@ -32,6 +32,14 @@ describe('split-prefs', () => {
     expect(Object.keys(JSON.parse(raw ?? '{}')).sort()).toEqual(['navCollapsed', 'navW', 'threadW']);
   });
 
+  it('저장 값도 읽기 규칙으로 정규화한다(문자열·비불리언·비정수는 null/false로 저장)', () => {
+    const s = mem();
+    writeSplitPrefs({ navW: '안녕하세요' as unknown as number, navCollapsed: 'x' as unknown as boolean, threadW: 1.5 }, s);
+    const raw = s.data.get(SPLIT_PREFS_KEY) ?? '';
+    expect(raw).not.toContain('안녕하세요');
+    expect(JSON.parse(raw)).toEqual(EMPTY);
+  });
+
   it('값이 없거나 JSON이 깨졌으면 기본값', () => {
     expect(readSplitPrefs(mem())).toEqual(EMPTY);
     expect(readSplitPrefs(mem({ [SPLIT_PREFS_KEY]: '{not json' }))).toEqual(EMPTY);

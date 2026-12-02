@@ -56,9 +56,13 @@ export function readSplitPrefs(storage: PrefsStorage | null = defaultStorage()):
   };
 }
 
-/** 허용 3필드만 골라 저장한다. 저장 실패는 조용히 무시. */
+/** 허용 3필드만 골라 읽기와 같은 규칙으로 정규화해 저장한다(잘못된 값은 null/false). 저장 실패는 조용히 무시. */
 export function writeSplitPrefs(prefs: SplitPrefs, storage: PrefsStorage | null = defaultStorage()): void {
-  const value = JSON.stringify({ navW: prefs.navW, navCollapsed: prefs.navCollapsed, threadW: prefs.threadW });
+  const value = JSON.stringify({
+    navW: intIn(prefs.navW, Math.max(RAIL_WIDTH, L.navMin), L.navMax),
+    navCollapsed: prefs.navCollapsed === true,
+    threadW: intIn(prefs.threadW, L.threadMin, Number.MAX_SAFE_INTEGER),
+  });
   try {
     storage?.setItem(SPLIT_PREFS_KEY, value);
   } catch {
