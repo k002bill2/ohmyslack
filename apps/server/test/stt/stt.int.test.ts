@@ -2,6 +2,8 @@ import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { FastifyInstance } from 'fastify';
@@ -40,6 +42,8 @@ const SCRIPTS: Readonly<Record<string, string>> = {
   'whisper-slow': 'sleep 1\necho slow\n',
   'whisper-3s': 'sleep 3\necho slow\n',
   'whisper-hang': 'exec sleep 10\n',
+  // pid를 남기고, 스크립트 옆 hang 표식이 있으면 멈춘다(연결 종료 중단 확인용).
+  'whisper-pid': 'echo $$ > "$(dirname "$0")/whisper.pid"\nif [ -e "$(dirname "$0")/hang" ]; then exec sleep 10; fi\necho ok\n',
   'whisper-fail': `echo '${LOG_CANARIES['credential']} stderr detail' >&2\nexit 1\n`,
 };
 
@@ -48,6 +52,7 @@ let hash = '';
 let tmpRoot = '';
 let app: FastifyInstance | undefined;
 let logs: string[] = [];
+let store: ReturnType<typeof createMemoryAuthStore> | undefined;
 
 beforeAll(async () => {
   hash = await hashPassword(SECRET);
@@ -81,11 +86,21 @@ async function setup(overrides: { whisper?: string; ffmpeg?: string; timeoutMs?:
     timeoutMs: overrides.timeoutMs ?? base.timeoutMs,
     tmpRoot,
   };
-  const store = createMemoryAuthStore();
+  store = createMemoryAuthStore();
   store.users.set(USER_ID, { id: USER_ID, emailNorm: EMAIL, displayName: 'S', kind: 'human', passwordHash: hash, status: 'active', role: 'member' });
   logs = [];
   app = testApp({ authStore: store, stt: config, logger: createOpsLogger((line) => logs.push(line)) });
   const res = await login(app, EMAIL, SECRET);
+  expect(res.statusCode).toBe(200);
+  return { token: sessionCookie(res) ?? '', csrf: meResponseSchema.parse(res.json()).csrf_token };
+}
+
+/** 같은 앱에 다른 사람 계정을 만들어 로그인한다(계정별 동시 1 상한과 무관한 동시성 시험용). */
+async function otherAccount(n: number): Promise<{ token: string; csrf: string }> {
+  const id = `22222222-2222-4222-8222-00000000000${n}`;
+  const email = `stt${n}@ohmy.test`;
+  store?.users.set(id, { id, emailNorm: email, displayName: 'S', kind: 'human', passwordHash: hash, status: 'active', role: 'member' });
+  const res = await login(app as FastifyInstance, email, SECRET);
   expect(res.statusCode).toBe(200);
   return { token: sessionCookie(res) ?? '', csrf: meResponseSchema.parse(res.json()).csrf_token };
 }
@@ -196,7 +211,8 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
 
   it('동시 1 + 대기열 2 초과는 즉시 503 stt_busy', async () => {
     const s = await setup({ whisper: 'whisper-slow' });
-    const results = await Promise.all([0, 1, 2, 3].map(() => post(s, WEBM)));
+    const sessions = [s, await otherAccount(1), await otherAccount(2), await otherAccount(3)];
+    const results = await Promise.all(sessions.map((x) => post(x, WEBM)));
     const codes = results.map((r) => (r.statusCode === 200 ? 'ok' : code(r))).sort();
     expect(codes).toEqual(['ok', 'ok', 'ok', 'stt_busy']);
     expect(results.find((r) => r.statusCode !== 200)?.statusCode).toBe(503);
@@ -229,7 +245,7 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     const waiting = post(s, lateBody as unknown as Buffer);
     await sleep(1500);
     // t=1500 도착, 바로 실행(3초+α) → t≈4500~4900에 끝나 자기 기한 t=5500 안이다.
-    const first = post(s, WEBM);
+    const first = post(await otherAccount(1), WEBM);
     await sleep(300);
     // 먼저 도착한 요청의 본문을 끝내 대기열에 넣는다 → 앞 요청이 끝나기 전에 기한 t=4000이 지난다.
     lateBody.end(WEBM);
@@ -261,6 +277,64 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     expect((await readFile(spawns, 'utf8')).split('\n').filter((line) => line !== '')).toHaveLength(1);
     expect(await leftovers()).toEqual([]);
   }, 10_000);
+
+  it('계정별 동시 1 — 같은 계정 두 번째 요청은 본문 수신 전 429 stt_rate_limited, 첫 요청이 끝나면 다시 가능', async () => {
+    const s = await setup({ ffmpeg: 'ffmpeg-count' });
+    const spawns = join(binDir, 'spawns.log');
+    await rm(spawns, { force: true });
+    const firstBody = new PassThrough();
+    const first = post(s, firstBody as unknown as Buffer);
+    await sleep(200);
+    const secondBody = new PassThrough();
+    secondBody.write(WEBM.subarray(0, 4));
+    const second = await post(s, secondBody as unknown as Buffer);
+    expect([second.statusCode, code(second)]).toEqual([429, 'stt_rate_limited']);
+    expect(secondBody.writableEnded).toBe(false); // 본문을 다 받기 전에 거부
+    // 다른 계정은 영향 없음.
+    expect((await post(await otherAccount(1), WEBM)).statusCode).toBe(200);
+    firstBody.end(WEBM);
+    expect((await first).statusCode).toBe(200);
+    expect((await post(s, WEBM)).statusCode).toBe(200);
+    expect((await readFile(spawns, 'utf8')).split('\n').filter((line) => line !== '')).toHaveLength(3);
+    expect(await leftovers()).toEqual([]);
+  });
+
+  it('클라이언트가 응답 전에 연결을 끊으면 자식 SIGKILL·임시 디렉터리 삭제·대기열 슬롯과 계정 자리 반환', async () => {
+    const s = await setup({ whisper: 'whisper-pid', timeoutMs: 20_000 });
+    const hang = join(binDir, 'hang');
+    const pidFile = join(binDir, 'whisper.pid');
+    await rm(pidFile, { force: true });
+    await writeFile(hang, '');
+    const server = app as FastifyInstance;
+    await server.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = server.server.address() as AddressInfo;
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: '/api/stt',
+      headers: { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${s.token}`, 'x-csrf-token': s.csrf, 'content-type': 'audio/webm', 'content-length': String(WEBM.length) },
+    });
+    req.on('error', () => undefined);
+    req.end(WEBM);
+    let pid = 0;
+    for (let i = 0; i < 50 && pid === 0; i += 1) {
+      await sleep(100);
+      pid = Number((await readFile(pidFile, 'utf8').catch(() => '0')).trim());
+    }
+    expect(pid).toBeGreaterThan(0);
+    expect(await leftovers()).toHaveLength(1);
+    req.destroy();
+    await sleep(1500);
+    expect(() => process.kill(pid, 0)).toThrow();
+    expect(await leftovers()).toEqual([]);
+    await rm(hang, { force: true });
+    // 같은 계정·전역 슬롯이 반환됐다: 다음 요청이 바로 실행된다(기한 20초보다 훨씬 빨리).
+    const started = Date.now();
+    const next = await post(s, WEBM);
+    expect(next.statusCode).toBe(200);
+    expect(Date.now() - started).toBeLessThan(3000);
+  }, 20_000);
 
   it('엔진 실패 500 stt_failed — stderr 원문은 응답·로그에 없다', async () => {
     const s = await setup({ whisper: 'whisper-fail' });

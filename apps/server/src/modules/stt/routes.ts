@@ -19,6 +19,13 @@ export interface SttRouteDeps {
   readonly logger: OpsLogger;
 }
 
+/** 요청별 신호: deadline = 전체 기한, disconnected = 응답 전 연결 종료, any = 둘 중 먼저(대기열·자식 중단용). */
+interface RequestSignals {
+  readonly deadline: AbortSignal;
+  readonly disconnected: AbortSignal;
+  readonly any: AbortSignal;
+}
+
 /** 이 범위의 프레임워크 오류를 stt 코드로 바꿔 부모(전역) 오류 처리기로 넘긴다(응답 형식·거부 계측은 전역 그대로). */
 function sttError(error: unknown): HttpError {
   if (error instanceof HttpError) return error;
@@ -52,10 +59,15 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
   const authenticate = accountGuard(deps.auth);
   // 전체 기한(STT_TIMEOUT_MS)은 요청 도착(onRequest) 시점부터 센다 — 본문 수신·대기열 대기·실행을 모두 포함.
   // 타이머 하나가 기한 신호(대기열·자식 종료용)를 끊고, 그때 아직 본문을 받는 중이면 직접 504를 보내고 연결을 닫는다.
-  const deadlines = new WeakMap<FastifyRequest, AbortSignal>();
+  const deadlines = new WeakMap<FastifyRequest, RequestSignals>();
   const receiving = new WeakSet<FastifyRequest>();
-  const startDeadline = (request: FastifyRequest, reply: FastifyReply): AbortSignal => {
+  const startDeadline = (request: FastifyRequest, reply: FastifyReply): RequestSignals => {
     const controller = new AbortController();
+    // 응답을 끝내기 전에 연결이 닫히면(클라이언트 종료) 대기열 대기·자식 실행을 멈춘다. 보낼 대상이 없으므로 기록만 한다.
+    const disconnect = new AbortController();
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableFinished) disconnect.abort(new Error('client_closed'));
+    });
     receiving.add(request);
     const timer = setTimeout(() => {
       controller.abort(new HttpError(504, 'stt_timeout'));
@@ -66,7 +78,7 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
       void reply.header('connection', 'close').send(new HttpError(504, 'stt_timeout'));
     }, deps.config.timeoutMs);
     reply.raw.once('close', () => clearTimeout(timer));
-    return controller.signal;
+    return { deadline: controller.signal, disconnected: disconnect.signal, any: AbortSignal.any([controller.signal, disconnect.signal]) };
   };
   const bodyReceived = async (request: FastifyRequest): Promise<void> => {
     receiving.delete(request);
@@ -125,8 +137,10 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
           reply.header('retry-after', String(rate.retryAfterSeconds));
           throw new HttpError(429, 'stt_rate_limited');
         }
-        const deadline = deadlines.get(request) ?? AbortSignal.timeout(deps.config.timeoutMs);
-        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad, deadline), deadline);
+        const signals = deadlines.get(request);
+        const deadline = signals?.deadline ?? AbortSignal.timeout(deps.config.timeoutMs);
+        const stop = signals?.any ?? deadline;
+        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad, stop), stop);
         if (job === undefined) throw new HttpError(503, 'stt_busy');
         const started = deps.clock();
         try {
@@ -135,7 +149,9 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
           return { text };
         } catch (error) {
           const http = runError(error, deadline);
-          record(body.length, started, http.statusCode, http.code);
+          // 클라이언트가 먼저 끊었으면 응답할 대상이 없다: 결과만 기록한다(응답 계약 불변).
+          if (signals?.disconnected.aborted === true && !deadline.aborted) record(body.length, started, 499, 'client_closed');
+          else record(body.length, started, http.statusCode, http.code);
           throw http;
         }
       },
