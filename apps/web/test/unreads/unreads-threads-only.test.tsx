@@ -65,7 +65,9 @@ describe('FR-MSG-14 새 답글만 있는 대화', () => {
     const h = setup([sp('c1', 'general', 2, threads(['r1']))], { c1: [msg('c1', 1, 0), msg('c1', 2, 1)] });
     await flush();
     const g = groupNamed('#general');
-    await act(async () => void fireEvent.click(within(g).getByRole('button', { name: UNREADS_COPY.markRead })));
+    const button = within(g).getByRole('button', { name: UNREADS_COPY.markRead });
+    button.focus();
+    await act(async () => void fireEvent.click(button));
     expect(h.markRead).toHaveBeenCalledWith('c1', 2);
     // read-state 반영: unread_count 0, 스레드는 그대로.
     h.rerender({ spaces: [sp('c1', 'general', 0, { lastReadSeq: 2, ...threads(['r1']) })] });
@@ -77,6 +79,9 @@ describe('FR-MSG-14 새 답글만 있는 대화', () => {
     expect(within(after).getByText(UNREADS_COPY.threads(1))).toBeTruthy();
     expect(within(after).getByRole('link', { name: UNREADS_COPY.openThread })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: UNREADS_COPY.emptyTitle })).toBeNull();
+    // 버튼이 사라지고 그룹이 남으면 포커스는 그 그룹 h2(body 금지, §2-18-3·UNREAD-AC-07).
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(within(after).getByRole('heading', { level: 2 }));
   });
 
   it('FR-MSG-14 스레드를 읽어 unread_threads에서 빠지고 원글도 0이면 그룹 제거 → 빈 상태', async () => {

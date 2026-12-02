@@ -68,6 +68,8 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   const focusedGroup = useRef<string | null>(null);
   /** 「대화 n개 더」 뒤 포커스할 그룹 위치(새로 붙은 첫 그룹 h2, §2-18-2). */
   const focusMoreAt = useRef<number | null>(null);
+  /** 「읽음으로 표시」를 누른 그룹 — 원글이 0이 되어 버튼이 사라지고 그룹(스레드 행)이 남으면 그 h2로 포커스(§2-18-3). */
+  const markedGroup = useRef<string | null>(null);
 
   // 진입: 헤더 h1에 먼저 포커스(§4-2). 뒤로 돌아왔으면 방금 연 항목이 그려질 때 그 링크로 옮긴다 — 그새 읽혀 사라졌으면 h1에 남는다(body 금지).
   useEffect(() => {
@@ -113,6 +115,11 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
       const next = target === undefined ? null : el.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(target)}"] h2`);
       (next ?? el.querySelector<HTMLElement>('.unreads-empty h2') ?? el.querySelector<HTMLElement>('h1'))?.focus();
     }
+    const marked = markedGroup.current;
+    if (marked !== null && (!ids.includes(marked) || el.querySelector(`[data-group-id="${CSS.escape(marked)}"] .unreads-mark-read`) === null)) {
+      markedGroup.current = null;
+      if (ids.includes(marked) && document.activeElement === document.body) el.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(marked)}"] h2`)?.focus();
+    }
     lastGroups.current = ids;
   });
 
@@ -123,6 +130,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
     }
     if (busy.has(space.id)) return;
     setBusy((b) => new Set(b).add(space.id));
+    markedGroup.current = space.id;
     setNotes((n) => new Map([...n].filter(([k]) => k !== space.id)));
     void props.markRead(space.id, seq).then((result) => {
       setBusy((b) => without(b, space.id));
