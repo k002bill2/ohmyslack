@@ -796,7 +796,7 @@
 
 ### 2-17. CMP-38 `VoiceInput` — 음성 입력(받아쓰기) (voice-input-spec 2026-12-03, 문구 COPY_GAPS G-107–G-122b)
 
-메시지 입력창에 말로 글을 넣는 버튼. 웹 구현 레인은 이 절을 그대로 따른다. **엔진은 미정**이라 이 절은 엔진 무관(engine-agnostic)으로 쓴다.
+메시지 입력창에 말로 글을 넣는 버튼. 웹 구현 레인은 이 절을 그대로 따른다. 상태 머신은 엔진 무관(engine-agnostic)으로 쓰되, **엔진은 B(일괄형, 서버 로컬 whisper.cpp)로 확정**(2026-12-03 Jarvis 결정 — Web Speech API는 iOS 27 회귀로, 브라우저 WASM은 CSP `wasm-unsafe-eval` 필요로 탈락. 외부 전송 0). 구현체는 B 하나이고 어댑터 인터페이스는 A를 수용할 수 있게 둔다.
 - **엔진 유형:** **A 스트리밍형**(말하는 동안 중간 결과 interim → 최종 결과 final로 확정. 예: 브라우저 내장 음성 인식 API, 브라우저 내 온디바이스 모델) / **B 일괄형**(녹음 → 정지 → 변환 중 → 결과 텍스트. 예: 서버·브라우저 Whisper 계열). 하나의 상태 머신이 둘을 덮는다 — B만 「변환 중」 상태를 거치고, A만 interim 표시 규칙을 쓴다. 엔진별로 갈리는 행은 표의 **A / B 열** 또는 `<!-- ENGINE: ... -->` 주석으로 표시한다. 엔진 확정 후 Jarvis는 그 표시만 고치면 된다.
 - 대상 입력창 3곳: ① 채널·DM 본문 작성기 `Composer`(AppShell) ② 스레드 답글 작성기(같은 `Composer`, ThreadPanel) ③ 메시지 편집기 `MessageEditor`(`MessageItemEditor.tsx`). 로그인·초대·채널 생성·검색의 짧은 `<input>`은 범위 밖(§2-17-12 후속 후보).
 - 참고 출처: 일반 관념(받아쓰기 버튼의 상태 표시 — 누르면 듣기 시작, 다시 누르면 멈춤). 상용 메신저 화면·고유 문구·사운드 참고 없음(CLEANROOM). 아이콘 Lucide(ISC) `mic`·`square`.
@@ -816,7 +816,7 @@
 
 #### 2-17-1. 지원 판정 (`canVoice`)
 `canVoice = 엔진 기능 감지 성공 && window.isSecureContext && navigator.mediaDevices 있음(B·마이크 직접 캡처 엔진만)`. 판정은 마운트 시 1회, 동기·무요청(권한을 묻지 않음).
-<!-- ENGINE: A(브라우저 내장)면 `'SpeechRecognition' in window || 'webkitSpeechRecognition' in window`. B면 `navigator.mediaDevices?.getUserMedia` + `MediaRecorder` + (브라우저 모델이면 WebAssembly) 존재 확인. -->
+**엔진 B 확정:** `navigator.mediaDevices?.getUserMedia` && `window.MediaRecorder` 존재 && `GET /api/stt/status`의 `available === true`. 상태 조회는 로그인 후(계정·CSRF 준비 뒤) 계정마다 1회, 결과는 메모리에만(저장소 금지 — `check:no-persist-cache`). 조회 실패 → 미지원(버튼 숨김), 다음 앱 로드 때 다시 조회. (기능 감지만 동기·무요청, 서버 가용 여부는 이 1회 조회로 판정)
 
 | 결과 | 버튼 |
 |---|---|
@@ -857,10 +857,23 @@
 | **변환 중** `transcribing` (**B만**) | 정지 조건 충족 → 녹음 끝, 변환 요청 응답 전 | `mic`, 면 `--accent-bg` | `false`, `aria-busy="true"`, `aria-disabled="true"`(포커스 가능, 눌러도 무시) | 같음 | 상태 줄 「변환 중…」(G-109), live 1회 같은 문구. `Esc` = 변환 취소(녹음 폐기, 상태 → 대기, live 「음성 입력을 취소했습니다」 G-110b) | 버튼 유지. 버튼에 포커스가 없었으면 그대로 둠 | A는 이 상태를 거치지 않는다(정지 → 마지막 final 도착 → 완료) |
 | **완료** `done` | A: 정지 후 엔진 `end` / B: 변환 2xx·결과 텍스트 있음 | `mic`, 면 없음 | `false` | 같음 | 상태 줄 사라짐. live 1회 「받아쓴 내용을 넣었습니다」(G-110). 곧바로 `idle`로 | **데스크톱(정밀 포인터):** 입력란, 캐럿 = 삽입한 텍스트 끝. **터치(`hover: none, pointer: coarse`):** 버튼 유지 — 입력란으로 옮기지 않는다(§2-17-10, touch-no-keyboard 규칙) | 같음 |
 | **오류 — 무음** | A: 엔진 `no-speech` / B: 결과 텍스트가 빈 문자열·공백만 / 무음 자동 종료로 끝났는데 삽입 0자 | `mic`, 면 없음 | `false` | 같음 | 상태 줄(`--danger-text`, `role="alert"` 1회) 「말소리를 듣지 못했습니다. 다시 눌러 말해 주세요.」(G-113) | 버튼 유지 | 같음 |
-| **오류 — 네트워크** | A(서버 전송형): 엔진 `network` / B(서버 변환): 업로드·응답 네트워크 오류·5xx | 같음 | `false` | 같음 | 「음성을 변환하지 못했습니다. {원인}」(G-114, `{원인}` = `ERROR_COPY.network` 또는 `.server`, 429면 `.rateLimited`). A는 이미 넣은 final 조각을 그대로 둔다 | 버튼 유지 | 온디바이스 엔진이면 이 행은 발생하지 않음 <!-- ENGINE: 온디바이스로 확정되면 행 삭제 가능 --> |
+| **오류 — 네트워크** | A(서버 전송형): 엔진 `network` / B(서버 변환): 업로드·응답 네트워크 오류·5xx | 같음 | `false` | 같음 | 「음성을 변환하지 못했습니다. {원인}」(G-114, `{원인}` = `ERROR_COPY.network` 또는 `.server`, 429면 `.rateLimited`). A는 이미 넣은 final 조각을 그대로 둔다 | 버튼 유지 | 엔진 B(우리 서버 변환)라 발생한다 — 아래 서버 코드 매핑 표 |
 | **오류 — 타임아웃** | B: 변환 응답이 `VOICE_TRANSCRIBE_TIMEOUT_MS` 안에 없음 / A: 시작 후 엔진 이벤트가 같은 시간 안에 없음 | 같음 | `false` | 같음 | 「음성 변환이 오래 걸려 멈췄습니다. 다시 눌러 말해 주세요.」(G-115). 결과를 단정하지 않는다 — 늦게 도착한 결과는 버린다(삽입하지 않음, 초안을 예고 없이 바꾸지 않게) | 버튼 유지 | 상수 값 엔진별(§2-17-5) |
 | **오류 — 기타** | 마이크 없음·사용 중(`NotFoundError`·`NotReadableError`·엔진 `audio-capture`) | 같음 | `false` | 같음 | 「마이크를 찾지 못했습니다. 마이크 연결을 확인해 주세요.」(G-116) | 버튼 유지 | 같음 |
 | **오류 — 그 밖** | 위에 없는 엔진 오류(`aborted`는 오류 아님 — 우리가 부른 취소) | 같음 | `false` | 같음 | 「음성 입력을 하지 못했습니다. 다시 눌러 주세요.」(G-117) | 버튼 유지 | 같음 |
+
+**서버 오류 코드 → 오류 상태 매핑(엔진 B, `POST /api/stt`)** — 문구는 `prefixedFailureText(G-114 접두, G-115, 실패)` 규칙.
+
+| 응답 | 오류 상태 | 문구 |
+|---|---|---|
+| 응답 없음(네트워크 오류) | 네트워크 | G-114 + `ERROR_COPY.network` |
+| 시간 상한 초과(`VOICE_TRANSCRIBE_TIMEOUT_MS`)·2xx 계약 위반 | 타임아웃 | G-115 |
+| 504 `stt_timeout` | 타임아웃 | G-115 |
+| 503 `stt_unavailable` · 503 `stt_busy` · 500 `stt_failed` | 네트워크(서버) | G-114 + `ERROR_COPY.server` |
+| 429 `stt_rate_limited` | 네트워크(요청 많음) | G-114 + `ERROR_COPY.rateLimited` |
+| 400 `invalid_request` · 413 `stt_too_large` · 415 `stt_unsupported_media` | 그 밖 | G-117 |
+| 200 `{"text": ""}`(공백만 포함) | 무음 | G-113 |
+| 녹음 Blob이 `max_bytes` 초과(업로드 안 함) | 그 밖 | G-117 |
 
 - 오류·거부 상태 줄은 **다음 음성 시작 또는 입력란 내용 변경 시** 사라진다(자동 시간 제한 없음 — 읽기 전에 사라지지 않게). 사라질 때 낭독 없음.
 - 라이브 리전: 작성기·편집기 모두 **버튼 컴포넌트가 가진 숨김 `aria-live="polite"` 노드 하나**로 진행 안내(G-108b·G-109·G-110·G-110b·G-118·G-119)를 낸다(편집기는 AppShell `announce` 경로와 떨어져 있어 컴포넌트 자체 노드가 단순). 오류는 상태 줄 자체가 `role="alert"`라 live 노드에 중복으로 넣지 않는다.
@@ -891,14 +904,14 @@
 | 대화 전환·스레드 닫기·편집 취소(입력창 언마운트) | **중단**(`abort`). A: 이미 넣은 final은 초안에 남음(초안 보존 규칙), interim은 버림. B: 녹음·진행 중 변환 폐기(★ 이유: 대상이 사라진 뒤 다른 초안에 넣으면 어느 대화의 글인지 사용자가 모른다). live 낭독 없음 | interim 폐기 | 녹음 폐기 |
 | 페이지 숨김(`visibilitychange` → `hidden`) | 정상 정지(버튼 재탭과 같음) — 백그라운드에서 마이크를 계속 쓰지 않는다 | 같음 | 같음(돌아오면 변환 결과가 이미 들어가 있을 수 있음) |
 | 최대 시간 `VOICE_MAX_LISTEN_MS` | 정상 정지 + live 「최대 녹음 시간이 지나 음성 입력을 멈췄습니다」(G-120) | 같음 | 같음 |
-| 무음 자동 종료 `VOICE_SILENCE_STOP_MS` | 정상 정지(삽입 0자면 「오류 — 무음」) | 엔진 자체 종료(`end`)를 따른다 | 엔진이 음성 구간 감지를 주면 사용, 없으면 최대 시간만 |
+| 무음 자동 종료 `VOICE_SILENCE_STOP_MS` | **B: 해당 없음**(무음 자동 정지 없음 — AudioContext 분석기를 두지 않는다. 최대 시간만) | 엔진 자체 종료(`end`)를 따른다 | 해당 없음 |
 | 상한 도달 | §2-17-4(A만 자동 정지) | 정지 | 해당 없음(결과가 한 번에 옴) |
-| 오프라인(`navigator.onLine === false`) | 서버 전송형 엔진은 시작 시 바로 「오류 — 네트워크」. 온디바이스 엔진은 영향 없음 | <!-- ENGINE --> | <!-- ENGINE --> |
+| 오프라인(`navigator.onLine === false`) | 엔진 B: 녹음은 되고 변환 업로드가 실패하면 「오류 — 네트워크」(시작 전 사전 차단 없음) | 해당 없음(미구현) | 업로드 실패 시 네트워크 오류 |
 
 상수(이름만 정의, 위치 제안 `features/voice/constants.ts` — 서버 계약이 아니라 웹 상수):
-- `VOICE_MAX_LISTEN_MS` — ★ 임시 60,000(60초). <!-- ENGINE: TODO 리서치 확정. B 서버 변환이면 업로드 크기 상한과 맞출 것 -->
-- `VOICE_SILENCE_STOP_MS` — ★ 임시 8,000. <!-- ENGINE: TODO. A가 엔진 자체 무음 종료를 쓰면 미사용 -->
-- `VOICE_TRANSCRIBE_TIMEOUT_MS` — ★ 임시 30,000. <!-- ENGINE: TODO. B만 의미 있음 -->
+- `VOICE_MAX_LISTEN_MS` — **60,000(60초) 확정** — 서버 `max_seconds`(60)와 같다. 녹음 Blob이 서버 `max_bytes`(4,194,304)를 넘으면 업로드하지 않고 「오류 — 그 밖」.
+- `VOICE_SILENCE_STOP_MS` — **B: 해당 없음**(상수 정의하지 않음, 무음 자동 정지 없음).
+- `VOICE_TRANSCRIBE_TIMEOUT_MS` — **35,000 확정**(서버 변환 상한 30초 + 여유 5초). 변환 업로드에만 적용, 넘으면 「오류 — 타임아웃」, 늦은 결과는 버린다.
 
 #### 2-17-6. IME·멘션 후보와의 상호작용 (§4-3 우선순위 유지)
 
@@ -922,7 +935,7 @@
 
 #### 2-17-9. 프라이버시 고지 (조건부 — 엔진이 음성을 외부 서버로 보낼 때만)
 
-<!-- ENGINE: 이 절은 「외부 서버 전송형」일 때만 적용. 온디바이스(A 브라우저 내 모델, B 브라우저 Whisper)이거나 B가 우리 서버(127.0.0.1 자체 호스트)에서 변환하면 고지 행 전체 비적용. A 브라우저 내장 인식은 브라우저에 따라 제공 업체 서버로 전송할 수 있어 적용 대상. -->
+**엔진 B 확정 → 이 절 전체 비적용.** 변환은 우리 서버(127.0.0.1 자체 호스트, whisper.cpp)에서 하고 외부 서버 전송이 없어 고지 Dialog를 만들지 않는다(G-122a·b 미사용). 아래 표는 외부 전송형 엔진으로 바꿀 때를 위한 기록이다.
 
 | 항목 | 규칙 |
 |---|---|
@@ -940,7 +953,7 @@
 | 듣는 중 키보드 | **닫기(★)** — 시작 시 입력란을 `blur`(포커스는 음성 버튼). 이유: 입력란이 `readOnly`라 키보드가 쓸모없고, 키보드가 화면 절반을 덮어 상태 줄·초안이 가려진다. iOS는 `readOnly` 입력란에 포커스가 있어도 키보드를 띄울 수 있어 blur가 필요 |
 | 터치 포커스 규칙 | **입력란으로 프로그래밍 포커스를 옮기지 않는다** — `apps/web/test/thread/touch-no-keyboard.test.tsx`가 지키는 규칙(터치에서 자동 포커스는 입력란·body가 아닌 대상으로)과 같다. 완료·오류·취소 후 포커스는 음성 버튼에 남는다(body로 떨어지지 않음). 사용자가 입력란을 탭하면 그때 키보드가 열린다 |
 | 길게 누르기 | 음성 버튼에 길게 누르기 동작 없음(B안 push-to-talk 미채택) |
-| iOS PWA | 홈 화면 PWA에서 엔진이 동작하지 않으면 `canVoice` 거짓 → 숨김(§2-17-1). <!-- ENGINE: iOS 홈 화면 PWA에서 A·B 지원 여부를 리서치 결과로 표기 --> |
+| iOS PWA | 엔진 B는 `getUserMedia` + `MediaRecorder`(iOS Safari는 보통 `audio/mp4`)로 녹음해 서버로 보낸다 — 홈 화면 PWA에서도 기능 감지가 통과하면 표시. 감지 실패면 `canVoice` 거짓 → 숨김(§2-17-1). 실기기 확인은 VOICE-AC-15(QA) |
 | 200%·320px | 상태 줄은 줄바꿈 허용, 가로 스크롤 0. 도구 줄 버튼 수가 하나 늘어도 기존 줄 넘김 규칙 그대로 |
 
 #### 2-17-11. 스크린리더 낭독 요약
@@ -960,9 +973,9 @@
 
 | # | 내용 | ★ 기본값 | 담당 |
 |---|---|---|---|
-| 1 | 엔진 A/B 확정 | 이 절은 둘 다 덮는다. 확정 후 `<!-- ENGINE -->` 주석·A/B 열만 정리 | Newton 리서치 → Jarvis |
-| 2 | `VOICE_MAX_LISTEN_MS`·`VOICE_SILENCE_STOP_MS`·`VOICE_TRANSCRIBE_TIMEOUT_MS` 값 | 60,000 / 8,000 / 30,000 임시 | Jarvis(엔진 확정 시) |
-| 3 | B 서버 변환이면 API 계약(경로·크기 상한·429) | TRD 개정 전에는 B 서버형 구현 착수 안 함(서버는 127.0.0.1·새 브로커 금지 제약 그대로) | Jarvis · server 레인 |
+| 1 | 엔진 A/B 확정 | **확정: B(서버 로컬 whisper.cpp)**, 2026-12-03 | Jarvis |
+| 2 | `VOICE_MAX_LISTEN_MS`·`VOICE_SILENCE_STOP_MS`·`VOICE_TRANSCRIBE_TIMEOUT_MS` 값 | **확정: 60,000 / B 해당 없음 / 35,000** | Jarvis |
+| 3 | B 서버 변환 API 계약 | **확정:** `GET /api/stt/status` → `{available, max_seconds: 60, max_bytes: 4194304}`, `POST /api/stt`(원시 바이트, `Content-Type` = Blob 형식) → `{text}`, 오류 코드는 §2-17-3 매핑 표. TRD 반영은 server 레인 | Jarvis · server 레인 |
 | 4 | 인식 언어 | `<html lang>` = `ko-KR` 고정. 다국어 전환 없음 | web 레인 |
 | 5 | D §4-3 용어 표에 「음성 입력」 행 | docs/05 정본 반영은 Jarvis | Jarvis |
 | 6 | **후속 후보(이번 범위 밖):** 로그인·초대·채널 생성·공간 검색 `<input>` 음성 입력, 미지원 안내(G-121) 노출 위치 | 사용 빈도 확인 후 | 영환님 |
@@ -990,7 +1003,7 @@
 - [ ] VOICE-AC-09 조합 중(`composing`) 시작 요청 → `compositionend` 전에는 엔진 `start` 0회. 멘션 후보 열림 중 시작 → 후보 닫힘(`aria-expanded` 사라짐) 후 시작
 - [ ] VOICE-AC-10 터치(coarse) 환경 완료·오류 후 `document.activeElement` = 음성 버튼(입력란·body 아님), 데스크톱 완료 후 = 입력란이고 캐럿 = 삽입 끝. 기존 `touch-no-keyboard.test.tsx` 통과 유지
 - [ ] VOICE-AC-11 새 키보드 단축키 핸들러 0(단축키 안내 Dialog 변화 없음)
-- [ ] VOICE-AC-12 (서버 전송형 엔진일 때만) 첫 누름 → 안내 Dialog G-122a·b, 「계속」 전에는 권한 요청 0회, 「취소」 → 포커스 트리거. localStorage·sessionStorage·IndexedDB 쓰기 0(`check:no-persist-cache` 통과)
+- [ ] VOICE-AC-12 **해당 없음(엔진 B 로컬 — 외부 전송 없음, 고지 Dialog 미구현).** 원문: (서버 전송형 엔진일 때만) 첫 누름 → 안내 Dialog G-122a·b, 「계속」 전에는 권한 요청 0회, 「취소」 → 포커스 트리거. localStorage·sessionStorage·IndexedDB 쓰기 0(`check:no-persist-cache` 통과)
 - [ ] VOICE-AC-13 새 색 토큰 0(`check:design-tokens` 통과), 듣는 중 강조는 `--accent-bg`/`--accent-text`만, 상태가 색만으로 구분되지 않음(그레이스케일 스크린샷에서 글리프·텍스트로 구분)
 - [ ] VOICE-AC-14 390px에서 음성 버튼 ≥ 44×44px, 듣는 중 소프트 키보드 닫힘(입력란 blur), 1280·1024·390 `scrollWidth ≤ innerWidth` (ego-browser 실측 + design-visual-qa R7·R9)
 - [ ] VOICE-AC-15 실기기 QA(자동 테스트만으로 PASS 금지): macOS Safari·Chrome, iOS Safari·홈 화면 PWA에서 시작·정지·삽입·권한 거부 각 1회 — 엔진 확정 후 `qa/manual/`에 항목 추가
