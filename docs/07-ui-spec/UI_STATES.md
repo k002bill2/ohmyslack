@@ -523,8 +523,8 @@
 | 칩 순서 | 서버가 주는 순서(이모지별 첫 반응 시각 오름차순 가정 — 확인 필요 2). 낙관적 새 칩은 끝에 붙인다. 개수 변동으로 순서를 바꾸지 않는다(누르는 중 칩이 움직이지 않게) |
 | 칩 내용 | 이모지 글자(`--text-md`) + 개수(`--text-sm`, `font-variant-numeric: tabular-nums`). 개수는 정수 그대로(천 단위 구분 불필요 — 사람 수 상한이 작다) |
 | 칩 크기 | fine pointer·width > 640px: `min-block-size: 2rem`(32px, 24px 하드 룰 이상), 그 외 44px. 패딩 `0 var(--space-2)`, 반경 `--radius-xl`(알약형 — 기존 반경 토큰) |
-| 기본 칩 | 면 `--bg-elevated`, 1px `--border`(조작 대상 경계 3:1), 개수 `--text-muted`. hover `--bg-hover-strong`(elevated 면 위 hover 토큰) |
-| **내 반응 칩** | `aria-pressed="true"`. 면 `--accent-bg`, **2px** `--accent-strong` 테두리(굵기가 색 외 표지 — 패딩을 1px 줄여 폭 흔들림 0), 개수 `--accent-text` + `font-weight: 600` |
+| 기본 칩 | 면 `--bg-elevated`, **테두리 없음**(영환님 요청 2026-12-02), 개수 `--text-muted`. hover `--bg-hover-strong`(elevated 면 위 hover 토큰) |
+| **내 반응 칩** | `aria-pressed="true"`. 테두리 없음, 면 `--accent-bg`, 개수 `--accent-text` + `font-weight: 600`(굵기가 색 외 표지, FR-CLIENT-07). 테두리를 없앴으므로 패딩 보정도 없다(영환님 요청 2026-12-02) |
 | 접근 이름 | G-86: 「{emoji} 반응 {n}명: {names}. 눌러서 취소」(내 반응) / 「… 눌러서 추가」(아님). `names`는 최대 10명, 넘으면 「, 외 {k}명」. 나는 「나」로 맨 앞. 비활성 사람은 G-50 접미, 알 수 없으면 G-51 |
 | 누가 반응했는지(시각) | `title` = 이름 목록만(G-87, 같은 10명·「외 {k}명」 규칙). 포인터 hover·키보드 포커스 모두 브라우저 툴팁. 커스텀 툴팁 컴포넌트는 만들지 않는다(★, 대안: 떠 있는 툴팁 — 새 컴포넌트·위치 계산 비용). compact(터치)는 `title`이 안 보여 1단계는 시각 목록 없음(확인 필요 4) |
 | 칩 끝 「반응 추가」 | 작은 아이콘 버튼(`smile-plus`), 칩과 같은 높이, `aria-label`·`title` 「반응 추가」, `aria-haspopup="dialog"`. `canReact`이고 편집 중이 아닐 때만. medium·wide = 선택기 popover, compact = 액션 시트를 **선택기 화면으로 바로** 연다(§2-15-5) |
@@ -577,10 +577,11 @@
 
 | 용도 | 토큰 |
 |---|---|
-| 기본 칩 면·테두리·개수 | `--bg-elevated` · `--border` · `--text-muted` |
+| 기본 칩 면·개수(테두리 없음, 2026-12-02) | `--bg-elevated` · `--text-muted` |
 | 칩 hover | `--bg-hover-strong` |
-| 내 반응(칩·빠른 반응·선택기 칸) | `--accent-bg` 면 · 2px `--accent-strong` 테두리 · 개수 `--accent-text` 600 |
-| 비활성(끊김·상한) | `aria-disabled` + `cursor: not-allowed` + 이모지 `opacity` 대신 개수·테두리를 `--border-subtle`로(대비 기준은 비활성 요소 예외) |
+| 내 반응(칩) | `--accent-bg` 면 · 테두리 없음 · 개수 `--accent-text` 600 (2026-12-02) |
+| 내 반응(빠른 반응·선택기 칸) | `--accent-bg` 면 · 2px `--accent-strong` 테두리 · 개수 `--accent-text` 600 |
+| 비활성(끊김·상한) | `aria-disabled` + `cursor: not-allowed` + 이모지 `opacity` 대신 개수·테두리를 `--border-subtle`로(칩은 테두리 없음 — `cursor`만, 2026-12-02. 대비 기준은 비활성 요소 예외) |
 | 선택기 면·그림자·반경 | `--bg-app` · `--shadow-overlay` · `--radius-lg` |
 | 칩 반경 | `--radius-xl` |
 | 글자 크기 | 이모지 칩 `--text-md`, 선택기 칸 `--text-lg`, 개수 `--text-sm`, 상한 안내 `--text-xs`(영역당 3–4단계 이내) |
