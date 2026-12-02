@@ -12,7 +12,10 @@ import { layoutVars, splitLimits, tokens } from '../../src/ui/tokens.js';
 import { memory } from '../helpers/fixtures.js';
 import { installViewport, resizeTo } from '../helpers/viewport.js';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 describe('분할 계산', () => {
   const room = { inner: 1416, nav: 260, thread: 372 };

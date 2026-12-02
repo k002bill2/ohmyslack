@@ -42,6 +42,7 @@ C=기밀성, I=무결성, A=가용성. 등급은 H/M/L.
 | AS-04 | 메시지 본문(멘션 포함) | `messages.body`, 화면 메모리 — T:52, T:160 | H | H | M | 참여자에게만(T:135). 기기 지속 저장 금지(T:150). 삭제 후 재노출 금지(T:68) |
 | AS-05 | 읽음 상태 | `conversation_read_state`·`thread_read_state` — T:55–56 | M | M | L | 본인 기기에만 팬아웃(DD:96). 단조 증가·범위 검사(T:70) |
 | AS-06 | sync checkpoint | 기기 localStorage(숫자 1개) — T:103, DD:87 | L | M | L | 숫자 외 저장 금지, 로그아웃 시 삭제(DD:189). 값이 틀리면 누락이 생김(무결성) |
+| AS-13 | 분할선 레이아웃 폭 | localStorage `oms.split.v1`(정수 2·불리언 1, 계정 무결속) — DD §2-2 B7 | L | L | L | 3필드 외 저장 금지(쓰기도 읽기 규칙으로 정규화), 로그아웃 후 잔존 수용(기기별 UI 선호) |
 | AS-07 | 백업 | shared-infra `backup.sh` 산출물 — T:181 | H | H | M | AS-01–05 전부의 사본 + 삭제 전 본문. 보존·삭제·RPO/RTO 미정(T:181, P:182) |
 | AS-08 | 로그·계측 | 앱/HTTP/WS 로그, Serve 로그, PG 서버 로그, 로컬 계측 7일 — T:139, P:160–170 | M | L | L | 본문·자격 증명·토큰·식별자·IP·UA 0건(T:139, P:115) |
 | AS-09 | 봇 토큰 | 원문: Hermes 쪽 설정(`~/.hermes/.env` 계열, 600) 1곳, DB `bot_tokens.token_hash`(SHA-256) — ADR:§3 | H | H | M | 탈취 = Jarvis 사칭(owner DM에 지시처럼 보이는 메시지 게시). 원문은 1회 표시, 로그·URL 금지 |
@@ -58,7 +59,7 @@ flowchart LR
   subgraph DEV["내 기기 (맥·다른 맥·iPhone)"]
     UA["브라우저 / PWA 페이지<br/>(화면 메모리: 본문·CSRF 토큰)"]
     SW["Service Worker<br/>(앱 셸 정적 자원만)"]
-    LS["localStorage<br/>(숫자 checkpoint만)"]
+    LS["localStorage<br/>(숫자 checkpoint·분할선 폭 숫자만)"]
     UA --- SW
     UA --- LS
   end
@@ -105,7 +106,7 @@ flowchart LR
 
 | ID | S/T/R/I/D/E | 위협 | 기존 통제(정본) | 잔여 | 검증 |
 |---|---|---|---|---|---|
-| TM-WEB-01 | I | 본문·인증 응답이 SW Cache Storage·IndexedDB·Web Storage에 남아 로그아웃 뒤나 기기 분실 시 읽힘 | T:150 TR-SEC-08, T:160, DD:87 B7(예외 2파일), DD:187–191 | L | [기존 6-3: TR-SEC-08 → FR-CLIENT-04 + `check:no-persist-cache`] |
+| TM-WEB-01 | I | 본문·인증 응답이 SW Cache Storage·IndexedDB·Web Storage에 남아 로그아웃 뒤나 기기 분실 시 읽힘 | T:150 TR-SEC-08, T:160, DD:87 B7(예외 파일은 DD §2-2 B7), DD:187–191 | L | [기존 6-3: TR-SEC-08 → FR-CLIENT-04 + `check:no-persist-cache`] |
 | TM-WEB-02 | I | SW를 우회한 `/api/**` 응답이 **브라우저 HTTP 디스크 캐시**에 저장됨(본문 목록·`/api/me`의 CSRF 토큰) | **통제 없음** — T:160은 Cache API·IndexedDB·localStorage만, `Cache-Control` 정의 없음. P:104 "API·WS 캐시 제외"가 의도는 포함 | M | [신규 NC-02] |
 | TM-WEB-03 | I | 로그아웃·401 뒤 뒤로·앞으로·bfcache 복원으로 본문이 다시 보임 | P:104, U:65·U:444 C9(메모리 비움 → `/login`) | L | [기존 6-2: FR-CLIENT-04 지정 + `QA-FR-CLIENT-04`] |
 | TM-WEB-04 | T | checkpoint가 계정에 묶이지 않아, 401(만료·비활성) 뒤 다른 계정이 같은 기기에서 로그인하면 앞 계정의 커서로 catch-up을 건너뜀(누락) | DD:189 "로그아웃 때 지움". **401 경로·계정 결속은 통제 없음**(U:444는 "메모리 비움"만) | L | [신규 NC-14] |
@@ -266,7 +267,7 @@ flowchart LR
 
 | NC | 위협 ID | 제안 테스트 이름 | 계층·파일 | 대상 |
 |---|---|---|---|---|
-| NC-01 | (구조) | 6-3 전용 테스트를 게이트에 넣기: `secret-storage`·`frame-limit` 두 파일에 지정 이름을 주고(아래 NC-01a·b) `check:fr-coverage --mode=gate`가 6-3 표도 입력으로 읽게 하거나, 두 테스트를 6-2 해당 FR의 "필수 보조 증거" 열로 옮김. 방식 선택은 Jarvis | 도구 `tools/test/check-fr-coverage.test.ts` 보강 | W-02 (슬라이스 범위 밖) |
+| NC-01 | (구조) | 6-3 전용 테스트를 게이트에 넣기: `secret-storage`·`frame-limit` 두 테스트 파일에 지정 이름을 주고(아래 NC-01a·b) `check:fr-coverage --mode=gate`가 6-3 표도 입력으로 읽게 하거나, 두 테스트를 6-2 해당 FR의 "필수 보조 증거" 열로 옮김. 방식 선택은 Jarvis | 도구 `tools/test/check-fr-coverage.test.ts` 보강 | W-02 (슬라이스 범위 밖) |
 | NC-01a | TM-HTTP-01, TM-DB-02 | `TR-SEC-02 비밀번호·세션·초대 표식 원문이 DB 모든 컬럼과 로그에 0건이다` | 통합 `apps/server/test/auth/secret-storage.int.test.ts`(기존 파일, 이름 부여) | W-06 |
 | NC-01b | TM-WS-05 | `TR-SEC-06 WS frame은 TRD 상한에서 처리되고 상한+1 바이트는 저장 없이 거절된다` | 통합 `apps/server/test/realtime/frame-limit.int.test.ts`(기존 파일, 이름 부여) | W-09 |
 | NC-02 | TM-WEB-02 | `TR-SEC-08 모든 /api 응답은 Cache-Control no-store이고 브라우저 HTTP 캐시에 본문·CSRF 토큰이 남지 않는다` | 통합 `apps/server/test/ops/cache-headers.int.test.ts`(등록 라우트 전체 수집, DD:110과 같은 방식) + `QA-FR-CLIENT-04` 보강(실기 HTTP 캐시 확인) | W-06(헤더 훅), W-11(실기 QA) |

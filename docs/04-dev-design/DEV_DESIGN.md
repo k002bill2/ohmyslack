@@ -92,7 +92,7 @@ ohmyslack/
 | B4 | WS는 알림 경로이고 진실의 원천은 DB입니다. 클라이언트는 재접속·전경 복귀 때마다 서버 전역 커서로 따라잡습니다(정본: TRD §4). | FR-SYNC-02/07 | E2E: 이벤트를 고의로 유실시켜도 수렴 |
 | B5 | `packages/shared`의 zod 스키마가 API·WS 계약의 단일 코드 정의입니다. 필드 이름·형태는 TRD §3–4를 옮긴 것이고, 서버는 입력을 경계에서 검증하고 웹은 수신 이벤트를 같은 스키마로 파싱합니다. JSON 필드는 `snake_case`, 라우트 변수·TS 식별자는 `camelCase`이며 변환은 `shared`의 스키마 경계에서만 합니다. | 경계 입력 검증, 계약 드리프트 방지 | `tsc --noEmit` 전 패키지 + 스키마 단위 테스트 |
 | B6 | 로그는 `ops` 모듈의 로거만 씁니다. 로거는 허용 필드 목록 밖의 값을 버립니다(정본: PRD §10). 본문·자격 증명·토큰·쿠키·식별 ID는 직렬화 단계에서 제거합니다. | FR-OPS-03, TR-SEC-09 | 카나리아 문자열 로그 grep(6절) |
-| B7 | 웹은 대화 본문·인증 응답을 Cache Storage·IndexedDB·localStorage·sessionStorage에 넣지 않습니다. 예외는 두 파일뿐입니다: `features/pwa/sw.ts`(Cache Storage에 해시된 앱 셸 정적 자원만), `features/sync/checkpoint.ts`(localStorage에 **숫자 sync checkpoint만** — 근거 TRD:103). | FR-CLIENT-04, TR-SEC-08 | `check:no-persist-cache`(5-1 정의) |
+| B7 | 웹은 대화 본문·인증 응답을 Cache Storage·IndexedDB·localStorage·sessionStorage에 넣지 않습니다. 예외는 세 파일뿐입니다: `features/pwa/sw.ts`(Cache Storage에 해시된 앱 셸 정적 자원만), `features/sync/checkpoint.ts`(localStorage에 **숫자 sync checkpoint만** — 근거 TRD:103), `features/layout/split-prefs.ts`(localStorage에 **분할선 레이아웃 폭 숫자만** — `{navW, navCollapsed, threadW}`. 인증·본문이 아닌 기기별 UI 선호라 로그아웃 때 지우지 않음). | FR-CLIENT-04, TR-SEC-08 | `check:no-persist-cache`(5-1 정의) |
 | B8 | 웹 기능 폴더끼리는 `index.ts` 공개 API로만 참조합니다. | 결합도 제한 | eslint import 규칙 |
 | B9 | 봇 리스너는 별도 Fastify 인스턴스로 `/api/bot/v1/**`만 등록하며 서비스 계층(`assertAccess` 포함)은 사람 라우트와 공유합니다. 메인 리스너는 `Authorization` 헤더를 읽지 않습니다(R3.3, 정본: TRD §5-2). | 봇 토큰 경계, 접근 검사 단일화 | FR-BOT-02 지정 테스트·보조 `bot-listener-bind.int.test.ts`(루프백 전용·`/api/bot/v1/**` 외 404), FR-CONV-04 레지스트리에 봇 리스너 포함 |
 | B10 | 첨부 바이트는 `attachments` 모듈만 읽고 씁니다. 다른 모듈은 메타데이터만 참조합니다(R3.3, 정본: TRD §6-1). 문서·텍스트 판정기도 `attachments` 모듈 안에 두며 서버 어디서도 압축 해제·XML 파싱·변환은 0입니다(R3.5, TRD §6-1-1). | 형식 판정·응답 헤더·보존 삭제를 한 곳에서 보장 | FR-OPS-05 지정 테스트·보조 `attachment-headers.int.test.ts` |
@@ -213,8 +213,8 @@ pnpm audit --prod --audit-level=high
 - CLEANROOM.md 원본은 수정하지 않습니다. 원문 한 줄의 오류 처리 한계는 10절 A7에 기록합니다.
 
 **`check:no-persist-cache` (Fable D-3):**
-1. eslint `no-restricted-globals`·`no-restricted-properties`로 `localStorage`·`sessionStorage`·`indexedDB`·`caches` 사용을 `apps/web/src/**`에서 금지합니다. 예외는 B7의 두 파일뿐입니다.
-2. 단위 테스트: `sw.ts`가 `/api/**`·`/api/ws` 요청을 캐시 없이 통과시키는지, precache 목록에 해시된 정적 자원만 있는지 단언합니다. `checkpoint.ts`가 음이 아닌 정수 문자열 외 값을 저장하지 않고 로그아웃 때 지우는지 단언합니다.
+1. eslint `no-restricted-globals`·`no-restricted-properties`로 `localStorage`·`sessionStorage`·`indexedDB`·`caches` 사용을 `apps/web/src/**`에서 금지합니다. 예외는 B7의 세 파일뿐입니다.
+2. 단위 테스트: `sw.ts`가 `/api/**`·`/api/ws` 요청을 캐시 없이 통과시키는지, precache 목록에 해시된 정적 자원만 있는지 단언합니다. `checkpoint.ts`가 음이 아닌 정수 문자열 외 값을 저장하지 않고 로그아웃 때 지우는지 단언합니다. `split-prefs.ts`가 허용 3필드(레이아웃 폭 숫자·접힘) 외 키를 저장하지 않고, 저장 값도 읽기 규칙으로 정규화하며(문자열·비정수·범위 밖 → null/false), 손상·범위 밖 값을 버리는지 단언합니다(`apps/web/test/layout/split-prefs`).
 3. 빌드 산출물 검사: `apps/web/dist`의 SW precache manifest에 `/api` 경로가 0건인지 봅니다.
 - 스크립트는 1–3을 묶어 실행합니다. 실기기 저장소 확인은 `QA-FR-CLIENT-04`로 남깁니다(브라우저 없는 자동 검사로는 런타임 저장소를 볼 수 없음).
 
@@ -307,7 +307,7 @@ pnpm audit --prod --audit-level=high
 | FR-CLIENT-01 | `FR-CLIENT-01 디자인 정본의 wide와 medium 구간 각각에서 키보드만으로 공간 전환·전송·스레드 닫기를 하고 포커스가 원래 항목으로 돌아온다` | 컴포넌트 `apps/web/test/layout/keyboard.test.tsx`(키맵 정본: 디자인 §7-3) | PR | — | `QA-FR-CLIENT-01`: 데스크톱 실화면 두 구간(ego-browser) |
 | FR-CLIENT-02 | `FR-CLIENT-02 디자인 정본의 모든 구간과 경계 전후 폭에서 정본 단수로 렌더되고 compact에서 공간 본문 스레드 뒤로 이동이 된다` | 컴포넌트 `apps/web/test/layout/responsive.test.tsx`(토큰 모듈의 구간 상수로 `matchMedia` 구성) | PR | — | `QA-FR-CLIENT-02`: 정본 §11 QA 폭 목록 전부 가로 넘침 0, iPhone 390px S2·S4·S6, 가상 키보드 가림 0 |
 | FR-CLIENT-03 | `FR-CLIENT-03 manifest가 standalone·start_url·scope와 정본 아이콘 세트를 갖고 일반 웹 접근과 설치 안내가 동작한다` | 단위 `apps/web/test/pwa/manifest.test.ts`(아이콘 목록 정본: 디자인 §9) | PR | — | `QA-FR-CLIENT-03`: tailnet HTTPS에서 iOS 홈 화면 추가 → standalone 첫 로그인 → 재실행 시 유효 세션 유지 → S6 |
-| FR-CLIENT-04 | `FR-CLIENT-04 SW·Cache Storage·IndexedDB·localStorage에 본문·인증 응답이 없고 숫자 checkpoint만 예외이며 API·WS는 SW를 우회하고 로그아웃 시 화면 본문 상태가 지워진다` | 컴포넌트 `apps/web/test/pwa/no-persist.test.ts` | PR | `pnpm check:no-persist-cache`(5-1 정의 1–3. R3.3: SW 우회 목록에 `/api/attachments/**` 포함 확인) | `QA-FR-CLIENT-04`: 실기 저장소 검사, 로그아웃 후 뒤로·앞으로·페이지 복원에서 본문 재노출 0 |
+| FR-CLIENT-04 | `FR-CLIENT-04 SW·Cache Storage·IndexedDB·localStorage에 본문·인증 응답이 없고 숫자 checkpoint·분할선 레이아웃 폭 숫자만 예외이며 API·WS는 SW를 우회하고 로그아웃 시 화면 본문 상태가 지워진다` | 컴포넌트 `apps/web/test/pwa/no-persist.test.ts` | PR | `pnpm check:no-persist-cache`(5-1 정의 1–3. R3.3: SW 우회 목록에 `/api/attachments/**` 포함 확인) | `QA-FR-CLIENT-04`: 실기 저장소 검사, 로그아웃 후 뒤로·앞으로·페이지 복원에서 본문 재노출 0 |
 | FR-CLIENT-05 | `FR-CLIENT-05 구독 기기에 본문 없는 payload로 알림이 1건 전송되고 404·410 구독은 삭제되며 허용목록 밖 endpoint는 등록되지 않는다` | 통합 `apps/server/test/push/push.int.test.ts`(가짜 push service) | PR | 컴포넌트 `apps/web/test/pwa/push-handler.test.ts`: SW push 이벤트가 항상 알림을 표시하고 본문을 저장하지 않음 | `QA-FR-CLIENT-05`(iOS 16.4+ 홈 화면 PWA·tailnet origin 실기 수신) |
 | FR-CLIENT-07 | `FR-CLIENT-07 주요 조작에 접근 가능한 이름과 가시 포커스가 있고 전송 실패·연결 상태를 색 외 텍스트로 표시하며 스레드를 닫으면 원래 답글 버튼으로 포커스가 돌아온다` | 컴포넌트 `apps/web/test/a11y/labels.test.tsx` | PR | — | `QA-FR-CLIENT-07`: 200% 확대에서 주요 조작 가능, 그레이스케일에서 상태 구분 |
 | FR-OPS-01 | `FR-OPS-01 서버 기본 바인드 주소는 127.0.0.1이고 tailnet 접근만으로 로그인이 생략되지 않는다` | 통합 `apps/server/test/ops/bind.int.test.ts` | PR | — | `QA-FR-OPS-01`: tailnet 밖·LAN 기기 접속 불가, Serve HTTPS만 허용, Funnel 꺼짐, DB 포트 비노출 |
@@ -416,7 +416,7 @@ PRD:89는 "DB 저장 → 다른 기기 **표시**"를 요구합니다. 수신 �
 1. 운영 DB에 테스트·마이그레이션 실험을 하지 않습니다. `.env` 값을 읽거나 로그·문서에 남기지 않습니다.
 2. shared-infra의 compose·`backup.sh`·ACL을 수정하지 않습니다. 테스트 DB·임시 복원 DB 생성은 승인 후 운영 절차로 합니다.
 3. Redis·메시지 브로커·마이크로서비스를 넣지 않습니다(확정 결정 0-6).
-4. 대화 본문을 기기 저장소에 지속 캐시하지 않습니다(FR-CLIENT-04). 기기에 남기는 것은 숫자 checkpoint뿐입니다.
+4. 대화 본문을 기기 저장소에 지속 캐시하지 않습니다(FR-CLIENT-04). 기기에 남기는 것은 숫자 checkpoint와 분할선 레이아웃 폭 숫자(`split-prefs.ts`)뿐입니다.
 5. Slack 코드·에셋·스크린샷·색·소리·폰트를 쓰지 않습니다. CLEANROOM 금지 문자열 목록을 다른 파일에 복제하지 않습니다.
 6. Playwright·Puppeteer를 설치하지 않습니다(영환님 직접 지시, 6-1). 브라우저 확인은 ego-browser로만 합니다.
 7. Tailscale Funnel을 켜지 않습니다. 서버를 `0.0.0.0`에 바인드하지 않습니다.
