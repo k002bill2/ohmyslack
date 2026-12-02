@@ -1,0 +1,46 @@
+/* CMP-38 음성 입력(U §2-17-2·§2-17-13): 새 색 토큰 0 — 듣는 중 강조는 accent, 오류는 danger 텍스트. 모션 없음. */
+.composer-tool.composer-voice[aria-pressed='true'],
+.composer-tool.composer-voice[data-voice='transcribing'] {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.composer .composer-tool.composer-voice[aria-pressed='true']:hover {
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
+.composer-tool.composer-voice[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+.composer-voice-line {
+  flex: 1 0 100%;
+  order: 1;
+  margin: 0;
+  padding-block: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+.composer-voice-line[data-error='true'] {
+  color: var(--danger-text);
+}
+/* 편집기 안에서도 같은 치수(§2-17-7). */
+.msg-editor .composer-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+@media (pointer: fine) and (width > 640px) {
+  .msg-editor .composer-tool {
+    width: 32px;
+    height: 32px;
+  }
+}

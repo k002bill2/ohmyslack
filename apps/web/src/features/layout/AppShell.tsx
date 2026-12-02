@@ -32,6 +32,7 @@ import { initialShellState, shellReducer, adjacentSpace } from './shell-state.js
 import { useSplit } from './useSplit.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
+import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
 import './refresh.css';
 
 export interface AppShellProps {
@@ -400,6 +401,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 앱 진입 시 기존 구독 조용히 재등록 — 환경설정 Dialog 열림·사이드바 접힘·compact와 무관(재로그인 기기 수신 끊김 방지).
   // account는 http-source가 `/api/me` 응답의 CSRF 토큰을 설정한 뒤에 생긴다 — 그 전에는 실행하지 않는다(Codex P1-1).
   usePushResync(pushEnv, dataSource.push, snap.account?.id);
+  // CMP-38 음성 입력 지원 판정(U §2-17-1): 계정 준비(CSRF) 뒤 1회 조회, 메모리에만.
+  const voiceEngine = useVoiceSupport(dataSource, snap.account?.id);
   // 환경설정 섹션은 여기서 조립한다 — 섹션 추가 = 항목 하나 추가. 0개면 설정 아이콘을 숨긴다.
   const preferenceSections = useMemo<readonly PreferencesSection[]>(
     () =>
@@ -907,6 +910,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   );
 
   return (
+    <VoiceEngineContext.Provider value={voiceEngine}>
     <div
       ref={shell}
       className="app-shell"
@@ -951,5 +955,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         <span key={announcement.seq}>{announcement.text}</span>
       </div>
     </div>
+    </VoiceEngineContext.Provider>
   );
 }

@@ -5,6 +5,7 @@
 import type { PendingMessage } from '../features/conversation';
 import type { PushServerApi } from '../features/pwa';
 import type { AttachmentView, MessageReactionView } from '../../../../packages/shared/src/index.js';
+import type { SttStatus } from './stt.js';
 
 export type SpaceKind = 'channel' | 'dm';
 
@@ -126,6 +127,14 @@ export interface UploadAttachmentOptions {
   readonly signal?: AbortSignal;
 }
 
+/** 음성 변환 업로드 옵션. `timeoutMs`: 업로드 시간 상한(VOICE_TRANSCRIBE_TIMEOUT_MS). */
+export interface TranscribeOptions {
+  readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+}
+
+export type { SttStatus };
+
 /** 공간 진입 동작 결과. */
 export type ActionResult<T> = { readonly ok: true; readonly value: T } | ({ readonly ok: false } & ActionFailure);
 
@@ -236,6 +245,10 @@ export interface DataSource extends SpacesApi, MembershipApi {
   unsave?(messageId: string): Promise<ActionResult<null>>;
   /** `GET /api/saved?cursor=&limit=` 한 페이지(cursor null = 첫 페이지). */
   listSaved?(cursor: string | null): Promise<ActionResult<SavedPage>>;
+  /** `GET /api/stt/status`(음성 입력 지원 판정, U §2-17-1). 계정 준비(CSRF) 뒤에만 호출한다. */
+  sttStatus?(): Promise<ActionResult<SttStatus>>;
+  /** `POST /api/stt`(녹음 원시 바이트 → 받아쓴 텍스트, 빈 문자열 = 무음). 바이트는 어디에도 저장하지 않는다(B7). */
+  transcribe?(audio: Blob, options?: TranscribeOptions): Promise<ActionResult<string>>;
 }
 
 export interface MemoryDataSource extends DataSource {
