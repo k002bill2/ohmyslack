@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ffmpegArgs, whisperArgs } from '../../src/modules/stt/args.js';
+import { FFMPEG_CODEC_WHITELIST, ffmpegArgs, whisperArgs } from '../../src/modules/stt/args.js';
 import { loadSttConfig, probeAvailable, probeVad, STT_DEFAULTS, STT_THREADS, STT_TIMEOUT_MS } from '../../src/modules/stt/config.js';
 import { createSttGate } from '../../src/modules/stt/gate.js';
 import { normalizeTranscript } from '../../src/modules/stt/normalize.js';
@@ -81,10 +81,17 @@ describe('stt child args (no user input)', () => {
 
   it('ffmpeg: fixed flags, server-chosen demuxer, fixed input file, 60s cut, fixed wav path', () => {
     expect(ffmpegArgs('matroska', '/tmp/ohmyslack-stt-x/in.bin', '/tmp/ohmyslack-stt-x/in.wav')).toEqual([
-      '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'pipe,file',
+      '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-codec_whitelist', 'opus,vorbis,aac,mp3float,mp3,pcm_s16le,pcm_s24le,pcm_f32le',
       '-f', 'matroska', '-i', '/tmp/ohmyslack-stt-x/in.bin', '-t', String(STT_MAX_SECONDS), '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-f', 'wav',
       '/tmp/ohmyslack-stt-x/in.wav',
     ]);
+  });
+
+  it('ffmpeg: mov input pins -enable_drefs 0 before -f (mov demuxer option only)', () => {
+    const args = ffmpegArgs('mov', '/t/in.bin', '/t/in.wav');
+    expect(args.slice(0, 12)).toEqual(['-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-codec_whitelist', FFMPEG_CODEC_WHITELIST, '-enable_drefs', '0', '-f', 'mov']);
+    for (const demuxer of ['matroska', 'ogg', 'wav', 'mp3', 'aac'] as const) expect(ffmpegArgs(demuxer, '/t/in.bin', '/t/in.wav')).not.toContain('-enable_drefs');
+    expect(args).not.toContain('pipe:0');
   });
 
   it('whisper: model/lang/threads from config only (VAD off)', () => {
