@@ -4,7 +4,7 @@ import type { UnreadLoader } from './loader.js';
 import { UNREADS_COPY } from '../../ui/copy.js';
 import { loadFailureCause } from '../saved';
 import { UnreadGroup } from './UnreadGroup.js';
-import { unreadOf, useUnreadGroups } from './use-unread-groups.js';
+import { needsRoots, unreadOf, useUnreadGroups } from './use-unread-groups.js';
 import './unreads.css';
 
 export interface UnreadsScreenProps {
@@ -37,11 +37,11 @@ export interface UnreadsScreenProps {
 const without = (set: ReadonlySet<string>, v: string): ReadonlySet<string> => new Set([...set].filter((x) => x !== v));
 
 /** 그룹 순서: 처음 받은 시점의 최신 안 읽은 원문 시각 내림차순, 열려 있는 동안 고정 — 새 그룹은 끝에(스크롤 보존, §2-18-2). */
-function useStableOrder(paged: readonly Space[], newestOf: (id: string) => string, settled: (id: string) => boolean): readonly Space[] {
+function useStableOrder(paged: readonly Space[], newestOf: (id: string) => string, settled: (space: Space) => boolean): readonly Space[] {
   const order = useRef<readonly string[]>([]);
   const known = paged.filter((s) => order.current.includes(s.id)).sort((a, b) => order.current.indexOf(a.id) - order.current.indexOf(b.id));
   const fresh = paged.filter((s) => !order.current.includes(s.id)).sort((a, b) => newestOf(b.id).localeCompare(newestOf(a.id)));
-  const ready = fresh.every((s) => settled(s.id));
+  const ready = fresh.every(settled);
   useEffect(() => {
     if (ready && fresh.length > 0) order.current = [...order.current, ...fresh.map((s) => s.id)];
   });
@@ -59,11 +59,9 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   const [offlineNote, setOfflineNote] = useState(false);
   /** 「읽음으로 표시」는 연결됨일 때만(§2-18-3) — 따라잡기·재연결 중 읽음 쓰기는 데이터 계층도 보류한다(flushReads). */
   const canWrite = connection === 'connected';
-  const ordered = useStableOrder(
-    groups.paged,
-    (id) => groups.cache.get(id)?.messages.at(-1)?.createdAt ?? '',
-    (id) => groups.cache.has(id) || groups.status.get(id)?.kind === 'error',
-  );
+  /** 그룹이 자리 잡았는가 — 새 답글만 그룹은 원글 요청이 없어 바로 자리 잡는다. */
+  const settledGroup = (s: Space) => !needsRoots(s) || groups.cache.has(s.id) || groups.status.get(s.id)?.kind === 'error';
+  const ordered = useStableOrder(groups.paged, (id) => groups.cache.get(id)?.messages.at(-1)?.createdAt ?? '', settledGroup);
   const focusWant = useRef<string | null>(props.restoreFocusId ?? null);
   const groupWant = useRef(props.restoreGroup ?? null);
   const lastGroups = useRef<readonly string[]>([]);
@@ -94,7 +92,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
     }
     // 열었던 항목이 사라졌다 — 모든 그룹이 자리 잡은 뒤 그 그룹 h2 → 다음 → 이전 그룹 h2(둘 다 없으면 h1 유지, §2-18-7).
     const want = groupWant.current;
-    if (focusWant.current !== null && want !== null && ids.length > 0 && ordered.every((s) => groups.cache.has(s.id) || groups.status.get(s.id)?.kind === 'error')) {
+    if (focusWant.current !== null && want !== null && ids.length > 0 && ordered.every(settledGroup)) {
       focusWant.current = null;
       groupWant.current = null;
       const at = want.order.indexOf(want.id);

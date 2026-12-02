@@ -4,7 +4,7 @@ import { ErrorState } from '../../ui/ErrorState.js';
 import { UNREADS_COPY } from '../../ui/copy.js';
 import { MessageSummary, savedItemHref } from '../saved';
 import { UNREADS_GROUP_LIMIT } from './constants.js';
-import type { GroupStatus } from './use-unread-groups.js';
+import { needsRoots, type GroupStatus } from './use-unread-groups.js';
 
 export interface UnreadGroupProps {
   readonly space: Space;
@@ -64,39 +64,14 @@ function MoreLink({ space, first, hidden, onOpen }: { space: Space; first: Messa
   );
 }
 
-/** CMP-39 그룹: `section` + h2(대화 이름·안 읽은 수) + 「읽음으로 표시」, 안 읽은 원문 최대 20건, 스레드 행(§2-18-2). */
-export function UnreadGroup(props: UnreadGroupProps) {
-  const { space, unread, status, offline, busy } = props;
-  const titleId = useId();
-  const shown = unread.slice(0, UNREADS_GROUP_LIMIT);
-  const last = shown.at(-1)?.seq;
+/** 원글 부분: 안 읽은 원문 목록(로딩·오류 포함)과 「대화에서 n건 더 보기」. */
+function RootList(props: UnreadGroupProps & { readonly titleId: string; readonly shown: readonly Message[] }) {
+  const { space, status, shown, titleId } = props;
   const hidden = Math.max(0, space.unreadCount - shown.length);
-  const name = space.kind === 'channel' ? `#${space.name}` : space.name;
   return (
-    <section className="unreads-group" aria-labelledby={titleId} data-group-id={space.id}>
-      <header className="unreads-group-header">
-        <h2 id={titleId} className="unreads-group-title" tabIndex={-1}>
-          <span className="unreads-group-name">{name}</span> <span className="unreads-group-count">{UNREADS_COPY.count(space.unreadCount)}</span>
-        </h2>
-        {last !== undefined && (
-          <button
-            type="button"
-            className="btn btn-secondary unreads-mark-read"
-            {...(offline || busy ? { 'aria-disabled': true } : {})}
-            {...(busy ? { 'aria-busy': true } : {})}
-            onClick={() => props.onMarkRead(space, last)}
-          >
-            {UNREADS_COPY.markRead}
-          </button>
-        )}
-      </header>
-      {props.note !== null && (
-        <p className="saved-note unreads-note" role="status">
-          {props.note}
-        </p>
-      )}
+    <>
       {status?.kind === 'error' ? (
-        <ErrorState message={status.text} onRetry={() => props.onRetry(space.id)} retryBlocked={offline} />
+        <ErrorState message={status.text} onRetry={() => props.onRetry(space.id)} retryBlocked={props.offline} />
       ) : shown.length === 0 && status?.kind === 'loading' ? (
         <div className="skeleton saved-skeleton" aria-hidden="true" />
       ) : (
@@ -122,6 +97,51 @@ export function UnreadGroup(props: UnreadGroupProps) {
         </ul>
       )}
       {hidden > 0 && status === undefined && <MoreLink space={space} first={shown[0]} hidden={hidden} onOpen={props.onOpen} />}
+    </>
+  );
+}
+
+/**
+ * CMP-39 그룹: `section` + h2(대화 이름·안 읽은 수) + 「읽음으로 표시」, 안 읽은 원문 최대 20건, 스레드 행(§2-18-2).
+ * 새 답글만 있는 그룹(원글 0)은 대화 이름 + 스레드 행만 — 개수·「읽음으로 표시」·원문 목록 없음(unreads-threads 2026-12-03).
+ */
+export function UnreadGroup(props: UnreadGroupProps) {
+  const { space, unread, offline, busy } = props;
+  const titleId = useId();
+  const roots = needsRoots(space);
+  const shown = roots ? unread.slice(0, UNREADS_GROUP_LIMIT) : [];
+  const last = shown.at(-1)?.seq;
+  const name = space.kind === 'channel' ? `#${space.name}` : space.name;
+  return (
+    <section className="unreads-group" aria-labelledby={titleId} data-group-id={space.id}>
+      <header className="unreads-group-header">
+        <h2 id={titleId} className="unreads-group-title" tabIndex={-1}>
+          <span className="unreads-group-name">{name}</span>
+          {roots && (
+            <>
+              {' '}
+              <span className="unreads-group-count">{UNREADS_COPY.count(space.unreadCount)}</span>
+            </>
+          )}
+        </h2>
+        {last !== undefined && (
+          <button
+            type="button"
+            className="btn btn-secondary unreads-mark-read"
+            {...(offline || busy ? { 'aria-disabled': true } : {})}
+            {...(busy ? { 'aria-busy': true } : {})}
+            onClick={() => props.onMarkRead(space, last)}
+          >
+            {UNREADS_COPY.markRead}
+          </button>
+        )}
+      </header>
+      {props.note !== null && (
+        <p className="saved-note unreads-note" role="status">
+          {props.note}
+        </p>
+      )}
+      {roots && <RootList {...props} titleId={titleId} shown={shown} />}
       <ThreadRows space={space} findMessage={props.findMessage} onOpen={props.onOpen} />
     </section>
   );
