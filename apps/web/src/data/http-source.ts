@@ -353,6 +353,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     names = new Map([...names, ...members.map((m) => [m.id, m.display_name] as const)]);
     const ids = new Set(members.map((m) => m.id));
     if ([...inactiveNames.keys()].some((id) => ids.has(id))) inactiveNames = new Map([...inactiveNames].filter(([id]) => !ids.has(id)));
+    // 멤버 목록으로 배운 이름도 같은 신호를 낸다(refreshNames를 거치지 않는 loadMembers·listMembers 경로).
+    bumpNamedAuthorConvs();
   };
   /** 재조회를 이미 시도한 미지 ID(실패·응답에 없음 포함) — 같은 ID로 무한 재조회하지 않는다. */
   const triedAuthors = new Set<string>();
@@ -363,6 +365,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
 
   /** 이름 갱신 뒤 이미 접은 메시지 작성자·DM 이름을 다시 맞춘다(바뀐 항목만 새 객체). */
   const refreshNames = () => {
+    // 이름이 바뀌는 모든 경로(fetchNames·notePeers·noteGone·recheckDmPeer)가 지나는 단일 지점 — 늦게 확인된 이름의 「새 글」 그룹 세대를 여기서만 올린다(Codex r3 P2).
+    bumpNamedAuthorConvs();
     let changed = false;
     const messages = new Map(fold.messages);
     for (const [id, m] of fold.messages) {
@@ -443,8 +447,6 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     } finally {
       if (!ended) {
         await settleNames(ids);
-        // 늦게 확인된 이름: 실제로 새 이름을 얻은 작성자를 쓰는 모든 「새 글」 그룹만 다시 조회한다(Codex r1 P2-6, r2 P2-2, QA2 Q1).
-        if (!ended) bumpNamedAuthorConvs();
         if (!ended) refreshNames();
       }
     }
