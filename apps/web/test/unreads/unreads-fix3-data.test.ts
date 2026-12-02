@@ -1,4 +1,4 @@
-/** FR-MSG-13 새 글 데이터 계층 수정 3차(Codex r2 P2-1·P2-2·P2-3, QA2 Q1). 참고 출처: 일반 관념. */
+/** FR-MSG-14 새 글 데이터 계층 수정 3차(Codex r2 P2-1·P2-2·P2-3, QA2 Q1). 참고 출처: 일반 관념. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeCheckpoint } from '../../src/features/sync/index.js';
 import { CONV, ME, U, flush, message, setup, summary } from '../sync/fake-server.js';
@@ -14,7 +14,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('FR-MSG-13 r2-1 진행 중 명시 읽음은 확정 성공이 아니다', () => {
+describe('FR-MSG-14 r2-1 진행 중 명시 읽음은 확정 성공이 아니다', () => {
   it('seq 20 요청이 지연 중일 때 같은 키를 다시 누르면 같은 결과를 공유한다(첫 요청 실패 → 둘 다 실패)', async () => {
     const gate: { release: (() => void) | null } = { release: null };
     let first = true;
@@ -62,7 +62,7 @@ function twoGroupWorld(members: readonly { id: string; display_name: string; rol
   return { h, rev };
 }
 
-describe('FR-MSG-13 r2-2 같은 미지 작성자를 쓰는 모든 그룹의 세대', () => {
+describe('FR-MSG-14 r2-2 같은 미지 작성자를 쓰는 모든 그룹의 세대', () => {
   it('A·B 그룹이 같은 미지 작성자 → 이름이 도착하면 두 그룹 모두 세대가 오르고 이름이 보인다', async () => {
     const { h, rev } = twoGroupWorld([{ id: 'u-late', display_name: '늦은이름', role: 'member' }]);
     expect(await h.ds.resume()).toBe(true);
@@ -79,7 +79,7 @@ describe('FR-MSG-13 r2-2 같은 미지 작성자를 쓰는 모든 그룹의 세�
   });
 });
 
-describe('FR-MSG-13 Q1 새 이름을 가져오지 못했으면 세대 불변', () => {
+describe('FR-MSG-14 Q1 새 이름을 가져오지 못했으면 세대 불변', () => {
   it('이름 조회가 작성자를 찾지 못하면(변화 없음) 두 그룹의 세대가 오르지 않아 재조회가 없다', async () => {
     const { h, rev } = twoGroupWorld([]);
     expect(await h.ds.resume()).toBe(true);
@@ -113,7 +113,7 @@ describe('FR-MSG-13 Q1 새 이름을 가져오지 못했으면 세대 불변', (
   });
 });
 
-describe('FR-MSG-13 r2-3 응답 뒤 세션 종료 재확인', () => {
+describe('FR-MSG-14 r2-3 응답 뒤 세션 종료 재확인', () => {
   it('listUnread 응답 지연 중 로그아웃하면 응답 뒤 members/messages GET이 0', async () => {
     const gate: { release: (() => void) | null } = { release: null };
     const h = setup({

@@ -26,7 +26,7 @@ function Preview({ body }: { readonly body: string }) {
   );
 }
 
-/** 메시지 요약 행 본문(작성자·봇 배지·시각·수정됨·본문 요약·첨부 표지) — 저장 목록(CMP-37)과 새 글(CMP-38) 공통. 링크 안에 둔다. */
+/** 메시지 요약 행 본문(작성자·봇 배지·시각·수정됨·본문 요약·첨부 표지) — 저장 목록(CMP-37)과 새 글(CMP-39) 공통. 링크 안에 둔다. */
 export function MessageSummary({ metaId, author, bot, createdAt, editedAt, body, attachmentCount }: MessageSummaryProps) {
   return (
     <>

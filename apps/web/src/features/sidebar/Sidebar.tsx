@@ -16,7 +16,7 @@ export interface SidebarProps {
   readonly onOpenSaved?: () => void;
   /** 지금 「저장된 항목」 화면이면 true(`aria-current="page"`). */
   readonly savedCurrent?: boolean;
-  /** 「새 글」 행(FR-MSG-13, UI_STATES §2-17-1). 없으면 렌더하지 않는다. */
+  /** 「새 글」 행(FR-MSG-14, UI_STATES §2-18-1). 없으면 렌더하지 않는다. */
   readonly onOpenUnreads?: () => void;
   /** 지금 「새 글」 화면이면 true(`aria-current="page"`). */
   readonly unreadsCurrent?: boolean;

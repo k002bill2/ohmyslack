@@ -111,7 +111,7 @@ export function PanelLeftIcon() {
   );
 }
 
-/** 새 글(FR-MSG-13): 받은편지함 트레이 + 오른쪽 위 점(직접 그린 도형, 사이드바 「새 글」 행 전용). */
+/** 새 글(FR-MSG-14): 받은편지함 트레이 + 오른쪽 위 점(직접 그린 도형, 사이드바 「새 글」 행 전용). */
 export function UnreadsIcon() {
   return (
     <svg {...BASE} data-icon="unreads">

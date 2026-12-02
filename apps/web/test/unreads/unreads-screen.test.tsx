@@ -1,4 +1,4 @@
-/** FR-MSG-13 「새 글」 화면(CMP-38, UI_STATES §2-17). 참고 출처: 일반 관념. */
+/** FR-MSG-14 「새 글」 화면(CMP-39, UI_STATES §2-18). 참고 출처: 일반 관념. */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createUnreadLoader, UnreadsScreen, type UnreadsScreenProps } from '../../src/features/unreads/index.js';
@@ -38,7 +38,7 @@ function setup(spaces: readonly Space[], data: Record<string, readonly Message[]
 const groups = () => screen.queryAllByRole('region').filter((r) => r.classList.contains('unreads-group'));
 const groupNamed = (name: string) => screen.getByRole('region', { name: new RegExp(name) });
 
-it('FR-MSG-13 안 읽은 대화별 그룹·오래된→최신·그룹당 20건, 읽음으로 표시는 보인 마지막 seq로 1회', async () => {
+it('FR-MSG-14 안 읽은 대화별 그룹·오래된→최신·그룹당 20건, 읽음으로 표시는 보인 마지막 seq로 1회', async () => {
   const c1 = range('c1', 1, 25, 0);
   const c2 = range('c2', 1, 2, 100);
   const h = setup([sp('c1', 'general', 25), sp('c2', 'dev', 2), sp('c3', 'quiet', 0)], { c1, c2, c3: [] });
@@ -69,7 +69,7 @@ it('FR-MSG-13 안 읽은 대화별 그룹·오래된→최신·그룹당 20건, 
   expect(after.map((li) => /본문 c1 (\d+)/.exec(li.textContent ?? '')?.[1])).toEqual(['21', '22', '23', '24', '25']);
 });
 
-describe('FR-MSG-13 새 글 화면', () => {
+describe('FR-MSG-14 새 글 화면', () => {
   it('스레드 새 답글은 그룹 끝 행 — 원문을 알면 요약, 모르면 「스레드 열기」, 링크는 스레드 패널', async () => {
     const root = msg('c1', 1, 0, { id: 'r1', body: '원문 요약 글' });
     setup([sp('c1', 'general', 1, { unreadThreadCount: 2, unreadThreadRoots: ['r1', 'r2'] })], { c1: [msg('c1', 2, 1)] }, { messages: [root] });
@@ -158,14 +158,14 @@ describe('FR-MSG-13 새 글 화면', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: UNREADS_COPY.title }));
   });
 
-  it('FR-MSG-13 D1 스레드 새 답글 수는 스레드 수가 아니라 unread_reply_count 합 (스레드 1개·답글 2개 → 2)', async () => {
+  it('FR-MSG-14 D1 스레드 새 답글 수는 스레드 수가 아니라 unread_reply_count 합 (스레드 1개·답글 2개 → 2)', async () => {
     setup([sp('c1', 'general', 1, { unreadThreadCount: 1, unreadReplyCount: 2, unreadThreadRoots: ['r1'] })], { c1: [msg('c1', 2, 1)] });
     await flush();
     expect(within(groupNamed('#general')).getByText(UNREADS_COPY.threads(2))).toBeTruthy();
     expect(within(groupNamed('#general')).queryByText(UNREADS_COPY.threads(1))).toBeNull();
   });
 
-  describe('FR-MSG-13 D4 뒤로 포커스 폴백(§2-17-7)', () => {
+  describe('FR-MSG-14 D4 뒤로 포커스 폴백(§2-18-7)', () => {
     const three = [sp('c1', 'a', 1), sp('c2', 'b', 1), sp('c3', 'c', 1)];
     const data = { c1: [msg('c1', 1, 3)], c2: [msg('c2', 1, 2)], c3: [msg('c3', 1, 1)] };
     const order = ['c1', 'c2', 'c3'];

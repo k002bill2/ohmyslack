@@ -117,7 +117,7 @@ class SubscribeRejected extends Error {
 }
 
 /** 읽음 위치 키: 대화 본문은 대화 ID, 스레드는 `대화:root`. */
-/** 읽음 큐 항목. `done`이 있으면 「읽음으로 표시」(FR-MSG-13) 명시 요청 — 결과를 그 호출자에게 돌려준다. */
+/** 읽음 큐 항목. `done`이 있으면 「읽음으로 표시」(FR-MSG-14) 명시 요청 — 결과를 그 호출자에게 돌려준다. */
 interface ReadItem {
   readonly conversationId: string;
   readonly rootId: string | null;
@@ -166,7 +166,7 @@ function unreadRoots(c: Summary, reads: ReadonlyMap<string, number>): readonly s
   return remainingThreads(c, reads).map((t) => t.root_message_id);
 }
 
-/** 남은 스레드들의 안 읽은 답글 수 합(「새 글」 §2-17-2 n). */
+/** 남은 스레드들의 안 읽은 답글 수 합(「새 글」 §2-18-2 n). */
 function unreadReplies(c: Summary, reads: ReadonlyMap<string, number>): number {
   return remainingThreads(c, reads).reduce((sum, t) => sum + t.unread_reply_count, 0);
 }
@@ -303,7 +303,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let readQueue: ReadonlyMap<string, ReadItem> = new Map();
   let readSent: ReadonlyMap<string, number> = new Map();
   /**
-   * 더 큰 위치가 진행 중이라(낙관적 `readSent`) 보내지 않고 보류한 대화 화면 읽음 위치(키별 최대, FR-MSG-13 Codex r1 P1-1).
+   * 더 큰 위치가 진행 중이라(낙관적 `readSent`) 보내지 않고 보류한 대화 화면 읽음 위치(키별 최대, FR-MSG-14 Codex r1 P1-1).
    * 그 큰 요청이 명시 동작(「읽음으로 표시」)이고 실패하면 큐로 되살려 다시 보낸다 — 성공하면 버린다(단조, FR-SYNC-06).
    */
   let readHeld: ReadonlyMap<string, ReadItem> = new Map();
@@ -1174,7 +1174,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
 
   /**
    * 읽음 위치 1건 송신(대화 화면 묶음·「읽음으로 표시」 공용). 명시 요청(`done`)은 실패해도 스스로 다시 넣지 않는다 —
-   * 다시 누르는 것이 재시도다(G-112). 대신 보류한 더 작은 위치를 되살린다. 대화 화면 위치는 기존 규칙(4xx 버림·일시 오류 재시도).
+   * 다시 누르는 것이 재시도다(G-128). 대신 보류한 더 작은 위치를 되살린다. 대화 화면 위치는 기존 규칙(4xx 버림·일시 오류 재시도).
    */
   const sendRead = (item: ReadItem) => {
     const key = readKey(item.conversationId, item.rootId);
@@ -1749,7 +1749,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       });
     },
     markReadUpTo: (conversationId, seq) => {
-      // 같은 읽음 큐의 한 경로(Codex r1 P1-1): 명시 동작이라 그 키만 즉시 보낸다. 연결됨이 아니면 보내지 않는다(§2-17-3).
+      // 같은 읽음 큐의 한 경로(Codex r1 P1-1): 명시 동작이라 그 키만 즉시 보낸다. 연결됨이 아니면 보내지 않는다(§2-18-3).
       if (ended || stopped || connection !== 'connected') return Promise.resolve({ ok: false, status: 'network' });
       if (seq <= confirmedReadFloor(conversationId, null)) return Promise.resolve({ ok: true, value: null });
       const key = readKey(conversationId, null);
@@ -1768,7 +1768,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           rootId: null,
           seq,
           done: (result) => {
-            // 결과 미확인: 실패를 단정하지 않고 목록을 다시 읽어 서버 위치로 맞춘다(§2-17-3, G-78·G-79).
+            // 결과 미확인: 실패를 단정하지 않고 목록을 다시 읽어 서버 위치로 맞춘다(§2-18-3, G-78·G-79).
             if (!result.ok && result.status === 'network' && result.timedOut === true && !ended) {
               void loadList().then(
                 () => {

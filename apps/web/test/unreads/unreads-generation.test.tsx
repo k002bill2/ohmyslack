@@ -1,4 +1,4 @@
-/** FR-MSG-13 새 글 화면 세대 재조회·로더 수명·끊김 차단(Codex r1 P1-2·P2-3·P2-4·P2-5·P2-7·P3-8·P3-9). 참고 출처: 일반 관념. */
+/** FR-MSG-14 새 글 화면 세대 재조회·로더 수명·끊김 차단(Codex r1 P1-2·P2-3·P2-4·P2-5·P2-7·P3-8·P3-9). 참고 출처: 일반 관념. */
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -44,7 +44,7 @@ function mount(props: Partial<UnreadsScreenProps> & Pick<UnreadsScreenProps, 'sp
 const group = (name: string) => screen.getByRole('region', { name: new RegExp(name) });
 const bodies = (name: string) => within(group(name)).queryAllByRole('listitem').map((li) => /본문 \S+ (\d+)|(고친 본문)/.exec(li.textContent ?? '')?.[0]);
 
-describe('FR-MSG-13 P1-2 세대 기반 재조회', () => {
+describe('FR-MSG-14 P1-2 세대 기반 재조회', () => {
   it('조회가 늦게 오는 사이 새 글이 오면 응답 뒤 1회 더 조회해 새 글까지 보인다', async () => {
     const first = deferred();
     let data = [msg('c1', 1)];
@@ -65,7 +65,7 @@ describe('FR-MSG-13 P1-2 세대 기반 재조회', () => {
   });
 });
 
-describe('FR-MSG-13 P2-4 수정·삭제·410', () => {
+describe('FR-MSG-14 P2-4 수정·삭제·410', () => {
   it('받은 글의 수정·삭제는 세대 신호로 다시 조회해 반영하고, 410(epoch)은 전부 다시 조회한다', async () => {
     let data = [msg('c1', 1), msg('c1', 2)];
     const load = vi.fn(async (_id: string, after: number) => page(data, after));
@@ -101,7 +101,7 @@ describe('FR-MSG-13 P2-4 수정·삭제·410', () => {
   });
 });
 
-describe('FR-MSG-13 P2-3 tombstone 페이지', () => {
+describe('FR-MSG-14 P2-3 tombstone 페이지', () => {
   it('첫 100건이 tombstone이고 101번째가 정상이면 이어서 조회해 1건을 보인다', async () => {
     const load = vi.fn(async (_id: string, after: number): Promise<Res> =>
       after === 0 ? { ok: true, value: { messages: [], hasMore: true, lastRawSeq: 100 } } : page([msg('c1', 101)], after));
@@ -121,7 +121,7 @@ describe('FR-MSG-13 P2-3 tombstone 페이지', () => {
   });
 });
 
-describe('FR-MSG-13 P2-5 로더 수명', () => {
+describe('FR-MSG-14 P2-5 로더 수명', () => {
   it('화면을 떠나면 대기 요청은 시작하지 않고, 다시 들어오면 같은 큐로 동시 ≤4·같은 대화 중복 0', async () => {
     const active = new Set<string>();
     const starts: string[] = [];
@@ -180,7 +180,7 @@ describe('FR-MSG-13 P2-5 로더 수명', () => {
   });
 });
 
-describe('FR-MSG-13 P2-7·P3-8·P3-9', () => {
+describe('FR-MSG-14 P2-7·P3-8·P3-9', () => {
   it('읽음 표시 결과 미확인(timedOut)은 실패 문구가 아니라 확인 문구', async () => {
     const markRead = vi.fn(async (): Promise<ActionResult<null>> => ({ ok: false, status: 'network', timedOut: true }));
     mount({ spaces: [sp('c1', 'general', 1)], loader: createUnreadLoader(async (_id, after) => page([msg('c1', 1)], after)), markRead });
@@ -197,7 +197,7 @@ describe('FR-MSG-13 P2-7·P3-8·P3-9', () => {
     expect(bodies('#general')).toEqual(['본문 c1 1']);
   });
 
-  it('끊김 중 「다시 시도」·「대화 n개 더」는 aria-disabled, 눌러도 GET 0 + G-118', async () => {
+  it('끊김 중 「다시 시도」·「대화 n개 더」는 aria-disabled, 눌러도 GET 0 + G-134', async () => {
     const spaces = Array.from({ length: 31 }, (_, i) => sp(`c${i}`, `ch${i}`, 1));
     const load = vi.fn(async (id: string, after: number): Promise<Res> => (id === 'c0' ? { ok: false, status: 500 } : page([msg(id, 1)], after)));
     const h = mount({ spaces, loader: createUnreadLoader(load) });

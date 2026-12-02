@@ -1,4 +1,4 @@
-/* CMP-38 새 글(UI_STATES §2-17). 저장 목록 행 스타일 재사용, 새 색·토큰 0. */
+/* CMP-39 새 글(UI_STATES §2-18). 저장 목록 행 스타일 재사용, 새 색·토큰 0. */
 .unreads-group {
   border-bottom: 1px solid var(--border-subtle);
 }

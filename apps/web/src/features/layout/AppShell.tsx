@@ -365,7 +365,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       toggle: (id: string, on: boolean) => (on ? save(id) : unsave(id)),
     };
   }, [dataSource]);
-  /** 새 글 요청 함수(FR-MSG-13, 안정 참조 — 그룹 큐가 렌더마다 새로 생기지 않게). */
+  /** 새 글 요청 함수(FR-MSG-14, 안정 참조 — 그룹 큐가 렌더마다 새로 생기지 않게). */
   const unreadsApi = useMemo(() => {
     const listUnread = dataSource.listUnread;
     const markReadUpTo = dataSource.markReadUpTo;
@@ -373,7 +373,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     // 그룹 요청 큐는 데이터 소스 수명에 하나 — 화면을 다시 열어도 같은 큐(동시 ≤4·중복 0 전역, Codex r1 P2-5).
     return { loader: createUnreadLoader((id: string, after: number) => listUnread(id, after)), markRead: (id: string, seq: number) => markReadUpTo(id, seq) };
   }, [dataSource]);
-  /** 새 글 목록에서 방금 연 메시지(§2-17-7). 메모리만. */
+  /** 새 글 목록에서 방금 연 메시지(§2-18-7). 메모리만. */
   const unreadsOpened = useRef<string | null>(null);
   const unreadsOpenedGroup = useRef<{ readonly id: string; readonly order: readonly string[] } | null>(null);
   /** `openedFromSaved`가 가리키는 목록 화면(저장 목록 또는 새 글) — 그 대화의 「뒤로」가 돌아갈 곳. */
@@ -740,7 +740,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
               unreadsOpened.current = null;
               unreadsOpenedGroup.current = null;
               setSettings('unreads');
-              // 열린 대화를 닫아 배경 구독으로 돌린다 — 그 대화 새 글도 목록 재조회로 unread 수에 반영(§2-17-4).
+              // 열린 대화를 닫아 배경 구독으로 돌린다 — 그 대화 새 글도 목록 재조회로 unread 수에 반영(§2-18-4).
               dispatch({ type: 'route', conversationId: null });
             },
             unreadsCurrent: settings === 'unreads',

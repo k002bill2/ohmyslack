@@ -64,7 +64,7 @@ function MoreLink({ space, first, hidden, onOpen }: { space: Space; first: Messa
   );
 }
 
-/** CMP-38 그룹: `section` + h2(대화 이름·안 읽은 수) + 「읽음으로 표시」, 안 읽은 원문 최대 20건, 스레드 행(§2-17-2). */
+/** CMP-39 그룹: `section` + h2(대화 이름·안 읽은 수) + 「읽음으로 표시」, 안 읽은 원문 최대 20건, 스레드 행(§2-18-2). */
 export function UnreadGroup(props: UnreadGroupProps) {
   const { space, unread, status, offline, busy } = props;
   const titleId = useId();

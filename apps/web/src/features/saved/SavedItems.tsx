@@ -32,7 +32,7 @@ export interface SavedItemsProps {
 
 type Focus = { readonly kind: 'link' | 'unsave'; readonly index: number } | { readonly kind: 'empty' | 'h1' } | { readonly kind: 'id'; readonly id: string };
 
-/** 불러오기 실패 원인 문장(G-102 `{원인}`). 새 글(G-112·G-117 `{원인}`)도 같은 분류를 쓴다. */
+/** 불러오기 실패 원인 문장(G-102 `{원인}`). 새 글(G-128·G-133 `{원인}`)도 같은 분류를 쓴다. */
 export function loadFailureCause(f: ActionFailure): string {
   if (f.status === 'network') return f.timedOut === true ? ERROR_COPY.timeout : ERROR_COPY.network;
   if (f.status === 429) return ERROR_COPY.rateLimited;

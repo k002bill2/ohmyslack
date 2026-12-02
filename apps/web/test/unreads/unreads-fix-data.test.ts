@@ -1,4 +1,4 @@
-/** FR-MSG-13 새 글 데이터 계층 수정(Codex r1 P1-1·P2-3·P2-4·P2-5·P2-6·P2-7). 참고 출처: 일반 관념. */
+/** FR-MSG-14 새 글 데이터 계층 수정(Codex r1 P1-1·P2-3·P2-4·P2-5·P2-6·P2-7). 참고 출처: 일반 관념. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REQUEST_TIMEOUT_MS } from '../../src/data/api.js';
 import { writeCheckpoint } from '../../src/features/sync/index.js';
@@ -49,7 +49,7 @@ function readWorld() {
   return { ...h, puts, fire, settle20: (ok: boolean) => release?.(ok) };
 }
 
-describe('FR-MSG-13 P1-1 명시 읽음과 대화 화면 읽음은 같은 큐', () => {
+describe('FR-MSG-14 P1-1 명시 읽음과 대화 화면 읽음은 같은 큐', () => {
   it('대화에서 본 10이 대기 중일 때 /unreads에서 20을 표시하고 20이 실패하면 10은 결국 전송되고, 20 재시도는 단조', async () => {
     const w = readWorld();
     w.ds.open?.(CONV);
@@ -103,7 +103,7 @@ describe('FR-MSG-13 P1-1 명시 읽음과 대화 화면 읽음은 같은 큐', (
   });
 });
 
-describe('FR-MSG-13 P2-7 명시 읽음 결과 미확인', () => {
+describe('FR-MSG-14 P2-7 명시 읽음 결과 미확인', () => {
   it('timedOut이면 실패를 단정하지 않고 GET /api/conversations를 1회 다시 읽는다', async () => {
     const h = setup({
       lifecycle: lifecycle(),
@@ -130,7 +130,7 @@ describe('FR-MSG-13 P2-7 명시 읽음 결과 미확인', () => {
   });
 });
 
-describe('FR-MSG-13 P2-3·P2-5·P2-6·P2-4 listUnread·세대 신호', () => {
+describe('FR-MSG-14 P2-3·P2-5·P2-6·P2-4 listUnread·세대 신호', () => {
   it('listUnread는 거르기 전 has_more·마지막 seq를 함께 준다(tombstone만 있는 페이지)', async () => {
     const h = setup();
     h.server.on(`GET /api/conversations/${CONV}/messages`, () => ({

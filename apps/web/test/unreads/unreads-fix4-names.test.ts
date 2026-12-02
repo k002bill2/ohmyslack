@@ -1,4 +1,4 @@
-/** FR-MSG-13 새 글 이름 갱신 단일 경로(Codex r3 P2). 참고 출처: 일반 관념. */
+/** FR-MSG-14 새 글 이름 갱신 단일 경로(Codex r3 P2). 참고 출처: 일반 관념. */
 import { describe, expect, it } from 'vitest';
 import { CONV, flush, message, setup, summary, U } from '../sync/fake-server.js';
 
@@ -40,7 +40,7 @@ function world(opts: { gateNames?: boolean; gateMembers?: boolean; author: strin
   return { h, gates, rev };
 }
 
-describe('FR-MSG-13 r3 DM 상대 경로(notePeers)로 확인된 늦은 이름', () => {
+describe('FR-MSG-14 r3 DM 상대 경로(notePeers)로 확인된 늦은 이름', () => {
   it('멤버 목록에 없는 DM 상대 U의 글이 있는 A·B 그룹 → 이름 응답 완료 뒤 두 그룹 모두 U 이름', async () => {
     const { h, gates, rev } = world({ gateNames: true, author: PEER, dmPeer: PEER });
     expect(await h.ds.resume()).toBe(true);
@@ -76,7 +76,7 @@ describe('FR-MSG-13 r3 DM 상대 경로(notePeers)로 확인된 늦은 이름', 
   });
 });
 
-describe('FR-MSG-13 r3 이름 변경 경로마다 그룹 세대가 정확히 1회', () => {
+describe('FR-MSG-14 r3 이름 변경 경로마다 그룹 세대가 정확히 1회', () => {
   it('fetchNames 경로(대화 멤버 조회) → +1', async () => {
     const { h, rev } = world({ author: 'u-late' });
     h.server.on(`GET /api/conversations/${CONV}/members`, () => ({ status: 200, body: { members: [{ id: 'u-late', display_name: '늦은', role: 'member' }] } }));

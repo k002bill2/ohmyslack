@@ -1,4 +1,4 @@
-/** FR-MSG-13 새 글 그룹 요청 큐: 동시 4개 이하·같은 대화 진행 중 요청 공유(UI_STATES §2-17-6). 참고 출처: 일반 관념. */
+/** FR-MSG-14 새 글 그룹 요청 큐: 동시 4개 이하·같은 대화 진행 중 요청 공유(UI_STATES §2-18-6). 참고 출처: 일반 관념. */
 import { describe, expect, it } from 'vitest';
 import { createUnreadLoader } from '../../src/features/unreads/loader.js';
 import type { ActionResult, UnreadPage } from '../../src/data/index.js';
@@ -12,7 +12,7 @@ function deferred() {
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-describe('FR-MSG-13 createUnreadLoader', () => {
+describe('FR-MSG-14 createUnreadLoader', () => {
   it('동시 요청은 4개 이하 — 하나가 끝나면 다음을 시작한다', async () => {
     const started: string[] = [];
     const pending = new Map<string, ReturnType<typeof deferred>>();

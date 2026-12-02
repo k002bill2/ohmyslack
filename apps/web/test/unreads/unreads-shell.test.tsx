@@ -1,4 +1,4 @@
-/** FR-MSG-13 사이드바 「새 글」 진입·배지와 compact 뒤로(UI_STATES §2-17-1·7). 참고 출처: 일반 관념. */
+/** FR-MSG-14 사이드바 「새 글」 진입·배지와 compact 뒤로(UI_STATES §2-18-1·7). 참고 출처: 일반 관념. */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppShell } from '../../src/features/layout/index.js';
@@ -14,7 +14,7 @@ const flush = async () => {
   for (let i = 0; i < 4; i += 1) await act(async () => await new Promise((r) => setTimeout(r, 0)));
 };
 
-describe('FR-MSG-13 사이드바·셸', () => {
+describe('FR-MSG-14 사이드바·셸', () => {
   it('「저장된 항목」 바로 아래 「새 글」 — 총 안 읽은 수 배지, 누르면 /unreads + aria-current', async () => {
     installViewport(1280);
     const history = createMemoryHistory('/');

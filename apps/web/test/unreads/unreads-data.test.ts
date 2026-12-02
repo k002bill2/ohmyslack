@@ -1,4 +1,4 @@
-/** FR-MSG-13 웹 데이터 계층: 안 읽은 원문 조회(listUnread)·명시적 읽음 표시(markReadUpTo)·Space.lastReadSeq. 참고 출처: 일반 관념. */
+/** FR-MSG-14 웹 데이터 계층: 안 읽은 원문 조회(listUnread)·명시적 읽음 표시(markReadUpTo)·Space.lastReadSeq. 참고 출처: 일반 관념. */
 import { describe, expect, it } from 'vitest';
 import { CONV, ME, flush, message, setup, summary } from '../sync/fake-server.js';
 
@@ -28,7 +28,7 @@ function withUnread() {
   return { ...h, puts };
 }
 
-describe('FR-MSG-13 데이터 계층', () => {
+describe('FR-MSG-14 데이터 계층', () => {
   it('Space에 병합된 읽음 위치(lastReadSeq)를 싣는다', async () => {
     const h = withUnread();
     await h.ds.resume();

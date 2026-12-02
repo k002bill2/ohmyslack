@@ -47,7 +47,7 @@ async function fetchGroup(fetch: FetchPage, conversationId: string, afterSeq: nu
 }
 
 /**
- * 그룹 요청 큐(UI_STATES §2-17-6): 동시 `limit`개 이하, 같은 대화 중복 요청 0(진행 중 요청 공유).
+ * 그룹 요청 큐(UI_STATES §2-18-6): 동시 `limit`개 이하, 같은 대화 중복 요청 0(진행 중 요청 공유).
  * 데이터 소스 수명(로그인 세션)에 하나 — 화면을 다시 열어도 같은 큐를 써서 상한·중복 0이 전역으로 성립한다(Codex r1 P2-5).
  */
 export function createUnreadLoader(fetch: FetchPage, limit: number = UNREADS_CONCURRENCY): UnreadLoader {

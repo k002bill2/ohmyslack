@@ -18,7 +18,7 @@ export type Route =
   | { readonly kind: 'dm-new' }
   /** `/saved` — CMP-37 저장된 항목(FR-MSG-12, UI_STATES §2-16-5). */
   | { readonly kind: 'saved' }
-  /** `/unreads` — CMP-38 새 글(FR-MSG-13, UI_STATES §2-17). */
+  /** `/unreads` — CMP-39 새 글(FR-MSG-14, UI_STATES §2-18). */
   | { readonly kind: 'unreads' };
 
 const FIXED: Readonly<Record<string, Route>> = Object.freeze({

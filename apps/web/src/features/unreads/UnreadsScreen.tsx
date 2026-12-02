@@ -27,7 +27,7 @@ export interface UnreadsScreenProps {
   readonly onOpenGroup?: (group: { readonly id: string; readonly order: readonly string[] }) => void;
   /** 뒤로 돌아왔을 때 포커스를 돌려줄 항목(방금 연 메시지 id). */
   readonly restoreFocusId?: string | null;
-  /** 방금 연 항목의 그룹(대화 id)과 그때의 그룹 순서 — 항목·그룹이 사라졌을 때 다음→이전 그룹 h2로 포커스(§2-17-7). */
+  /** 방금 연 항목의 그룹(대화 id)과 그때의 그룹 순서 — 항목·그룹이 사라졌을 때 다음→이전 그룹 h2로 포커스(§2-18-7). */
   readonly restoreGroup?: { readonly id: string; readonly order: readonly string[] } | null;
   /** compact 헤더 「뒤로」(사이드바로). */
   readonly onBack?: () => void;
@@ -36,7 +36,7 @@ export interface UnreadsScreenProps {
 
 const without = (set: ReadonlySet<string>, v: string): ReadonlySet<string> => new Set([...set].filter((x) => x !== v));
 
-/** 그룹 순서: 처음 받은 시점의 최신 안 읽은 원문 시각 내림차순, 열려 있는 동안 고정 — 새 그룹은 끝에(스크롤 보존, §2-17-2). */
+/** 그룹 순서: 처음 받은 시점의 최신 안 읽은 원문 시각 내림차순, 열려 있는 동안 고정 — 새 그룹은 끝에(스크롤 보존, §2-18-2). */
 function useStableOrder(paged: readonly Space[], newestOf: (id: string) => string, settled: (id: string) => boolean): readonly Space[] {
   const order = useRef<readonly string[]>([]);
   const known = paged.filter((s) => order.current.includes(s.id)).sort((a, b) => order.current.indexOf(a.id) - order.current.indexOf(b.id));
@@ -48,7 +48,7 @@ function useStableOrder(paged: readonly Space[], newestOf: (id: string) => strin
   return [...known, ...fresh];
 }
 
-/** CMP-38 「새 글」 화면(UI_STATES §2-17). 여는 것만으로는 읽음 처리 0 — 「읽음으로 표시」만 보낸다. */
+/** CMP-39 「새 글」 화면(UI_STATES §2-18). 여는 것만으로는 읽음 처리 0 — 「읽음으로 표시」만 보낸다. */
 export function UnreadsScreen(props: UnreadsScreenProps) {
   const { spaces, connection, announce } = props;
   const titleId = useId();
@@ -57,7 +57,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [offlineNote, setOfflineNote] = useState(false);
-  /** 「읽음으로 표시」는 연결됨일 때만(§2-17-3) — 따라잡기·재연결 중 읽음 쓰기는 데이터 계층도 보류한다(flushReads). */
+  /** 「읽음으로 표시」는 연결됨일 때만(§2-18-3) — 따라잡기·재연결 중 읽음 쓰기는 데이터 계층도 보류한다(flushReads). */
   const canWrite = connection === 'connected';
   const ordered = useStableOrder(
     groups.paged,
@@ -68,7 +68,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   const groupWant = useRef(props.restoreGroup ?? null);
   const lastGroups = useRef<readonly string[]>([]);
   const focusedGroup = useRef<string | null>(null);
-  /** 「대화 n개 더」 뒤 포커스할 그룹 위치(새로 붙은 첫 그룹 h2, §2-17-2). */
+  /** 「대화 n개 더」 뒤 포커스할 그룹 위치(새로 붙은 첫 그룹 h2, §2-18-2). */
   const focusMoreAt = useRef<number | null>(null);
 
   // 진입: 헤더 h1에 먼저 포커스(§4-2). 뒤로 돌아왔으면 방금 연 항목이 그려질 때 그 링크로 옮긴다 — 그새 읽혀 사라졌으면 h1에 남는다(body 금지).
@@ -80,7 +80,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
     if (canWrite) setOfflineNote(false);
   }, [canWrite]);
 
-  // 포커스 복원(뒤로) · 사라진 그룹 안 포커스는 다음 → 이전 그룹 제목 → 빈 상태 제목(body 금지, §2-17-3).
+  // 포커스 복원(뒤로) · 사라진 그룹 안 포커스는 다음 → 이전 그룹 제목 → 빈 상태 제목(body 금지, §2-18-3).
   useLayoutEffect(() => {
     const el = root.current;
     if (el === null) return;
@@ -92,7 +92,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
         link.focus();
       }
     }
-    // 열었던 항목이 사라졌다 — 모든 그룹이 자리 잡은 뒤 그 그룹 h2 → 다음 → 이전 그룹 h2(둘 다 없으면 h1 유지, §2-17-7).
+    // 열었던 항목이 사라졌다 — 모든 그룹이 자리 잡은 뒤 그 그룹 h2 → 다음 → 이전 그룹 h2(둘 다 없으면 h1 유지, §2-18-7).
     const want = groupWant.current;
     if (focusWant.current !== null && want !== null && ids.length > 0 && ordered.every((s) => groups.cache.has(s.id) || groups.status.get(s.id)?.kind === 'error')) {
       focusWant.current = null;
@@ -129,13 +129,13 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
     void props.markRead(space.id, seq).then((result) => {
       setBusy((b) => without(b, space.id));
       if (result.ok) announce(UNREADS_COPY.markedRead);
-      // 결과 미확인(timedOut)은 실패를 단정하지 않는다 — 데이터 계층이 목록을 다시 읽어 맞춘다(§2-17-3, G-119).
+      // 결과 미확인(timedOut)은 실패를 단정하지 않는다 — 데이터 계층이 목록을 다시 읽어 맞춘다(§2-18-3, G-119).
       else if (result.status === 'network' && result.timedOut === true) setNotes((n) => new Map(n).set(space.id, UNREADS_COPY.markReadUnconfirmed));
       else setNotes((n) => new Map(n).set(space.id, UNREADS_COPY.markReadFailed(loadFailureCause(result))));
     });
   };
 
-  /** 끊김·따라잡기 중 그룹 다시 시도·「대화 n개 더」는 요청 0 + G-118(§2-17-5, UNREAD-AC-08). */
+  /** 끊김·따라잡기 중 그룹 다시 시도·「대화 n개 더」는 요청 0 + G-134(§2-18-5, UNREAD-AC-08). */
   const onRetry = (id: string) => {
     if (!canWrite) {
       setOfflineNote(true);
