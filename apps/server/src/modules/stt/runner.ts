@@ -64,15 +64,24 @@ export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: 
   const killAll = (): void => {
     for (const child of state.children) child.kill('SIGKILL');
   };
-  const timer = setTimeout(() => {
-    state.timedOut = true;
-    killAll();
-  }, config.timeoutMs);
-  try {
+  let timer: NodeJS.Timeout | undefined;
+  // 상한이 지나면 자식의 stdio가 닫히기를 기다리지 않고 즉시 timeout으로 끝낸다(손자 프로세스가 파이프를 쥐고 있어도 응답이 묶이지 않게).
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      state.timedOut = true;
+      killAll();
+      reject(new SttRunError('timeout'));
+    }, config.timeoutMs);
+  });
+  const work = (async (): Promise<string> => {
     await chmod(dir, 0o700);
     const wav = join(dir, 'in.wav');
     await runChild(config.ffmpegBin, ffmpegArgs(demuxer, wav), audio, state);
     return normalizeTranscript(await runChild(config.whisperBin, whisperArgs(config, wav), undefined, state));
+  })();
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([work, deadline]);
   } finally {
     clearTimeout(timer);
     killAll();
