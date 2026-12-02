@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ActionResult } from '../../data/index.js';
+import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
 import { BotBadge, withBotLabel } from '../../ui/BotBadge.js';
 import { NameParts } from '../../ui/NameParts.js';
 import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
@@ -97,9 +98,14 @@ export interface MessageItemProps {
   readonly saveDisabled?: boolean;
 }
 
-/** 「저장됨」 표지(G-94) — 「(수정됨)」과 같은 메타 줄의 텍스트(아이콘 없음, UI_STATES §2-16-3). */
+/** 「저장됨」 표지(G-94) — 「(수정됨)」과 같은 메타 줄, 채운 북마크 글리프(장식) + 텍스트(UI_STATES §2-16-3). */
 function SavedMarker() {
-  return <span className="msg-saved">{SAVED_COPY.marker}</span>;
+  return (
+    <span className="msg-saved">
+      <BookmarkIcon filled size={12} />
+      {SAVED_COPY.marker}
+    </span>
+  );
 }
 
 const TIME = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
@@ -401,7 +407,7 @@ function MessageItemView(props: MessageItemProps) {
             onDelete: () => setConfirming(true),
             onCopyText: () => copy(message.body, MESSAGE_MENU_COPY.copiedText),
             ...(messageLink === undefined ? {} : { onCopyLink: () => copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink) }),
-            ...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert, onSelect: sv.toggle } } : {}),
+            ...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert, saved: isSaved, onSelect: sv.toggle } } : {}),
           }}
           menu={menu}
         />
