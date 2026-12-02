@@ -39,7 +39,7 @@ describe('SAVED-AC-01 메뉴 항목 이름(G-93)', () => {
 describe('SAVED-AC-02 저장 불가 상태', () => {
   it('전송 대기·삭제 자리표시자 → 메뉴·시트에 저장 항목 없음, 표지 없음', () => {
     renderItem({ savedIds: new Set(['m1']) }, { deleted: true });
-    expect(screen.queryByText(SAVED_COPY.marker)).toBeNull();
+    expect(screen.queryByRole('img', { name: SAVED_COPY.marker })).toBeNull();
     expect(screen.queryByRole('button', { name: '더보기' })).toBeNull();
     cleanup();
     renderItem({ actionMode: 'sheet' }, { pending: { clientMessageId: 'c1', conversationId: 'c', authorId: ME, body: 'x', status: 'sending' } as never });
@@ -49,7 +49,7 @@ describe('SAVED-AC-02 저장 불가 상태', () => {
   it('편집 중 → 저장 항목 숨김, 표지는 유지', () => {
     renderItem({ savedIds: new Set(['m1']), onEdit: async () => ({ ok: true, value: null }) }, { authorId: ME });
     fireEvent.click(screen.getByRole('button', { name: '수정' }));
-    expect(screen.getByText(SAVED_COPY.marker)).toBeTruthy();
+    expect(screen.getByRole('img', { name: SAVED_COPY.marker })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: SAVED_COPY.unsave })).toBeNull();
   });
 
@@ -62,8 +62,8 @@ describe('SAVED-AC-02 저장 불가 상태', () => {
   });
 });
 
-describe('SAVED-AC-03 툴바 북마크 1개·단축키 불변', () => {
-  it('툴바 버튼 수는 저장 콜백이 있으면 1개(북마크) 많고, S 키는 아무 요청도 하지 않는다', () => {
+describe('SAVED-AC-03 툴바·단축키 불변', () => {
+  it('툴바 버튼 수는 저장 콜백 유무와 같고, S 키는 아무 요청도 하지 않는다', () => {
     const { onSave } = renderItem();
     const withSave = within(screen.getByRole('toolbar')).getAllByRole('button').length;
     fireEvent.keyDown(screen.getByRole('listitem'), { key: 's' });
@@ -71,18 +71,18 @@ describe('SAVED-AC-03 툴바 북마크 1개·단축키 불변', () => {
     expect(onSave).not.toHaveBeenCalled();
     cleanup();
     renderItem({ onSave: undefined } as unknown as Partial<MessageItemProps>);
-    expect(within(screen.getByRole('toolbar')).getAllByRole('button').length).toBe(withSave - 1);
+    expect(within(screen.getByRole('toolbar')).getAllByRole('button').length).toBe(withSave);
   });
 });
 
 describe('SAVED-AC-04·05 응답 뒤 표지 + 낭독', () => {
-  it('PUT 응답 전 「저장됨」 없음·항목 aria-disabled, 2xx 후 표지(텍스트 노드) + 「저장했습니다」 1회', async () => {
+  it('PUT 응답 전 「저장됨」 없음·항목 aria-disabled, 2xx 후 칩 줄 북마크(aria-label) + 「저장했습니다」 1회', async () => {
     let resolve!: (r: ActionResult<null>) => void;
     const { onSave, announce, rerender } = renderItem();
     onSave.mockImplementation(() => new Promise((r) => (resolve = r)));
     fireEvent.click(within(openMessageMenu(screen.getByRole('listitem'))).getByRole('menuitem', { name: SAVED_COPY.save }));
     expect(onSave).toHaveBeenCalledWith('m1', true);
-    expect(screen.queryByText(SAVED_COPY.marker)).toBeNull();
+    expect(screen.queryByRole('img', { name: SAVED_COPY.marker })).toBeNull();
     const again = within(openMessageMenu(screen.getByRole('listitem'))).getByRole('menuitem', { name: SAVED_COPY.save });
     expect(again.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(again);
@@ -95,10 +95,10 @@ describe('SAVED-AC-04·05 응답 뒤 표지 + 낭독', () => {
         <MessageItem message={{ ...base, editedAt: '2026-12-01T02:41:00Z' }} selfId={ME} onSave={onSave} savedIds={new Set(['m1'])} actionMode="toolbar" />
       </ul>,
     );
-    const marker = screen.getByText(SAVED_COPY.marker);
-    expect(marker.className).toBe('msg-saved');
-    expect(marker.previousElementSibling?.className).toBe('msg-edited');
-    expect(screen.getByRole('listitem').textContent).toContain(SAVED_COPY.marker);
+    const marker = screen.getByRole('img', { name: SAVED_COPY.marker });
+    expect(marker.parentElement?.className).toBe('msg-reactions');
+    expect(marker.getAttribute('title')).toBe(SAVED_COPY.marker);
+    expect(document.querySelector('.msg-saved')).toBeNull();
   });
 });
 

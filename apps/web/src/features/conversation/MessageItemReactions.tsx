@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { REACTION_COPY } from '../../ui/copy.js';
+import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
+import { REACTION_COPY, SAVED_COPY } from '../../ui/copy.js';
 import { reactorNames, type Reactions } from './reactions.js';
 
 export interface MessageItemReactionsProps {
@@ -12,6 +13,8 @@ export interface MessageItemReactionsProps {
   /** 없으면 칩 끝 「반응 추가」를 그리지 않는다(편집 중·반응 불가). */
   readonly onAdd?: ((button: HTMLButtonElement) => void) | undefined;
   readonly addExpanded?: boolean;
+  /** 저장됨(FR-MSG-12) — 칩 줄 맨 앞에 북마크 표시(버튼 아님·탭 순서 밖, UI_STATES §2-16-3). 반응 0개여도 줄을 그린다. */
+  readonly saved?: boolean;
   /** 포커스 보존의 마지막 대상(메시지 항목). */
   readonly itemRef: RefObject<HTMLElement | null>;
 }
@@ -28,7 +31,16 @@ export function SmilePlusIcon() {
 }
 
 /** CMP-36 칩 행 — `role="group"`, 칩마다 `aria-pressed`·접근 이름 G-86·`title` G-87. */
-export function MessageItemReactions({ reactions, selfId, nameOf, disabled, onToggle, onAdd, addExpanded = false, itemRef }: MessageItemReactionsProps) {
+/** 「저장됨」 표시(G-94) — 칩과 같은 높이의 채운 북마크, 상호작용 없음. 접근 이름은 `role="img"` + `aria-label`. */
+function SavedMark() {
+  return (
+    <span className="msg-saved-mark" role="img" aria-label={SAVED_COPY.marker} title={SAVED_COPY.marker}>
+      <BookmarkIcon filled size={15} />
+    </span>
+  );
+}
+
+export function MessageItemReactions({ reactions, selfId, nameOf, disabled, onToggle, onAdd, addExpanded = false, saved = false, itemRef }: MessageItemReactionsProps) {
   const group = useRef<HTMLDivElement>(null);
   /** 포커스가 있던 칩의 위치 — 그 칩이 사라지면 다음 → 이전 → 「반응 추가」 → 항목(§2-15-4). */
   const focused = useRef<{ readonly emoji: string; readonly index: number } | null>(null);
@@ -54,9 +66,12 @@ export function MessageItemReactions({ reactions, selfId, nameOf, disabled, onTo
     },
     [itemRef],
   );
-  if (reactions.length === 0) return null;
+  if (reactions.length === 0 && !saved) return null;
+  // 칩이 없고 저장 표시만 있는 줄은 「반응」 그룹이 아니다.
+  const groupProps = reactions.length === 0 ? {} : { role: 'group', 'aria-label': REACTION_COPY.group };
   return (
-    <div ref={group} className="msg-reactions" role="group" aria-label={REACTION_COPY.group}>
+    <div ref={group} className="msg-reactions" {...groupProps}>
+      {saved && <SavedMark />}
       {reactions.map((r, index) => {
         const mine = selfId !== undefined && r.user_ids.includes(selfId);
         const names = r.user_ids.length === 0 ? null : reactorNames(r.user_ids, r.count, selfId, nameOf);

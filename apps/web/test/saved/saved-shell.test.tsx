@@ -23,10 +23,10 @@ describe('saved — AppShell 통합', () => {
     const history = createMemoryHistory('/c/c1?thread=m1');
     render(<AppShell dataSource={memory()} history={history} />);
     await saveVia('m1');
-    expect(within(item('m1')).getByText(SAVED_COPY.marker)).toBeTruthy();
+    expect(within(item('m1')).getByRole('img', { name: SAVED_COPY.marker })).toBeTruthy();
     expect(screen.getByText(SAVED_COPY.saved)).toBeTruthy();
     await saveVia('r1');
-    expect(within(item('r1')).getByText(SAVED_COPY.marker)).toBeTruthy();
+    expect(within(item('r1')).getByRole('img', { name: SAVED_COPY.marker })).toBeTruthy();
     expect(item('r1').closest('.thread-panel')).not.toBeNull();
 
     await act(async () => fireEvent.click(screen.getByRole('link', { name: SAVED_COPY.title })));

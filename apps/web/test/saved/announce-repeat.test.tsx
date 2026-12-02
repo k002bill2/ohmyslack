@@ -30,7 +30,7 @@ describe('live 영역 반복 낭독', () => {
     }
     mo.disconnect();
     expect(live.textContent).toBe(SAVED_COPY.saved);
-    expect(screen.getAllByText(SAVED_COPY.marker).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole('img', { name: SAVED_COPY.marker }).length).toBeGreaterThanOrEqual(2);
     expect(mutations).toBeGreaterThanOrEqual(2);
   });
 });
