@@ -31,7 +31,7 @@ import { reactionWriteResponseSchema } from '../../../../packages/shared/src/rea
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
 import type { Account, ActionResult, ConnectionState, DataSource, ListState, Message, Snapshot, Space } from './index.js';
-import { createRealtimeClient, type SocketLike } from './realtime.js';
+import { backoffDelay, createRealtimeClient, type SocketLike } from './realtime.js';
 import { probeMark } from '../measure/hook.js';
 import { AUTHOR_NAME_COPY } from '../ui/copy.js';
 import { lookupUserNames } from './user-names.js';
@@ -226,6 +226,40 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let detach = () => undefined as void;
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  /**
+   * 끊김 복구 재시도(net-recover N1): 끊김 + `isOnline()`이면 재연결 백오프(UI_STATES §9 G-37)로 복귀 절차를 다시 시도한다 —
+   * `online` 직후 네트워크 스택이 붙기 전에 복귀가 2회 실패해도 끊김에 고착되지 않게. 간격은 연결됨·`online` 이벤트에서만 초기화한다.
+   */
+  let recoverTimer: unknown = null;
+  let recoverAttempt = 0;
+  /** 즉시 복귀 트리거(프레임·C7 일반 HTTP 성공)는 오프라인 구간당 합쳐 1회 — 실패 뒤엔 recoverTimer 백오프만 다음 시도를 맡는다. 연결됨에서 초기화. */
+  let immediateRecoverUsed = false;
+  /**
+   * 즉시 복귀 공통 술어: 끊김 + 비진행 + 온라인 + 이번 구간 미사용일 때만 복귀 절차를 시작한다(UI_STATES §5-2).
+   * 프레임 시도도 1회 시도로 센다 — 다음 백오프 간격이 늘어난다. 브라우저 `online` 이벤트의 복귀는 별개 예산이다.
+   * `resume`은 아래에서 선언되므로(호출 시점엔 초기화 끝) 함수 안에서만 참조한다.
+   */
+  const tryImmediateRecover = (trigger: 'foreground' | 'reconnect') => {
+    if (connection !== 'offline' || resuming || ended || !isOnline() || immediateRecoverUsed) return;
+    immediateRecoverUsed = true;
+    recoverAttempt += 1;
+    void resume(trigger);
+  };
+  const clearRecover = () => {
+    if (recoverTimer !== null) clearTimer(recoverTimer);
+    recoverTimer = null;
+  };
+  const scheduleRecover = () => {
+    if (recoverTimer !== null || ended || stopped || !isOnline()) return;
+    recoverTimer = setTimer(() => {
+      recoverTimer = null;
+      // 진행 중 복귀가 있으면 그 결과에 맡긴다 — 실패하면 끊김 전이가 다시 예약한다.
+      if (ended || stopped || connection !== 'offline' || resuming || !isOnline()) return;
+      // 간격은 실제로 발화한 재시도마다 늘린다 — 한 복귀 절차 안의 예약·해제 반복(재시도 1회·끊김 판정)은 세지 않는다.
+      recoverAttempt += 1;
+      void resume('reconnect');
+    }, backoffDelay(recoverAttempt));
+  };
   /** 배경 구독 중인 대화(현재 대화 제외). 소켓이 닫히면 비운다 — 다음 연결 완료 때 다시 구독한다. */
   let background: ReadonlySet<string> = new Set();
   let reloadTimer: unknown = null;
@@ -438,6 +472,13 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   };
 
   const setConnection = (next: ConnectionState) => {
+    // 끊김이면 복구 재시도를 예약하고(이미 예약됐으면 그대로), 끊김을 벗어나면 해제한다(net-recover N1).
+    if (next === 'offline') scheduleRecover();
+    else clearRecover();
+    if (next === 'connected') {
+      recoverAttempt = 0;
+      immediateRecoverUsed = false;
+    }
     if (connection === next) return;
     connection = next;
     const state = CLIENT_STATE[next];
@@ -450,6 +491,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (ended) return;
     ended = true;
     generation += 1;
+    clearRecover();
     realtime.stop();
     acks.forEach((a) => a.reject(new Error('ended')));
     acks.clear();
@@ -492,7 +534,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       failures = ok ? 0 : failures + 1;
       if (failures >= OFFLINE_AFTER_FAILURES) setConnection('offline');
       // C7: 끊김 중 일반 요청이 서버 응답을 받으면 복귀 절차(따라잡기)를 시작한다 — 끊김에서 바로 연결됨으로 가지 않는다(F-8, Codex r1 P2).
-      else if (ok && connection === 'offline' && !resuming && !ended && isOnline()) void resume('foreground');
+      else if (ok) tryImmediateRecover('foreground'); // 구간당 1회 예산을 프레임 경로와 공유 — 부분 장애에서 재조회마다 복귀가 반복되지 않게(net-recover-fix2).
     },
   });
 
@@ -640,6 +682,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
 
   const onFrame = (frame: WsServerFrame) => {
     if (ended) return;
+    // 끊김 중 프레임 수신 = 서버에 닿는다 → 복귀 절차(따라잡기 경유, F-8)를 1회 시작한다. 소켓이 복귀 시도 중에 열려
+    // onOpen 복귀가 건너뛰어진 뒤 그 시도가 실패하면, 프레임은 들어오는데 상태만 끊김으로 남았다(net-recover N1).
+    // 구독 ACK는 제외 — 우리 요청에 대한 응답이라 서버가 밀어 준 변경이 아니다(F-8: 게이트웨이 응답 끊김 판정 유지).
+    // 오프라인 구간당 1회 + `isOnline()`일 때만(UI_STATES §5-2: 브라우저 오프라인 시도 0회) — 실패 뒤엔 백오프가 맡는다.
+    if (frame.type !== 'conversation.subscribed') tryImmediateRecover('reconnect');
     if (frame.type === 'conversation.deleted') {
       forgetConversation(frame.conversation_id);
       return;
@@ -1444,11 +1491,15 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           else flushReads();
         };
         const onOnline = () => {
+          recoverAttempt = 0;
           void resume('foreground');
           // 오프라인으로 못 보낸 메시지는 복귀 때 같은 ID로 한 번 다시 보낸다(2026-11-17 결정, UI_STATES §2-5).
           if (!ended) void sendController.resendOffline();
         };
-        const onOffline = () => setConnection('offline');
+        const onOffline = () => {
+          clearRecover();
+          setConnection('offline');
+        };
         life.doc.addEventListener('visibilitychange', onVisible);
         life.win.addEventListener('online', onOnline);
         life.win.addEventListener('offline', onOffline);
@@ -1508,6 +1559,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     },
     stop() {
       stopped = true;
+      clearRecover();
       if (readTimer !== null) clearTimer(readTimer);
       if (reloadTimer !== null) clearTimer(reloadTimer);
       readTimer = null;
