@@ -4,7 +4,12 @@
  */
 export type SttDemuxer = 'matroska' | 'mov' | 'ogg' | 'wav' | 'mp3' | 'aac';
 
-/** 허용 Content-Type 본질 타입 → 받을 수 있는 demuxer. `video/webm`·`video/mp4`는 일부 브라우저의 오디오 전용 녹음 표기. */
+const ALL_DEMUXERS: readonly SttDemuxer[] = Object.freeze(['matroska', 'mov', 'ogg', 'wav', 'mp3', 'aac']);
+
+/**
+ * 허용 Content-Type 본질 타입 → 받을 수 있는 demuxer. `video/webm`·`video/mp4`는 일부 브라우저의 오디오 전용 녹음 표기.
+ * `application/octet-stream`은 웹이 녹음 Blob의 type이 빈 문자열일 때 보내는 값 — 계열 검사 없이 매직 바이트 판정만으로 demuxer를 정한다.
+ */
 export const STT_CONTENT_TYPES: ReadonlyMap<string, readonly SttDemuxer[]> = new Map<string, readonly SttDemuxer[]>([
   ['audio/webm', ['matroska']],
   ['video/webm', ['matroska']],
@@ -15,6 +20,7 @@ export const STT_CONTENT_TYPES: ReadonlyMap<string, readonly SttDemuxer[]> = new
   ['audio/x-wav', ['wav']],
   ['audio/aac', ['aac']],
   ['audio/mpeg', ['mp3']],
+  ['application/octet-stream', ALL_DEMUXERS],
 ]);
 
 /** `audio/webm;codecs=opus` → `audio/webm`. 없거나 빈 값은 undefined. */

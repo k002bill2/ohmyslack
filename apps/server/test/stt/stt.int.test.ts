@@ -23,6 +23,7 @@ const USER_ID = '22222222-2222-4222-8222-222222222222';
 const EMAIL = 'stt@ohmy.test';
 const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]);
 const OGG = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(8)]);
+const M4A = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypM4A '), Buffer.alloc(8)]);
 
 const SCRIPTS: Readonly<Record<string, string>> = {
   // 마지막 인자(wav 경로)에 임시 디렉터리 권한 문자열을 쓴다 → whisper-echo가 그대로 읽어 응답에 싣는다.
@@ -135,6 +136,16 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     expect(logs.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l['event'] === 'stt_result')).toEqual([
       { event: 'stt_result', byte_size: WEBM.length, duration_ms: expect.any(Number), status_code: 200, error_code: 'ok' },
     ]);
+  });
+
+  it('application/octet-stream은 매직 바이트로만 판정 — m4a 200, 스크립트 415', async () => {
+    const s = await setup();
+    const ok = await post(s, M4A, { 'content-type': 'application/octet-stream' });
+    expect(ok.statusCode).toBe(200);
+    expect(sttTranscriptResponseSchema.parse(ok.json()).text).toContain('안녕');
+    const script = await post(s, Buffer.from('#!/bin/sh\necho pwned\n'), { 'content-type': 'application/octet-stream' });
+    expect([script.statusCode, code(script)]).toEqual([415, 'stt_unsupported_media']);
+    expect(await leftovers()).toEqual([]);
   });
 
   it('비발화 토큰만 나오면 빈 문자열', async () => {

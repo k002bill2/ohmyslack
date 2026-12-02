@@ -65,7 +65,14 @@ describe('stt sniff (TRD §6-3)', () => {
     expect(judgeMedia('audio/mp4', bytes('#!/bin/sh\nrm -rf /\n'))).toEqual(unsupported);
     expect(judgeMedia('text/plain', WAV)).toEqual(unsupported);
     expect(judgeMedia(undefined, WAV)).toEqual(unsupported);
-    expect(judgeMedia('application/octet-stream', MP4)).toEqual(unsupported);
+  });
+
+  it('judgeMedia: application/octet-stream (Blob type empty) → magic bytes alone pick the demuxer, unknown bytes 415', () => {
+    expect(judgeMedia('application/octet-stream', MP4)).toEqual({ ok: true, demuxer: 'mov' });
+    expect(judgeMedia('application/octet-stream', WEBM)).toEqual({ ok: true, demuxer: 'matroska' });
+    expect(judgeMedia('Application/Octet-Stream; x=1', OGG)).toEqual({ ok: true, demuxer: 'ogg' });
+    expect(judgeMedia('application/octet-stream', bytes('#!/bin/sh\nrm -rf /\n'))).toEqual({ ok: false, status: 415, code: 'stt_unsupported_media' });
+    expect(judgeMedia('application/octet-stream', Buffer.alloc(0))).toEqual({ ok: false, status: 400, code: 'invalid_request' });
   });
 });
 
