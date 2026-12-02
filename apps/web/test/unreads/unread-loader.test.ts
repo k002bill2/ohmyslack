@@ -11,7 +11,7 @@ function deferred() {
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-describe('createUnreadLoader', () => {
+describe('FR-MSG-13 createUnreadLoader', () => {
   it('동시 요청은 4개 이하 — 하나가 끝나면 다음을 시작한다', async () => {
     const started: string[] = [];
     const pending = new Map<string, ReturnType<typeof deferred>>();
