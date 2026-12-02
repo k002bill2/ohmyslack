@@ -229,6 +229,27 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     expect(await leftovers()).toEqual([]);
   }, 20_000);
 
+  it('본문 수신 중에도 기한이 응답을 끝낸다 — 본문을 다 보내기 전에 504 stt_timeout, 자식 미기동, 다음 요청 정상', async () => {
+    const s = await setup({ timeoutMs: 500, ffmpeg: 'ffmpeg-count' });
+    const spawns = join(binDir, 'spawns.log');
+    await rm(spawns, { force: true });
+    const slowBody = new PassThrough();
+    slowBody.write(WEBM.subarray(0, 4));
+    const started = Date.now();
+    const res = await post(s, slowBody as unknown as Buffer);
+    expect([res.statusCode, code(res)]).toEqual([504, 'stt_timeout']);
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(slowBody.writableEnded).toBe(false);
+    // 기한 뒤 늦게 끝난 본문은 처리되지 않는다(엔진 미기동).
+    slowBody.end(WEBM.subarray(4));
+    await sleep(300);
+    await expect(readFile(spawns, 'utf8')).rejects.toThrow();
+    const next = await post(s, WEBM);
+    expect(next.statusCode).toBe(200);
+    expect((await readFile(spawns, 'utf8')).split('\n').filter((line) => line !== '')).toHaveLength(1);
+    expect(await leftovers()).toEqual([]);
+  }, 10_000);
+
   it('엔진 실패 500 stt_failed — stderr 원문은 응답·로그에 없다', async () => {
     const s = await setup({ whisper: 'whisper-fail' });
     const res = await post(s, WEBM);

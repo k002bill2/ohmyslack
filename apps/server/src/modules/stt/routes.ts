@@ -51,9 +51,28 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
   const gate = createSttGate();
   const authenticate = accountGuard(deps.auth);
   // 전체 기한(STT_TIMEOUT_MS)은 요청 도착(onRequest) 시점부터 센다 — 본문 수신·대기열 대기·실행을 모두 포함.
+  // 타이머 하나가 기한 신호(대기열·자식 종료용)를 끊고, 그때 아직 본문을 받는 중이면 직접 504를 보내고 연결을 닫는다.
   const deadlines = new WeakMap<FastifyRequest, AbortSignal>();
+  const receiving = new WeakSet<FastifyRequest>();
+  const startDeadline = (request: FastifyRequest, reply: FastifyReply): AbortSignal => {
+    const controller = new AbortController();
+    receiving.add(request);
+    const timer = setTimeout(() => {
+      controller.abort(new HttpError(504, 'stt_timeout'));
+      if (!receiving.has(request) || reply.sent) return;
+      receiving.delete(request);
+      // 남은 본문 수신을 멈춘다: 응답을 보낸 뒤 이 연결만 끊는다(다른 연결·라우트 무관).
+      reply.raw.once('finish', () => request.raw.destroy());
+      void reply.header('connection', 'close').send(new HttpError(504, 'stt_timeout'));
+    }, deps.config.timeoutMs);
+    reply.raw.once('close', () => clearTimeout(timer));
+    return controller.signal;
+  };
+  const bodyReceived = async (request: FastifyRequest): Promise<void> => {
+    receiving.delete(request);
+  };
   const earlyGuard = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    deadlines.set(request, AbortSignal.timeout(deps.config.timeoutMs));
+    deadlines.set(request, startDeadline(request, reply));
     await authenticate.call(app, request, reply);
     if (!available) throw new HttpError(503, 'stt_unavailable');
   };
@@ -69,7 +88,7 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
     });
     scope.post(
       '/api/stt',
-      { config: { access: 'account' }, bodyLimit: STT_MAX_BYTES, onRequest: [earlyGuard], preHandler: [account] },
+      { config: { access: 'account' }, bodyLimit: STT_MAX_BYTES, onRequest: [earlyGuard], preValidation: [bodyReceived], preHandler: [account] },
       async (request, reply): Promise<SttTranscriptResponse> => {
         const userId = requireAuth(request).user.id;
         const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
