@@ -19,3 +19,9 @@
 - 무음·잡음에서 whisper가 「감사합니다.」·자막 문구 같은 환각을 낸다(실측, 2026-12-03). 그래서 Silero VAD 모델(`ggml-silero-v5.1.2.bin`)이 있으면 `--vad -vm`으로 비발화 구간을 자른다 — 무음·핑크 잡음·사인파는 빈 문자열, 한국어 문장은 그대로였다. VAD 모델이 없거나 `STT_VAD_MODEL_PATH=`(빈 값)이면 VAD 없이 동작한다(기능은 유지).
 - 시간 상한 30초는 요청 도착부터 센다(대기열 대기 포함). 대기 중에 넘기면 엔진을 띄우지 않고 504로 끝낸다 — 웹 업로드 상한 35초 안에 서버가 먼저 답한다.
 - 동시 실행 1·대기열 2라 여러 명이 동시에 쓰면 503 `stt_busy`가 날 수 있다(개인용 규모에서 허용).
+- 입력은 서버 임시 디렉터리(0700)의 고정 파일 `in.bin`(0600)으로 ffmpeg에 넘긴다(2026-12-03 fix4). stdin 파이프는 moov가 파일 끝인 MP4(iOS Safari `audio/mp4` 녹음)를 해석하지 못했다(실측 500). ffmpeg 공격면은 `-protocol_whitelist file`·`-codec_whitelist`(demuxer별 기본 디코더만)·mov의 `-enable_drefs 0`으로 줄인다. 계정별 동시 업로드 1(본문 수신 전 429)과 클라이언트 연결 종료 시 작업 중단을 둔다.
+- 모델·VAD 기본 경로는 서버 사용자 홈 기준(`~/.local/share/whisper.cpp/models/…`)으로 계산한다 — 공개 저장소에 개인 절대경로를 두지 않는다.
+
+## 운영
+- 주기적으로 `brew upgrade ffmpeg whisper-cpp`를 실행해 디코더·엔진 보안 수정을 받는다(업그레이드 뒤 `STT_REAL=1` 실엔진 테스트로 형식별 200 확인).
+- 모델 파일(`ggml-large-v3-turbo-q5_0.bin`·`ggml-silero-v5.1.2.bin`)은 받을 때 `shasum -a 256` 값을 운영 기록에 남기고, 교체 시 다시 기록한다.
