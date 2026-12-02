@@ -62,8 +62,8 @@ describe('SAVED-AC-02 저장 불가 상태', () => {
   });
 });
 
-describe('SAVED-AC-03 툴바·단축키 불변', () => {
-  it('툴바 버튼 수는 저장 콜백 유무와 같고, S 키는 아무 요청도 하지 않는다', () => {
+describe('SAVED-AC-03 툴바 북마크 1개·단축키 불변', () => {
+  it('툴바 버튼 수는 저장 콜백이 있으면 1개(북마크) 많고, S 키는 아무 요청도 하지 않는다', () => {
     const { onSave } = renderItem();
     const withSave = within(screen.getByRole('toolbar')).getAllByRole('button').length;
     fireEvent.keyDown(screen.getByRole('listitem'), { key: 's' });
@@ -71,7 +71,7 @@ describe('SAVED-AC-03 툴바·단축키 불변', () => {
     expect(onSave).not.toHaveBeenCalled();
     cleanup();
     renderItem({ onSave: undefined } as unknown as Partial<MessageItemProps>);
-    expect(within(screen.getByRole('toolbar')).getAllByRole('button').length).toBe(withSave);
+    expect(within(screen.getByRole('toolbar')).getAllByRole('button').length).toBe(withSave - 1);
   });
 });
 
