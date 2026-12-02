@@ -11,9 +11,9 @@
 .composer-tool.composer-voice[aria-disabled='true'] {
   cursor: not-allowed;
 }
+/* DOM 순서 그대로 입력란 바로 아래·도구 줄 위(§2-17-2·§2-17-7) — order로 밀지 않는다. */
 .composer-voice-line {
   flex: 1 0 100%;
-  order: 1;
   margin: 0;
   padding-block: var(--space-1);
   font-size: var(--text-xs);
@@ -23,6 +23,10 @@
 }
 .composer-voice-line[data-error='true'] {
   color: var(--danger-text);
+}
+/* compact 본문 작성기는 도구·입력·전송이 한 줄(refresh.css) — 별도 도구 줄이 없으니 그 한 줄 아래로, 전송이 줄바꿈되지 않게. */
+.app-shell[data-layout='compact'] [data-composer='main'] > .composer .composer-voice-line {
+  order: 1;
 }
 /* 편집기 안에서도 같은 치수(§2-17-7). */
 .msg-editor .composer-tool {
