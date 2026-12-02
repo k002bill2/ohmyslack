@@ -357,6 +357,8 @@ export const UNREADS_COPY = {
   markedRead: '읽음으로 표시했습니다',
   /** G-112 */
   markReadFailed: (cause: string): string => `읽음으로 표시하지 못했습니다. ${cause}`,
+  /** G-119 결과 미확인(timedOut) — 실패를 단정하지 않는다(G-79 형식). 목록 재조회가 맞춘다. */
+  markReadUnconfirmed: '읽음 표시 결과를 확인하지 못했습니다.',
   /** G-113 */
   moreInConversation: (n: number): string => `대화에서 ${n}건 더 보기`,
   /** G-114 */

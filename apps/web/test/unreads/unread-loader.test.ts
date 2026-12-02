@@ -1,9 +1,10 @@
 /** FR-MSG-13 새 글 그룹 요청 큐: 동시 4개 이하·같은 대화 진행 중 요청 공유(UI_STATES §2-17-6). 참고 출처: 일반 관념. */
 import { describe, expect, it } from 'vitest';
 import { createUnreadLoader } from '../../src/features/unreads/loader.js';
-import type { ActionResult, Message } from '../../src/data/index.js';
+import type { ActionResult, UnreadPage } from '../../src/data/index.js';
 
-type Res = ActionResult<readonly Message[]>;
+type Res = ActionResult<UnreadPage>;
+const empty: Res = { ok: true, value: { messages: [], hasMore: false, lastRawSeq: 0 } };
 function deferred() {
   let resolve!: (v: Res) => void;
   const promise = new Promise<Res>((r) => (resolve = r));
@@ -24,12 +25,12 @@ describe('FR-MSG-13 createUnreadLoader', () => {
     const results = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => loader.load(id, 0));
     await flush();
     expect(started).toEqual(['a', 'b', 'c', 'd']);
-    pending.get('a')!.resolve({ ok: true, value: [] });
+    pending.get('a')!.resolve(empty);
     await flush();
     expect(started).toEqual(['a', 'b', 'c', 'd', 'e']);
-    for (const id of ['b', 'c', 'd', 'e']) pending.get(id)!.resolve({ ok: true, value: [] });
+    for (const id of ['b', 'c', 'd', 'e']) pending.get(id)!.resolve(empty);
     await flush();
-    pending.get('f')!.resolve({ ok: true, value: [] });
+    pending.get('f')!.resolve(empty);
     expect((await Promise.all(results)).every((r) => r.ok)).toBe(true);
     expect(started).toHaveLength(6);
   });
@@ -45,7 +46,7 @@ describe('FR-MSG-13 createUnreadLoader', () => {
     const second = loader.load('a', 0);
     await flush();
     expect(calls).toBe(1);
-    d.resolve({ ok: true, value: [] });
+    d.resolve(empty);
     expect(await first).toEqual(await second);
     // 끝난 뒤 새 요청은 다시 간다.
     void loader.load('a', 0);

@@ -11,7 +11,7 @@ import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
 import { SessionList } from '../sessions';
 import { SavedItems } from '../saved';
-import { UnreadsScreen } from '../unreads';
+import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -370,7 +370,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     const listUnread = dataSource.listUnread;
     const markReadUpTo = dataSource.markReadUpTo;
     if (listUnread === undefined || markReadUpTo === undefined) return undefined;
-    return { load: (id: string, after: number) => listUnread(id, after), markRead: (id: string, seq: number) => markReadUpTo(id, seq) };
+    // 그룹 요청 큐는 데이터 소스 수명에 하나 — 화면을 다시 열어도 같은 큐(동시 ≤4·중복 0 전역, Codex r1 P2-5).
+    return { loader: createUnreadLoader((id: string, after: number) => listUnread(id, after)), markRead: (id: string, seq: number) => markReadUpTo(id, seq) };
   }, [dataSource]);
   /** 새 글 목록에서 방금 연 메시지(§2-17-7). 메모리만. */
   const unreadsOpened = useRef<string | null>(null);
@@ -829,7 +830,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         {...(snap.listState === undefined ? {} : { listState: snap.listState })}
         messages={snap.messages}
         connection={snap.connection}
-        load={unreadsApi.load}
+        loader={unreadsApi.loader}
+        {...(snap.unreadsRevision === undefined ? {} : { revision: snap.unreadsRevision })}
+        {...(snap.unreadsEpoch === undefined ? {} : { epoch: snap.unreadsEpoch })}
         markRead={unreadsApi.markRead}
         announce={setAnnouncement}
         restoreFocusId={unreadsOpened.current}

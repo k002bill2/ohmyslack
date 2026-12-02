@@ -1,8 +1,8 @@
 /** FR-MSG-13 「새 글」 화면(CMP-38, UI_STATES §2-17). 참고 출처: 일반 관념. */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UnreadsScreen, type UnreadsScreenProps } from '../../src/features/unreads/index.js';
-import type { ActionResult, Message, Space } from '../../src/data/index.js';
+import { createUnreadLoader, UnreadsScreen, type UnreadsScreenProps } from '../../src/features/unreads/index.js';
+import type { ActionResult, Message, Space, UnreadPage } from '../../src/data/index.js';
 import { UNREADS_COPY } from '../../src/ui/copy.js';
 
 afterEach(cleanup);
@@ -21,15 +21,16 @@ const flush = async () => {
 };
 
 function setup(spaces: readonly Space[], data: Record<string, readonly Message[] | 'fail'>, overrides: Partial<UnreadsScreenProps> = {}) {
-  const load = vi.fn(async (id: string, after: number): Promise<ActionResult<readonly Message[]>> => {
+  const load = vi.fn(async (id: string, after: number): Promise<ActionResult<UnreadPage>> => {
     const d = data[id];
     if (d === 'fail' || d === undefined) return { ok: false, status: 500 };
-    return { ok: true, value: d.filter((m) => (m.seq ?? 0) > after) };
+    const value = d.filter((m) => (m.seq ?? 0) > after);
+    return { ok: true, value: { messages: value, hasMore: false, lastRawSeq: value.at(-1)?.seq ?? after } };
   });
   const markRead = vi.fn(async (): Promise<ActionResult<null>> => ({ ok: true, value: null }));
   const announce = vi.fn();
   const onOpen = vi.fn();
-  const props: UnreadsScreenProps = { spaces, connection: 'connected', load, markRead, announce, onOpen, ...overrides };
+  const props: UnreadsScreenProps = { spaces, connection: 'connected', loader: createUnreadLoader(load), markRead, announce, onOpen, ...overrides };
   const view = render(<UnreadsScreen {...props} />);
   const rerender = (next: Partial<UnreadsScreenProps>) => view.rerender(<UnreadsScreen {...props} {...next} />);
   return { load, markRead, announce, onOpen, rerender };
@@ -86,11 +87,11 @@ describe('FR-MSG-13 새 글 화면', () => {
     const h = setup([sp('c1', 'general', 2), sp('c2', 'dev', 1)], data);
     await flush();
     expect(groups()).toHaveLength(2);
-    // c1에 새 글 1건(목록 재조회로 unread 3) → 이어서 조회(after_seq = 이미 받은 마지막 seq).
+    // c1에 새 글 1건(목록 재조회로 unread 3) → 그 그룹만 세대가 올라 읽음 위치부터 다시 조회(교체 — 수정·삭제도 반영, Codex r1 P1-2·P2-4).
     data['c1'] = range('c1', 1, 3, 0);
     h.rerender({ spaces: [sp('c1', 'general', 3), sp('c2', 'dev', 1)] });
     await flush();
-    expect(h.load).toHaveBeenLastCalledWith('c1', 2);
+    expect(h.load).toHaveBeenLastCalledWith('c1', 0);
     expect(within(groupNamed('#general')).getAllByRole('listitem')).toHaveLength(3);
     // 다른 기기에서 c2를 읽음(read.updated → lastReadSeq·unread 0) → 그룹 제거.
     h.rerender({ spaces: [sp('c1', 'general', 3), sp('c2', 'dev', 0, { lastReadSeq: 1 })] });

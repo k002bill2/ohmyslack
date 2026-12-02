@@ -54,6 +54,16 @@ function ThreadRows({ space, findMessage, onOpen }: Pick<UnreadGroupProps, 'spac
   );
 }
 
+/** 「대화에서 n건 더 보기」: 첫 안 읽은 메시지로. 페이지 상한까지 보일 글이 없었으면(tombstone 페이지, Codex r1 P2-3) 대화 자체로 — 대화 화면이 새 메시지 구분선으로 맞춘다. */
+function MoreLink({ space, first, hidden, onOpen }: { space: Space; first: Message | undefined; hidden: number; onOpen: UnreadGroupProps['onOpen'] }) {
+  const href = first === undefined ? `/c/${encodeURIComponent(space.id)}` : savedItemHref({ conversationId: space.id, rootId: null, messageId: first.id });
+  return (
+    <a className="unreads-more-link" href={href} onClick={openHandler(href, first?.id ?? space.id, onOpen)}>
+      {UNREADS_COPY.moreInConversation(hidden)}
+    </a>
+  );
+}
+
 /** CMP-38 그룹: `section` + h2(대화 이름·안 읽은 수) + 「읽음으로 표시」, 안 읽은 원문 최대 20건, 스레드 행(§2-17-2). */
 export function UnreadGroup(props: UnreadGroupProps) {
   const { space, unread, status, offline, busy } = props;
@@ -86,7 +96,7 @@ export function UnreadGroup(props: UnreadGroupProps) {
         </p>
       )}
       {status?.kind === 'error' ? (
-        <ErrorState message={status.text} onRetry={() => props.onRetry(space.id)} />
+        <ErrorState message={status.text} onRetry={() => props.onRetry(space.id)} retryBlocked={offline} />
       ) : shown.length === 0 && status?.kind === 'loading' ? (
         <div className="skeleton saved-skeleton" aria-hidden="true" />
       ) : (
@@ -111,15 +121,7 @@ export function UnreadGroup(props: UnreadGroupProps) {
           })}
         </ul>
       )}
-      {hidden > 0 && shown[0] !== undefined && (
-        <a
-          className="unreads-more-link"
-          href={savedItemHref({ conversationId: space.id, rootId: null, messageId: shown[0].id })}
-          onClick={openHandler(savedItemHref({ conversationId: space.id, rootId: null, messageId: shown[0].id }), shown[0].id, props.onOpen)}
-        >
-          {UNREADS_COPY.moreInConversation(hidden)}
-        </a>
-      )}
+      {hidden > 0 && status === undefined && <MoreLink space={space} first={shown[0]} hidden={hidden} onOpen={props.onOpen} />}
       <ThreadRows space={space} findMessage={props.findMessage} onOpen={props.onOpen} />
     </section>
   );

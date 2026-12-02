@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ActionResult, ConnectionState, ListState, Message, Space } from '../../data/index.js';
+import type { UnreadLoader } from './loader.js';
 import { UNREADS_COPY } from '../../ui/copy.js';
 import { loadFailureCause } from '../saved';
 import { UnreadGroup } from './UnreadGroup.js';
@@ -12,7 +13,12 @@ export interface UnreadsScreenProps {
   /** 스레드 원문 요약용(현재 스냅숏 메시지). */
   readonly messages?: readonly Message[];
   readonly connection: ConnectionState;
-  readonly load: (conversationId: string, afterSeq: number) => Promise<ActionResult<readonly Message[]>>;
+  /** 그룹 요청 큐 — 데이터 소스 수명에 하나(AppShell, Codex r1 P2-5). */
+  readonly loader: UnreadLoader;
+  /** Snapshot.unreadsRevision — 대화별 메시지 변경·늦은 이름 세대(Codex r1 P2-4·P2-6). */
+  readonly revision?: ReadonlyMap<string, number>;
+  /** Snapshot.unreadsEpoch — snapshot 재초기화(410) 세대. */
+  readonly epoch?: number;
   readonly markRead: (conversationId: string, seq: number) => Promise<ActionResult<null>>;
   readonly announce: (text: string) => void;
   /** 항목 열기(같은 탭 이동). */
@@ -43,7 +49,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   const { spaces, connection, announce } = props;
   const titleId = useId();
   const root = useRef<HTMLElement>(null);
-  const groups = useUnreadGroups(spaces, connection, props.load);
+  const groups = useUnreadGroups(spaces, connection, props.loader, { revision: props.revision, epoch: props.epoch });
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [offlineNote, setOfflineNote] = useState(false);
@@ -108,8 +114,27 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
     void props.markRead(space.id, seq).then((result) => {
       setBusy((b) => without(b, space.id));
       if (result.ok) announce(UNREADS_COPY.markedRead);
+      // 결과 미확인(timedOut)은 실패를 단정하지 않는다 — 데이터 계층이 목록을 다시 읽어 맞춘다(§2-17-3, G-119).
+      else if (result.status === 'network' && result.timedOut === true) setNotes((n) => new Map(n).set(space.id, UNREADS_COPY.markReadUnconfirmed));
       else setNotes((n) => new Map(n).set(space.id, UNREADS_COPY.markReadFailed(loadFailureCause(result))));
     });
+  };
+
+  /** 끊김·따라잡기 중 그룹 다시 시도·「대화 n개 더」는 요청 0 + G-118(§2-17-5, UNREAD-AC-08). */
+  const onRetry = (id: string) => {
+    if (!canWrite) {
+      setOfflineNote(true);
+      return;
+    }
+    groups.retry(id);
+  };
+  const onMore = () => {
+    if (!canWrite) {
+      setOfflineNote(true);
+      return;
+    }
+    focusMoreAt.current = ordered.length;
+    groups.more();
   };
 
   const findMessage = (id: string) => props.messages?.find((m) => m.id === id) ?? [...groups.cache.values()].flatMap((c) => c.messages).find((m) => m.id === id);
@@ -164,17 +189,13 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
               {...(props.isBot === undefined ? {} : { isBot: props.isBot })}
               onOpen={props.onOpen}
               onMarkRead={onMarkRead}
-              onRetry={groups.retry}
+              onRetry={onRetry}
             />
           ))
         )}
         {groups.remaining > 0 && (
           <div className="saved-more">
-            <button type="button" className="btn btn-secondary saved-more-button" onClick={() => {
-                focusMoreAt.current = ordered.length;
-                groups.more();
-              }}
-            >
+            <button type="button" className="btn btn-secondary saved-more-button" {...(canWrite ? {} : { 'aria-disabled': true })} onClick={onMore}>
               {UNREADS_COPY.moreConversations(groups.remaining)}
             </button>
           </div>

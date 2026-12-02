@@ -44,8 +44,8 @@ describe('FR-MSG-13 데이터 계층', () => {
     expect(h.server.log.some((l) => l.startsWith(`GET /api/conversations/${CONV}/messages?`) && l.includes('after_seq=3'))).toBe(true);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.map((m) => m.seq)).toEqual([4]);
-    expect(result.value[0]?.author).toBe('B');
+    expect(result.value.messages.map((m) => m.seq)).toEqual([4]);
+    expect(result.value.messages[0]?.author).toBe('B');
   });
 
   it('markReadUpTo는 열린 대화가 아니어도 PUT /api/read-state를 그 seq로 1회 보내고 읽음 위치를 올린다', async () => {
