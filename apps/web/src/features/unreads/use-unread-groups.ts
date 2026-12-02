@@ -44,6 +44,11 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
   const alive = useRef(true);
   /** 이 화면이 시작한 진행 중 요청(대화 → 시작 세대·토큰). */
   const inflight = useRef(new Map<string, { readonly gen: number; readonly token: object }>());
+  /**
+   * 대화별 마지막으로 끝난 요청의 기록 세대(성공·오류). inflight와 **같은 시점에** 갱신한다 — cache·status state는 다음 커밋에야
+   * 보이므로, 그 사이에 도는 effect가 낡은 state만 보고 같은 대화를 다시 요청하던 경합을 막는다(UI_STATES §2-18-6 중복 0).
+   */
+  const settled = useRef(new Map<string, number>());
   /** 대화별 세대: 신호 서명이 바뀔 때마다 +1. */
   const gens = useRef(new Map<string, { readonly sig: string; readonly gen: number }>());
 
@@ -92,6 +97,7 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
       if (!result.ok && 'cancelled' in result) return setTick((n) => n + 1);
       if (!spacesRef.current.some((s) => s.id === space.id)) return setTick((n) => n + 1);
       const recorded = joined ? 0 : gen;
+      settled.current.set(space.id, recorded);
       if (result.ok) {
         setCache((m) => new Map(m).set(space.id, { fetchedGen: recorded, messages: result.value.messages, hasMoreRaw: result.value.hasMore, lastRawSeq: result.value.lastRawSeq }));
         setStatus((m) => (m.has(space.id) ? new Map([...m].filter(([k]) => k !== space.id)) : m));
@@ -110,15 +116,17 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
     for (const space of paged) {
       if (inflight.current.has(space.id)) continue;
       const gen = genOf(space);
-      if (cache.get(space.id)?.fetchedGen === gen) continue;
-      const st = status.get(space.id);
-      if (st?.kind === 'error' && st.gen === gen) continue;
+      // 이미 이 세대로 끝났다(성공 또는 오류 — 오류는 「다시 시도」가 기록을 지울 때까지 자동 재요청 0).
+      if (settled.current.get(space.id) === gen) continue;
       start(space, gen);
     }
   });
 
   /** 그룹 다시 시도: 오류를 지우면 다음 effect가 그 대화만 다시 요청한다(진행 중이면 공유). */
-  const retry = (id: string) => setStatus((m) => new Map([...m].filter(([k]) => k !== id)));
+  const retry = (id: string) => {
+    settled.current.delete(id);
+    setStatus((m) => new Map([...m].filter(([k]) => k !== id)));
+  };
 
   return { cache, status, paged, remaining: eligible.length - paged.length, more: () => setPageSize((n) => n + UNREADS_CONVERSATION_PAGE), retry };
 }
