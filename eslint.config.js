@@ -11,6 +11,7 @@ const PERSIST_GLOBALS = ['localStorage', 'sessionStorage', 'indexedDB', 'caches'
 const PERSIST_EXCEPTIONS = {
   'apps/web/src/features/pwa/sw.ts': 'caches',
   'apps/web/src/features/sync/checkpoint.ts': 'localStorage',
+  'apps/web/src/features/layout/split-prefs.ts': 'localStorage',
 };
 
 /** @param {readonly string[]} names */

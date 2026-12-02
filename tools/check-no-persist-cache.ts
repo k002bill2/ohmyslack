@@ -6,13 +6,16 @@ import { parseFlags, type RunContext } from './lib/cli.ts';
 const PERSIST_GLOBALS = ['localStorage', 'sessionStorage', 'indexedDB', 'caches'] as const;
 const SW_FILE = 'apps/web/src/features/pwa/sw.ts';
 const CHECKPOINT_FILE = 'apps/web/src/features/sync/checkpoint.ts';
+const SPLIT_PREFS_FILE = 'apps/web/src/features/layout/split-prefs.ts';
 const EXCEPTIONS: Readonly<Record<string, string>> = {
   [SW_FILE]: 'caches',
   [CHECKPOINT_FILE]: 'localStorage',
+  [SPLIT_PREFS_FILE]: 'localStorage',
 };
 const EVIDENCE: Readonly<Record<string, string>> = {
   [SW_FILE]: 'apps/web/test/pwa/sw',
   [CHECKPOINT_FILE]: 'apps/web/test/sync/checkpoint',
+  [SPLIT_PREFS_FILE]: 'apps/web/test/layout/split-prefs',
 };
 const SW_NAME = /^(sw|service-worker|workbox-.*)\.js$/;
 /** precache manifest의 URL 항목만 본다(런타임 우회 코드의 "/api" 문자열은 정상). */
@@ -111,7 +114,7 @@ function passingTestFiles(root: string): string[] {
 }
 
 function checkEvidence(root: string, ctx: RunContext): string[] {
-  const present = [SW_FILE, CHECKPOINT_FILE].filter((f) => existsSync(join(root, f)));
+  const present = [SW_FILE, CHECKPOINT_FILE, SPLIT_PREFS_FILE].filter((f) => existsSync(join(root, f)));
   if (present.length === 0) {
     ctx.out('sw.ts/checkpoint.ts 미구현 — 단위 테스트 증거 검사 건너뜀');
     return [];
