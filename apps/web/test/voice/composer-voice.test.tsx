@@ -319,6 +319,52 @@ describe('VOICE-AC-09 IME·멘션', () => {
   });
 });
 
+describe('VOICE-AC-05 녹음 중 초안 보존(초안을 바꾸는 도구 잠금)', () => {
+  it('ABCDE에서 BCD 선택 → 녹음 → @ 버튼 → 결과: 선택 밖 글자 손실 0, 후보 열림 0', () => {
+    const { engine, emit } = fakeEngine('batch');
+    const { area, store } = renderComposer(engine, { initial: 'ABCDE', mentions: true });
+    const el = area();
+    act(() => {
+      el.focus();
+      el.setSelectionRange(1, 4);
+    });
+    fireEvent.click(voiceButton());
+    emit((h) => h.onListening());
+    const mention = screen.getByRole('button', { name: COMPOSER_COPY.mentionButton });
+    expect(mention.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(mention);
+    expect(area().value).toBe('ABCDE');
+    expect(screen.queryByRole('combobox')).toBeNull();
+    emit((h) => h.onTranscribing?.());
+    emit((h) => {
+      h.onFinal('X');
+      h.onEnd();
+    });
+    expect(area().value).toBe('A X E');
+    expect(store.get('c1')).toBe('A X E');
+    expect(screen.getByRole('button', { name: COMPOSER_COPY.mentionButton }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('잠금 중 다른 경로로 초안이 바뀌면 시작 선택 영역을 교체하지 않고 현재 캐럿에 넣는다', () => {
+    const { engine, emit } = fakeEngine('batch');
+    const { area } = renderComposer(engine, { initial: 'ABCDE' });
+    const el = area();
+    act(() => {
+      el.focus();
+      el.setSelectionRange(1, 4);
+    });
+    fireEvent.click(voiceButton());
+    emit((h) => h.onListening());
+    fireEvent.change(el, { target: { value: 'ABCDEZ' } });
+    act(() => el.setSelectionRange(6, 6));
+    emit((h) => {
+      h.onFinal('X');
+      h.onEnd();
+    });
+    expect(area().value).toBe('ABCDEZ X');
+  });
+});
+
 describe('VOICE-AC-10 포커스', () => {
   it('터치: 완료·오류 후 포커스 = 음성 버튼(입력란·body 아님)', () => {
     setCoarsePointer(true);

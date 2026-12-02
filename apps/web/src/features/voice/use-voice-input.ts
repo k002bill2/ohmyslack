@@ -73,6 +73,8 @@ export function useVoiceInput(target: VoiceTarget): VoiceInput {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const session = useRef<VoiceSession | null>(null);
   const anchor = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
+  /** anchor를 잡은 시점의 초안 — 다르면 anchor 선택 영역을 믿지 않는다(선택 밖 글자 삭제 방지). */
+  const anchorText = useRef('');
   const inserted = useRef(0);
   const pendingStart = useRef(false);
   const pendingFocus = useRef<number | null>(null);
@@ -125,6 +127,7 @@ export function useVoiceInput(target: VoiceTarget): VoiceInput {
     const el = t.area.current;
     const text = t.getText();
     anchor.current = touched.current && el !== null ? { start: el.selectionStart, end: el.selectionEnd } : { start: text.length, end: text.length };
+    anchorText.current = text;
     inserted.current = 0;
     if (el !== null && document.activeElement === el) buttonRef.current?.focus();
     setErrorMsg('');
@@ -150,10 +153,17 @@ export function useVoiceInput(target: VoiceTarget): VoiceInput {
       onFinal: (piece) => {
         if (ended) return;
         const cur = targetRef.current;
-        const r = insertTranscript(cur.getText(), anchor.current.start, anchor.current.end, piece);
-        if (r.text === cur.getText()) return;
+        const now = cur.getText();
+        if (now !== anchorText.current) {
+          // 잠금 중 다른 경로로 초안이 바뀌었다 → 시작 선택 영역 교체 대신 현재 캐럿(없으면 끝)에 넣는다.
+          const caret = cur.area.current?.selectionEnd ?? now.length;
+          anchor.current = { start: caret, end: caret };
+        }
+        const r = insertTranscript(now, anchor.current.start, anchor.current.end, piece);
+        if (r.text === now) return;
         inserted.current += 1;
         anchor.current = { start: r.caret, end: r.caret };
+        anchorText.current = r.text;
         cur.apply(r.text, r.caret);
       },
       onError: (e) => {

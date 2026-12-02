@@ -145,6 +145,8 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
 
   /** R4 `@` 버튼: 커서 자리에 `@`를 넣고 입력란으로 돌아가 후보를 연다(타이핑과 같은 onInput 경로). */
   const insertAt = () => {
+    // 듣는 중·변환 중에는 초안을 바꾸지 않는다(U §2-17-4·6) — 포커스 순서는 유지하고 동작만 막는다.
+    if (voice.locked) return;
     const el = area.current;
     const start = el?.selectionStart ?? text.length;
     const end = el?.selectionEnd ?? text.length;
@@ -319,7 +321,11 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
         </div>
       )}
       {mentions !== undefined && (
-        <button type="button" className="composer-tool" aria-label={COMPOSER_COPY.mentionButton} title={COMPOSER_COPY.mentionButton} onClick={insertAt}>
+        <button type="button" className="composer-tool" aria-label={COMPOSER_COPY.mentionButton}
+          title={COMPOSER_COPY.mentionButton}
+          aria-disabled={voice.locked ? true : undefined}
+          onClick={insertAt}
+        >
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
             <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="8" cy="8" r="2.75" />
