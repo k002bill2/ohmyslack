@@ -185,6 +185,39 @@ describe('stt gate and rate limit', () => {
     await expect(gate.run(async () => 'slot free')).resolves.toBe('slot free');
   });
 
+  it('already-aborted signal on the queue path → rejects with reason, job not run, queue length unchanged', async () => {
+    const gate = createSttGate(1, 1);
+    let release: () => void = () => undefined;
+    const first = gate.run(() => new Promise<void>((r) => (release = r)));
+    const controller = new AbortController();
+    controller.abort(new Error('deadline'));
+    let ran = false;
+    const late = gate.run(async () => (ran = true), controller.signal);
+    expect(late).toBeDefined();
+    await expect(late).rejects.toThrow('deadline');
+    // 대기열 자리를 차지하지 않았다 — 한 자리가 그대로 남아 있다.
+    const queued = gate.run(async () => 'queued');
+    expect(queued).toBeDefined();
+    expect(gate.run(async () => 'over')).toBeUndefined();
+    release();
+    await first;
+    await expect(queued).resolves.toBe('queued');
+    expect(ran).toBe(false);
+  });
+
+  it('already-aborted signal on the free-slot path → rejects with reason, job not run, slot not consumed', async () => {
+    const gate = createSttGate(1, 0);
+    const controller = new AbortController();
+    controller.abort(new Error('deadline'));
+    let ran = false;
+    const late = gate.run(async () => (ran = true), controller.signal);
+    expect(late).toBeDefined();
+    await expect(late).rejects.toThrow('deadline');
+    expect(ran).toBe(false);
+    // 슬롯이 남아 있다(queueMax 0이라 슬롯을 소비했다면 undefined).
+    await expect(gate.run(async () => 'slot free')).resolves.toBe('slot free');
+  });
+
   it('20 per minute per account, other account independent, window slides', () => {
     let now = 1_000_000;
     const limiter = createSttRateLimiter(() => now);

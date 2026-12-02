@@ -3,6 +3,7 @@ import { STT_CONCURRENCY, STT_QUEUE_MAX } from './config.js';
 /**
  * 전역 실행 게이트: 동시 실행 concurrency, 대기열 queueMax. 가득이면 run이 undefined(호출자가 503 `stt_busy`). 메모리 상태(단일 프로세스).
  * signal이 대기 중에 중단되면(요청 전체 기한 경과) job을 실행하지 않고 대기열에서 빼며 signal.reason으로 거부한다.
+ * 이미 중단된 signal은 실행·대기 어느 경로든 슬롯·대기열 자리를 쓰지 않고 즉시 거부한다(지난 abort 이벤트는 다시 오지 않는다).
  */
 export interface SttGate {
   run<T>(job: () => Promise<T>, signal?: AbortSignal): Promise<T> | undefined;
@@ -32,6 +33,7 @@ export function createSttGate(concurrency: number = STT_CONCURRENCY, queueMax: n
     });
   return {
     run(job, signal) {
+      if (signal?.aborted === true) return Promise.reject(signal.reason);
       if (running < concurrency) {
         running += 1;
         return job().finally(release);
