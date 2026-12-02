@@ -56,6 +56,8 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   const focusWant = useRef<string | null>(props.restoreFocusId ?? null);
   const lastGroups = useRef<readonly string[]>([]);
   const focusedGroup = useRef<string | null>(null);
+  /** 「대화 n개 더」 뒤 포커스할 그룹 위치(새로 붙은 첫 그룹 h2, §2-17-2). */
+  const focusMoreAt = useRef<number | null>(null);
 
   useEffect(() => {
     if (focusWant.current === null) root.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
@@ -76,6 +78,11 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
         focusWant.current = null;
         link.focus();
       }
+    }
+    const moreAt = focusMoreAt.current;
+    if (moreAt !== null && ordered[moreAt] !== undefined) {
+      focusMoreAt.current = null;
+      el.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(ordered[moreAt].id)}"] h2`)?.focus();
     }
     const gone = focusedGroup.current;
     if (gone !== null && !ids.includes(gone) && !el.contains(document.activeElement)) {
@@ -161,7 +168,11 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
         )}
         {groups.remaining > 0 && (
           <div className="saved-more">
-            <button type="button" className="btn btn-secondary saved-more-button" onClick={groups.more}>
+            <button type="button" className="btn btn-secondary saved-more-button" onClick={() => {
+                focusMoreAt.current = ordered.length;
+                groups.more();
+              }}
+            >
               {UNREADS_COPY.moreConversations(groups.remaining)}
             </button>
           </div>
