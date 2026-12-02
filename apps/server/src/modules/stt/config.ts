@@ -21,6 +21,8 @@ export const STT_DEFAULTS = Object.freeze({
   ffmpegBin: '/opt/homebrew/bin/ffmpeg',
   modelPath: '/Users/younghwankang/.local/share/whisper.cpp/models/ggml-large-v3-turbo-q5_0.bin',
   language: 'ko',
+  /** Silero VAD 모델. 있으면 whisper에 `--vad -vm`을 붙여 무음·잡음 환각을 막는다(env `STT_VAD_MODEL_PATH=` 빈 값이면 끔). */
+  vadModelPath: '/Users/younghwankang/.local/share/whisper.cpp/models/ggml-silero-v5.1.2.bin',
 });
 
 export interface SttConfig {
@@ -29,6 +31,8 @@ export interface SttConfig {
   readonly ffmpegBin: string;
   readonly modelPath: string;
   readonly language: string;
+  /** 빈 문자열이면 VAD를 쓰지 않는다. */
+  readonly vadModelPath: string;
   readonly threads: number;
   readonly timeoutMs: number;
   /** 임시 디렉터리를 만들 상위 디렉터리(기본 os.tmpdir()). 테스트가 정리 여부를 보려고 바꾼다. */
@@ -41,7 +45,10 @@ function nonEmpty(value: string | undefined, fallback: string): string {
   return value === undefined || value.trim() === '' ? fallback : value.trim();
 }
 
-/** env(STT_ENABLED·STT_WHISPER_BIN·STT_FFMPEG_BIN·STT_MODEL_PATH·STT_LANGUAGE)로 기본값을 덮는다. 형식이 틀린 언어는 기본값. */
+/**
+ * env(STT_ENABLED·STT_WHISPER_BIN·STT_FFMPEG_BIN·STT_MODEL_PATH·STT_LANGUAGE·STT_VAD_MODEL_PATH)로 기본값을 덮는다. 형식이 틀린 언어는 기본값.
+ * STT_VAD_MODEL_PATH만은 빈 값이 "끔"이다(미설정이면 기본값).
+ */
 export function loadSttConfig(env: Readonly<Record<string, string | undefined>>): SttConfig {
   const language = nonEmpty(env['STT_LANGUAGE'], STT_DEFAULTS.language).toLowerCase();
   return Object.freeze({
@@ -50,6 +57,7 @@ export function loadSttConfig(env: Readonly<Record<string, string | undefined>>)
     ffmpegBin: nonEmpty(env['STT_FFMPEG_BIN'], STT_DEFAULTS.ffmpegBin),
     modelPath: nonEmpty(env['STT_MODEL_PATH'], STT_DEFAULTS.modelPath),
     language: LANGUAGE.test(language) ? language : STT_DEFAULTS.language,
+    vadModelPath: (env['STT_VAD_MODEL_PATH'] ?? STT_DEFAULTS.vadModelPath).trim(),
     threads: STT_THREADS,
     timeoutMs: STT_TIMEOUT_MS,
     tmpRoot: tmpdir(),
@@ -71,4 +79,9 @@ const fsAccess: AccessCheck = (path, mode) => {
 export function probeAvailable(config: SttConfig, canAccess: AccessCheck = fsAccess): boolean {
   if (!config.enabled) return false;
   return canAccess(config.whisperBin, constants.X_OK) && canAccess(config.ffmpegBin, constants.X_OK) && canAccess(config.modelPath, constants.R_OK);
+}
+
+/** VAD 사용 판정(서버 시작 시 1회, 호출자가 캐시): VAD 모델 경로가 설정됐고 읽기 가능. 가용성(available)에는 영향 없다. */
+export function probeVad(config: SttConfig, canAccess: AccessCheck = fsAccess): boolean {
+  return config.vadModelPath !== '' && canAccess(config.vadModelPath, constants.R_OK);
 }

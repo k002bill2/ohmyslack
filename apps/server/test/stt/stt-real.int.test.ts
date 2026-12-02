@@ -13,7 +13,7 @@ import { createMemoryAuthStore, HOST, login, ORIGIN, sessionCookie, testApp } fr
 
 /** 실제 로컬 whisper.cpp·ffmpeg(코드 기본 경로) 1회 실행. STT_REAL=1일 때만(CI 제외). */
 describe.skipIf(process.env['STT_REAL'] !== '1')('FR-MSG-13 real local whisper (STT_REAL=1)', () => {
-  it('생성한 2초 사인파 m4a → 200 + 문자열', async () => {
+  it('생성한 2초 사인파 m4a → 200 + 빈 문자열(VAD가 비발화 환각을 막는다)', async () => {
     const config = loadSttConfig(process.env);
     const dir = await mkdtemp(join(tmpdir(), 'stt-real-'));
     try {
@@ -37,6 +37,7 @@ describe.skipIf(process.env['STT_REAL'] !== '1')('FR-MSG-13 real local whisper (
       expect(out.statusCode).toBe(200);
       const { text } = sttTranscriptResponseSchema.parse(out.json());
       process.stdout.write(`STT_REAL result: status=${out.statusCode} chars=${text.length} elapsed_ms=${elapsed}\n`);
+      expect(text).toBe('');
       await app.close();
     } finally {
       await rm(dir, { recursive: true, force: true });

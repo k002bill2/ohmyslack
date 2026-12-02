@@ -33,6 +33,8 @@ export function ffmpegArgs(demuxer: SttDemuxer, wavPath: string): readonly strin
   ]);
 }
 
-export function whisperArgs(config: SttConfig, wavPath: string): readonly string[] {
-  return Object.freeze(['-m', config.modelPath, '-l', config.language, '-t', String(config.threads), '-nt', '-np', '-f', wavPath]);
+/** vad = 서버 시작 시 판정한 VAD 사용 여부. 켜지면 설정의 VAD 모델로 비발화 구간을 잘라 환각(무음 → 「감사합니다.」 등)을 막는다. */
+export function whisperArgs(config: SttConfig, wavPath: string, vad: boolean): readonly string[] {
+  const vadArgs = vad ? ['--vad', '-vm', config.vadModelPath] : [];
+  return Object.freeze(['-m', config.modelPath, '-l', config.language, '-t', String(config.threads), '-nt', '-np', ...vadArgs, '-f', wavPath]);
 }

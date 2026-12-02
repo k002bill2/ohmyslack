@@ -5,7 +5,7 @@ import { STT_MAX_BYTES, STT_MAX_SECONDS, type SttStatusResponse, type SttTranscr
 import { accountGuard, requireAuth } from '../auth/guards.js';
 import type { AuthService } from '../auth/service.js';
 import type { OpsLogger } from '../ops/logger.js';
-import { probeAvailable, type SttConfig } from './config.js';
+import { probeAvailable, probeVad, type SttConfig } from './config.js';
 import { createSttGate } from './gate.js';
 import { createSttRateLimiter } from './rate-limit.js';
 import { SttRunError, transcribe } from './runner.js';
@@ -39,6 +39,8 @@ function runError(error: unknown): HttpError {
  */
 export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): void {
   const available = probeAvailable(deps.config);
+  // VAD 사용 여부도 시작 시 1회 판정해 내부에만 보관한다(응답 계약 불변).
+  const vad = probeVad(deps.config);
   const status: SttStatusResponse = Object.freeze({ available, max_seconds: STT_MAX_SECONDS, max_bytes: STT_MAX_BYTES });
   const account = markAccountGuard(accountGuard(deps.auth));
   app.get('/api/stt/status', { config: { access: 'account' }, preHandler: account }, async () => status);
@@ -73,7 +75,7 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
           reply.header('retry-after', String(rate.retryAfterSeconds));
           throw new HttpError(429, 'stt_rate_limited');
         }
-        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body));
+        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad));
         if (job === undefined) throw new HttpError(503, 'stt_busy');
         const started = deps.clock();
         try {

@@ -58,7 +58,7 @@ function runChild(bin: string, args: readonly string[], input: Buffer | undefine
  * 오디오 → 텍스트(정본: TRD §6-3). 임시 디렉터리(0700)에 고정 이름 `in.wav`만 만들고, 성공·실패·타임아웃 모두 finally에서 지운다.
  * 전체 상한 config.timeoutMs를 넘기면 살아 있는 자식을 모두 SIGKILL하고 timeout으로 끝낸다.
  */
-export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: Buffer): Promise<string> {
+export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: Buffer, vad: boolean): Promise<string> {
   const dir = await mkdtemp(join(config.tmpRoot, 'ohmyslack-stt-'));
   const state: RunState = { children: new Set(), timedOut: false };
   const killAll = (): void => {
@@ -77,7 +77,7 @@ export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: 
     await chmod(dir, 0o700);
     const wav = join(dir, 'in.wav');
     await runChild(config.ffmpegBin, ffmpegArgs(demuxer, wav), audio, state);
-    return normalizeTranscript(await runChild(config.whisperBin, whisperArgs(config, wav), undefined, state));
+    return normalizeTranscript(await runChild(config.whisperBin, whisperArgs(config, wav, vad), undefined, state));
   })();
   work.catch(() => undefined);
   try {

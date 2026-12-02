@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ffmpegArgs, whisperArgs } from '../../src/modules/stt/args.js';
-import { loadSttConfig, probeAvailable, STT_DEFAULTS, STT_THREADS, STT_TIMEOUT_MS } from '../../src/modules/stt/config.js';
+import { loadSttConfig, probeAvailable, probeVad, STT_DEFAULTS, STT_THREADS, STT_TIMEOUT_MS } from '../../src/modules/stt/config.js';
 import { createSttGate } from '../../src/modules/stt/gate.js';
 import { normalizeTranscript } from '../../src/modules/stt/normalize.js';
 import { createSttRateLimiter } from '../../src/modules/stt/rate-limit.js';
@@ -80,8 +80,14 @@ describe('stt child args (no user input)', () => {
     ]);
   });
 
-  it('whisper: model/lang/threads from config only', () => {
-    expect(whisperArgs(config, '/tmp/d/in.wav')).toEqual(['-m', STT_DEFAULTS.modelPath, '-l', 'ko', '-t', String(STT_THREADS), '-nt', '-np', '-f', '/tmp/d/in.wav']);
+  it('whisper: model/lang/threads from config only (VAD off)', () => {
+    expect(whisperArgs(config, '/tmp/d/in.wav', false)).toEqual(['-m', STT_DEFAULTS.modelPath, '-l', 'ko', '-t', String(STT_THREADS), '-nt', '-np', '-f', '/tmp/d/in.wav']);
+  });
+
+  it('whisper: VAD on adds --vad -vm <config vad model> (no user input)', () => {
+    expect(whisperArgs(config, '/tmp/d/in.wav', true)).toEqual([
+      '-m', STT_DEFAULTS.modelPath, '-l', 'ko', '-t', String(STT_THREADS), '-nt', '-np', '--vad', '-vm', STT_DEFAULTS.vadModelPath, '-f', '/tmp/d/in.wav',
+    ]);
   });
 });
 
@@ -121,6 +127,23 @@ describe('stt config and availability', () => {
     expect(probeAvailable(c, (p) => p !== c.ffmpegBin)).toBe(false);
     expect(probeAvailable({ ...c, enabled: false }, () => true)).toBe(false);
     expect(sttStatusResponseSchema.parse({ available: false, max_seconds: 60, max_bytes: STT_MAX_BYTES })).toBeTruthy();
+  });
+
+  it('VAD model: default measured path, env override, empty env turns it off', () => {
+    expect(STT_DEFAULTS.vadModelPath).toBe('/Users/younghwankang/.local/share/whisper.cpp/models/ggml-silero-v5.1.2.bin');
+    expect(loadSttConfig({}).vadModelPath).toBe(STT_DEFAULTS.vadModelPath);
+    expect(loadSttConfig({ STT_VAD_MODEL_PATH: ' /x/vad.bin ' }).vadModelPath).toBe('/x/vad.bin');
+    expect(loadSttConfig({ STT_VAD_MODEL_PATH: '' }).vadModelPath).toBe('');
+  });
+
+  it('VAD on only when the model is readable; never affects availability', () => {
+    const c = loadSttConfig({});
+    const seen: [string, number][] = [];
+    expect(probeVad(c, (p, m) => (seen.push([p, m]), true))).toBe(true);
+    expect(seen).toEqual([[c.vadModelPath, constants.R_OK]]);
+    expect(probeVad(c, (p) => p !== c.vadModelPath)).toBe(false);
+    expect(probeVad({ ...c, vadModelPath: '' }, () => true)).toBe(false);
+    expect(probeAvailable(c, (p) => p !== c.vadModelPath)).toBe(true);
   });
 });
 
