@@ -163,6 +163,21 @@ describe('stt gate and rate limit', () => {
     await expect(gate.run(async () => 'free again')).resolves.toBe('free again');
   });
 
+  it('a waiting job whose deadline passes leaves the queue without running', async () => {
+    const gate = createSttGate(1, 2);
+    let release: () => void = () => undefined;
+    const first = gate.run(() => new Promise<void>((r) => (release = r)));
+    const controller = new AbortController();
+    let ran = false;
+    const waiting = gate.run(async () => (ran = true), controller.signal);
+    controller.abort(new Error('deadline'));
+    await expect(waiting).rejects.toThrow('deadline');
+    release();
+    await first;
+    expect(ran).toBe(false);
+    await expect(gate.run(async () => 'slot free')).resolves.toBe('slot free');
+  });
+
   it('20 per minute per account, other account independent, window slides', () => {
     let now = 1_000_000;
     const limiter = createSttRateLimiter(() => now);

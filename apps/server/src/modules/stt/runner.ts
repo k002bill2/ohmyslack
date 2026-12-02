@@ -56,23 +56,28 @@ function runChild(bin: string, args: readonly string[], input: Buffer | undefine
 
 /**
  * 오디오 → 텍스트(정본: TRD §6-3). 임시 디렉터리(0700)에 고정 이름 `in.wav`만 만들고, 성공·실패·타임아웃 모두 finally에서 지운다.
- * 전체 상한 config.timeoutMs를 넘기면 살아 있는 자식을 모두 SIGKILL하고 timeout으로 끝낸다.
+ * deadline = 요청 도착 시점부터 config.timeoutMs로 잡은 전체 기한(대기열 대기 포함). 이미 지났으면 자식을 띄우지 않고,
+ * 실행 중에 지나면 살아 있는 자식을 모두 SIGKILL하고 timeout으로 끝낸다.
  */
-export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: Buffer, vad: boolean): Promise<string> {
+export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: Buffer, vad: boolean, deadlineSignal: AbortSignal): Promise<string> {
+  if (deadlineSignal.aborted) throw new SttRunError('timeout');
   const dir = await mkdtemp(join(config.tmpRoot, 'ohmyslack-stt-'));
   const state: RunState = { children: new Set(), timedOut: false };
   const killAll = (): void => {
     for (const child of state.children) child.kill('SIGKILL');
   };
-  let timer: NodeJS.Timeout | undefined;
-  // 상한이 지나면 자식의 stdio가 닫히기를 기다리지 않고 즉시 timeout으로 끝낸다(손자 프로세스가 파이프를 쥐고 있어도 응답이 묶이지 않게).
+  let onAbort: () => void = () => undefined;
+  // 기한이 지나면 자식의 stdio가 닫히기를 기다리지 않고 즉시 timeout으로 끝낸다(손자 프로세스가 파이프를 쥐고 있어도 응답이 묶이지 않게).
   const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
+    onAbort = () => {
       state.timedOut = true;
       killAll();
       reject(new SttRunError('timeout'));
-    }, config.timeoutMs);
+    };
+    if (deadlineSignal.aborted) onAbort();
+    else deadlineSignal.addEventListener('abort', onAbort, { once: true });
   });
+  deadline.catch(() => undefined);
   const work = (async (): Promise<string> => {
     await chmod(dir, 0o700);
     const wav = join(dir, 'in.wav');
@@ -83,7 +88,7 @@ export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: 
   try {
     return await Promise.race([work, deadline]);
   } finally {
-    clearTimeout(timer);
+    deadlineSignal.removeEventListener('abort', onAbort);
     killAll();
     await rm(dir, { recursive: true, force: true });
   }

@@ -28,8 +28,10 @@ function sttError(error: unknown): HttpError {
   return http;
 }
 
-function runError(error: unknown): HttpError {
+/** deadline이 지났으면(대기열에서 기한 경과 포함) 504, 그 밖의 실패는 500. */
+function runError(error: unknown, deadline: AbortSignal): HttpError {
   if (error instanceof SttRunError) return error.kind === 'timeout' ? new HttpError(504, 'stt_timeout') : new HttpError(500, 'stt_failed');
+  if (deadline.aborted) return new HttpError(504, 'stt_timeout');
   return new HttpError(500, 'stt_failed');
 }
 
@@ -48,7 +50,10 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
   const limiter = createSttRateLimiter(deps.clock);
   const gate = createSttGate();
   const authenticate = accountGuard(deps.auth);
+  // 전체 기한(STT_TIMEOUT_MS)은 요청 도착(onRequest) 시점부터 센다 — 본문 수신·대기열 대기·실행을 모두 포함.
+  const deadlines = new WeakMap<FastifyRequest, AbortSignal>();
   const earlyGuard = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    deadlines.set(request, AbortSignal.timeout(deps.config.timeoutMs));
     await authenticate.call(app, request, reply);
     if (!available) throw new HttpError(503, 'stt_unavailable');
   };
@@ -75,7 +80,8 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
           reply.header('retry-after', String(rate.retryAfterSeconds));
           throw new HttpError(429, 'stt_rate_limited');
         }
-        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad));
+        const deadline = deadlines.get(request) ?? AbortSignal.timeout(deps.config.timeoutMs);
+        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad, deadline), deadline);
         if (job === undefined) throw new HttpError(503, 'stt_busy');
         const started = deps.clock();
         try {
@@ -83,7 +89,7 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
           record(body.length, started, 200, 'ok');
           return { text };
         } catch (error) {
-          const http = runError(error);
+          const http = runError(error, deadline);
           record(body.length, started, http.statusCode, http.code);
           throw http;
         }

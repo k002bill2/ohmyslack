@@ -1,7 +1,9 @@
-import { chmod, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { PassThrough } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LOG_CANARIES } from '../../../../tools/log-canaries.js';
@@ -26,9 +28,12 @@ const SCRIPTS: Readonly<Record<string, string>> = {
   // 마지막 인자(wav 경로)에 임시 디렉터리 권한 문자열을 쓴다 → whisper-echo가 그대로 읽어 응답에 싣는다.
   'ffmpeg-ok': 'for a in "$@"; do out="$a"; done\ncat > /dev/null\nls -ld "$(dirname "$out")" | cut -c1-10 > "$out"\n',
   'ffmpeg-hang': 'exec sleep 10\n',
+  // ffmpeg-ok와 같되 기동할 때마다 스크립트 옆 spawns.log에 한 줄을 남긴다(자식 미기동 확인용).
+  'ffmpeg-count': 'echo x >> "$(dirname "$0")/spawns.log"\nfor a in "$@"; do out="$a"; done\ncat > /dev/null\necho ok > "$out"\n',
   'whisper-echo': `for a in "$@"; do wav="$a"; done\nprintf ' 안녕 %s ${LOG_CANARIES['body']}\\n' "$(cat "$wav")"\n`,
   'whisper-blank': "echo ' [BLANK_AUDIO]'\n",
   'whisper-slow': 'sleep 1\necho slow\n',
+  'whisper-3s': 'sleep 3\necho slow\n',
   'whisper-hang': 'exec sleep 10\n',
   'whisper-fail': `echo '${LOG_CANARIES['credential']} stderr detail' >&2\nexit 1\n`,
 };
@@ -191,6 +196,27 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     expect(Date.now() - started).toBeLessThan(5000);
     expect(await leftovers()).toEqual([]);
   });
+
+  it('전체 기한은 요청 도착 기준(대기열 대기 포함) — 대기 중 기한이 지나면 504 stt_timeout, 자식 미기동', async () => {
+    const s = await setup({ timeoutMs: 4000, ffmpeg: 'ffmpeg-count', whisper: 'whisper-3s' });
+    const spawns = join(binDir, 'spawns.log');
+    await rm(spawns, { force: true });
+    // t=0 도착(본문은 아직 보내지 않음) → 기한 t=4000.
+    const lateBody = new PassThrough();
+    const waiting = post(s, lateBody as unknown as Buffer);
+    await sleep(1500);
+    // t=1500 도착, 바로 실행(3초+α) → t≈4500~4900에 끝나 자기 기한 t=5500 안이다.
+    const first = post(s, WEBM);
+    await sleep(300);
+    // 먼저 도착한 요청의 본문을 끝내 대기열에 넣는다 → 앞 요청이 끝나기 전에 기한 t=4000이 지난다.
+    lateBody.end(WEBM);
+    const [w, f] = await Promise.all([waiting, first]);
+    expect(f.statusCode).toBe(200);
+    expect([w.statusCode, code(w)]).toEqual([504, 'stt_timeout']);
+    const started = (await readFile(spawns, 'utf8')).split('\n').filter((line) => line !== '');
+    expect(started).toHaveLength(1);
+    expect(await leftovers()).toEqual([]);
+  }, 20_000);
 
   it('엔진 실패 500 stt_failed — stderr 원문은 응답·로그에 없다', async () => {
     const s = await setup({ whisper: 'whisper-fail' });
