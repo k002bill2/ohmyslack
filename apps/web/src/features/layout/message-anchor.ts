@@ -216,6 +216,8 @@ function useAnchorFeedback() {
       el.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     };
     scroll();
+    // 키보드 사용자가 이어서 그 메시지를 조작할 수 있게 항목에 포커스(UI_STATES §2-16-9 「그 메시지 항목에 포커스」). 스크롤은 위 규칙이 맡는다.
+    el.focus({ preventScroll: true });
     el.setAttribute('data-highlighted', 'true');
     const unwatch = scope === null ? () => undefined : watchReveal(scope, scroll, clearHighlight);
     highlight.current = { el, scope, place, timer: setTimeout(clearHighlight, ANCHOR_HIGHLIGHT_MS), unwatch };

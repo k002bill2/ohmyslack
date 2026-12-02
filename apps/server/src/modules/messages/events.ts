@@ -25,11 +25,20 @@ export interface MessageReactionsUpdated {
   readonly reactions: readonly MessageReaction[];
 }
 
+/** 저장 변경(FR-MSG-12): 사용자 개인 상태. 그 사용자 본인의 사람 연결에만 팬아웃한다(다른 사용자·봇 0). */
+export interface SavedChanged {
+  readonly userId: string;
+  readonly messageId: string;
+  readonly saved: boolean;
+  readonly savedAt: Date | null;
+}
+
 export interface MessageEventMap {
   created: MessageChange;
   updated: MessageChange;
   deleted: MessageDeleted;
   reactions: MessageReactionsUpdated;
+  saved: SavedChanged;
 }
 
 export type MessageEventName = keyof MessageEventMap;
@@ -39,6 +48,7 @@ export interface MessageEvents {
   updated(event: MessageChange): void;
   deleted(event: MessageDeleted): void;
   reactions(event: MessageReactionsUpdated): void;
+  saved(event: SavedChanged): void;
   on<K extends MessageEventName>(name: K, listener: (event: MessageEventMap[K]) => void): () => void;
 }
 
@@ -48,6 +58,7 @@ export function createMessageEvents(): MessageEvents {
     updated: new Set(),
     deleted: new Set(),
     reactions: new Set(),
+    saved: new Set(),
   };
   const emit = <K extends MessageEventName>(name: K, event: MessageEventMap[K]): void => {
     for (const listener of listeners[name]) listener(event);
@@ -57,6 +68,7 @@ export function createMessageEvents(): MessageEvents {
     updated: (event) => emit('updated', event),
     deleted: (event) => emit('deleted', event),
     reactions: (event) => emit('reactions', event),
+    saved: (event) => emit('saved', event),
     on(name, listener) {
       listeners[name].add(listener);
       return () => listeners[name].delete(listener);

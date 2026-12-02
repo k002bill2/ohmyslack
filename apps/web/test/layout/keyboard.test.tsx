@@ -27,6 +27,9 @@ describe('FR-CLIENT-01 키보드', () => {
       }
       expect(document.activeElement).toBe(screen.getByRole('button', { name: '공간 이동 (Ctrl/⌘+K)' }));
       await user.tab();
+      // FR-MSG-12(UI_STATES §2-16-4 Tab 순서): 「이동…」 → 「저장된 항목」 → 공간 작업 아이콘 → 공간 목록.
+      expect(document.activeElement).toBe(screen.getByRole('link', { name: '저장된 항목' }));
+      await user.tab();
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'general' }));
       await user.keyboard('{Enter}');
       expect(current()).toBe('general');

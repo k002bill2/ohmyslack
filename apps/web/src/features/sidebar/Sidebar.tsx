@@ -2,15 +2,19 @@ import { useId, type ReactNode } from 'react';
 import type { Account, ListState, Space } from '../../data';
 import { BotBadge, withBotLabel } from '../../ui/BotBadge.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
-import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, LEFT_CHANNEL_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
+import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, SAVED_COPY, LEFT_CHANNEL_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SIDEBAR_SHELL_COPY } from './copy.js';
-import { AppMark, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UsersIcon } from './icons.js';
+import { AppMark, BookmarkIcon, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UsersIcon } from './icons.js';
 import { UnreadBadge, mentionLabel, threadDotLabel } from './UnreadBadge.js';
 import { SmartphoneIcon } from '../sessions';
 
 export interface SidebarProps {
   readonly spaces: readonly Space[];
+  /** 「저장된 항목」 행(FR-MSG-12, UI_STATES §2-16-4). 없으면 렌더하지 않는다. */
+  readonly onOpenSaved?: () => void;
+  /** 지금 「저장된 항목」 화면이면 true(`aria-current="page"`). */
+  readonly savedCurrent?: boolean;
   readonly selectedId: string | null;
   /** §5-2 접힘(72px): 이름은 `aria-label`·툴팁으로만. */
   readonly collapsed: boolean;
@@ -217,6 +221,22 @@ export function Sidebar(props: SidebarProps) {
               {SIDEBAR_SHELL_COPY.jumpKeys}
             </kbd>
           </button>
+        )}
+        {props.onOpenSaved && (
+          <a
+            href="/saved"
+            className="sidebar-saved"
+            {...(props.savedCurrent === true ? { 'aria-current': 'page' as const } : {})}
+            {...(collapsed ? { title: SAVED_COPY.title } : {})}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              props.onOpenSaved?.();
+            }}
+          >
+            <BookmarkIcon />
+            <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{SAVED_COPY.title}</span>
+          </a>
         )}
         {props.onBrowseChannels && (
           <IconAction label={SIDEBAR_COPY.browseChannels} onClick={props.onBrowseChannels}>

@@ -19,7 +19,7 @@ export interface MessageSheetReactions {
 import { CONVERSATION_DESIGN_COPY } from '../../ui/copy.js';
 
 /** 시트 항목 — 고른 뒤 시트를 먼저 닫고(언마운트) 소유자가 동작을 적용한다(Dialog 중첩 금지). */
-export type MessageSheetAction = 'reply' | 'copy-text' | 'copy-link' | 'edit' | 'delete';
+export type MessageSheetAction = 'save' | 'reply' | 'copy-text' | 'copy-link' | 'edit' | 'delete';
 
 export interface MessageActionSheetProps {
   readonly author: string;
@@ -35,13 +35,15 @@ export interface MessageActionSheetProps {
   readonly onClose: () => void;
   /** 있으면 반응 행·선택기 화면(canReact). */
   readonly reactions?: MessageSheetReactions;
+  /** 있으면 `.msg-sheet-items` 첫 항목 「저장」/「저장 취소」(UI_STATES §2-16-2). */
+  readonly save?: { readonly label: string; readonly ariaDisabled: boolean };
 }
 
 /**
  * 시안 08 / UI_STATES §3 「메시지 액션」 compact 액션 시트. 공통 Dialog(포커스 트랩·Esc·트리거 복귀)를
  * MessageItemDelete와 같은 portal로 body에 — 앱 전체가 inert가 된다. 추가 래퍼로 감싸지 않는다.
  */
-export function MessageActionSheet({ author, body, canReply, canEdit, canDelete, canCopyText = false, canCopyLink = false, onSelect, onClose, reactions }: MessageActionSheetProps) {
+export function MessageActionSheet({ author, body, canReply, canEdit, canDelete, canCopyText = false, canCopyLink = false, onSelect, onClose, reactions, save }: MessageActionSheetProps) {
   const addButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const prevView = useRef(reactions?.view);
@@ -100,6 +102,11 @@ export function MessageActionSheet({ author, body, canReply, canEdit, canDelete,
           <p className="msg-sheet-body">{body}</p>
         </div>
         <div className="msg-sheet-items">
+          {save !== undefined && (
+            <button type="button" className="msg-sheet-item" {...(save.ariaDisabled ? { 'aria-disabled': true } : {})} onClick={() => onSelect('save')}>
+              {save.label}
+            </button>
+          )}
           {canReply && (
             <button type="button" className="msg-sheet-item" onClick={() => onSelect('reply')}>
               답글

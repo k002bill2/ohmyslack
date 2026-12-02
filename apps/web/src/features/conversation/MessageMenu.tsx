@@ -8,6 +8,8 @@ export interface MessageMenuItem {
   readonly danger?: boolean;
   /** 이 항목 위에 구분선. */
   readonly separatorBefore?: boolean;
+  /** `aria-disabled`(포커스·이동 가능, 고르면 onSelect가 안내만 한다 — 끊김·요청 중). */
+  readonly ariaDisabled?: boolean;
   readonly onSelect: () => void;
 }
 
@@ -102,6 +104,7 @@ export function MessageMenu({ label, items, at, returnFocus, onClose }: MessageM
             type="button"
             role="menuitem"
             tabIndex={-1}
+            {...(item.ariaDisabled === true ? { 'aria-disabled': true } : {})}
             className={item.danger === true ? 'msg-menu-item msg-menu-danger' : 'msg-menu-item'}
             onClick={() => {
               close();

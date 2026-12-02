@@ -10,6 +10,7 @@ import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, PREFERENCES_COPY, messageComposerLab
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
 import { SessionList } from '../sessions';
+import { SavedItems } from '../saved';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -55,12 +56,12 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
 }
 
 /** 설정 라우트 화면(`/settings/members`·`/settings/sessions`). */
-type SettingsKind = 'members' | 'sessions';
+type SettingsKind = 'members' | 'sessions' | 'saved';
 
 /** 주소의 설정 화면(새로고침 복원·뒤로가기). 아니면 null. */
 function settingsFrom(history: RouteHistory | undefined): SettingsKind | null {
   const kind = history === undefined ? null : parseRoute(history.pathname()).kind;
-  return kind === 'members' || kind === 'sessions' ? kind : null;
+  return kind === 'members' || kind === 'sessions' || kind === 'saved' ? kind : null;
 }
 
 /** 첫 상태: 주소가 `/c/:id`면 그 대화(새로고침 복원). */
@@ -75,7 +76,7 @@ function threadFrom(history: RouteHistory | undefined): string | null {
 }
 
 /** 메시지 항목 공통 props(W-10i): 본인 액션·스레드 요약. */
-type ItemActions = Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'onOpenThread' | 'threadHolding' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce'>;
+type ItemActions = Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'onOpenThread' | 'threadHolding' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce' | 'savedIds' | 'onSave' | 'saveDisabled'>;
 
 /** R4 메뉴 「메시지 링크 복사」 주소: `/c/:id(?thread=:root)#message-:id`(알림 탭 앵커와 같은 형식, message-anchor.ts). */
 function messageLinkIn(conversationId: string, rootId: string | null): (id: string) => string {
@@ -350,8 +351,28 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       logoutThisDevice: () => void dataSource.logout?.(),
     };
   }, [dataSource]);
+  /** 저장 목록 요청 함수(안정 참조 — 목록이 렌더마다 다시 읽지 않게). */
+  const savedApi = useMemo(() => {
+    const save = dataSource.save;
+    const unsave = dataSource.unsave;
+    const listSaved = dataSource.listSaved;
+    if (save === undefined || unsave === undefined || listSaved === undefined) return undefined;
+    return {
+      load: (cursor: string | null) => listSaved(cursor),
+      unsave: (id: string) => unsave(id),
+      toggle: (id: string, on: boolean) => (on ? save(id) : unsave(id)),
+    };
+  }, [dataSource]);
+  /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
+  const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
-  const [announcement, setAnnouncement] = useState('');
+  /** live 영역 낭독. 같은 문구가 연속이어도 `seq`가 바뀌어 span이 다시 만들어진다(DOM 변화 → 스크린리더 재낭독). */
+  const [announcement, setAnnouncementState] = useState({ text: '', seq: 0 });
+  const setAnnouncement = useCallback((text: string) => setAnnouncementState((prev) => ({ text, seq: prev.seq + 1 })), []);
+  /** 저장 목록에서 연 대화(§2-16-10): 그 대화의 「뒤로」는 저장 목록으로. 메모리만, 다른 진입 경로에서 지운다. */
+  const openedFromSaved = useRef<string | null>(null);
+  /** compact 대화·저장 목록 「뒤로」로 사이드바에 돌아온 뒤 포커스할 행(방금 연 대화 id, 없으면 첫 대상). */
+  const sidebarFocus = useRef<{ conversationId: string | null } | null>(null);
   const shell = useRef<HTMLDivElement>(null);
   const focusAfterDelete = useRef(false);
   const prevThread = useRef<string | null>(null);
@@ -443,6 +464,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         const route = parseRoute(history.pathname());
         setPanelState(panelFrom(history));
         setSettings(settingsFrom(history));
+        // 저장 목록 출처는 그 대화로 가는 이동에서만 유지(알림·링크·다른 대화 이동은 지운다).
+        if (route.kind !== 'conversation' || route.conversationId !== openedFromSaved.current) openedFromSaved.current = null;
         dispatch({ type: 'route', conversationId: route.kind === 'conversation' ? route.conversationId : null });
         // `?thread=` 복원·뒤로가기로 닫힘(W-10i).
         const thread = route.kind === 'conversation' ? threadFrom(history) : null;
@@ -491,6 +514,19 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     target?.focus({ preventScroll: true });
   }, [state.conversationId, focusTick]);
 
+  // compact 「뒤로」로 사이드바에 돌아오면(대화·저장 목록이 사라짐) 방금 연 대화 행, 없으면 사이드바 첫 대상에 포커스(BODY 금지).
+  // 사이드바 행은 버튼이라 터치 기기에서도 가상 키보드를 띄우지 않는다.
+  useEffect(() => {
+    const want = sidebarFocus.current;
+    if (want === null || state.conversationId !== null || settings !== null) return;
+    sidebarFocus.current = null;
+    const root = shell.current;
+    const target =
+      (want.conversationId === null ? null : root?.querySelector<HTMLElement>(`nav [data-space-id="${CSS.escape(want.conversationId)}"]`)) ??
+      root?.querySelector<HTMLElement>('nav button, nav a');
+    target?.focus({ preventScroll: true });
+  }, [state.conversationId, settings]);
+
   useGlobalShortcuts(bp !== 'compact', {
     onSwitcher: () => setOverlay('switcher'),
     onShortcuts: () => setOverlay('shortcuts'),
@@ -524,6 +560,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     reactionNameOf: (userId: string) => mentionCandidates?.find((c) => c.id === userId)?.displayName,
     reactDisabled: snap.connection === 'offline',
     announce: setAnnouncement,
+    ...(savedApi === undefined ? {} : { onSave: savedApi.toggle, ...(snap.savedIds === undefined ? {} : { savedIds: snap.savedIds }) }),
+    saveDisabled: snap.connection === 'offline',
   };
   // 전송 FSM 재사용(W-10a): 다시 시도는 같은 client_message_id로 1회 재전송, 삭제는 대기 항목 제거.
   const retry = (clientMessageId: string) => dataSource.retry?.(clientMessageId);
@@ -540,6 +578,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   };
   /** 생성·참여·DM 성공: 목록은 DataSource가 갱신을 시도했다(실패면 `pendingIds`로 알린다) → 패널 닫기 → 그 대화로 이동(구독은 `open` 효과가 기존 규칙으로). */
   const goTo = (conversationId: string) => {
+    openedFromSaved.current = null;
     setPanel(null);
     setSettings(null);
     focusComposer.current = true;
@@ -663,10 +702,22 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const sidebar = (
     <Sidebar
       spaces={snap.spaces}
-      selectedId={state.conversationId}
+      selectedId={settings === 'saved' ? null : state.conversationId}
       collapsed={collapsed}
+      {...(savedApi === undefined
+        ? {}
+        : {
+            onOpenSaved: () => {
+              openedFromSaved.current = null;
+              // 사이드바로 새로 들어오면 헤더 h1(§2-16-9) — 뒤로가기 복원 대상은 지운다.
+              savedOpened.current = null;
+              setSettings('saved');
+            },
+            savedCurrent: settings === 'saved',
+          })}
       compact={bp === 'compact'}
       onSelect={(id) => {
+        openedFromSaved.current = null;
         setSettings(null);
         // compact는 선택 뒤 사이드바가 화면에서 사라진다 → F4 규칙으로 포커스를 옮긴다(BODY 유실 방지).
         // wide·medium은 사이드바가 남으므로 키보드 탐색 중인 포커스를 빼앗지 않는다.
@@ -703,7 +754,47 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       onDone={goTo}
     />
   );
-  const memberAdmin = settings !== null && (
+  const savedScreen = settings === 'saved' && savedApi !== undefined && (
+    <main className="conversation-pane saved-pane">
+      <SavedItems
+        load={savedApi.load}
+        unsave={savedApi.unsave}
+        {...(snap.savedIds === undefined ? {} : { savedIds: snap.savedIds })}
+        connection={snap.connection}
+        announce={setAnnouncement}
+        restoreFocusId={savedOpened.current}
+        spaces={snap.spaces}
+        {...(snap.listState === undefined ? {} : { listState: snap.listState })}
+        messages={snap.messages}
+        onOpen={(href, messageId) => {
+          savedOpened.current = messageId;
+          const opened = parseRoute(new URL(href, 'https://app.invalid').pathname);
+          openedFromSaved.current = opened.kind === 'conversation' ? opened.conversationId : null;
+          if (history?.navigate !== undefined) {
+            history.navigate(href);
+            return;
+          }
+          const url = new URL(href, 'https://app.invalid');
+          const route = parseRoute(url.pathname);
+          if (route.kind !== 'conversation') return;
+          setSettings(null);
+          dispatch({ type: 'select-space', conversationId: route.conversationId });
+          const thread = parseThreadParam(url.search);
+          if (thread !== null) dispatch({ type: 'open-thread', rootId: thread });
+        }}
+        {...(bp === 'compact'
+          ? {
+              onBack: () => {
+                sidebarFocus.current = { conversationId: null };
+                setSettings(null);
+                dispatch({ type: 'route', conversationId: null });
+              },
+            }
+          : {})}
+      />
+    </main>
+  );
+  const memberAdmin = settings !== null && settings !== 'saved' && (
     <div className="member-admin-screen">
       {bp === 'compact' && (
         <button type="button" className="btn btn-secondary" onClick={() => setSettings(null)}>
@@ -734,7 +825,19 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       inert={bp === 'medium' && threadOpen}
       drafts={drafts}
       attachmentDrafts={attachmentDrafts}
-      onBack={() => dispatch({ type: 'back' })}
+      onBack={() => {
+        if (state.threadRootId === null && state.conversationId !== null) {
+          if (openedFromSaved.current === state.conversationId) {
+            // 저장 목록에서 연 대화 → 한 번 = 저장 목록(방금 연 링크 포커스는 SavedItems가 restoreFocusId로).
+            openedFromSaved.current = null;
+            setSettings('saved');
+            dispatch({ type: 'route', conversationId: null });
+            return;
+          }
+          if (bp === 'compact') sidebarFocus.current = { conversationId: state.conversationId };
+        }
+        dispatch({ type: 'back' });
+      }}
       onReply={(id) => dispatch({ type: 'open-thread', rootId: id })}
       onSend={(body, mentionUserIds, attachmentIds) => dataSource.send({ conversationId: space.id }, body, mentionUserIds, attachmentIds)}
       {...(upload === undefined ? {} : { onUpload: upload })}
@@ -796,7 +899,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     />
   );
   // 시안 04: compact 공간 목록 위 설치 안내 카드(standalone·미지원이면 InstallCard가 렌더하지 않음).
-  const compactScreen = (bp === 'compact' && spacePanel) || memberAdmin || thread || pane || missing || (
+  const compactScreen = (bp === 'compact' && spacePanel) || savedScreen || memberAdmin || thread || pane || missing || (
     <>
       <InstallCard mode={installPrompt.mode} onInstall={() => void installPrompt.install()} />
       {sidebar}
@@ -818,7 +921,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         <>
           {sidebar}
           {split.navSplitter}
-          {memberAdmin || pane || missing}
+          {savedScreen || memberAdmin || pane || missing}
           {!members && thread && split.threadSplitter}
           {!members && thread}
           {spacePanel}
@@ -845,7 +948,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         <PreferencesDialog sections={preferenceSections} onClose={() => setOverlay(null)} />
       )}
       <div className="visually-hidden" aria-live="polite">
-        {announcement}
+        <span key={announcement.seq}>{announcement.text}</span>
       </div>
     </div>
   );

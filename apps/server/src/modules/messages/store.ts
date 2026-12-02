@@ -68,6 +68,62 @@ export interface ReactionsStore {
   remove(write: ReactionWrite): Promise<ReactionResult>;
 }
 
+/** 저장 쓰기(FR-MSG-12). at = 서비스 시계(키셋 cursor와 같은 정밀도). */
+export interface SavedWrite {
+  readonly userId: string;
+  readonly messageId: string;
+  readonly at: Date;
+  /**
+   * 존재·접근 판정을 통과한 뒤에만 부르는 쓰기 상한 검사(검사·기록 동기). false면 저장소는 아무것도 바꾸지 않고 rate_limited.
+   * 판정(404)이 상한(429)보다 먼저라야 삭제 메시지의 존재가 429로 드러나지 않는다(SEC-r1 P1, CWE-203).
+   */
+  readonly admit: () => boolean;
+}
+
+export type SavedResult =
+  | { readonly kind: 'changed'; readonly savedAt: Date | null }
+  | { readonly kind: 'unchanged'; readonly savedAt: Date | null }
+  /** 없는·삭제된 메시지, 삭제 채널, 비참여자(존재 은폐). */
+  | { readonly kind: 'not_found' }
+  /** 사용자별 저장 상한(SAVED_MAX_PER_USER) 초과의 새 저장. */
+  | { readonly kind: 'limit' }
+  /** 쓰기 레이트 리밋 초과(admit false) — 존재·접근 판정을 통과한 메시지에만 나온다. */
+  | { readonly kind: 'rate_limited' };
+
+/** 저장 목록 1행(현재 활성 멤버인 대화·살아 있는 메시지·살아 있는 대화만). */
+export interface SavedEntry {
+  readonly messageId: string;
+  readonly conversationId: string;
+  readonly conversationKind: 'channel' | 'dm';
+  readonly conversationName: string | null;
+  readonly rootId: string | null;
+  readonly authorId: string;
+  readonly body: string;
+  readonly createdAt: Date;
+  readonly editedAt: Date | null;
+  readonly attachmentCount: number;
+  readonly savedAt: Date;
+  /** 키셋 cursor용 saved_at 에포크 마이크로초(10진 문자열). */
+  readonly savedAtMicros: string;
+}
+
+export interface SavedPageRequest {
+  readonly after?: { readonly savedAtMicros: string; readonly messageId: string };
+  readonly limit: number;
+}
+
+/**
+ * 저장 저장소(TRD §2 saved_messages). 사용자별 advisory 잠금 → 메시지 행 잠금·멤버십 재확인 → 저장 행을 한 트랜잭션으로.
+ * conversation_changes에는 쓰지 않는다(개인 상태).
+ */
+export interface SavedStore {
+  save(write: SavedWrite): Promise<SavedResult>;
+  unsave(write: SavedWrite): Promise<SavedResult>;
+  /** 최근 저장 순. limit 행까지(호출자가 limit+1로 다음 페이지 여부를 판정). */
+  list(userId: string, page: SavedPageRequest): Promise<readonly SavedEntry[]>;
+  ids(userId: string, limit: number): Promise<readonly string[]>;
+}
+
 export interface NewMessage {
   readonly id: string;
   readonly conversationId: string;
@@ -144,4 +200,6 @@ export interface MessagesStore {
   replies(rootId: string, page: PageRequest): Promise<Page>;
   /** 반응 저장소(FR-MSG-11). 없으면 반응 라우트를 등록하지 않는다(가짜 store 테스트 호환). */
   readonly reactions?: ReactionsStore;
+  /** 저장 저장소(FR-MSG-12). 없으면 저장 라우트를 등록하지 않는다(가짜 store 테스트 호환). */
+  readonly saved?: SavedStore;
 }

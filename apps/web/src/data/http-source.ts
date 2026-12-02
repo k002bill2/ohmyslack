@@ -28,6 +28,8 @@ import { pushSubscriptionCreatedSchema, pushSubscriptionCreateSchema, vapidPubli
 import { ATTACHMENT_FILENAME_HEADER } from '../../../../packages/shared/src/attachments.js';
 import { messageWriteResponseSchema } from '../../../../packages/shared/src/messages.js';
 import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
+import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
+import { createSavedState, toSavedEntry } from './saved.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
 import type { Account, ActionResult, ConnectionState, DataSource, ListState, Message, Snapshot, Space } from './index.js';
@@ -165,6 +167,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let reads: ReadonlyMap<string, number> = new Map();
   let pending: readonly PendingMessage[] = [];
   let connection: ConnectionState = 'catching-up';
+  /** FR-MSG-12 저장 ID 집합(개인 상태, 버전 없음 — saved.ts). */
+  const saved = createSavedState({ get: <T,>(path: string) => api.get<T>(path) }, () => emit());
   let account: Account | undefined;
   /** 목록이 한 번이라도 2xx로 왔는가 — 이후 실패는 목록을 유지하고 배너(연결 상태)로만 알린다. */
   let listState: ListState = 'loading';
@@ -466,6 +470,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       loadedReplies: [...repliesLoaded],
       activeRevision,
       pendingIds: [...unlisted.keys()],
+      savedIds: saved.ids(),
       ...(account === undefined ? {} : { account }),
     });
     listeners.forEach((l) => l());
@@ -497,6 +502,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     acks.clear();
     detach();
     fold = emptyFold;
+    saved.clear();
     spaces = [];
     summaries = [];
     leftChannels = new Map();
@@ -643,6 +649,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (leftChannels.has(conversationId)) leftChannels = new Map([...leftChannels].filter(([id]) => id !== conversationId));
     releaseConversation(conversationId);
     deletedListeners.forEach((l) => l(conversationId));
+    // 저장 ID 집합은 대화를 모른다 — 서버(삭제 대화 제외 필터)로 다시 맞춘다(SEC-r1 P1, TM-HTTP-24).
+    void saved.refresh();
     // 오프라인 큐의 메시지가 online 복귀 때 삭제된 대화로 POST되지 않게 버리고, 접힌 본문도 지운다(agy r2).
     sendController.discardConversation(conversationId);
     if ([...fold.messages.values()].some((m) => m.conversationId === conversationId)) {
@@ -691,6 +699,12 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       forgetConversation(frame.conversation_id);
       return;
     }
+    // 저장(FR-MSG-12): 본인 연결의 saved.changed는 바로 반영, 삭제된 메시지는 집합에서 뺀다(배경 대화 포함).
+    if (frame.type === 'saved.changed') {
+      saved.apply(frame.message_id, frame.saved);
+      return;
+    }
+    if (frame.type === 'message.deleted') saved.apply(frame.message_id, false);
     if (onBackgroundFrame(frame)) return;
     switch (frame.type) {
       case 'conversation.subscribed':
@@ -1170,7 +1184,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     inCatchUp = true;
     setConnection(connection === 'offline' && !isOnline() ? 'offline' : 'catching-up');
     try {
-      return await runResume(gen, trigger);
+      const ok = await runResume(gen, trigger);
+      // 시작·재연결 복귀·410 재초기화 뒤 저장 표시를 서버 기준으로 맞춘다(저장은 sync에 없다, TRD R3.14).
+      if (ok && gen === generation && !ended) void saved.refresh();
+      return ok;
     } catch (e) {
       if (gen !== generation || ended) return false;
       // 목록을 아직 한 번도 받지 못했으면 사이드바 오류 상태(UI_STATES §2-3 「오류」 + 「다시 시도」).
@@ -1247,6 +1264,21 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const attemptReact = async (run: () => Promise<null>): Promise<ActionResult<null>> => {
     const result = await attempt(run);
     if (!result.ok && result.status === 'network' && result.timedOut === true && !ended) void resume('reconnect');
+    return result;
+  };
+  /** 저장 쓰기: 2xx 응답대로 반영(낙관적 표시 없음). 404는 저장 불가 → 집합에서 뺀다. 미확인은 ids 재조회로 맞춘다(G-105b). */
+  const attemptSaved = async (messageId: string, on: boolean): Promise<ActionResult<null>> => {
+    const result = await attempt(async () => {
+      const path = `/api/messages/${encodeURIComponent(messageId)}/saved`;
+      const parsed = savedWriteResponseSchema.safeParse(on ? await api.put<unknown>(path, {}) : await api.del<unknown>(path));
+      if (!parsed.success) throw new ResponseContractError();
+      if (!ended) saved.apply(parsed.data.message_id, parsed.data.saved);
+      return null;
+    });
+    if (!result.ok && !ended) {
+      if (result.status === 404) saved.apply(messageId, false);
+      else if (result.status === 'network' && result.timedOut === true) void saved.refresh();
+    }
     return result;
   };
   const attempt = async <T>(run: () => Promise<T>): Promise<ActionResult<T>> => {
@@ -1330,6 +1362,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         // 목록 재조회가 실패해도 나간 상태는 바로 보인다(Codex r1 P2).
         spaces = withLeft(spaces.filter((sp) => sp.id !== conversationId));
         emit();
+        // 나간 대화의 저장은 서버가 ids에서 뺀다 — 집합도 다시 맞춘다(SEC-r1 P1).
+        void saved.refresh();
         await refreshThen(conversationId, false);
         return null;
       }),
@@ -1525,6 +1559,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       attempt(async () => {
         const res = await api.del<MessageDeleteResponse>(`/api/messages/${encodeURIComponent(messageId)}`);
         if (!ended) {
+          saved.apply(messageId, false);
           fold = foldDeleted(fold, res);
           emit();
         }
@@ -1547,6 +1582,16 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         fold = foldReactions(fold, { change_id: res.change_id, message_id: res.message_id, reactions: res.reactions });
         emit();
         return null;
+      }),
+    save: (messageId) => attemptSaved(messageId, true),
+    unsave: (messageId) => attemptSaved(messageId, false),
+    listSaved: (cursor) =>
+      attempt(async () => {
+        const query = new URLSearchParams(cursor === null ? {} : { cursor });
+        query.set('limit', String(SAVED_PAGE_LIMIT_DEFAULT));
+        const parsed = savedListResponseSchema.safeParse(await api.get<unknown>(`/api/saved?${query.toString()}`));
+        if (!parsed.success) throw new ResponseContractError();
+        return { items: parsed.data.items.map((item) => toSavedEntry(item, (id) => author(id) || AUTHOR_NAME_COPY.unknown, (id) => bots.has(id))), nextCursor: parsed.data.next_cursor };
       }),
     retry: (clientMessageId) => sendController.retry(clientMessageId),
     discard: (clientMessageId) => sendController.discard(clientMessageId),

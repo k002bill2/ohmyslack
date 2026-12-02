@@ -32,6 +32,8 @@ export interface MessageToolbarActions {
   readonly onCopyText: () => void;
   /** 없으면 「메시지 링크 복사」를 렌더하지 않는다(링크를 만들 대화 주소가 없는 곳). */
   readonly onCopyLink?: () => void;
+  /** 저장/저장 취소(FR-MSG-12, 「반응 추가…」 다음). 없으면 항목을 렌더하지 않는다. 툴바 버튼은 만들지 않는다. */
+  readonly save?: { readonly label: string; readonly ariaDisabled: boolean; readonly onSelect: () => void };
 }
 
 type MenuState = { readonly at?: { readonly x: number; readonly y: number } } | null;
@@ -108,6 +110,7 @@ export function MessageItemToolbar(props: {
   const more = useRef<HTMLButtonElement>(null);
   const items: MessageMenuItem[] = [
     ...(react ? [{ key: 'react', label: REACTION_COPY.addMenuItem, onSelect: () => reactions.onAdd(null) }] : []),
+    ...(actions.save === undefined ? [] : [{ key: 'save', label: actions.save.label, ariaDisabled: actions.save.ariaDisabled, onSelect: actions.save.onSelect }]),
     ...(caps.reply ? [{ key: 'reply', label: MESSAGE_MENU_COPY.replyInThread, shortcut: 'R', onSelect: actions.onReply }] : []),
     { key: 'copy-text', label: MESSAGE_MENU_COPY.copyText, onSelect: actions.onCopyText },
     ...(actions.onCopyLink === undefined ? [] : [{ key: 'copy-link', label: MESSAGE_MENU_COPY.copyLink, onSelect: actions.onCopyLink }]),

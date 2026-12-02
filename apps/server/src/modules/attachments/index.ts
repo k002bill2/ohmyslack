@@ -1,5 +1,6 @@
 export {
   ATTACHMENTS_PROJECTION_SQL,
+  ATTACHMENT_COUNT_SQL,
   bindInTx,
   boundIdsOf,
   createPgAttachmentsStore,

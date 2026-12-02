@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { withTransaction as inTransaction, type TxOutcome } from '../../db/pool.js';
 import { ATTACHMENT_UNBOUND_TTL_MS, REACTION_DISTINCT_MAX } from '../../shared.js';
+import { createPgSavedStore } from './saved-repo.js';
 import { ATTACHMENTS_PROJECTION_SQL, bindInTx, boundIdsOf, purgeMessageBlobsInTx, type AttachmentProjectionRow } from '../attachments/index.js';
 import type {
   MessageEdit,
@@ -309,6 +310,8 @@ async function removeIn(client: pg.PoolClient, id: string, actorId: string, at: 
   await client.query('DELETE FROM message_mentions WHERE message_id = $1', [id]);
   // 삭제 메시지의 반응 행도 같은 트랜잭션에서 정리한다(FR-MSG-11, projection도 삭제 행은 빈 배열).
   await client.query('DELETE FROM message_reactions WHERE message_id = $1', [id]);
+  // 삭제 메시지의 저장 행도 같은 트랜잭션에서 지운다(FR-MSG-12, 별도 이벤트 0 — 웹은 message.deleted로 정리).
+  await client.query('DELETE FROM saved_messages WHERE message_id = $1', [id]);
   // 메시지 삭제 시 첨부 바이트 즉시 삭제(TRD §6-1). SQL은 attachments 모듈 소유(B10).
   await purgeMessageBlobsInTx(client, id, at);
   const changeId = await recordChange(client, locked.conversationId, id, 'delete', at);
@@ -403,6 +406,7 @@ async function pageOf(db: Queryable, scope: string, arg: string, page: PageReque
 export function createPgMessagesStore(pool: pg.Pool): MessagesStore {
   return {
     reactions: createPgReactionsStore(pool),
+    saved: createPgSavedStore(pool, lockReactable),
     async locate(messageId) {
       const res = await pool.query<{ conversation_id: string; author_id: string; thread_root_id: string | null }>(
         'SELECT conversation_id, author_id, thread_root_id FROM messages WHERE id = $1',
