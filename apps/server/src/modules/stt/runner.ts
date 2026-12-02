@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ffmpegArgs, whisperArgs } from './args.js';
 import { STT_STDOUT_MAX_BYTES, type SttConfig } from './config.js';
@@ -22,10 +22,10 @@ interface RunState {
   timedOut: boolean;
 }
 
-function runChild(bin: string, args: readonly string[], input: Buffer | undefined, state: RunState): Promise<string> {
+function runChild(bin: string, args: readonly string[], state: RunState): Promise<string> {
   if (state.timedOut) return Promise.reject(new SttRunError('timeout'));
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, [...args], { shell: false, env: CHILD_ENV, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    const child = spawn(bin, [...args], { shell: false, env: CHILD_ENV, stdio: ['ignore', 'pipe', 'pipe'] });
     state.children.add(child);
     const chunks: Buffer[] = [];
     let size = 0;
@@ -46,16 +46,11 @@ function runChild(bin: string, args: readonly string[], input: Buffer | undefine
       else if (code !== 0) reject(new SttRunError('failed'));
       else resolve(Buffer.concat(chunks).toString('utf8'));
     });
-    if (input !== undefined && child.stdin !== null) {
-      // 자식이 입력을 다 읽기 전에 끝나면 EPIPE — 결과는 종료 코드로 판정한다.
-      child.stdin.on('error', () => undefined);
-      child.stdin.end(input);
-    }
   });
 }
 
 /**
- * 오디오 → 텍스트(정본: TRD §6-3). 임시 디렉터리(0700)에 고정 이름 `in.wav`만 만들고, 성공·실패·타임아웃 모두 finally에서 지운다.
+ * 오디오 → 텍스트(정본: TRD §6-3). 임시 디렉터리(0700)에 고정 이름 `in.bin`(본문, 0600)·`in.wav`만 만들고, 성공·실패·타임아웃 모두 finally에서 지운다.
  * deadline = 요청 도착 시점부터 config.timeoutMs로 잡은 전체 기한(대기열 대기 포함). 이미 지났으면 자식을 띄우지 않고,
  * 실행 중에 지나면 살아 있는 자식을 모두 SIGKILL하고 timeout으로 끝낸다.
  */
@@ -80,9 +75,12 @@ export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: 
   deadline.catch(() => undefined);
   const work = (async (): Promise<string> => {
     await chmod(dir, 0o700);
+    const input = join(dir, 'in.bin');
     const wav = join(dir, 'in.wav');
-    await runChild(config.ffmpegBin, ffmpegArgs(demuxer, wav), audio, state);
-    return normalizeTranscript(await runChild(config.whisperBin, whisperArgs(config, wav, vad), undefined, state));
+    // 형식과 무관하게 본문을 파일로 쓴다(파이프 입력은 moov가 끝인 MP4를 해석하지 못한다). 'wx' = 이미 있으면 실패.
+    await writeFile(input, audio, { mode: 0o600, flag: 'wx' });
+    await runChild(config.ffmpegBin, ffmpegArgs(demuxer, input, wav), state);
+    return normalizeTranscript(await runChild(config.whisperBin, whisperArgs(config, wav, vad), state));
   })();
   work.catch(() => undefined);
   try {

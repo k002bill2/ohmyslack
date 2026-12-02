@@ -26,8 +26,10 @@ const OGG = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(8)]);
 const M4A = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypM4A '), Buffer.alloc(8)]);
 
 const SCRIPTS: Readonly<Record<string, string>> = {
-  // 마지막 인자(wav 경로)에 임시 디렉터리 권한 문자열을 쓴다 → whisper-echo가 그대로 읽어 응답에 싣는다.
-  'ffmpeg-ok': 'for a in "$@"; do out="$a"; done\ncat > /dev/null\nls -ld "$(dirname "$out")" | cut -c1-10 > "$out"\n',
+  // 마지막 인자(wav 경로)에 임시 디렉터리 권한·입력 파일(-i 다음 인자) 권한·이름·바이트 수를 쓴다 → whisper-echo가 그대로 읽어 응답에 싣는다.
+  'ffmpeg-ok':
+    'prev=""; for a in "$@"; do [ "$prev" = "-i" ] && in="$a"; prev="$a"; out="$a"; done\n' +
+    'printf "%s %s %s %s" "$(ls -ld "$(dirname "$out")" | cut -c1-10)" "$(ls -l "$in" | cut -c1-10)" "$(basename "$in")" "$(wc -c < "$in" | tr -d " ")" > "$out"\n',
   'ffmpeg-hang': 'exec sleep 10\n',
   // ffmpeg-ok와 같되 기동할 때마다 스크립트 옆 spawns.log에 한 줄을 남긴다(자식 미기동 확인용).
   'ffmpeg-count': 'echo x >> "$(dirname "$0")/spawns.log"\nfor a in "$@"; do out="$a"; done\ncat > /dev/null\necho ok > "$out"\n',
@@ -116,8 +118,8 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
 
     const ok = await post(s, WEBM);
     expect(ok.statusCode).toBe(200);
-    // 임시 디렉터리는 0700(drwx------)이고, 텍스트는 앞뒤 공백이 제거돼 돌아온다.
-    expect(sttTranscriptResponseSchema.parse(ok.json())).toEqual({ text: `안녕 drwx------ ${LOG_CANARIES['body']}` });
+    // 임시 디렉터리는 0700(drwx------), 본문은 그 안 고정 이름 in.bin(0600, -rw-------)으로 ffmpeg -i에 넘어가고, 텍스트는 앞뒤 공백이 제거돼 돌아온다.
+    expect(sttTranscriptResponseSchema.parse(ok.json())).toEqual({ text: `안녕 drwx------ -rw------- in.bin ${WEBM.length} ${LOG_CANARIES['body']}` });
     expect(ok.headers['cache-control']).toBe('no-store');
 
     const disguised = await post(s, OGG); // 선언 webm, 실제 ogg

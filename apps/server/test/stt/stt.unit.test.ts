@@ -79,10 +79,10 @@ describe('stt sniff (TRD §6-3)', () => {
 describe('stt child args (no user input)', () => {
   const config = loadSttConfig({});
 
-  it('ffmpeg: fixed flags, server-chosen demuxer, stdin input, 60s cut, fixed wav path', () => {
-    expect(ffmpegArgs('matroska', '/tmp/ohmyslack-stt-x/in.wav')).toEqual([
+  it('ffmpeg: fixed flags, server-chosen demuxer, fixed input file, 60s cut, fixed wav path', () => {
+    expect(ffmpegArgs('matroska', '/tmp/ohmyslack-stt-x/in.bin', '/tmp/ohmyslack-stt-x/in.wav')).toEqual([
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'pipe,file',
-      '-f', 'matroska', '-i', 'pipe:0', '-t', String(STT_MAX_SECONDS), '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-f', 'wav',
+      '-f', 'matroska', '-i', '/tmp/ohmyslack-stt-x/in.bin', '-t', String(STT_MAX_SECONDS), '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-f', 'wav',
       '/tmp/ohmyslack-stt-x/in.wav',
     ]);
   });
