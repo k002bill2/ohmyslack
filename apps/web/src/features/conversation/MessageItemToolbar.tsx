@@ -1,6 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { QUICK_REACTIONS } from '../../../../../packages/shared/src/index.js';
-import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
 import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
 import { SmilePlusIcon } from './MessageItemReactions.js';
 import { MessageMenu, type MessageMenuItem } from './MessageMenu.js';
@@ -33,8 +32,8 @@ export interface MessageToolbarActions {
   readonly onCopyText: () => void;
   /** 없으면 「메시지 링크 복사」를 렌더하지 않는다(링크를 만들 대화 주소가 없는 곳). */
   readonly onCopyLink?: () => void;
-  /** 저장/저장 취소(FR-MSG-12, 「반응 추가…」 다음). 없으면 메뉴 항목·툴바 북마크 버튼을 렌더하지 않는다. `saved` = 툴바 버튼 눌림(채움). */
-  readonly save?: { readonly label: string; readonly ariaDisabled: boolean; readonly saved?: boolean; readonly onSelect: () => void };
+  /** 저장/저장 취소(FR-MSG-12, 「반응 추가…」 다음). 없으면 항목을 렌더하지 않는다. 툴바 버튼은 만들지 않는다. */
+  readonly save?: { readonly label: string; readonly ariaDisabled: boolean; readonly onSelect: () => void };
 }
 
 type MenuState = { readonly at?: { readonly x: number; readonly y: number } } | null;
@@ -121,10 +120,9 @@ export function MessageItemToolbar(props: {
       : []),
   ];
   const open = menu.menu !== null;
-  const save = actions.save;
   return (
     <>
-      {(caps.reply || caps.edit || caps.menu || react || save !== undefined) && (
+      {(caps.reply || caps.edit || caps.menu || react) && (
         <div className="msg-toolbar" role="toolbar" aria-label={MESSAGE_MENU_COPY.menu} data-open={open || (react && reactions.pickerOpen) ? 'true' : undefined}>
           {react &&
             QUICK_REACTIONS.map((emoji) => (
@@ -153,19 +151,6 @@ export function MessageItemToolbar(props: {
               onClick={(e) => reactions.onAdd(e.currentTarget)}
             >
               <SmilePlusIcon />
-            </button>
-          )}
-          {save !== undefined && (
-            <button
-              type="button"
-              className="msg-action msg-action-icon msg-action-save"
-              aria-label={save.label}
-              title={save.label}
-              aria-pressed={save.saved === true}
-              {...(save.ariaDisabled ? { 'aria-disabled': true } : {})}
-              onClick={save.onSelect}
-            >
-              <BookmarkIcon filled={save.saved === true} size={15} />
             </button>
           )}
           {react && <span className="msg-toolbar-sep" aria-hidden="true" />}

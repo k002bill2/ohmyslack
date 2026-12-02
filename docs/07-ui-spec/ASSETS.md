@@ -97,8 +97,8 @@ shasum -a 256 * ../favicon.ico
 ## 8. UI 글리프 재사용 기록 — 저장된 항목 (U §2-16, saved-design 2026-12-02)
 
 - **새 에셋 파일 0.** PWA 아이콘·심볼(§3 파일 목록)은 바꾸지 않는다.
-- 메시지 「저장됨」 표지: 글리프 없음, 텍스트만(U §2-16-3 — 기존 세트에 해당 글리프가 없어서).
-- 사이드바 「저장된 항목」 행: `BookmarkIcon` 1개 추가를 허용한다(2026-12-03 saved-icon: `apps/web/src/ui/BookmarkIcon.tsx`로 옮겨 사이드바·메시지 툴바 저장 버튼·「저장됨」 표지 공용, `filled` 변형 추가). 방식은 그 파일의 기존 글리프와 같다 — 코드로 그린 16×16 SVG(`stroke: currentColor`, `strokeWidth 1.5`, `aria-hidden`), 형태는 오픈 아이콘 세트 Lucide(ISC) `bookmark` 형태(D §3-4 아이콘 출처와 같음). 이미지·폰트 파일·아이콘 패키지 추가 없음. 접힘 사이드바에서 글자 없이 진입점을 보여야 해서 필요하다.
+- 메시지 「저장됨」 표시: 반응 칩 줄 맨 앞 채운 `BookmarkIcon` 15px(U §2-16-3, 2026-12-03 saved-chip — 이전 텍스트 표지 대체).
+- 사이드바 「저장된 항목」 행: `BookmarkIcon` 1개 추가를 허용한다(2026-12-03 saved-icon: `apps/web/src/ui/BookmarkIcon.tsx`로 옮겨 공용, `filled` 변형 추가. saved-chip 같은 날: 사용처 = 사이드바 행 + 반응 칩 줄 저장 표시, 툴바 버튼 제거). 방식은 그 파일의 기존 글리프와 같다 — 코드로 그린 16×16 SVG(`stroke: currentColor`, `strokeWidth 1.5`, `aria-hidden`), 형태는 오픈 아이콘 세트 Lucide(ISC) `bookmark` 형태(D §3-4 아이콘 출처와 같음). 이미지·폰트 파일·아이콘 패키지 추가 없음. 접힘 사이드바에서 글자 없이 진입점을 보여야 해서 필요하다.
 - 참고 출처: 일반 관념 + Lucide(ISC, 오픈 출처).
 
 ## 9. UI 글리프 기록 — 음성 입력 (U §2-17, voice-input-spec 2026-12-03)

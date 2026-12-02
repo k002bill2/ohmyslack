@@ -1,6 +1,5 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ActionResult } from '../../data/index.js';
-import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
 import { BotBadge, withBotLabel } from '../../ui/BotBadge.js';
 import { NameParts } from '../../ui/NameParts.js';
 import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
@@ -13,7 +12,6 @@ import { MessageItemReactions } from './MessageItemReactions.js';
 import { ReactionPicker } from './ReactionPicker.js';
 import { useReactions } from './use-reactions.js';
 import { useSaveToggle } from './use-save.js';
-import { SAVED_COPY } from '../../ui/copy.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
 import { DeleteMessageDialog } from './MessageItemDelete.js';
 import { MessageEditor } from './MessageItemEditor.js';
@@ -98,16 +96,6 @@ export interface MessageItemProps {
   readonly saveDisabled?: boolean;
 }
 
-/** 「저장됨」 표지(G-94) — 「(수정됨)」과 같은 메타 줄, 채운 북마크 글리프(장식) + 텍스트(UI_STATES §2-16-3). */
-function SavedMarker() {
-  return (
-    <span className="msg-saved">
-      <BookmarkIcon filled size={12} />
-      {SAVED_COPY.marker}
-    </span>
-  );
-}
-
 const TIME = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
 
 /** 디자인 §7-2 `aria-label="홍길동, 오후 3:12"` 형식(작성자, 시각). */
@@ -133,7 +121,7 @@ function MessageTime({ message, placement }: { readonly message: MessageItemData
 }
 
 /** 본문 자리: 삭제 자리표시자(자리 유지) / 본문 + 「(수정됨)」(UI_STATES §2-5). */
-function MessageContent({ message, mentionNames, saved }: { readonly message: MessageItemData; readonly mentionNames?: readonly string[] | undefined; readonly saved: boolean }) {
+function MessageContent({ message, mentionNames }: { readonly message: MessageItemData; readonly mentionNames?: readonly string[] | undefined }) {
   if (message.deleted === true) return <p className="msg-deleted">{MESSAGE_ACTION_COPY.deleted}</p>;
   return (
     <>
@@ -144,7 +132,6 @@ function MessageContent({ message, mentionNames, saved }: { readonly message: Me
           {MESSAGE_ACTION_COPY.edited}
         </span>
       )}
-      {saved && <SavedMarker />}
     </>
   );
 }
@@ -305,18 +292,19 @@ function MessageItemView(props: MessageItemProps) {
           }}
         />
       ) : (
-        <MessageContent message={message} mentionNames={props.mentionNames} saved={isSaved} />
+        <MessageContent message={message} mentionNames={props.mentionNames} />
       )}
-      {isEditing && isSaved && <SavedMarker />}
       {placement === 'below' && <MessageTime message={message} placement="below" />}
-      {canReact && rx.shown.length > 0 && (
+      {/* 반응 칩 줄 — 저장됨이면 맨 앞에 북마크 표시(§2-16-3, 반응 0개·반응 불가여도 줄을 만든다). */}
+      {((canReact && rx.shown.length > 0) || isSaved) && (
         <MessageItemReactions
-          reactions={rx.shown}
+          reactions={canReact ? rx.shown : []}
+          saved={isSaved}
           selfId={selfId}
           nameOf={props.reactionNameOf}
           disabled={reactDisabled}
           onToggle={rx.toggle}
-          {...(isEditing ? {} : { onAdd: (b: HTMLButtonElement) => openPicker(b) })}
+          {...(isEditing || !canReact || rx.shown.length === 0 ? {} : { onAdd: (b: HTMLButtonElement) => openPicker(b) })}
           addExpanded={picker !== null}
           itemRef={item}
         />
@@ -407,7 +395,7 @@ function MessageItemView(props: MessageItemProps) {
             onDelete: () => setConfirming(true),
             onCopyText: () => copy(message.body, MESSAGE_MENU_COPY.copiedText),
             ...(messageLink === undefined ? {} : { onCopyLink: () => copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink) }),
-            ...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert, saved: isSaved, onSelect: sv.toggle } } : {}),
+            ...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert, onSelect: sv.toggle } } : {}),
           }}
           menu={menu}
         />
