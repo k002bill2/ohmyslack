@@ -7,6 +7,8 @@ export const STT_TIMEOUT_MS = 30_000;
 export const STT_CONCURRENCY = 1;
 /** 실행 대기열 최대 길이. 실행 중 + 대기열이 가득이면 즉시 503 `stt_busy`. */
 export const STT_QUEUE_MAX = 2;
+/** 사람 계정별 동시 변환 업로드 상한(본문 수신 전 onRequest에서 판정). 초과 429 `stt_rate_limited`. */
+export const STT_ACCOUNT_CONCURRENCY = 1;
 /** 사람 계정별 변환 요청 상한(60초 이동 창). 초과 429 `stt_rate_limited`. */
 export const STT_RATE_PER_MINUTE = 20;
 export const STT_RATE_WINDOW_MS = 60_000;

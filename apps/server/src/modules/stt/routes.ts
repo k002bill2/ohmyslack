@@ -5,7 +5,7 @@ import { STT_MAX_BYTES, STT_MAX_SECONDS, type SttStatusResponse, type SttTranscr
 import { accountGuard, requireAuth } from '../auth/guards.js';
 import type { AuthService } from '../auth/service.js';
 import type { OpsLogger } from '../ops/logger.js';
-import { probeAvailable, probeVad, type SttConfig } from './config.js';
+import { probeAvailable, probeVad, STT_ACCOUNT_CONCURRENCY, type SttConfig } from './config.js';
 import { createSttGate } from './gate.js';
 import { createSttRateLimiter } from './rate-limit.js';
 import { SttRunError, transcribe } from './runner.js';
@@ -36,7 +36,7 @@ function runError(error: unknown, deadline: AbortSignal): HttpError {
 }
 
 /**
- * 검사 순서: Host·Origin(전역 onRequest) → 세션·CSRF(onRequest, 본문 수신 전) → 가용성 503 → 본문 크기 413(파서)
+ * 검사 순서: Host·Origin(전역 onRequest) → 세션·CSRF(onRequest, 본문 수신 전) → 가용성 503 → 계정별 동시 1 429(본문 수신 전) → 본문 크기 413(파서)
  * → 빈 본문 400·형식 415 → 계정 속도 429 → 대기열 503 busy. 로그는 바이트 수·처리 ms·결과 코드만(전사 텍스트·오디오·stderr 없음).
  */
 export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): void {
@@ -71,10 +71,36 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
   const bodyReceived = async (request: FastifyRequest): Promise<void> => {
     receiving.delete(request);
   };
+  // 계정별 동시 업로드 자리(attachments concurrentUploadGuard와 같은 방식): 본문 버퍼링 전에 잡고, 응답 소켓 close에서 정확히 1회 돌려준다.
+  const active = new Map<string, number>();
+  const giveBack = (userId: string): void => {
+    const left = (active.get(userId) ?? 1) - 1;
+    if (left <= 0) active.delete(userId);
+    else active.set(userId, left);
+  };
   const earlyGuard = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     deadlines.set(request, startDeadline(request, reply));
+    // 종료 감시는 비동기 인증 전에 건다: 인증 대기 중 연결이 닫히면 자리를 배정하지 않는다.
+    let closed = false;
+    let heldBy: string | undefined;
+    reply.raw.once('close', () => {
+      closed = true;
+      if (heldBy === undefined) return;
+      const userId = heldBy;
+      heldBy = undefined;
+      giveBack(userId);
+    });
     await authenticate.call(app, request, reply);
     if (!available) throw new HttpError(503, 'stt_unavailable');
+    const userId = requireAuth(request).user.id;
+    if (closed || request.raw.socket?.destroyed === true) throw new HttpError(400, 'invalid_request');
+    const used = active.get(userId) ?? 0;
+    if (used >= STT_ACCOUNT_CONCURRENCY) {
+      reply.header('retry-after', '1');
+      throw new HttpError(429, 'stt_rate_limited');
+    }
+    active.set(userId, used + 1);
+    heldBy = userId;
   };
   const record = (bytes: number, started: number, statusCode: number, code: string): void => {
     deps.logger.log({ event: 'stt_result', byte_size: bytes, duration_ms: Math.max(0, deps.clock() - started), status_code: statusCode, error_code: code });
