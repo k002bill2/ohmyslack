@@ -17,6 +17,20 @@ export class SttRunError extends Error {
 /** 자식 환경: 서버 env(DATABASE_URL 등)를 물려주지 않는다. */
 const CHILD_ENV = Object.freeze({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'C.UTF-8' });
 
+/** SIGKILL 뒤 자식 close를 기다리는 상한. 그 뒤에는 기다리지 않고 지운다(손자가 stdio를 오래 쥐어도 응답이 묶이지 않게). */
+const CHILD_CLOSE_WAIT_MS = 1_000;
+
+/** 아직 close가 오지 않은 자식(runChild가 close·error에서 빼낸다)이 모두 닫히거나 상한이 지날 때까지 기다린다. */
+function waitForChildren(children: ReadonlySet<ChildProcess>, limitMs: number): Promise<void> {
+  if (children.size === 0) return Promise.resolve();
+  const closed = [...children].map((child) => new Promise<void>((resolve) => child.once('close', () => resolve())));
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limitMs);
+  });
+  return Promise.race([Promise.all(closed).then(() => undefined), limit]).finally(() => clearTimeout(timer));
+}
+
 interface RunState {
   readonly children: Set<ChildProcess>;
   timedOut: boolean;
@@ -88,6 +102,8 @@ export async function transcribe(config: SttConfig, demuxer: SttDemuxer, audio: 
   } finally {
     deadlineSignal.removeEventListener('abort', onAbort);
     killAll();
-    await rm(dir, { recursive: true, force: true });
+    // 자식이 SIGKILL 직후 아직 파일을 쓰고 있을 수 있다: close(최대 1초)를 기다린 뒤 지우고, 경합으로 남는 ENOTEMPTY는 재시도한다.
+    await waitForChildren(state.children, CHILD_CLOSE_WAIT_MS);
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
   }
 }

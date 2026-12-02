@@ -31,6 +31,8 @@ const SCRIPTS: Readonly<Record<string, string>> = {
     'prev=""; for a in "$@"; do [ "$prev" = "-i" ] && in="$a"; prev="$a"; out="$a"; done\n' +
     'printf "%s %s %s %s" "$(ls -ld "$(dirname "$out")" | cut -c1-10)" "$(ls -l "$in" | cut -c1-10)" "$(basename "$in")" "$(wc -c < "$in" | tr -d " ")" > "$out"\n',
   'ffmpeg-hang': 'exec sleep 10\n',
+  // SIGKILL은 본 프로세스만 죽인다: stdout을 쥔 손자가 0.3초 뒤 임시 디렉터리에 파일을 만든다(정리 경합 재현).
+  'ffmpeg-grandchild': 'for a in "$@"; do out="$a"; done\nd="$(dirname "$out")"\n(sleep 0.3; mkdir -p "$d/late"; : > "$d/late/x") &\nexec sleep 10\n',
   // ffmpeg-ok와 같되 기동할 때마다 스크립트 옆 spawns.log에 한 줄을 남긴다(자식 미기동 확인용).
   'ffmpeg-count': 'echo x >> "$(dirname "$0")/spawns.log"\nfor a in "$@"; do out="$a"; done\ncat > /dev/null\necho ok > "$out"\n',
   'whisper-echo': `for a in "$@"; do wav="$a"; done\nprintf ' 안녕 %s ${LOG_CANARIES['body']}\\n' "$(cat "$wav")"\n`,
@@ -207,6 +209,14 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     const res = await post(s, WEBM);
     expect([res.statusCode, code(res)]).toEqual([504, 'stt_timeout']);
     expect(Date.now() - started).toBeLessThan(5000);
+    expect(await leftovers()).toEqual([]);
+  });
+
+  it('시간 초과 정리는 자식 종료(close, 최대 1초)를 기다린 뒤 지운다 — 늦게 쓰는 손자가 있어도 임시 디렉터리 0개', async () => {
+    const s = await setup({ timeoutMs: 300, ffmpeg: 'ffmpeg-grandchild' });
+    const res = await post(s, WEBM);
+    expect([res.statusCode, code(res)]).toEqual([504, 'stt_timeout']);
+    await sleep(600);
     expect(await leftovers()).toEqual([]);
   });
 
