@@ -129,6 +129,17 @@ describe('FR-MSG-13 새 글 화면', () => {
     expect(screen.getByText(UNREADS_COPY.offline)).toBeTruthy();
   });
 
+  it('따라잡기·재연결 중에도 「읽음으로 표시」는 보내지 않는다(연결됨일 때만)', async () => {
+    const h = setup([sp('c1', 'general', 1)], { c1: range('c1', 1, 1, 0) });
+    await flush();
+    h.rerender({ connection: 'catching-up' });
+    const button = within(groupNamed('#general')).getByRole('button', { name: UNREADS_COPY.markRead });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => void fireEvent.click(button));
+    expect(h.markRead).not.toHaveBeenCalled();
+    expect(screen.getByText(UNREADS_COPY.offline)).toBeTruthy();
+  });
+
   it('30개 대화까지만 요청하고 「대화 n개 더」로 다음을 불러온다', async () => {
     const spaces = Array.from({ length: 32 }, (_, i) => sp(`c${i}`, `ch${i}`, 1));
     const data = Object.fromEntries(spaces.map((s, i) => [s.id, [msg(s.id, 1, i)]]));

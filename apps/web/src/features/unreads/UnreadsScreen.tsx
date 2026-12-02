@@ -47,7 +47,8 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [offlineNote, setOfflineNote] = useState(false);
-  const offline = connection === 'offline';
+  /** 「읽음으로 표시」는 연결됨일 때만(§2-17-3) — 따라잡기·재연결 중 읽음 쓰기는 데이터 계층도 보류한다(flushReads). */
+  const canWrite = connection === 'connected';
   const ordered = useStableOrder(
     groups.paged,
     (id) => groups.cache.get(id)?.messages.at(-1)?.createdAt ?? '',
@@ -65,8 +66,8 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
     // 마운트 1회.
   }, []);
   useEffect(() => {
-    if (!offline) setOfflineNote(false);
-  }, [offline]);
+    if (canWrite) setOfflineNote(false);
+  }, [canWrite]);
 
   // 포커스 복원(뒤로) · 사라진 그룹 안 포커스는 다음 → 이전 그룹 제목 → 빈 상태 제목(body 금지, §2-17-3).
   useLayoutEffect(() => {
@@ -97,7 +98,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   });
 
   const onMarkRead = (space: Space, seq: number) => {
-    if (offline) {
+    if (!canWrite) {
       setOfflineNote(true);
       return;
     }
@@ -157,7 +158,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
               unread={unreadOf(groups.cache.get(space.id), space)}
               status={groups.status.get(space.id)}
               findMessage={findMessage}
-              offline={offline}
+              offline={!canWrite}
               busy={busy.has(space.id)}
               note={notes.get(space.id) ?? null}
               {...(props.isBot === undefined ? {} : { isBot: props.isBot })}
