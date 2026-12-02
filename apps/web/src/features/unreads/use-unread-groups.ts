@@ -22,6 +22,12 @@ export type GroupStatus = { readonly kind: 'loading' } | { readonly kind: 'error
 export const unreadOf = (cache: GroupCache | undefined, space: Space): readonly Message[] =>
   (cache?.messages ?? []).filter((m) => (m.seq ?? 0) > (space.lastReadSeq ?? 0));
 
+/** 새 답글이 남은 스레드가 있는가 — 스레드 행을 그리는 조건과 같다(UI_STATES §2-18-2). */
+export const hasUnreadThreads = (space: Space): boolean => space.unreadThreadCount > 0 && (space.unreadThreadRoots?.length ?? 0) > 0;
+
+/** 원글 그룹 요청이 필요한가 — 새 답글만 있는 그룹은 원글 GET 0(§2-18-6). */
+export const needsRoots = (space: Space): boolean => space.unreadCount > 0;
+
 export interface UnreadSignals {
   /** Snapshot.unreadsRevision(대화별 메시지 변경·늦은 이름). */
   readonly revision?: ReadonlyMap<string, number> | undefined;
@@ -69,8 +75,10 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
     return gen;
   };
 
-  const eligible = spaces.filter((s) => s.left !== true && s.unreadCount > 0);
+  // 그룹 조건 = 안 읽은 원글 또는 새 답글 스레드(§2-18-2). 원글 요청은 원글이 있는 그룹만.
+  const eligible = spaces.filter((s) => s.left !== true && (needsRoots(s) || hasUnreadThreads(s)));
   const paged = eligible.slice(0, pageSize);
+  const fetchable = paged.filter(needsRoots);
 
   // 화면 해제: 아직 시작하지 않은 이 화면의 대기 요청을 취소한다(Codex r1 P2-5). StrictMode 재실행(Codex r1 P3-8)은
   // setup에서 alive를 되살리고, 취소된 대화는 진행 표시에서 빠져 다음 effect가 다시 요청한다.
@@ -109,11 +117,11 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
 
   useEffect(() => {
     // 그룹에서 빠진 대화(읽힘·탈퇴·삭제)의 대기 요청은 시작하지 않는다.
-    const want = new Set(paged.map((s) => s.id));
+    const want = new Set(fetchable.map((s) => s.id));
     const gone = new Set([...inflight.current.keys()].filter((id) => !want.has(id)));
     if (gone.size > 0) for (const id of loader.cancel((id) => gone.has(id))) inflight.current.delete(id);
     if (connection === 'offline') return;
-    for (const space of paged) {
+    for (const space of fetchable) {
       if (inflight.current.has(space.id)) continue;
       const gen = genOf(space);
       // 이미 이 세대로 끝났다(성공 또는 오류 — 오류는 「다시 시도」가 기록을 지울 때까지 자동 재요청 0).
