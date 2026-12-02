@@ -32,6 +32,7 @@ import { SESSION_COOKIE } from './modules/auth/guards.js';
 import { createPushService, registerPushRoutes, type PushOptions, type PushService, type PushStore } from './modules/push/index.js';
 import { registerRealtime, type RealtimeOptions } from './modules/realtime/index.js';
 import { registerStatic } from './static/index.js';
+import { registerSttRoutes, type SttConfig } from './modules/stt/index.js';
 
 export interface AppOptions {
   /** 정확한 허용 Origin(스킴·호스트·포트). 기본값은 골격 테스트용 `http://localhost`. */
@@ -65,6 +66,8 @@ export interface AppOptions {
   readonly metrics?: MetricsRecorder;
   /** WS 설정 주입(heartbeat 등). syncStore가 있을 때 `/api/ws`를 등록한다. */
   readonly realtime?: RealtimeOptions;
+  /** 음성 입력 설정(TRD §6-3). authStore와 함께 주어질 때만 `/api/stt`·`/api/stt/status`를 등록한다. */
+  readonly stt?: SttConfig;
   /** 웹 빌드 산출물 디렉터리(절대 경로). 주어지면 같은 출처로 정적 셸·SPA fallback을 서빙한다(TRD §6). */
   readonly webDistDir?: string;
 }
@@ -90,6 +93,7 @@ const OPTION_KEYS: ReadonlySet<string> = new Set([
   'metrics',
   'realtime',
   'webDistDir',
+  'stt',
 ]);
 
 declare module 'fastify' {
@@ -235,6 +239,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
       const metricLimiter = createClientMetricLimiter(clock, () => logger.log({ event: 'metric_client_limited', error_code: 'rate_limited' }));
       registerClientMetricsRoutes(scope, { auth, metrics, limiter: metricLimiter });
       if (push !== undefined) registerPushRoutes(scope, { auth, push });
+      if (options.stt !== undefined) registerSttRoutes(scope, { auth, config: options.stt, clock, logger });
       if (membersStore !== undefined) registerMemberRoutes(scope, { auth, store: membersStore, events: authEvents, clock });
       if (conversations !== undefined) {
         registerConversationRoutes(scope, { auth, conversations });

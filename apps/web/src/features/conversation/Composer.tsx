@@ -6,6 +6,7 @@ import {
   canSend,
   codePointLength,
   decideKey,
+  isImeKey,
 } from './ime.js';
 import type { DraftStore } from './drafts.js';
 import { MENTION_DRAFT_SUFFIX, filterCandidates, insertMention, mentionIdsIn, mentionQuery, parseSelections, type MentionCandidate, type MentionQuery, type MentionSelection } from './mention.js';
@@ -14,6 +15,7 @@ import { useComposerAttachments, type AttachmentDraft, type UploadFn } from './a
 import { pastedFiles } from './attachments/clipboard-files.js';
 import { useComposerDrop } from './attachments/composer-drop.js';
 import { COMPOSER_COPY, MENTION_EMPTY_TEXT, MENTION_POPOVER_COPY, overText, remainingText } from '../../ui/copy.js';
+import { VoiceInputButton, VoiceStatusLine, useVoiceInput } from '../voice/index.js';
 import './composer-copy.css';
 
 export type MentionKey = 'Enter' | 'Tab' | 'Escape' | 'ArrowUp' | 'ArrowDown';
@@ -98,6 +100,20 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
     setText(next);
     draft?.store.set(draft.key, next);
   };
+  const textRef = useRef(text);
+  textRef.current = text;
+  // CMP-38 음성 입력: 받아쓴 텍스트는 같은 초안 경로(updateText)로 캐럿 위치에 넣는다(U §2-17-4).
+  const voice = useVoiceInput({
+    area,
+    getText: () => textRef.current,
+    apply: (next, caret) => {
+      textRef.current = next;
+      updateText(next);
+      caretAfter.current = caret;
+    },
+    isComposing: () => composing.current,
+    closeMention: () => setPicker(null),
+  });
 
   useEffect(() => {
     if (caretAfter.current === null) return;
@@ -107,6 +123,7 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
 
   /** 입력 변경 → 트리거 판정. 조합 중에는 새로 열지 않고, 이미 열린 후보만 조합 텍스트로 거른다(§2-6). */
   const onInput = (next: string, caret: number) => {
+    voice.clearError();
     updateText(next);
     if (mentions === undefined) return;
     const q = mentionQuery(next, caret);
@@ -129,6 +146,8 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
 
   /** R4 `@` 버튼: 커서 자리에 `@`를 넣고 입력란으로 돌아가 후보를 연다(타이핑과 같은 onInput 경로). */
   const insertAt = () => {
+    // 듣는 중·변환 중에는 초안을 바꾸지 않는다(U §2-17-4·6) — 포커스 순서는 유지하고 동작만 막는다.
+    if (voice.locked) return;
     const el = area.current;
     const start = el?.selectionStart ?? text.length;
     const end = el?.selectionEnd ?? text.length;
@@ -155,6 +174,8 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
   const imageOnly = text.trim() === '' && files.ids.length > 0;
   const sendable = !files.blocked && (imageOnly || canSend(text));
   const send = () => {
+    // 듣는 중·변환 중 전송 = 정지·확정만, 보내지 않는다(U §2-17-5, G-119).
+    if (voice.interceptSend()) return;
     if (!sendable) return;
     const body = imageOnly ? files.placeholderBody : text;
     const ids = mentionIdsIn(text, selected);
@@ -172,10 +193,15 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const native = e.nativeEvent;
-    const decision = decideKey(
-      { key: e.key, keyCode: native.keyCode, isComposing: native.isComposing, shiftKey: e.shiftKey },
-      { composing: composing.current, justComposed: justComposed.current, mentionOpen: mentionOpen || pickerOpen },
-    );
+    const keyInfo = { key: e.key, keyCode: native.keyCode, isComposing: native.isComposing, shiftKey: e.shiftKey };
+    const keyState = { composing: composing.current, justComposed: justComposed.current, mentionOpen: mentionOpen || pickerOpen };
+    // 순위 1.5(U §2-17-6): 듣는 중·변환 중 Enter·Esc는 음성이 소비한다(스레드 패널 Esc 닫기보다 먼저). IME 키(순위 1)는 넘기지 않는다.
+    if (!isImeKey(keyInfo, keyState) && voice.handleKey(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const decision = decideKey(keyInfo, keyState);
     if (decision === 'swallow-commit-enter') {
       e.preventDefault();
       endJustComposed();
@@ -220,6 +246,7 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
         placeholder={placeholder}
         {...(showHint ? { 'aria-describedby': hintId } : {})}
         value={text}
+        readOnly={voice.locked}
         {...(!pickerOpen
           ? {}
           : {
@@ -247,8 +274,10 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
             clearAfterComposition.current = false;
             updateText('');
           }
+          voice.onCompositionEnd();
         }}
       />
+      <VoiceStatusLine voice={voice} />
       {pickerOpen && (
         // 팝오버 어디를 눌러도 textarea 포커스를 유지한다(키보드 이동이 끊기지 않게).
         <div className="mention-picker" onMouseDown={(e) => e.preventDefault()}>
@@ -292,7 +321,11 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
         </div>
       )}
       {mentions !== undefined && (
-        <button type="button" className="composer-tool" aria-label={COMPOSER_COPY.mentionButton} title={COMPOSER_COPY.mentionButton} onClick={insertAt}>
+        <button type="button" className="composer-tool" aria-label={COMPOSER_COPY.mentionButton}
+          title={COMPOSER_COPY.mentionButton}
+          aria-disabled={voice.locked ? true : undefined}
+          onClick={insertAt}
+        >
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
             <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="8" cy="8" r="2.75" />
@@ -312,6 +345,7 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
           onEmptied={() => area.current?.focus()}
         />
       )}
+      <VoiceInputButton voice={voice} />
       {showHint && (
         <p className="composer-hint" id={hintId}>
           {COMPOSER_COPY.hint}

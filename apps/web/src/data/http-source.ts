@@ -30,6 +30,7 @@ import { messageWriteResponseSchema } from '../../../../packages/shared/src/mess
 import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
 import { createSavedState, toSavedEntry } from './saved.js';
+import { parseSttStatus, parseTranscript } from './stt.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
 import type { Account, ActionResult, ConnectionState, DataSource, ListState, Message, Snapshot, Space } from './index.js';
@@ -1464,6 +1465,26 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       async unregister(id) {
         await api.del(`/api/push/subscriptions/${encodeURIComponent(id)}`);
       },
+    },
+    sttStatus() {
+      return attempt(async () => {
+        const status = parseSttStatus(await api.get<unknown>('/api/stt/status'));
+        if (status === null) throw new ResponseContractError();
+        return status;
+      });
+    },
+    /** 음성 변환(U §2-17 엔진 B). `Content-Type` = 녹음 Blob 형식 그대로. 바이트는 보내기만 한다(B7). */
+    transcribe(audio, options = {}) {
+      return attempt(async () => {
+        const text = parseTranscript(
+          await api.upload<unknown>('/api/stt', audio, audio.type === '' ? 'application/octet-stream' : audio.type, {
+            ...(options.signal === undefined ? {} : { signal: options.signal }),
+            ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+          }),
+        );
+        if (text === null) throw new ResponseContractError();
+        return text;
+      });
     },
     uploadAttachment(conversationId, file, options = {}) {
       return attempt(async () => {

@@ -11,6 +11,7 @@ import { createOpsLogger } from './modules/ops/logger.js';
 import { createMetricsRecorder, startMetricRetention } from './modules/ops/metrics.js';
 import { createPgMetricsStore } from './modules/ops/metrics-store.js';
 import { createPgPushStore, loadPushConfig } from './modules/push/index.js';
+import { loadSttConfig } from './modules/stt/index.js';
 import { createPgSyncStore } from './modules/sync/index.js';
 import { resolveWebDistDir } from './static/index.js';
 
@@ -48,6 +49,8 @@ const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: cre
   push: pushConfig === undefined ? {} : { config: pushConfig },
   logger,
   metrics,
+  // 음성 입력(TRD §6-3): 코드 기본값(로컬 whisper.cpp 경로)으로 켜진다. 실행 파일·모델이 없으면 available=false.
+  stt: loadSttConfig(process.env),
   ...(webDistDir === undefined ? {} : { webDistDir }),
 });
 await listenLoopback(app, process.env, port);

@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ActionResult } from '../../data/index.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { CANCEL_LABEL, MESSAGE_ACTION_COPY } from '../../ui/copy.js';
-import { JUST_COMPOSED_WINDOW_MS, canSend, decideKey } from './ime.js';
+import { JUST_COMPOSED_WINDOW_MS, canSend, decideKey, isImeKey } from './ime.js';
 import { failureView, type FailureView } from './MessageItemRules.js';
+import { VoiceInputButton, VoiceStatusLine, useVoiceInput } from '../voice/index.js';
 
 export interface MessageEditorProps {
   readonly initial: string;
@@ -21,6 +22,19 @@ export function MessageEditor({ initial, onSave, onCancel }: MessageEditorProps)
   const justComposed = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const input = useRef<HTMLTextAreaElement>(null);
+  const textRef = useRef(text);
+  textRef.current = text;
+  // CMP-38 음성 입력(U §2-17-7): 저장 중에는 버튼 aria-disabled. 듣는 중 Esc·Enter는 음성만 멈춘다.
+  const voice = useVoiceInput({
+    area: input,
+    getText: () => textRef.current,
+    apply: (next) => {
+      textRef.current = next;
+      setText(next);
+    },
+    isComposing: () => composing.current,
+    disabled: saving,
+  });
 
   useEffect(() => {
     input.current?.focus();
@@ -28,7 +42,7 @@ export function MessageEditor({ initial, onSave, onCancel }: MessageEditorProps)
   }, []);
 
   const save = async () => {
-    if (saving || !canSend(text)) return;
+    if (voice.locked || saving || !canSend(text)) return;
     if (text === initial) {
       onCancel();
       return;
@@ -43,10 +57,14 @@ export function MessageEditor({ initial, onSave, onCancel }: MessageEditorProps)
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const native = e.nativeEvent;
-    const decision = decideKey(
-      { key: e.key, keyCode: native.keyCode, isComposing: native.isComposing, shiftKey: e.shiftKey },
-      { composing: composing.current, justComposed: justComposed.current, mentionOpen: false },
-    );
+    const keyInfo = { key: e.key, keyCode: native.keyCode, isComposing: native.isComposing, shiftKey: e.shiftKey };
+    const keyState = { composing: composing.current, justComposed: justComposed.current, mentionOpen: false };
+    if (!isImeKey(keyInfo, keyState) && voice.handleKey(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const decision = decideKey(keyInfo, keyState);
     if (decision === 'ime') return;
     if (decision === 'swallow-commit-enter') {
       e.preventDefault();
@@ -73,8 +91,11 @@ export function MessageEditor({ initial, onSave, onCancel }: MessageEditorProps)
         className="field"
         aria-label={MESSAGE_ACTION_COPY.edit}
         value={text}
-        readOnly={saving}
-        onChange={(e) => setText(e.target.value)}
+        readOnly={saving || voice.locked}
+        onChange={(e) => {
+          voice.clearError();
+          setText(e.target.value);
+        }}
         onKeyDown={onKeyDown}
         onKeyUp={() => {
           justComposed.current = false;
@@ -90,8 +111,11 @@ export function MessageEditor({ initial, onSave, onCancel }: MessageEditorProps)
           timer.current = setTimeout(() => {
             justComposed.current = false;
           }, JUST_COMPOSED_WINDOW_MS);
+          voice.onCompositionEnd();
         }}
       />
+      <VoiceStatusLine voice={voice} />
+      <VoiceInputButton voice={voice} />
       <button type="button" className="btn btn-secondary" onClick={onCancel}>
         {CANCEL_LABEL}
       </button>

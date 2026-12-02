@@ -62,6 +62,29 @@ export const ERROR_COPY = {
   refreshList: '목록 새로 고침',
 } as const;
 
+/** CMP-38 음성 입력(COPY_GAPS G-107–G-121). `{원인}`은 `ERROR_COPY`. 엔진 B(서버 로컬)라 G-122a·b 미사용. */
+export const VOICE_COPY = {
+  button: '음성 입력',
+  listening: '듣는 중…',
+  listeningAnnounce: '듣는 중입니다',
+  transcribing: '변환 중…',
+  inserted: '받아쓴 내용을 넣었습니다',
+  canceled: '음성 입력을 취소했습니다',
+  requesting: '마이크 권한을 기다리는 중…',
+  denied: '마이크를 사용할 수 없습니다. 브라우저 설정에서 이 사이트의 마이크 사용을 허용해 주세요.',
+  noSpeech: '말소리를 듣지 못했습니다. 다시 눌러 말해 주세요.',
+  /** G-114 접두 — 뒤에 `ERROR_COPY` 원인 1문장. */
+  failed: '음성을 변환하지 못했습니다.',
+  timeout: '음성 변환이 오래 걸려 멈췄습니다. 다시 눌러 말해 주세요.',
+  noMic: '마이크를 찾지 못했습니다. 마이크 연결을 확인해 주세요.',
+  unknown: '음성 입력을 하지 못했습니다. 다시 눌러 주세요.',
+  limitStop: '글자 수 상한에 닿아 음성 입력을 멈췄습니다',
+  stoppedBeforeSend: '음성 입력을 멈췄습니다. 내용을 확인한 뒤 보내 주세요.',
+  maxDuration: '최대 녹음 시간이 지나 음성 입력을 멈췄습니다',
+  /** G-121 예약(미지원이면 버튼 숨김 — 이번 단계 미렌더). */
+  unsupported: '이 브라우저에서는 음성 입력을 쓸 수 없습니다',
+} as const;
+
 /** CMP-07 전송 상태(G-20·G-34·G-35). 접근 이름은 정본 문구(D §6-3)를 그대로 쓴다. */
 export const MESSAGE_STATUS_COPY = {
   unknownLabel: '저장 여부 확인 중',

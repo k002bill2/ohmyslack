@@ -100,3 +100,15 @@ shasum -a 256 * ../favicon.ico
 - 메시지 「저장됨」 표시: 반응 칩 줄 맨 앞 채운 `BookmarkIcon` 15px(U §2-16-3, 2026-12-03 saved-chip — 이전 텍스트 표지 대체).
 - 사이드바 「저장된 항목」 행: `BookmarkIcon` 1개 추가를 허용한다(2026-12-03 saved-icon: `apps/web/src/ui/BookmarkIcon.tsx`로 옮겨 공용, `filled` 변형 추가. saved-chip 같은 날: 사용처 = 사이드바 행 + 반응 칩 줄 저장 표시, 툴바 버튼 제거). 방식은 그 파일의 기존 글리프와 같다 — 코드로 그린 16×16 SVG(`stroke: currentColor`, `strokeWidth 1.5`, `aria-hidden`), 형태는 오픈 아이콘 세트 Lucide(ISC) `bookmark` 형태(D §3-4 아이콘 출처와 같음). 이미지·폰트 파일·아이콘 패키지 추가 없음. 접힘 사이드바에서 글자 없이 진입점을 보여야 해서 필요하다.
 - 참고 출처: 일반 관념 + Lucide(ISC, 오픈 출처).
+
+## 9. UI 글리프 기록 — 음성 입력 (U §2-17, voice-input-spec 2026-12-03)
+
+- **새 에셋 파일 0.** 이미지·폰트·아이콘 패키지 추가 없음. 기존 `composer-tool` 글리프(멘션·첨부)와 같은 방식 — 코드로 그린 인라인 SVG(`stroke: currentColor`, `aria-hidden`, `focusable="false"`), 24 격자 경로를 16px로 렌더.
+
+| UI 의미 | Lucide 이름 | 경로(원문 그대로, viewBox 0 0 24 24, stroke-width 2, round cap·join) | 확인 |
+|---|---|---|---|
+| 음성 입력(대기) | `mic` | `<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>` | ✅ raw SVG 200 (lucide main `icons/mic.svg`, 2026-12-03) |
+| 음성 입력 정지(듣는 중) | `square` | `<rect width="18" height="18" x="3" y="3" rx="2"/>` — 듣는 중에는 `fill: currentColor` | ✅ raw SVG 200 (`icons/square.svg`, 2026-12-03) |
+
+- 검토 후 채택하지 않음: `mic-off`(「마이크 꺼짐·음소거」로 읽혀 정지 의미와 반대로 오해될 수 있음, U §2-17-2).
+- 참고 출처: 일반 관념 + Lucide(ISC, 오픈 출처, D §3-1).
