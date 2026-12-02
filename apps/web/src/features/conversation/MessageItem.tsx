@@ -12,7 +12,6 @@ import { MessageItemReactions } from './MessageItemReactions.js';
 import { ReactionPicker } from './ReactionPicker.js';
 import { useReactions } from './use-reactions.js';
 import { useSaveToggle } from './use-save.js';
-import { SAVED_COPY } from '../../ui/copy.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
 import { DeleteMessageDialog } from './MessageItemDelete.js';
 import { MessageEditor } from './MessageItemEditor.js';
