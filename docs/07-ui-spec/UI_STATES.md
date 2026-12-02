@@ -794,7 +794,7 @@
 | SAVED-AC-14 | 모든 포커스 정류장에 `--focus-ring` 2px 가시 | 스크린샷(design-visual-qa R7) |
 
 
-### 2-17. CMP-38 `VoiceInput` — 음성 입력(받아쓰기) (voice-input-spec 2026-12-03, 문구 COPY_GAPS G-107–G-121)
+### 2-17. CMP-38 `VoiceInput` — 음성 입력(받아쓰기) (voice-input-spec 2026-12-03, 문구 COPY_GAPS G-107–G-122b)
 
 메시지 입력창에 말로 글을 넣는 버튼. 웹 구현 레인은 이 절을 그대로 따른다. **엔진은 미정**이라 이 절은 엔진 무관(engine-agnostic)으로 쓴다.
 - **엔진 유형:** **A 스트리밍형**(말하는 동안 중간 결과 interim → 최종 결과 final로 확정. 예: 브라우저 내장 음성 인식 API, 브라우저 내 온디바이스 모델) / **B 일괄형**(녹음 → 정지 → 변환 중 → 결과 텍스트. 예: 서버·브라우저 Whisper 계열). 하나의 상태 머신이 둘을 덮는다 — B만 「변환 중」 상태를 거치고, A만 interim 표시 규칙을 쓴다. 엔진별로 갈리는 행은 표의 **A / B 열** 또는 `<!-- ENGINE: ... -->` 주석으로 표시한다. 엔진 확정 후 Jarvis는 그 표시만 고치면 된다.
@@ -927,7 +927,7 @@
 | 항목 | 규칙 |
 |---|---|
 | 시점 | 페이지 로드 후 **처음** 음성 버튼을 눌렀을 때, 권한 요청(`requesting`) **전**에 1회 |
-| 형태 | CMP-18 `Dialog`(★ 이유: 동의 전에 마이크가 켜지면 안 되므로 차단형이 맞고, 기존 Dialog의 포커스 트랩·Esc·복귀 규칙을 그대로 쓴다). 제목 「음성 입력 안내」(G-121a), 본문 「음성 입력을 쓰면 말한 소리가 인식을 위해 브라우저 제공 업체의 서버로 전송될 수 있습니다.」(G-121b), 버튼 「계속」(기본, 첫 포커스)·「취소」 |
+| 형태 | CMP-18 `Dialog`(★ 이유: 동의 전에 마이크가 켜지면 안 되므로 차단형이 맞고, 기존 Dialog의 포커스 트랩·Esc·복귀 규칙을 그대로 쓴다). 제목 「음성 입력 안내」(G-122a), 본문 「음성 입력을 쓰면 말한 소리가 인식을 위해 브라우저 제공 업체의 서버로 전송될 수 있습니다.」(G-122b), 버튼 「계속」(기본, 첫 포커스)·「취소」 |
 | 동작 | 「계속」 → 닫힘 → 바로 `requesting`(포커스는 트리거 음성 버튼, F2). 「취소」·Esc → 닫힘, 상태 대기, 포커스 트리거 |
 | 기억 | **메모리에만**(페이지 로드 단위, ★) — 새로고침하면 다시 묻는다. 이유: 저장소 사용은 B7·`check:no-persist-cache` 예외 추가가 필요하고, 하루 한두 번 뜨는 비용이 작다 |
 | 상용 서비스 이름 | 문구에 특정 회사 이름을 쓰지 않는다(엔진이 바뀌어도 문구 유지) |
@@ -990,7 +990,7 @@
 - [ ] VOICE-AC-09 조합 중(`composing`) 시작 요청 → `compositionend` 전에는 엔진 `start` 0회. 멘션 후보 열림 중 시작 → 후보 닫힘(`aria-expanded` 사라짐) 후 시작
 - [ ] VOICE-AC-10 터치(coarse) 환경 완료·오류 후 `document.activeElement` = 음성 버튼(입력란·body 아님), 데스크톱 완료 후 = 입력란이고 캐럿 = 삽입 끝. 기존 `touch-no-keyboard.test.tsx` 통과 유지
 - [ ] VOICE-AC-11 새 키보드 단축키 핸들러 0(단축키 안내 Dialog 변화 없음)
-- [ ] VOICE-AC-12 (서버 전송형 엔진일 때만) 첫 누름 → 안내 Dialog G-121a·b, 「계속」 전에는 권한 요청 0회, 「취소」 → 포커스 트리거. localStorage·sessionStorage·IndexedDB 쓰기 0(`check:no-persist-cache` 통과)
+- [ ] VOICE-AC-12 (서버 전송형 엔진일 때만) 첫 누름 → 안내 Dialog G-122a·b, 「계속」 전에는 권한 요청 0회, 「취소」 → 포커스 트리거. localStorage·sessionStorage·IndexedDB 쓰기 0(`check:no-persist-cache` 통과)
 - [ ] VOICE-AC-13 새 색 토큰 0(`check:design-tokens` 통과), 듣는 중 강조는 `--accent-bg`/`--accent-text`만, 상태가 색만으로 구분되지 않음(그레이스케일 스크린샷에서 글리프·텍스트로 구분)
 - [ ] VOICE-AC-14 390px에서 음성 버튼 ≥ 44×44px, 듣는 중 소프트 키보드 닫힘(입력란 blur), 1280·1024·390 `scrollWidth ≤ innerWidth` (ego-browser 실측 + design-visual-qa R7·R9)
 - [ ] VOICE-AC-15 실기기 QA(자동 테스트만으로 PASS 금지): macOS Safari·Chrome, iOS Safari·홈 화면 PWA에서 시작·정지·삽입·권한 거부 각 1회 — 엔진 확정 후 `qa/manual/`에 항목 추가

@@ -162,6 +162,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 코드 복사 / 복사됨 / 복사 실패 | `copy` / `check` / `x` | ✅ raw SVG 200 (2026-11-22) |
 | 저장된 항목(사이드바 행, FR-MSG-12) | `bookmark` | ✅ 16 격자에 직접 그린 인라인 SVG(Lucide `bookmark` 형태, 선 1.5), `ui/BookmarkIcon.tsx` 공용 — 사이드바·메시지 툴바·「저장됨」 표지(2026-12-03 saved-icon, U §2-16-3·§2-16-4·ASSETS §8) |
 | 파일 첨부 / 문서 / 받기 | `paperclip` / `file-text` / `download` | ✅ 200 (Claude-Fable §5-3 2026-11-10) |
+| 음성 입력 / 정지(듣는 중) | `mic` / `square` | ✅ raw SVG 200 (2026-12-03 voice-input-spec). 경로 원문은 ASSETS §9 인용, 듣는 중 `square`는 채움. `mic-off`는 「음소거」로 오해돼 미채택(U §2-17-2) |
 | 오류·경고 | **확인 필요** — `circle-alert`·`alert-circle`·`triangle-alert` 모두 raw 경로 404. 빌드 시 패키지 내 실제 이름으로 확정 | ⚠️ |
 
 - 아이콘은 **항상 접근 가능한 이름**을 동반합니다: 텍스트 라벨이 있으면 `aria-hidden="true"`, 아이콘 단독 버튼이면 `aria-label`.
