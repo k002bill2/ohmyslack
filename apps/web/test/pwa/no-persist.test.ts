@@ -1,10 +1,11 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App.js';
 import { createSwHandlers, parsePrecacheManifest } from '../../src/features/pwa';
 import { createSessionBus, readCheckpoint, writeCheckpoint } from '../../src/features/sync';
 import { memory } from '../helpers/fixtures.js';
+import { installViewport } from '../helpers/viewport.js';
 import { fakeCacheStorage, fakeLifecycle, fetchEvent, request } from './fakes.js';
 
 beforeEach(() => {
@@ -41,14 +42,20 @@ describe('FR-CLIENT-04 본문 지속 캐시 금지', () => {
     expect(cached).toEqual(['/assets/index-Ab12Cd34.js']);
 
     // 2) 화면에 본문이 있는 상태에서 checkpoint만 저장된다(숫자만)
+    installViewport(1440);
     const session = createSessionBus();
     render(createElement(App, { dataSource: memory(), session }));
     act(() => screen.getByRole('button', { name: 'general' }).click());
     expect(screen.getByText('안녕하세요')).toBeTruthy();
     writeCheckpoint('u1', 7);
     expect(() => writeCheckpoint('u1', '안녕하세요' as unknown as number)).toThrow(TypeError);
-    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
-    expect([...keys].sort()).toEqual(['oms.cp.u1', 'oms.split.v1']);
+    const keys = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').sort();
+    // 분할선 키는 마운트만으로는 생기지 않는다 — 사용자 조작(여기서는 Home 키) 뒤에만 저장된다.
+    expect(keys()).toEqual(['oms.cp.u1']);
+    act(() => {
+      fireEvent.keyDown(screen.getByRole('separator', { name: /사이드바 폭 조절/ }), { key: 'Home' });
+    });
+    expect(keys()).toEqual(['oms.cp.u1', 'oms.split.v1']);
     expect(localStorage.getItem('oms.cp.u1')).toMatch(/^(0|[1-9][0-9]*)$/);
     // 분할선 키(split-prefs.ts)는 레이아웃 3필드뿐 — 본문이 섞이지 않는다.
     const split = localStorage.getItem('oms.split.v1') ?? '';

@@ -54,7 +54,8 @@ const viewportWidth = (): number | undefined => (typeof window === 'undefined' ?
  * R4 분할선(wide 전용): 내비 | 본문 | 스레드 사이 두 분할선과 사용자 폭 상태.
  * 폭은 셸의 CSS 사용자 속성(--sidebar-w·--thread-w)을 CSSOM으로 덮어써 기존 grid 규칙을 그대로 쓴다(CSP style 속성 없음).
  * 상태는 split-prefs(localStorage, 숫자 3필드만)로 새로고침 뒤에도 복원한다. 저장값은 첫 측정 때 clampToRoom이 현재 창 폭에 맞춰 자른다.
- * 끌기 중(pointermove)에는 쓰지 않고 놓을 때 한 번 저장한다.
+ * 저장은 사용자 조작(끌기·키·접기·초기화)으로 바뀐 상태만 한다 — clampToRoom이 자른 값은 저장하지 않아
+ * 좁은 창을 한 번 열어도 사용자가 정한 폭이 줄지 않는다. 끌기 중(pointermove)에는 쓰지 않고 놓을 때 한 번 저장한다.
  */
 export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
   readonly enabled: boolean;
@@ -73,13 +74,27 @@ export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
   const { enabled, threadOpen, autoCollapsed } = opts;
   const dragging = useRef(false);
   const latest = useRef(s);
+  /** 마지막 저장 뒤 사용자 조작으로 상태가 바뀌었는가 — 창 크기 자르기(clampToRoom)는 세우지 않는다. */
+  const userChanged = useRef(false);
   useEffect(() => {
     latest.current = s;
-    if (!dragging.current) writeSplitPrefs(s);
+    if (userChanged.current && !dragging.current) {
+      userChanged.current = false;
+      writeSplitPrefs(s);
+    }
   }, [s]);
+  /** 사용자 조작 전용 setter — 실제로 바뀐 경우에만 저장 표시를 세운다. */
+  const setUser = (update: (prev: SplitState) => SplitState) =>
+    setS((prev) => {
+      const next = update(prev);
+      if (next !== prev) userChanged.current = true;
+      return next;
+    });
   const endDrag = () => {
     if (!dragging.current) return;
     dragging.current = false;
+    if (!userChanged.current) return;
+    userChanged.current = false;
     writeSplitPrefs(latest.current);
   };
 
@@ -129,9 +144,9 @@ export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
   const known = roomAt(inner);
   const setNav = (w: number) => {
     const next = dragNav(w, navLimitRoom(room()));
-    setS((prev) => (next.collapsed ? { ...prev, navCollapsed: true } : { ...prev, navCollapsed: false, navW: next.width }));
+    setUser((prev) => (next.collapsed ? { ...prev, navCollapsed: true } : { ...prev, navCollapsed: false, navW: next.width }));
   };
-  const toggleNav = () => setS((prev) => ({ ...prev, navCollapsed: !prev.navCollapsed }));
+  const toggleNav = () => setUser((prev) => ({ ...prev, navCollapsed: !prev.navCollapsed }));
 
   const navSplitter = (
     <Splitter
@@ -160,7 +175,7 @@ export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
       onEnter={() => {
         if (!autoCollapsed) toggleNav();
       }}
-      onReset={() => setS((prev) => ({ ...prev, navW: null, navCollapsed: false }))}
+      onReset={() => setUser((prev) => ({ ...prev, navW: null, navCollapsed: false }))}
     />
   );
   // aria-valuenow·조작 기준은 실제 표시 폭 — 의도 폭이 공간보다 클 때 키가 먹통이 되지 않게. 결과는 의도 폭으로 저장.
@@ -173,14 +188,14 @@ export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
     const r = room();
     const next = dragThread(w, r);
     const requested = Math.round(w);
-    setS((prev) => {
+    setUser((prev) => {
       const now = gridThread(r.inner, r.nav, prev.threadW, vw);
       const threadW = nextThreadIntent(prev.threadW, next, now, requested);
       return threadW === prev.threadW ? prev : { ...prev, threadW };
     });
   };
   // Home은 항상 좁힘 — 표시가 이미 하한에 막혀 있어도 의도를 최소 폭으로 저장한다(P3-B).
-  const threadHome = () => setS((prev) => (prev.threadW === L.threadMin ? prev : { ...prev, threadW: L.threadMin }));
+  const threadHome = () => setUser((prev) => (prev.threadW === L.threadMin ? prev : { ...prev, threadW: L.threadMin }));
   const threadSplitter = threadOpen && (
     <Splitter
       label={SHELL_COPY.threadSplit}
@@ -198,7 +213,7 @@ export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
       onStep={(d) => setThread(shown(room()) - d * L.step)}
       onEdge={(edge) => (edge < 0 ? threadHome() : setThread(threadMax(room())))}
       onEnter={opts.onCloseThread}
-      onReset={() => setS((prev) => ({ ...prev, threadW: null }))}
+      onReset={() => setUser((prev) => ({ ...prev, threadW: null }))}
     />
   );
   return {

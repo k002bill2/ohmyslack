@@ -3,7 +3,7 @@
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from '../../src/features/layout/AppShell.js';
 import { SPLIT_PREFS_KEY } from '../../src/features/layout/split-prefs.js';
 import { memory } from '../helpers/fixtures.js';
@@ -90,6 +90,50 @@ describe('분할선 폭 새로고침 복원', () => {
     fireEvent.pointerMove(nav, { clientX: 300, pointerId: 1 });
     expect(stored()?.['navW'] ?? null).toBeNull();
     fireEvent.pointerUp(nav, { pointerId: 1 });
+    expect(stored()?.['navW']).toBe(300);
+  });
+});
+
+describe('저장 시점은 사용자 조작뿐', () => {
+  let innerW = 1416;
+  beforeEach(() => {
+    innerW = 1416;
+    const orig = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (!this.classList.contains('app-shell')) return orig.call(this);
+      return { width: innerW, height: 0, x: 0, y: 0, top: 0, left: 0, right: innerW, bottom: 0, toJSON: () => ({}) } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('마운트만으로는 저장하지 않는다', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    await wide(true);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(localStorage.getItem(SPLIT_PREFS_KEY)).toBeNull();
+  });
+
+  it('좁은 공간에서 잘린 내비 폭은 저장하지 않고, 넓은 공간으로 돌아오면 사용자 폭을 복원한다', async () => {
+    await wide(false);
+    const nav = screen.getByRole('separator', { name: /사이드바 폭 조절/ });
+    fireEvent.pointerDown(nav, { button: 0, clientX: 260, pointerId: 1 });
+    fireEvent.pointerMove(nav, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerUp(nav, { pointerId: 1 });
+    expect(stored()?.['navW']).toBe(300);
+
+    cleanup();
+    innerW = 700; // 좁은 셸 — clampToRoom이 내비 폭을 자른다
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    await wide(false);
+    expect(shell()?.style.getPropertyValue('--sidebar-w')).not.toBe('300px');
+    window.dispatchEvent(new Event('resize'));
+    expect(setItem).not.toHaveBeenCalled();
+    expect(stored()?.['navW']).toBe(300);
+
+    cleanup();
+    innerW = 1416;
+    await wide(false);
+    expect(shell()?.style.getPropertyValue('--sidebar-w')).toBe('300px');
     expect(stored()?.['navW']).toBe(300);
   });
 });

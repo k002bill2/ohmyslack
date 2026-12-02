@@ -58,7 +58,7 @@ flowchart LR
   subgraph DEV["내 기기 (맥·다른 맥·iPhone)"]
     UA["브라우저 / PWA 페이지<br/>(화면 메모리: 본문·CSRF 토큰)"]
     SW["Service Worker<br/>(앱 셸 정적 자원만)"]
-    LS["localStorage<br/>(숫자 checkpoint만)"]
+    LS["localStorage<br/>(숫자 checkpoint·분할선 폭 숫자만)"]
     UA --- SW
     UA --- LS
   end
