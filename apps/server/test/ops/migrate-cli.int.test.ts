@@ -17,7 +17,7 @@ const SERVER_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
 /** 저장소의 마이그레이션 파일 전체(0002_bots 추가, W-18). 출력 순서 = 적용 순서. */
 // 0003_attachments 추가(W-21).
-// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11).
+// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12).
 const MIGRATIONS = [
   '0001_initial_schema.sql',
   '0002_bots.sql',
@@ -30,6 +30,7 @@ const MIGRATIONS = [
   '0009_metric_daily.sql',
   '0010_attachment_text_types.sql',
   '0011_message_reactions.sql',
+  '0012_saved_messages.sql',
 ];
 const LISTED = MIGRATIONS.map((name) => `${name}\n`).join('');
 const N = MIGRATIONS.length;

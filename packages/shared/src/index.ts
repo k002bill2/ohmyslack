@@ -13,6 +13,7 @@ export * from './conversations.js';
 export * from './attachments.js';
 export * from './messages.js';
 export * from './reactions.js';
+export * from './saved.js';
 export * from './sync.js';
 export * from './realtime.js';
 export * from './metrics.js';

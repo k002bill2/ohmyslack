@@ -4,6 +4,7 @@
  * 백오프 수치 정본: UI_STATES §9 G-37(COPY_GAPS G-37) — 1초 시작·2배·상한 30초·횟수 상한 없음·연결 시 0으로 초기화.
  */
 import type { WsClientFrame, WsServerFrame } from '../../../../packages/shared/src/index.js';
+import { savedChangedFrameSchema } from '../../../../packages/shared/src/saved.js';
 
 export interface SocketLike {
   onopen: ((ev: unknown) => void) | null;
@@ -43,6 +44,11 @@ function parseFrame(data: unknown): WsServerFrame | null {
   try {
     const value: unknown = JSON.parse(data);
     if (typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string') {
+      // 개인 상태 프레임 saved.changed는 shared 스키마로 검증한다 — 형식이 틀리면 버리고 다음 복귀의 ids 재조회가 맞춘다(SEC-r1 권고).
+      if ((value as { type: string }).type === 'saved.changed') {
+        const parsed = savedChangedFrameSchema.safeParse(value);
+        return parsed.success ? parsed.data : null;
+      }
       return value as WsServerFrame;
     }
   } catch {

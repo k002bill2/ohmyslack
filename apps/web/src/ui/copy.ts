@@ -293,6 +293,32 @@ export const REACTION_COPY = {
   deletedTarget: '삭제된 메시지에는 반응할 수 없습니다',
 } as const;
 
+/** 저장된 항목(CMP-37, COPY_GAPS §17 G-93–G-106). 키 이름은 COPY_GAPS 그대로. */
+export const SAVED_COPY = {
+  save: '저장',
+  unsave: '저장 취소',
+  marker: '저장됨',
+  title: '저장된 항목',
+  channel: (name: string): string => `채널 · ${name}`,
+  dm: (name: string): string => `DM · ${name}`,
+  threadReply: ' · 스레드 답글',
+  attachments: (n: number): string => `첨부 ${n}개`,
+  more: '더 보기',
+  emptyTitle: '저장한 메시지가 없습니다',
+  emptyHint: '메시지 메뉴에서 저장해 보세요',
+  offline: '연결되면 저장할 수 있습니다',
+  offlineList: '연결되면 다시 시도할 수 있습니다',
+  loadFailed: (cause: string): string => `저장된 항목을 불러오지 못했습니다. ${cause}`,
+  moreFailed: (cause: string): string => `더 불러오지 못했습니다. ${cause}`,
+  saved: '저장했습니다',
+  unsaved: '저장을 취소했습니다',
+  limit: (n: number): string => `저장은 ${n}개까지 할 수 있습니다. 저장된 항목에서 정리해 주세요.`,
+  saveFailed: (cause: string): string => `저장하지 못했습니다. ${cause}`,
+  unsaveFailed: (cause: string): string => `저장을 취소하지 못했습니다. ${cause}`,
+  unconfirmed: '저장 결과를 확인하지 못했습니다.',
+  notFound: '삭제됐거나 볼 수 없는 메시지입니다',
+} as const;
+
 /** 메시지 본문 코드 블록 복사 아이콘 버튼(CMP-08): 접근 이름·툴팁 `label`, 성공 낭독 `copied`. 실패 낭독은 MESSAGE_MENU_COPY.copyFailed. */
 export const CODE_BLOCK_COPY = {
   label: '코드 복사',

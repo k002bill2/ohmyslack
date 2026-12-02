@@ -88,6 +88,31 @@ export interface Snapshot {
    * 비워진다 — 성공한 목록에 없으면 정말 없는 것. 없으면 빈 집합으로 본다(메모리 구현, Codex r3 P2).
    */
   readonly pendingIds?: readonly string[];
+  /** 내 저장 메시지 id(FR-MSG-12). 시작·재연결 복귀·410 뒤 `GET /api/saved/ids`로 맞추고 `saved.changed`로 갱신. 없으면 빈 집합. */
+  readonly savedIds?: ReadonlySet<string>;
+}
+
+/** `GET /api/saved` 항목(camelCase). author = 표시 이름(모르면 G-51 규칙의 이름 해석 결과). */
+export interface SavedEntry {
+  readonly messageId: string;
+  readonly conversationId: string;
+  readonly conversation: { readonly kind: 'channel' | 'dm'; readonly name: string | null };
+  readonly rootId: string | null;
+  readonly authorId: string;
+  readonly author: string;
+  /** 작성자 종류 — 멤버 디렉터리(kind)·메시지 author_kind 기준. 모르면(탈퇴 등) 없음 = 배지 없음. */
+  readonly authorKind?: 'human' | 'bot';
+  readonly body: string;
+  readonly createdAt: string;
+  readonly editedAt: string | null;
+  readonly attachmentCount: number;
+  readonly savedAt: string;
+}
+
+/** 저장 목록 한 페이지. nextCursor는 불투명 — 다음 요청에 그대로 넘긴다. */
+export interface SavedPage {
+  readonly items: readonly SavedEntry[];
+  readonly nextCursor: string | null;
 }
 
 /** 서버 요청 실패: HTTP 상태(+오류 code) 또는 네트워크 오류. */
@@ -205,6 +230,12 @@ export interface DataSource extends SpacesApi, MembershipApi {
   deleteMessage?(messageId: string): Promise<ActionResult<null>>;
   /** 반응 토글(FR-MSG-11): add=true → PUT, false → DELETE `/api/messages/{id}/reactions/{emoji}`. 성공하면 서버 집계로 덮어쓴다. */
   react?(messageId: string, emoji: string, add: boolean): Promise<ActionResult<null>>;
+  /** `PUT /api/messages/{id}/saved`(FR-MSG-12). 2xx 뒤에만 `savedIds`에 반영(낙관적 표시 없음). */
+  save?(messageId: string): Promise<ActionResult<null>>;
+  /** `DELETE /api/messages/{id}/saved`. 2xx 뒤 `savedIds`에서 뺀다. */
+  unsave?(messageId: string): Promise<ActionResult<null>>;
+  /** `GET /api/saved?cursor=&limit=` 한 페이지(cursor null = 첫 페이지). */
+  listSaved?(cursor: string | null): Promise<ActionResult<SavedPage>>;
 }
 
 export interface MemoryDataSource extends DataSource {
@@ -244,6 +275,47 @@ export function createMemoryDataSource(seed: Snapshot): MemoryDataSource {
     },
     setConnection(connection) {
       replace({ ...snapshot, connection });
+    },
+    ...memorySaved(() => snapshot, replace),
+  };
+}
+
+/** 메모리 구현의 저장(개발·테스트용 fake): 즉시 2xx, 목록은 받은 메시지에서 만든다(한 페이지). */
+function memorySaved(get: () => Snapshot, replace: (next: Snapshot) => void): Pick<DataSource, 'save' | 'unsave' | 'listSaved'> {
+  const set = (messageId: string, saved: boolean): Promise<ActionResult<null>> => {
+    const snap = get();
+    const next = new Set(snap.savedIds ?? []);
+    if (saved) next.add(messageId);
+    else next.delete(messageId);
+    replace({ ...snap, savedIds: next });
+    return Promise.resolve({ ok: true, value: null });
+  };
+  return {
+    save: (id) => set(id, true),
+    unsave: (id) => set(id, false),
+    listSaved: () => {
+      const snap = get();
+      const ids = [...(snap.savedIds ?? [])].reverse();
+      const items = ids.flatMap((id): SavedEntry[] => {
+        const m = snap.messages.find((x) => x.id === id && x.deleted !== true);
+        const space = m === undefined ? undefined : snap.spaces.find((s) => s.id === m.conversationId);
+        if (m === undefined) return [];
+        return [{
+          messageId: m.id,
+          conversationId: m.conversationId,
+          conversation: { kind: space?.kind ?? 'channel', name: space?.kind === 'dm' ? null : (space?.name ?? null) },
+          rootId: m.rootId ?? null,
+          authorId: m.authorId ?? '',
+          author: m.author,
+          ...(m.authorKind === undefined ? {} : { authorKind: m.authorKind }),
+          body: m.body,
+          createdAt: m.createdAt,
+          editedAt: m.editedAt ?? null,
+          attachmentCount: m.attachments?.length ?? 0,
+          savedAt: m.createdAt,
+        }];
+      });
+      return Promise.resolve({ ok: true, value: { items, nextCursor: null } });
     },
   };
 }

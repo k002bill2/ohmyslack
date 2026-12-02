@@ -1,0 +1,144 @@
+/* CMP-37 저장된 항목(UI_STATES §2-16-5·10·12). 새 색·토큰 0. */
+.saved-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.saved-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.saved-list {
+  container-type: inline-size;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.saved-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.saved-item:hover {
+  background: var(--bg-hover);
+}
+.saved-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  color: var(--text);
+  text-decoration: none;
+}
+.saved-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.saved-where {
+  display: flex;
+  flex-wrap: wrap;
+  /* 「 · 스레드 답글」 앞 공백은 flex 항목 경계에서 접히므로 간격으로 준다. */
+  column-gap: 0.25em;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.saved-where-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.saved-author {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.saved-time,
+.saved-edited,
+.saved-attachments {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.saved-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  max-block-size: calc(3 * var(--leading-body) * 1em);
+  font-size: var(--text-md);
+  line-height: var(--leading-body);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.saved-code {
+  font-family: var(--font-mono);
+}
+.saved-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4) var(--space-3) 0;
+}
+.saved-unsave {
+  min-height: 32px;
+}
+.saved-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.saved-list-note {
+  padding: var(--space-2) var(--space-4);
+}
+.saved-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+}
+.saved-skeleton {
+  min-height: 88px;
+  margin: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+}
+.saved-empty h2 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-md);
+}
+@container (max-width: 359px) {
+  .saved-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .saved-actions {
+    align-items: flex-start;
+    padding: 0 var(--space-4) var(--space-3);
+  }
+}
+@media (pointer: coarse) {
+  .saved-unsave,
+  .saved-more-button {
+    min-height: 44px;
+  }
+}
+[data-layout='compact'] .saved-unsave,
+[data-layout='compact'] .saved-more-button {
+  min-height: 44px;
+}

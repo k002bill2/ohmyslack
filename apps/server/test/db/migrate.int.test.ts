@@ -21,6 +21,7 @@ const TRD_TABLES = [
   'messages',
   'metric_daily',
   'push_subscriptions',
+  'saved_messages',
   'sessions',
   'sync_clock',
   'thread_read_state',

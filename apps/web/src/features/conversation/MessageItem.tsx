@@ -11,6 +11,8 @@ import type { AttachmentView, MessageReactionView } from '../../../../../package
 import { MessageItemReactions } from './MessageItemReactions.js';
 import { ReactionPicker } from './ReactionPicker.js';
 import { useReactions } from './use-reactions.js';
+import { useSaveToggle } from './use-save.js';
+import { SAVED_COPY } from '../../ui/copy.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
 import { DeleteMessageDialog } from './MessageItemDelete.js';
 import { MessageEditor } from './MessageItemEditor.js';
@@ -87,6 +89,17 @@ export interface MessageItemProps {
   readonly reactDisabled?: boolean;
   /** 토글 결과 낭독(G-89, AppShell live 영역). */
   readonly announce?: (text: string) => void;
+  /** 내 저장 메시지 id(FR-MSG-12). 있으면 「저장됨」 표지·메뉴 라벨을 정한다. 호출자는 안정 참조를 넘긴다(memo). */
+  readonly savedIds?: ReadonlySet<string>;
+  /** 저장 토글(save=true → PUT, false → DELETE). 없으면 저장 항목을 그리지 않는다. */
+  readonly onSave?: (id: string, save: boolean) => Promise<ActionResult<null>>;
+  /** 연결 끊김 — 저장 항목 `aria-disabled` + G-101(§2-16-1). */
+  readonly saveDisabled?: boolean;
+}
+
+/** 「저장됨」 표지(G-94) — 「(수정됨)」과 같은 메타 줄의 텍스트(아이콘 없음, UI_STATES §2-16-3). */
+function SavedMarker() {
+  return <span className="msg-saved">{SAVED_COPY.marker}</span>;
 }
 
 const TIME = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
@@ -114,7 +127,7 @@ function MessageTime({ message, placement }: { readonly message: MessageItemData
 }
 
 /** 본문 자리: 삭제 자리표시자(자리 유지) / 본문 + 「(수정됨)」(UI_STATES §2-5). */
-function MessageContent({ message, mentionNames }: { readonly message: MessageItemData; readonly mentionNames?: readonly string[] | undefined }) {
+function MessageContent({ message, mentionNames, saved }: { readonly message: MessageItemData; readonly mentionNames?: readonly string[] | undefined; readonly saved: boolean }) {
   if (message.deleted === true) return <p className="msg-deleted">{MESSAGE_ACTION_COPY.deleted}</p>;
   return (
     <>
@@ -125,6 +138,7 @@ function MessageContent({ message, mentionNames }: { readonly message: MessageIt
           {MESSAGE_ACTION_COPY.edited}
         </span>
       )}
+      {saved && <SavedMarker />}
     </>
   );
 }
@@ -160,7 +174,11 @@ function MessageItemView(props: MessageItemProps) {
   const copyable = message.deleted !== true && pending === undefined && !isEditing;
   const { messageLink } = props;
   const canCopyLink = copyable && messageLink !== undefined;
-  const hasActions = showReply || (actionable && !isEditing) || copyable || (message.deleted !== true && pending === undefined && props.onReact !== undefined);
+  /** §2-16-1 canSave(편집 중이면 메뉴·시트 항목만 숨기고 표지는 유지). */
+  const savable = message.deleted !== true && pending === undefined && props.onSave !== undefined;
+  const canSave = savable && !isEditing;
+  const isSaved = message.deleted !== true && pending === undefined && props.savedIds?.has(message.id) === true;
+  const hasActions = showReply || (actionable && !isEditing) || copyable || canSave || (message.deleted !== true && pending === undefined && props.onReact !== undefined);
   const menuEnabled = !sheetMode && copyable;
   const menu = useMessageMenu(item, menuEnabled);
   const [copyNote, setCopyNote] = useState<string | null>(null);
@@ -178,6 +196,14 @@ function MessageItemView(props: MessageItemProps) {
     selfId,
     onReact: props.onReact,
     disabled: reactDisabled,
+    announce: props.announce,
+    note: setCopyNote,
+  });
+  const sv = useSaveToggle({
+    messageId: message.id,
+    saved: isSaved,
+    onSave: props.onSave,
+    disabled: props.saveDisabled === true,
     announce: props.announce,
     note: setCopyNote,
   });
@@ -273,8 +299,9 @@ function MessageItemView(props: MessageItemProps) {
           }}
         />
       ) : (
-        <MessageContent message={message} mentionNames={props.mentionNames} />
+        <MessageContent message={message} mentionNames={props.mentionNames} saved={isSaved} />
       )}
+      {isEditing && isSaved && <SavedMarker />}
       {placement === 'below' && <MessageTime message={message} placement="below" />}
       {canReact && rx.shown.length > 0 && (
         <MessageItemReactions
@@ -334,6 +361,7 @@ function MessageItemView(props: MessageItemProps) {
           canDelete={canDelete}
           canCopyText={copyable}
           canCopyLink={canCopyLink}
+          {...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert } } : {})}
           {...(canReact
             ? {
                 reactions: {
@@ -353,7 +381,8 @@ function MessageItemView(props: MessageItemProps) {
           onSelect={(action) => {
             setSheetOpen(false);
             // 복사는 클립보드 사용자 동작(클릭) 안에서 바로 — 언마운트 뒤 effect로 미루면 일부 브라우저가 거부한다.
-            if (action === 'copy-text') copy(message.body, MESSAGE_MENU_COPY.copiedText);
+            if (action === 'save') sv.toggle();
+            else if (action === 'copy-text') copy(message.body, MESSAGE_MENU_COPY.copiedText);
             else if (action === 'copy-link') {
               if (messageLink !== undefined) copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink);
             } else setPendingAction(action);
@@ -372,6 +401,7 @@ function MessageItemView(props: MessageItemProps) {
             onDelete: () => setConfirming(true),
             onCopyText: () => copy(message.body, MESSAGE_MENU_COPY.copiedText),
             ...(messageLink === undefined ? {} : { onCopyLink: () => copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink) }),
+            ...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert, onSelect: sv.toggle } } : {}),
           }}
           menu={menu}
         />

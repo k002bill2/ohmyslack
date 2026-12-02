@@ -237,6 +237,13 @@
 .msg-item .msg-edited {
   margin-inline-start: 0;
 }
+/* FR-MSG-12 「저장됨」 표지(UI_STATES §2-16-3): 「(수정됨)」과 같은 위계, 텍스트만. */
+.msg-saved {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  margin-inline-start: var(--space-1);
+}
 /* 01 멘션 강조: accent-bg 둥근 블록 + 「나를 멘션」 라벨. */
 .msg-item.msg-mentioned,
 .msg-item.msg-mentioned:hover {

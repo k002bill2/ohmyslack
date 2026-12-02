@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { z } from 'zod';
-import { markConversationGuard } from '../../http/access.js';
+import { markAccountGuard, markConversationGuard } from '../../http/access.js';
 import { HttpError, toHttpError } from '../../http/errors.js';
 import {
   historyQuerySchema,
@@ -23,6 +23,7 @@ import { conversationGuard } from '../conversations/routes.js';
 import type { AccessAction, ConversationsService } from '../conversations/service.js';
 import type { MetricsRecorder } from '../ops/metrics.js';
 import type { MessagesService, WriteOutcome } from './service.js';
+import { registerSavedRoutes } from './saved-routes.js';
 import type { MessageReaction, MessageRecord, PageRequest } from './store.js';
 
 export interface MessageRouteDeps {
@@ -287,4 +288,6 @@ export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDe
     app.put(path, { config: { access: 'message' }, preHandler: onMessage('write') }, (request) => react(deps, request, 'add'));
     app.delete(path, { config: { access: 'message' }, preHandler: onMessage('write') }, (request) => react(deps, request, 'remove'));
   }
+  const saved = deps.messages.saved;
+  if (saved !== undefined) registerSavedRoutes(app, { saved, account: markAccountGuard(accountGuard(deps.auth)), readableMessage: onMessage('read') });
 }

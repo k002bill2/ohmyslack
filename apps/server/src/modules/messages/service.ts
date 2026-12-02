@@ -4,6 +4,7 @@ import { normalizeReactionEmoji, REACTION_WRITES_PER_MINUTE } from '../../shared
 import type { AccessAction, ConversationsService } from '../conversations/service.js';
 import type { MessageEvents } from './events.js';
 import { toPreviewText } from './preview.js';
+import { createSavedService, type SavedService } from './saved-service.js';
 import type { MessageLocator, MessageReaction, MessageRecord, MessagesStore, Page, PageRequest, ReactionResult, WriteResult } from './store.js';
 
 export interface MessagesServiceDeps {
@@ -38,6 +39,8 @@ export interface ReactionOutcome {
 export interface MessagesService {
   /** 반응 지원 여부(저장소에 reactions가 있을 때만 라우트 등록). */
   readonly reactionsEnabled: boolean;
+  /** 저장된 항목(FR-MSG-12). 저장소에 saved가 있을 때만 — 없으면 라우트를 등록하지 않는다. */
+  readonly saved: SavedService | undefined;
   /** 반응 추가·제거(FR-MSG-11). 접근 판정은 호출자의 messageGuard가 먼저 한다. 이모지는 여기서 정규화(경계 한 곳). */
   react(userId: string, messageId: string, rawEmoji: string, op: 'add' | 'remove'): Promise<ReactionOutcome>;
   /**
@@ -96,6 +99,7 @@ export function createMessagesService(deps: MessagesServiceDeps): MessagesServic
 
   return {
     reactionsEnabled: store.reactions !== undefined,
+    saved: store.saved === undefined ? undefined : createSavedService({ store: store.saved, events, clock }),
     async react(userId, messageId, rawEmoji, op) {
       const reactions = store.reactions;
       if (reactions === undefined) throw notFound();

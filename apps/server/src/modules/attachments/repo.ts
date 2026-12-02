@@ -79,6 +79,9 @@ export const ATTACHMENTS_PROJECTION_SQL = `COALESCE((SELECT json_agg(json_build_
     'filename', a.filename, 'has_macros', a.has_macros, 'expires_at', a.expires_at, 'expired', (a.deleted_at IS NOT NULL OR a.expires_at <= now())) ORDER BY a.bind_order NULLS LAST, a.created_at, a.id)
   FROM attachments a WHERE a.message_id = m.id), '[]'::json) AS attachments`;
 
+/** 메시지에 결속된 첨부 수(저장 목록 FR-MSG-12). ATTACHMENTS_PROJECTION_SQL과 같은 필터라 projection의 attachments.length와 같다. `m`은 messages 별칭. */
+export const ATTACHMENT_COUNT_SQL = '(SELECT count(*)::int FROM attachments a WHERE a.message_id = m.id) AS attachment_count';
+
 export interface AttachmentProjectionRow {
   id: string;
   mime: AttachmentAnyMime;

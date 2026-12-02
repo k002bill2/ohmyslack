@@ -15,7 +15,9 @@ export type Route =
   /** compact 화면 `/discover`(CMP-23), medium·wide는 Dialog(UI_STATES §3-2). */
   | { readonly kind: 'discover' }
   /** compact 화면 `/dm/new`(CMP-24), medium·wide는 Dialog. */
-  | { readonly kind: 'dm-new' };
+  | { readonly kind: 'dm-new' }
+  /** `/saved` — CMP-37 저장된 항목(FR-MSG-12, UI_STATES §2-16-5). */
+  | { readonly kind: 'saved' };
 
 const FIXED: Readonly<Record<string, Route>> = Object.freeze({
   '/': { kind: 'root' },
@@ -25,6 +27,7 @@ const FIXED: Readonly<Record<string, Route>> = Object.freeze({
   '/settings/sessions': { kind: 'sessions' },
   '/discover': { kind: 'discover' },
   '/dm/new': { kind: 'dm-new' },
+  '/saved': { kind: 'saved' },
 });
 
 /** 경로 문자열(쿼리·해시 제외) → Route. 모르는 경로는 `root`. */
@@ -62,6 +65,8 @@ export function formatRoute(route: Route): string {
       return '/discover';
     case 'dm-new':
       return '/dm/new';
+    case 'saved':
+      return '/saved';
   }
 }
 
@@ -75,6 +80,8 @@ export interface RouteHistory {
   hash?(): string;
   push(path: string): void;
   replace(path: string): void;
+  /** 앱 안 링크 이동: push 후 `popstate` 구독자에게 알린다(뒤로가기와 같은 경로로 화면·앵커를 맞춘다). 없으면 호출자가 직접 맞춘다. */
+  navigate?(path: string): void;
   /** 뒤로·앞으로(`popstate`) 때 호출. 해제 함수를 돌려준다. */
   listen(onPop: () => void): () => void;
 }
@@ -86,6 +93,10 @@ export const browserHistory: RouteHistory = Object.freeze({
   hash: () => location.hash,
   push: (path: string) => history.pushState(null, '', path),
   replace: (path: string) => history.replaceState(null, '', path),
+  navigate(path: string) {
+    history.pushState(null, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  },
   listen(onPop: () => void) {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -128,6 +139,11 @@ export function createMemoryHistory(initial = '/'): MemoryHistory {
     },
     replace(path) {
       stack = stack.map((p, i) => (i === index ? path : p));
+    },
+    navigate(path) {
+      stack = [...stack.slice(0, index + 1), path];
+      index = stack.length - 1;
+      listeners.forEach((l) => l());
     },
     listen(onPop) {
       listeners.add(onPop);

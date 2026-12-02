@@ -2,7 +2,7 @@ import type { AuthEvents } from '../auth/events.js';
 import type { AuthService } from '../auth/service.js';
 import type { ConversationEvents } from '../conversations/events.js';
 import type { ConversationsService } from '../conversations/service.js';
-import type { MessageChange, MessageDeleted, MessageEvents, MessageReactionsUpdated } from '../messages/events.js';
+import type { MessageChange, MessageDeleted, MessageEvents, MessageReactionsUpdated, SavedChanged } from '../messages/events.js';
 import { BOT_VIEW, reactionViews, toView, type ViewOptions } from '../messages/index.js';
 import type { MessageRecord } from '../messages/store.js';
 import type { ReadEvents, ReadUpdated } from '../sync/events.js';
@@ -280,6 +280,18 @@ export function createHub(deps: HubDeps): Hub {
     }
   };
 
+  /** 저장 변경(FR-MSG-12): 그 사용자 본인의 사람 연결에만(대화 구독과 무관). 봇 허브는 보내지 않는다. */
+  const onSaved = (e: SavedChanged): void => {
+    if (bot) return;
+    for (const conn of conns) {
+      if (conn.userId !== e.userId) continue;
+      enqueue(conn, async () => {
+        if (!(await sessionAlive(conn))) return;
+        send(conn, { type: 'saved.changed', message_id: e.messageId, saved: e.saved, saved_at: e.savedAt?.toISOString() ?? null });
+      });
+    }
+  };
+
   const onRead = (event: ReadUpdated): void => {
     for (const conn of conns) {
       if (conn.userId !== event.userId) continue;
@@ -315,6 +327,7 @@ export function createHub(deps: HubDeps): Hub {
       if (bot) return;
       fanoutMessage(e.conversationId, e.changeId, e.messageId, () => reactionsFrame(e));
     }),
+    deps.messageEvents.on('saved', onSaved),
     deps.readEvents.onUpdated(onRead),
     deps.authEvents.onSessionRevoked((ids) => {
       const revoked = new Set(ids);
