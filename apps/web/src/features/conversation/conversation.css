@@ -725,7 +725,7 @@
   min-inline-size: 2.75rem;
   justify-content: center;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-xl);
   background: var(--bg-elevated);
   color: var(--text-muted);
@@ -752,15 +752,15 @@
 }
 .msg-reaction[aria-pressed='true'] {
   background: var(--accent-bg);
-  border: 2px solid var(--accent-strong);
-  padding: 0 calc(var(--space-2) - 1px);
 }
 .msg-reaction[aria-pressed='true'] .msg-reaction-count {
   color: var(--accent-text);
   font-weight: 600;
 }
 .msg-reaction[aria-disabled='true'],
-.msg-reaction-add[aria-disabled='true'],
+.msg-reaction-add[aria-disabled='true'] {
+  cursor: not-allowed;
+}
 .msg-action-reaction[aria-disabled='true'],
 .msg-action-react-add[aria-disabled='true'],
 .msg-sheet-reaction[aria-disabled='true'],

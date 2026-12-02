@@ -88,3 +88,20 @@ describe('선택기 popover CSS', () => {
     expect(body('.reaction-picker-popover')).toMatch(/box-sizing:\s*border-box/);
   });
 });
+
+describe('반응 칩 테두리 없음(영환님 요청 2026-12-02)', () => {
+  const chipSelectors = ['.msg-reaction', '.msg-reaction-add', ".msg-reaction[aria-pressed='true']", ".msg-reaction[aria-disabled='true']", ".msg-reaction-add[aria-disabled='true']"];
+  const decls = (sel: string) => rules(conversation).filter((r) => r.selectors.includes(sel)).map((r) => r.body).join('\n');
+  for (const sel of chipSelectors) {
+    it(`${sel}: 0이 아닌 border 선언이 없다`, () => {
+      const borders = [...decls(sel).matchAll(/(?:^|[;\s])(border(?:-(?!radius)[a-z-]+)?)\s*:\s*([^;]+)/g)];
+      for (const [, prop, val] of borders) {
+        expect(/^(0|none)\b/.test((val ?? '').trim()), `${sel} { ${prop}: ${val} }`).toBe(true);
+      }
+    });
+  }
+  it('내 반응 개수는 font-weight 600을 유지한다(색 외 표지 FR-CLIENT-07)', () => {
+    expect(decls(".msg-reaction[aria-pressed='true'] .msg-reaction-count")).toMatch(/font-weight:\s*600/);
+    expect(decls(".msg-reaction[aria-pressed='true']")).toMatch(/background:\s*var\(--accent-bg\)/);
+  });
+});
