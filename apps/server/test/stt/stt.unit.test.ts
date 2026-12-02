@@ -1,4 +1,6 @@
-import { constants } from 'node:fs';
+import { constants, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FFMPEG_CODEC_WHITELIST, ffmpegArgs, whisperArgs } from '../../src/modules/stt/args.js';
 import { loadSttConfig, probeAvailable, probeVad, STT_DEFAULTS, STT_THREADS, STT_TIMEOUT_MS } from '../../src/modules/stt/config.js';
@@ -144,7 +146,10 @@ describe('stt config and availability', () => {
   });
 
   it('VAD model: default measured path, env override, empty env turns it off', () => {
-    expect(STT_DEFAULTS.vadModelPath).toBe('/Users/younghwankang/.local/share/whisper.cpp/models/ggml-silero-v5.1.2.bin');
+    expect(STT_DEFAULTS.vadModelPath).toBe(join(homedir(), '.local/share/whisper.cpp/models', 'ggml-silero-v5.1.2.bin'));
+    expect(STT_DEFAULTS.modelPath).toBe(join(homedir(), '.local/share/whisper.cpp/models', 'ggml-large-v3-turbo-q5_0.bin'));
+    // 공개 저장소에 개인 홈 절대경로를 두지 않는다(홈 기준으로 계산).
+    expect(readFileSync(new URL('../../src/modules/stt/config.ts', import.meta.url), 'utf8')).not.toMatch(/\/Users\//u);
     expect(loadSttConfig({}).vadModelPath).toBe(STT_DEFAULTS.vadModelPath);
     expect(loadSttConfig({ STT_VAD_MODEL_PATH: ' /x/vad.bin ' }).vadModelPath).toBe('/x/vad.bin');
     expect(loadSttConfig({ STT_VAD_MODEL_PATH: '' }).vadModelPath).toBe('');

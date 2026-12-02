@@ -1,5 +1,6 @@
 import { accessSync, constants } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /** 변환 1건 전체 상한(요청 도착부터: 본문 수신 + 대기열 대기 + ffmpeg·whisper 실행). 초과 시 대기 중이면 실행 없이 대기열에서 빼고, 실행 중이면 두 자식 모두 SIGKILL — 둘 다 504 `stt_timeout`. */
 export const STT_TIMEOUT_MS = 30_000;
@@ -17,14 +18,17 @@ export const STT_THREADS = 4;
 /** whisper stdout 수집 상한(바이트). 넘는 몫은 버린다(60초 발화는 수 KB). */
 export const STT_STDOUT_MAX_BYTES = 64 * 1024;
 
+/** whisper.cpp 모델 디렉터리(서버 사용자 홈 기준 — 공개 저장소에 개인 절대경로를 두지 않는다). */
+const MODEL_DIR = join(homedir(), '.local/share/whisper.cpp/models');
+
 /** 코드 기본값 = 운영 호스트 실측 경로(brew whisper-cpp·ffmpeg, large-v3-turbo q5_0). 운영 .env 없이 켜진다. */
 export const STT_DEFAULTS = Object.freeze({
   whisperBin: '/opt/homebrew/bin/whisper-cli',
   ffmpegBin: '/opt/homebrew/bin/ffmpeg',
-  modelPath: '/Users/younghwankang/.local/share/whisper.cpp/models/ggml-large-v3-turbo-q5_0.bin',
+  modelPath: join(MODEL_DIR, 'ggml-large-v3-turbo-q5_0.bin'),
   language: 'ko',
   /** Silero VAD 모델. 있으면 whisper에 `--vad -vm`을 붙여 무음·잡음 환각을 막는다(env `STT_VAD_MODEL_PATH=` 빈 값이면 끔). */
-  vadModelPath: '/Users/younghwankang/.local/share/whisper.cpp/models/ggml-silero-v5.1.2.bin',
+  vadModelPath: join(MODEL_DIR, 'ggml-silero-v5.1.2.bin'),
 });
 
 export interface SttConfig {
