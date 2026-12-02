@@ -307,6 +307,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
    * 그 큰 요청이 명시 동작(「읽음으로 표시」)이고 실패하면 큐로 되살려 다시 보낸다 — 성공하면 버린다(단조, FR-SYNC-06).
    */
   let readHeld: ReadonlyMap<string, ReadItem> = new Map();
+  /** 키별 진행 중 명시 읽음 요청(seq·결과) — 같은 키 재호출은 확정 성공으로 보지 않고 이 결과를 공유한다(Codex r2 P2-1). */
+  const explicitReads = new Map<string, { readonly seq: number; readonly result: Promise<ActionResult<null>> }>();
   /** 「새 글」 세대 신호(Snapshot.unreadsRevision·unreadsEpoch). */
   let unreadsRevision: ReadonlyMap<string, number> = new Map();
   let unreadsEpoch = 0;
@@ -356,6 +358,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const triedAuthors = new Set<string>();
   /** 대화별 in-flight 재조회. */
   const authorFetches = new Map<string, Promise<void>>();
+  /** 이름을 모르는 채 본 작성자 → 그 작성자를 쓰는 대화 — 이름이 도착하면 그 대화 모두의 세대를 올린다(Codex r2 P2-2). */
+  let unnamedAuthorConvs: ReadonlyMap<string, ReadonlySet<string>> = new Map();
 
   /** 이름 갱신 뒤 이미 접은 메시지 작성자·DM 이름을 다시 맞춘다(바뀐 항목만 새 객체). */
   const refreshNames = () => {
@@ -415,13 +419,23 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     );
   };
 
+  /** 이름이 생긴(조회 실패의 「알 수 없음」 제외) 작성자의 대화 세대를 올리고 추적에서 뺀다. */
+  const bumpNamedAuthorConvs = () => {
+    const named = [...unnamedAuthorConvs.keys()].filter((id) => names.has(id));
+    if (named.length === 0) return;
+    const convs = new Set(named.filter((id) => names.get(id) !== AUTHOR_NAME_COPY.unknown).flatMap((id) => [...(unnamedAuthorConvs.get(id) ?? [])]));
+    unnamedAuthorConvs = new Map([...unnamedAuthorConvs].filter(([id]) => !names.has(id)));
+    convs.forEach(bumpUnreads);
+  };
+
   const fetchNames = async (conversationId: string, ids: readonly string[]) => {
+    if (ended) return;
     try {
       let members: readonly { readonly id: string; readonly display_name: string }[];
       try {
         members = (await api.get<ConversationMembersResponse>(`/api/conversations/${encodeURIComponent(conversationId)}/members`)).members;
       } catch (e) {
-        if (!(e instanceof HttpStatusError)) throw e;
+        if (!(e instanceof HttpStatusError) || ended) throw e;
         members = (await api.get<MembersResponse>('/api/members')).members;
       }
       if (ended) return;
@@ -429,8 +443,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     } finally {
       if (!ended) {
         await settleNames(ids);
-        // 늦게 확인된 이름: 「새 글」 그룹 캐시도 그 대화를 다시 조회해 이름을 맞춘다(Codex r1 P2-6).
-        if (!ended) bumpUnreads(conversationId);
+        // 늦게 확인된 이름: 실제로 새 이름을 얻은 작성자를 쓰는 모든 「새 글」 그룹만 다시 조회한다(Codex r1 P2-6, r2 P2-2, QA2 Q1).
+        if (!ended) bumpNamedAuthorConvs();
         if (!ended) refreshNames();
       }
     }
@@ -460,6 +474,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const noteAuthor = (view: MessageView) => {
     const id = view.author_id;
     const conv = view.conversation_id;
+    if (ended) return;
+    if (!names.has(id)) unnamedAuthorConvs = new Map(unnamedAuthorConvs).set(id, new Set([...(unnamedAuthorConvs.get(id) ?? []), conv]));
     if (names.has(id) || triedAuthors.has(id)) return;
     if (authorFetches.has(conv)) {
       waitingAuthors.set(conv, new Set([...(waitingAuthors.get(conv) ?? []), id]));
@@ -1715,6 +1731,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         const res = await api.get<{ messages: SnapshotResponse['messages']; has_more: boolean }>(
           `/api/conversations/${encodeURIComponent(conversationId)}/messages?${query.toString()}`,
         );
+        // 응답 뒤 세션 종료·접근 상실을 다시 확인한다 — 결과를 버리고 후속 요청(이름 조회)을 시작하지 않는다(Codex r2 P2-3).
+        if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) throw new NetworkError('session ended');
         // 화면 fold와 섞지 않는 임시 접기 — 이름 해석·tombstone 규칙은 같은 함수로. 이름을 모르는 작성자는 noteAuthor가 조회하고,
         // 끝나면 그 대화 세대가 올라 화면이 다시 조회한다(Codex r1 P2-6).
         let temp = emptyFold;
@@ -1731,8 +1749,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     markReadUpTo: (conversationId, seq) => {
       // 같은 읽음 큐의 한 경로(Codex r1 P1-1): 명시 동작이라 그 키만 즉시 보낸다. 연결됨이 아니면 보내지 않는다(§2-17-3).
       if (ended || stopped || connection !== 'connected') return Promise.resolve({ ok: false, status: 'network' });
-      if (seq <= readFloor(conversationId, null)) return Promise.resolve({ ok: true, value: null });
+      if (seq <= confirmedReadFloor(conversationId, null)) return Promise.resolve({ ok: true, value: null });
       const key = readKey(conversationId, null);
+      const inFlight = explicitReads.get(key);
+      if (inFlight !== undefined && seq <= inFlight.seq) return inFlight.result;
       const queued = readQueue.get(key);
       if (queued !== undefined) {
         // 대기 중인 대화 화면 위치는 이 요청이 덮는다 — 버리지 않고 보류했다가 실패하면 되살린다.
@@ -1740,7 +1760,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         if (queued.seq < seq) holdRead(queued);
         else readQueue = new Map(readQueue).set(key, queued);
       }
-      return new Promise<ActionResult<null>>((resolve) => {
+      const result = new Promise<ActionResult<null>>((resolve) => {
         sendRead({
           conversationId,
           rootId: null,
@@ -1755,10 +1775,14 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
                 () => undefined,
               );
             }
+            if (explicitReads.get(key)?.result === pendingResult) explicitReads.delete(key);
             resolve(result);
           },
         });
       });
+      const pendingResult = result;
+      explicitReads.set(key, { seq, result });
+      return result;
     },
     listSaved: (cursor) =>
       attempt(async () => {
