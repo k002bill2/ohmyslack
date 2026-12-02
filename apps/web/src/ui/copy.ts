@@ -342,6 +342,37 @@ export const SAVED_COPY = {
   notFound: '삭제됐거나 볼 수 없는 메시지입니다',
 } as const;
 
+/** 새 글(CMP-39, COPY_GAPS §19 G-123–G-134). 키 이름은 COPY_GAPS 그대로. */
+export const UNREADS_COPY = {
+  /** G-123 */
+  title: '새 글',
+  /** G-124 사이드바 배지 접근 이름·그룹 헤더 */
+  count: (n: number): string => `안 읽은 메시지 ${n}개`,
+  /** G-125 */
+  emptyTitle: '새 글이 없습니다',
+  emptyHint: '모든 대화를 읽었습니다',
+  /** G-126 */
+  markRead: '읽음으로 표시',
+  /** G-127 */
+  markedRead: '읽음으로 표시했습니다',
+  /** G-128 */
+  markReadFailed: (cause: string): string => `읽음으로 표시하지 못했습니다. ${cause}`,
+  /** G-119 결과 미확인(timedOut) — 실패를 단정하지 않는다(G-79 형식). 목록 재조회가 맞춘다. */
+  markReadUnconfirmed: '읽음 표시 결과를 확인하지 못했습니다.',
+  /** G-129 */
+  moreInConversation: (n: number): string => `대화에서 ${n}건 더 보기`,
+  /** G-130 */
+  threads: (n: number): string => `스레드 새 답글 ${n}개`,
+  /** G-131 */
+  openThread: '스레드 열기',
+  /** G-132 */
+  moreConversations: (n: number): string => `대화 ${n}개 더`,
+  /** G-133 */
+  groupFailed: (cause: string): string => `이 대화의 새 글을 불러오지 못했습니다. ${cause}`,
+  /** G-134(저장 목록 G-10x와 같은 문장) */
+  offline: '연결되면 다시 시도할 수 있습니다',
+} as const;
+
 /** 메시지 본문 코드 블록 복사 아이콘 버튼(CMP-08): 접근 이름·툴팁 `label`, 성공 낭독 `copied`. 실패 낭독은 MESSAGE_MENU_COPY.copyFailed. */
 export const CODE_BLOCK_COPY = {
   label: '코드 복사',

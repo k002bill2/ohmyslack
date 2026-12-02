@@ -17,7 +17,9 @@ export type Route =
   /** compact 화면 `/dm/new`(CMP-24), medium·wide는 Dialog. */
   | { readonly kind: 'dm-new' }
   /** `/saved` — CMP-37 저장된 항목(FR-MSG-12, UI_STATES §2-16-5). */
-  | { readonly kind: 'saved' };
+  | { readonly kind: 'saved' }
+  /** `/unreads` — CMP-39 새 글(FR-MSG-14, UI_STATES §2-18). */
+  | { readonly kind: 'unreads' };
 
 const FIXED: Readonly<Record<string, Route>> = Object.freeze({
   '/': { kind: 'root' },
@@ -28,6 +30,7 @@ const FIXED: Readonly<Record<string, Route>> = Object.freeze({
   '/discover': { kind: 'discover' },
   '/dm/new': { kind: 'dm-new' },
   '/saved': { kind: 'saved' },
+  '/unreads': { kind: 'unreads' },
 });
 
 /** 경로 문자열(쿼리·해시 제외) → Route. 모르는 경로는 `root`. */
@@ -67,6 +70,8 @@ export function formatRoute(route: Route): string {
       return '/dm/new';
     case 'saved':
       return '/saved';
+    case 'unreads':
+      return '/unreads';
   }
 }
 

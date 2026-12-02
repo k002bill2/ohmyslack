@@ -11,6 +11,7 @@ import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
 import { SessionList } from '../sessions';
 import { SavedItems } from '../saved';
+import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -57,12 +58,12 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
 }
 
 /** 설정 라우트 화면(`/settings/members`·`/settings/sessions`). */
-type SettingsKind = 'members' | 'sessions' | 'saved';
+type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads';
 
 /** 주소의 설정 화면(새로고침 복원·뒤로가기). 아니면 null. */
 function settingsFrom(history: RouteHistory | undefined): SettingsKind | null {
   const kind = history === undefined ? null : parseRoute(history.pathname()).kind;
-  return kind === 'members' || kind === 'sessions' || kind === 'saved' ? kind : null;
+  return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' ? kind : null;
 }
 
 /** 첫 상태: 주소가 `/c/:id`면 그 대화(새로고침 복원). */
@@ -364,6 +365,19 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       toggle: (id: string, on: boolean) => (on ? save(id) : unsave(id)),
     };
   }, [dataSource]);
+  /** 새 글 요청 함수(FR-MSG-14, 안정 참조 — 그룹 큐가 렌더마다 새로 생기지 않게). */
+  const unreadsApi = useMemo(() => {
+    const listUnread = dataSource.listUnread;
+    const markReadUpTo = dataSource.markReadUpTo;
+    if (listUnread === undefined || markReadUpTo === undefined) return undefined;
+    // 그룹 요청 큐는 데이터 소스 수명에 하나 — 화면을 다시 열어도 같은 큐(동시 ≤4·중복 0 전역, Codex r1 P2-5).
+    return { loader: createUnreadLoader((id: string, after: number) => listUnread(id, after)), markRead: (id: string, seq: number) => markReadUpTo(id, seq) };
+  }, [dataSource]);
+  /** 새 글 목록에서 방금 연 메시지(§2-18-7). 메모리만. */
+  const unreadsOpened = useRef<string | null>(null);
+  const unreadsOpenedGroup = useRef<{ readonly id: string; readonly order: readonly string[] } | null>(null);
+  /** `openedFromSaved`가 가리키는 목록 화면(저장 목록 또는 새 글) — 그 대화의 「뒤로」가 돌아갈 곳. */
+  const openedFromScreen = useRef<'saved' | 'unreads'>('saved');
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
@@ -705,7 +719,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const sidebar = (
     <Sidebar
       spaces={snap.spaces}
-      selectedId={settings === 'saved' ? null : state.conversationId}
+      selectedId={settings === 'saved' || settings === 'unreads' ? null : state.conversationId}
       collapsed={collapsed}
       {...(savedApi === undefined
         ? {}
@@ -717,6 +731,19 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
               setSettings('saved');
             },
             savedCurrent: settings === 'saved',
+          })}
+      {...(unreadsApi === undefined
+        ? {}
+        : {
+            onOpenUnreads: () => {
+              openedFromSaved.current = null;
+              unreadsOpened.current = null;
+              unreadsOpenedGroup.current = null;
+              setSettings('unreads');
+              // 열린 대화를 닫아 배경 구독으로 돌린다 — 그 대화 새 글도 목록 재조회로 unread 수에 반영(§2-18-4).
+              dispatch({ type: 'route', conversationId: null });
+            },
+            unreadsCurrent: settings === 'unreads',
           })}
       compact={bp === 'compact'}
       onSelect={(id) => {
@@ -773,6 +800,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
           savedOpened.current = messageId;
           const opened = parseRoute(new URL(href, 'https://app.invalid').pathname);
           openedFromSaved.current = opened.kind === 'conversation' ? opened.conversationId : null;
+          openedFromScreen.current = 'saved';
           if (history?.navigate !== undefined) {
             history.navigate(href);
             return;
@@ -797,7 +825,52 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       />
     </main>
   );
-  const memberAdmin = settings !== null && settings !== 'saved' && (
+  const unreadsScreen = settings === 'unreads' && unreadsApi !== undefined && (
+    <main className="conversation-pane saved-pane">
+      <UnreadsScreen
+        spaces={snap.spaces}
+        {...(snap.listState === undefined ? {} : { listState: snap.listState })}
+        messages={snap.messages}
+        connection={snap.connection}
+        loader={unreadsApi.loader}
+        {...(snap.unreadsRevision === undefined ? {} : { revision: snap.unreadsRevision })}
+        {...(snap.unreadsEpoch === undefined ? {} : { epoch: snap.unreadsEpoch })}
+        markRead={unreadsApi.markRead}
+        announce={setAnnouncement}
+        restoreFocusId={unreadsOpened.current}
+        restoreGroup={unreadsOpenedGroup.current}
+        onOpenGroup={(group) => {
+          unreadsOpenedGroup.current = group;
+        }}
+        onOpen={(href, messageId) => {
+          unreadsOpened.current = messageId;
+          const url = new URL(href, 'https://app.invalid');
+          const route = parseRoute(url.pathname);
+          openedFromSaved.current = route.kind === 'conversation' ? route.conversationId : null;
+          openedFromScreen.current = 'unreads';
+          if (history?.navigate !== undefined) {
+            history.navigate(href);
+            return;
+          }
+          if (route.kind !== 'conversation') return;
+          setSettings(null);
+          dispatch({ type: 'select-space', conversationId: route.conversationId });
+          const thread = parseThreadParam(url.search);
+          if (thread !== null) dispatch({ type: 'open-thread', rootId: thread });
+        }}
+        {...(bp === 'compact'
+          ? {
+              onBack: () => {
+                sidebarFocus.current = { conversationId: null };
+                setSettings(null);
+                dispatch({ type: 'route', conversationId: null });
+              },
+            }
+          : {})}
+      />
+    </main>
+  );
+  const memberAdmin = settings !== null && settings !== 'saved' && settings !== 'unreads' && (
     <div className="member-admin-screen">
       {bp === 'compact' && (
         <button type="button" className="btn btn-secondary" onClick={() => setSettings(null)}>
@@ -831,9 +904,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       onBack={() => {
         if (state.threadRootId === null && state.conversationId !== null) {
           if (openedFromSaved.current === state.conversationId) {
-            // 저장 목록에서 연 대화 → 한 번 = 저장 목록(방금 연 링크 포커스는 SavedItems가 restoreFocusId로).
+            // 저장 목록·새 글에서 연 대화 → 한 번 = 그 목록(방금 연 링크 포커스는 목록이 restoreFocusId로).
             openedFromSaved.current = null;
-            setSettings('saved');
+            setSettings(openedFromScreen.current);
             dispatch({ type: 'route', conversationId: null });
             return;
           }
@@ -902,7 +975,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     />
   );
   // 시안 04: compact 공간 목록 위 설치 안내 카드(standalone·미지원이면 InstallCard가 렌더하지 않음).
-  const compactScreen = (bp === 'compact' && spacePanel) || savedScreen || memberAdmin || thread || pane || missing || (
+  const compactScreen = (bp === 'compact' && spacePanel) || savedScreen || unreadsScreen || memberAdmin || thread || pane || missing || (
     <>
       <InstallCard mode={installPrompt.mode} onInstall={() => void installPrompt.install()} />
       {sidebar}
@@ -925,7 +998,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         <>
           {sidebar}
           {split.navSplitter}
-          {savedScreen || memberAdmin || pane || missing}
+          {savedScreen || unreadsScreen || memberAdmin || pane || missing}
           {!members && thread && split.threadSplitter}
           {!members && thread}
           {spacePanel}

@@ -110,3 +110,14 @@ export function PanelLeftIcon() {
     </svg>
   );
 }
+
+/** 새 글(FR-MSG-14): 받은편지함 트레이 + 오른쪽 위 점(직접 그린 도형, 사이드바 「새 글」 행 전용). */
+export function UnreadsIcon() {
+  return (
+    <svg {...BASE} data-icon="unreads">
+      <path d="M2 9h3l1 2h4l1-2h3" />
+      <path d="M9.5 3.5H4L2 9v3.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9l-.6-1.8" />
+      <circle cx="13" cy="3.5" r="1.5" />
+    </svg>
+  );
+}

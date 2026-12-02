@@ -33,7 +33,7 @@ import { createSavedState, toSavedEntry } from './saved.js';
 import { parseSttStatus, parseTranscript } from './stt.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
-import type { Account, ActionResult, ConnectionState, DataSource, ListState, Message, Snapshot, Space } from './index.js';
+import type { Account, ActionFailure, ActionResult, ConnectionState, DataSource, ListState, Message, Snapshot, Space } from './index.js';
 import { backoffDelay, createRealtimeClient, type SocketLike } from './realtime.js';
 import { probeMark } from '../measure/hook.js';
 import { AUTHOR_NAME_COPY } from '../ui/copy.js';
@@ -117,6 +117,14 @@ class SubscribeRejected extends Error {
 }
 
 /** 읽음 위치 키: 대화 본문은 대화 ID, 스레드는 `대화:root`. */
+/** 읽음 큐 항목. `done`이 있으면 「읽음으로 표시」(FR-MSG-14) 명시 요청 — 결과를 그 호출자에게 돌려준다. */
+interface ReadItem {
+  readonly conversationId: string;
+  readonly rootId: string | null;
+  readonly seq: number;
+  readonly done?: (result: ActionResult<null>) => void;
+}
+
 const readKey = (conversationId: string, rootId: string | null) => (rootId === null ? conversationId : `${conversationId}:${rootId}`);
 
 /**
@@ -141,6 +149,8 @@ function toSpace(c: Summary, names: ReadonlyMap<string, string>, reads: Readonly
     mentionCount: c.mention_count,
     unreadThreadCount: Math.max(0, c.unread_thread_count - threadsRead),
     unreadThreadRoots: unreadRoots(c, reads),
+    unreadReplyCount: unreadReplies(c, reads),
+    lastReadSeq: read,
     // 봇 DM 판정은 목록 projection의 peer_kind — 비활성 봇은 GET /api/members(활성만)에 없어도 배지·고정 유지(W-22b, Codex W-19b P2).
     ...(c.kind === 'dm' && c.peer_kind === 'bot' ? { bot: true } : {}),
     ...(peerInactive === undefined ? {} : { peerInactiveName: peerInactive }),
@@ -148,11 +158,30 @@ function toSpace(c: Summary, names: ReadonlyMap<string, string>, reads: Readonly
 }
 
 /** 새 답글이 남은 스레드 root id(CMP-14): `unread_reply_count > 0`이고 로컬 읽음 위치가 마지막 답글에 닿지 않은 것(W-10i). */
-function unreadRoots(c: Summary, reads: ReadonlyMap<string, number>): readonly string[] {
-  return c.unread_threads
-    .filter((t) => t.unread_reply_count > 0 && (reads.get(readKey(c.id, t.root_message_id)) ?? 0) < t.last_reply_seq)
-    .map((t) => t.root_message_id);
+function remainingThreads(c: Summary, reads: ReadonlyMap<string, number>): Summary['unread_threads'] {
+  return c.unread_threads.filter((t) => t.unread_reply_count > 0 && (reads.get(readKey(c.id, t.root_message_id)) ?? 0) < t.last_reply_seq);
 }
+
+function unreadRoots(c: Summary, reads: ReadonlyMap<string, number>): readonly string[] {
+  return remainingThreads(c, reads).map((t) => t.root_message_id);
+}
+
+/** 남은 스레드들의 안 읽은 답글 수 합(「새 글」 §2-18-2 n). */
+function unreadReplies(c: Summary, reads: ReadonlyMap<string, number>): number {
+  return remainingThreads(c, reads).reduce((sum, t) => sum + t.unread_reply_count, 0);
+}
+
+/** 요청 오류 → ActionFailure(분류 밖 예외는 null). 401은 api가 이미 세션 종료를 처리했다. */
+function knownFailure(e: unknown): ActionFailure | null {
+  if (e instanceof TimeoutError) return { status: 'network', timedOut: true };
+  if (e instanceof NetworkError) return { status: 'network' };
+  // 계약 위반 2xx: 서버 동작 여부를 확인하지 못했다(timedOut 문구) — 실패로 단정하지 않는다.
+  if (e instanceof ResponseContractError) return { status: 'network', timedOut: true };
+  if (e instanceof HttpStatusError) return e.code === undefined ? { status: e.status } : { status: e.status, code: e.code };
+  return null;
+}
+/** 읽음 송신 실패 분류 — 분류 밖 예외도 일반 실패로(명시 요청의 busy가 반드시 풀리게). */
+const failureOf = (e: unknown): ActionFailure => knownFailure(e) ?? { status: 'network' };
 
 export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const storage = deps.storage === undefined ? undefined : deps.storage;
@@ -271,8 +300,21 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let reloading = false;
   let reloadAgain = false;
   /** 보낼 읽음 위치(키별 최대 seq)와 보낸 최대 위치(단조, 같은 값 재송신 방지). */
-  let readQueue: ReadonlyMap<string, { readonly conversationId: string; readonly rootId: string | null; readonly seq: number }> = new Map();
+  let readQueue: ReadonlyMap<string, ReadItem> = new Map();
   let readSent: ReadonlyMap<string, number> = new Map();
+  /**
+   * 더 큰 위치가 진행 중이라(낙관적 `readSent`) 보내지 않고 보류한 대화 화면 읽음 위치(키별 최대, FR-MSG-14 Codex r1 P1-1).
+   * 그 큰 요청이 명시 동작(「읽음으로 표시」)이고 실패하면 큐로 되살려 다시 보낸다 — 성공하면 버린다(단조, FR-SYNC-06).
+   */
+  let readHeld: ReadonlyMap<string, ReadItem> = new Map();
+  /** 키별 진행 중 명시 읽음 요청(seq·결과) — 같은 키 재호출은 확정 성공으로 보지 않고 이 결과를 공유한다(Codex r2 P2-1). */
+  const explicitReads = new Map<string, { readonly seq: number; readonly result: Promise<ActionResult<null>> }>();
+  /** 「새 글」 세대 신호(Snapshot.unreadsRevision·unreadsEpoch). */
+  let unreadsRevision: ReadonlyMap<string, number> = new Map();
+  let unreadsEpoch = 0;
+  const bumpUnreads = (conversationId: string) => {
+    unreadsRevision = new Map(unreadsRevision).set(conversationId, (unreadsRevision.get(conversationId) ?? 0) + 1);
+  };
   let readTimer: unknown = null;
   /** 현재 `readTimer`가 실패 재시도(백오프) 타이머인지와 연속 실패 횟수(Codex r1 P2-3). */
   let readTimerIsRetry = false;
@@ -311,14 +353,20 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     names = new Map([...names, ...members.map((m) => [m.id, m.display_name] as const)]);
     const ids = new Set(members.map((m) => m.id));
     if ([...inactiveNames.keys()].some((id) => ids.has(id))) inactiveNames = new Map([...inactiveNames].filter(([id]) => !ids.has(id)));
+    // 멤버 목록으로 배운 이름도 같은 신호를 낸다(refreshNames를 거치지 않는 loadMembers·listMembers 경로).
+    bumpNamedAuthorConvs();
   };
   /** 재조회를 이미 시도한 미지 ID(실패·응답에 없음 포함) — 같은 ID로 무한 재조회하지 않는다. */
   const triedAuthors = new Set<string>();
   /** 대화별 in-flight 재조회. */
   const authorFetches = new Map<string, Promise<void>>();
+  /** 이름을 모르는 채 본 작성자 → 그 작성자를 쓰는 대화 — 이름이 도착하면 그 대화 모두의 세대를 올린다(Codex r2 P2-2). */
+  let unnamedAuthorConvs: ReadonlyMap<string, ReadonlySet<string>> = new Map();
 
   /** 이름 갱신 뒤 이미 접은 메시지 작성자·DM 이름을 다시 맞춘다(바뀐 항목만 새 객체). */
   const refreshNames = () => {
+    // 이름이 바뀌는 모든 경로(fetchNames·notePeers·noteGone·recheckDmPeer)가 지나는 단일 지점 — 늦게 확인된 이름의 「새 글」 그룹 세대를 여기서만 올린다(Codex r3 P2).
+    bumpNamedAuthorConvs();
     let changed = false;
     const messages = new Map(fold.messages);
     for (const [id, m] of fold.messages) {
@@ -375,13 +423,23 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     );
   };
 
+  /** 이름이 생긴(조회 실패의 「알 수 없음」 제외) 작성자의 대화 세대를 올리고 추적에서 뺀다. */
+  const bumpNamedAuthorConvs = () => {
+    const named = [...unnamedAuthorConvs.keys()].filter((id) => names.has(id));
+    if (named.length === 0) return;
+    const convs = new Set(named.filter((id) => names.get(id) !== AUTHOR_NAME_COPY.unknown).flatMap((id) => [...(unnamedAuthorConvs.get(id) ?? [])]));
+    unnamedAuthorConvs = new Map([...unnamedAuthorConvs].filter(([id]) => !names.has(id)));
+    convs.forEach(bumpUnreads);
+  };
+
   const fetchNames = async (conversationId: string, ids: readonly string[]) => {
+    if (ended) return;
     try {
       let members: readonly { readonly id: string; readonly display_name: string }[];
       try {
         members = (await api.get<ConversationMembersResponse>(`/api/conversations/${encodeURIComponent(conversationId)}/members`)).members;
       } catch (e) {
-        if (!(e instanceof HttpStatusError)) throw e;
+        if (!(e instanceof HttpStatusError) || ended) throw e;
         members = (await api.get<MembersResponse>('/api/members')).members;
       }
       if (ended) return;
@@ -418,6 +476,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const noteAuthor = (view: MessageView) => {
     const id = view.author_id;
     const conv = view.conversation_id;
+    if (ended) return;
+    if (!names.has(id)) unnamedAuthorConvs = new Map(unnamedAuthorConvs).set(id, new Set([...(unnamedAuthorConvs.get(id) ?? []), conv]));
     if (names.has(id) || triedAuthors.has(id)) return;
     if (authorFetches.has(conv)) {
       waitingAuthors.set(conv, new Set([...(waitingAuthors.get(conv) ?? []), id]));
@@ -468,6 +528,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       connection,
       listState,
       loadedHistory,
+      unreadsRevision,
+      unreadsEpoch,
       loadedReplies: [...repliesLoaded],
       activeRevision,
       pendingIds: [...unlisted.keys()],
@@ -510,6 +572,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     reads = new Map();
     readQueue = new Map();
     readSent = new Map();
+    readHeld = new Map();
     deferredThreadReads = new Map();
     repliesLoaded = new Set();
     repliesEpoch += 1;
@@ -681,6 +744,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if ([...readQueue.values()].some((r) => r.conversationId === conversationId)) {
       readQueue = new Map([...readQueue].filter(([, r]) => r.conversationId !== conversationId));
     }
+    if ([...readHeld.values()].some((r) => r.conversationId === conversationId)) {
+      readHeld = new Map([...readHeld].filter(([, r]) => r.conversationId !== conversationId));
+    }
     if ([...deferredThreadReads.values()].some((r) => r.conversationId === conversationId)) {
       deferredThreadReads = new Map([...deferredThreadReads].filter(([, r]) => r.conversationId !== conversationId));
     }
@@ -706,6 +772,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       return;
     }
     if (frame.type === 'message.deleted') saved.apply(frame.message_id, false);
+    // 「새 글」 세대: 남의 생성·수정과 삭제(현재·배경 대화 공통). 배경은 목록 재조회 emit이, 현재 대화는 아래 emit이 싣는다(Codex r1 P2-4).
+    if (frame.type === 'message.deleted' || ((frame.type === 'message.created' || frame.type === 'message.updated') && frame.message.author_id !== userId)) {
+      bumpUnreads(frame.conversation_id);
+    }
     if (onBackgroundFrame(frame)) return;
     switch (frame.type) {
       case 'conversation.subscribed':
@@ -876,6 +946,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     for (const c of res.changes) {
       fold = foldView(c.change_id, c.message);
       confirmOwn(c.message);
+      if (c.message.author_id !== userId) bumpUnreads(c.message.conversation_id);
     }
   };
 
@@ -951,6 +1022,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     repliesLoaded = new Set();
     deferredThreadReads = new Map();
     repliesEpoch += 1;
+    // 「새 글」 받은 그룹도 snapshot 기준으로 다시 조회한다(Codex r1 P2-4).
+    unreadsEpoch += 1;
     let first: number | null = null;
     for (const c of await loadList()) {
       if (deleted.has(c.id)) continue;
@@ -1075,6 +1148,75 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     return Math.max(server, reads.get(key) ?? 0, readSent.get(key) ?? 0);
   };
 
+  /** 서버가 확인한 읽음 위치(목록·`read.updated`) — 진행 중 낙관적 송신(`readSent`)은 뺀다. */
+  const confirmedReadFloor = (conversationId: string, rootId: string | null): number => {
+    const c = summaries.find((x) => x.id === conversationId);
+    const server = rootId === null ? (c?.last_read_seq ?? 0) : (c?.unread_threads.find((t) => t.root_message_id === rootId)?.last_read_seq ?? 0);
+    return Math.max(server, reads.get(readKey(conversationId, rootId)) ?? 0);
+  };
+
+  /** 진행 중인 더 큰 위치 때문에 보내지 않는 위치를 보류한다(키별 최대). 확인된 위치 이하면 버린다. */
+  const holdRead = (item: ReadItem) => {
+    const key = readKey(item.conversationId, item.rootId);
+    if (item.seq <= confirmedReadFloor(item.conversationId, item.rootId) || item.seq <= (readHeld.get(key)?.seq ?? 0)) return;
+    readHeld = new Map(readHeld).set(key, { conversationId: item.conversationId, rootId: item.rootId, seq: item.seq });
+  };
+
+  /** 명시 요청 실패: 그 요청 때문에 보류한 대기 위치를 큐로 되살리고 재시도를 예약한다(Codex r1 P1-1). */
+  const restoreHeld = (key: string) => {
+    const held = readHeld.get(key);
+    if (held === undefined) return;
+    readHeld = new Map([...readHeld].filter(([k]) => k !== key));
+    if (held.seq <= confirmedReadFloor(held.conversationId, held.rootId) || held.seq <= (readQueue.get(key)?.seq ?? 0)) return;
+    readQueue = new Map(readQueue).set(key, held);
+    scheduleReadRetry();
+  };
+
+  /**
+   * 읽음 위치 1건 송신(대화 화면 묶음·「읽음으로 표시」 공용). 명시 요청(`done`)은 실패해도 스스로 다시 넣지 않는다 —
+   * 다시 누르는 것이 재시도다(G-128). 대신 보류한 더 작은 위치를 되살린다. 대화 화면 위치는 기존 규칙(4xx 버림·일시 오류 재시도).
+   */
+  const sendRead = (item: ReadItem) => {
+    const key = readKey(item.conversationId, item.rootId);
+    readSent = new Map(readSent).set(key, item.seq);
+    const startedAt = now();
+    api
+      .put<ReadStateResponse>('/api/read-state', {
+        conversation_id: item.conversationId,
+        thread_root_id: item.rootId,
+        last_read_seq: item.seq,
+      })
+      .then(
+        (res) => {
+          item.done?.({ ok: true, value: null });
+          if (ended) return;
+          // 서버는 max로 병합한다 — 보낸 값보다 낮게 돌아오면 저장 위치가 어긋난 것(mismatch). 높으면 다른 기기 위치라 정상.
+          recordMetric('read_sync_result', { outcome: res.last_read_seq < item.seq ? 'mismatch' : 'ok', duration_ms: bucketDurationMs(now() - startedAt) });
+          readFailures = 0;
+          if ((readHeld.get(key)?.seq ?? Infinity) <= res.last_read_seq) readHeld = new Map([...readHeld].filter(([k]) => k !== key));
+          applyRead(res.conversation_id, res.thread_root_id, res.last_read_seq);
+        },
+        (e: unknown) => {
+          if (!ended) recordMetric('read_sync_result', { outcome: 'failed', duration_ms: bucketDurationMs(now() - startedAt) });
+          const sent = new Map(readSent);
+          if (sent.get(key) === item.seq) sent.delete(key);
+          if (item.done !== undefined) {
+            item.done({ ok: false, ...failureOf(e) });
+            if (ended) return;
+            readSent = sent;
+            restoreHeld(key);
+            return;
+          }
+          const transient = e instanceof NetworkError || (e instanceof HttpStatusError && e.status >= 500);
+          if (!transient || ended) return;
+          // 네트워크 오류·5xx: 보낸 기록을 되돌리고 대기열에 다시 넣은 뒤 백오프 재시도를 예약한다(Codex r1 P2-2·3). 4xx는 버린다.
+          readSent = sent;
+          if ((readQueue.get(key)?.seq ?? 0) < item.seq) readQueue = new Map(readQueue).set(key, item);
+          scheduleReadRetry();
+        },
+      );
+  };
+
   /** 묶인 읽음 위치를 보낸다. 연결됨이 아니면(따라잡기·끊김) 보류한다. 4xx는 버리고, 네트워크 오류는 다음 기회에 다시 보낸다. */
   const flushReads = () => {
     if (readTimer !== null) clearTimer(readTimer);
@@ -1084,36 +1226,12 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     const batch = [...readQueue.values()];
     readQueue = new Map();
     for (const item of batch) {
-      const key = readKey(item.conversationId, item.rootId);
-      if (item.seq <= readFloor(item.conversationId, item.rootId)) continue;
-      readSent = new Map(readSent).set(key, item.seq);
-      const startedAt = now();
-      api
-        .put<ReadStateResponse>('/api/read-state', {
-          conversation_id: item.conversationId,
-          thread_root_id: item.rootId,
-          last_read_seq: item.seq,
-        })
-        .then(
-          (res) => {
-            if (ended) return;
-            // 서버는 max로 병합한다 — 보낸 값보다 낮게 돌아오면 저장 위치가 어긋난 것(mismatch). 높으면 다른 기기 위치라 정상.
-            recordMetric('read_sync_result', { outcome: res.last_read_seq < item.seq ? 'mismatch' : 'ok', duration_ms: bucketDurationMs(now() - startedAt) });
-            readFailures = 0;
-            applyRead(res.conversation_id, res.thread_root_id, res.last_read_seq);
-          },
-          (e: unknown) => {
-            if (!ended) recordMetric('read_sync_result', { outcome: 'failed', duration_ms: bucketDurationMs(now() - startedAt) });
-            const transient = e instanceof NetworkError || (e instanceof HttpStatusError && e.status >= 500);
-            if (!transient || ended) return;
-            // 네트워크 오류·5xx: 보낸 기록을 되돌리고 대기열에 다시 넣은 뒤 백오프 재시도를 예약한다(Codex r1 P2-2·3). 4xx는 버린다.
-            const sent = new Map(readSent);
-            if (sent.get(key) === item.seq) sent.delete(key);
-            readSent = sent;
-            if ((readQueue.get(key)?.seq ?? 0) < item.seq) readQueue = new Map(readQueue).set(key, item);
-            scheduleReadRetry();
-          },
-        );
+      if (item.seq <= readFloor(item.conversationId, item.rootId)) {
+        // 더 큰 위치가 진행 중이면(확인 전) 버리지 않고 보류한다 — 그 요청이 실패하면 되살린다(Codex r1 P1-1).
+        holdRead(item);
+        continue;
+      }
+      sendRead(item);
     }
   };
 
@@ -1152,7 +1270,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         return;
       }
     }
-    if (seq <= readFloor(conversationId, rootId) || seq <= (readQueue.get(key)?.seq ?? 0)) return;
+    if (seq <= (readQueue.get(key)?.seq ?? 0)) return;
+    if (seq <= readFloor(conversationId, rootId)) {
+      holdRead({ conversationId, rootId, seq });
+      return;
+    }
     readQueue = new Map(readQueue).set(key, { conversationId, rootId, seq });
     // 새 위치는 백오프 대기 중이어도 짧은 묶음 지연으로 다시 예약한다(대기열 전체를 함께 보낸다).
     if (readTimer !== null && readTimerIsRetry) {
@@ -1286,12 +1408,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     try {
       return { ok: true, value: await run() };
     } catch (e) {
-      if (e instanceof TimeoutError) return { ok: false, status: 'network', timedOut: true };
-      if (e instanceof NetworkError) return { ok: false, status: 'network' };
-      // 계약 위반 2xx: 서버 동작 여부를 확인하지 못했다(timedOut 문구) — 실패로 단정하지 않는다.
-      if (e instanceof ResponseContractError) return { ok: false, status: 'network', timedOut: true };
-      if (e instanceof HttpStatusError) return e.code === undefined ? { ok: false, status: e.status } : { ok: false, status: e.status, code: e.code };
-      throw e;
+      const failure = knownFailure(e);
+      if (failure === null) throw e;
+      return { ok: false, ...failure };
     }
   };
 
@@ -1606,6 +1725,67 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       }),
     save: (messageId) => attemptSaved(messageId, true),
     unsave: (messageId) => attemptSaved(messageId, false),
+    listUnread: (conversationId, afterSeq) => {
+      // 세션 종료·삭제·목록에 없는 대화(접근 상실)는 GET 0(Codex r1 P2-5).
+      if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) return Promise.resolve({ ok: false, status: 'network' });
+      return attempt(async () => {
+        const query = new URLSearchParams({ after_seq: String(afterSeq), limit: String(HISTORY_LIMIT), roots_only: 'true' });
+        const res = await api.get<{ messages: SnapshotResponse['messages']; has_more: boolean }>(
+          `/api/conversations/${encodeURIComponent(conversationId)}/messages?${query.toString()}`,
+        );
+        // 응답 뒤 세션 종료·접근 상실을 다시 확인한다 — 결과를 버리고 후속 요청(이름 조회)을 시작하지 않는다(Codex r2 P2-3).
+        if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) throw new NetworkError('session ended');
+        // 화면 fold와 섞지 않는 임시 접기 — 이름 해석·tombstone 규칙은 같은 함수로. 이름을 모르는 작성자는 noteAuthor가 조회하고,
+        // 끝나면 그 대화 세대가 올라 화면이 다시 조회한다(Codex r1 P2-6).
+        let temp = emptyFold;
+        for (const view of res.messages) {
+          if (view.author_id === userId || view.deleted_at !== null || view.thread_root_id !== null) continue;
+          noteAuthor(view);
+          temp = foldMessage(temp, 0, view, author, inactiveName);
+        }
+        // has_more·마지막 seq는 거르기 전 페이지 기준 — tombstone만 있는 페이지 뒤도 이어서 조회한다(Codex r1 P2-3).
+        const lastRawSeq = Math.max(afterSeq, ...res.messages.map((m) => m.seq));
+        return { messages: orderedMessages(temp), hasMore: res.has_more, lastRawSeq };
+      });
+    },
+    markReadUpTo: (conversationId, seq) => {
+      // 같은 읽음 큐의 한 경로(Codex r1 P1-1): 명시 동작이라 그 키만 즉시 보낸다. 연결됨이 아니면 보내지 않는다(§2-18-3).
+      if (ended || stopped || connection !== 'connected') return Promise.resolve({ ok: false, status: 'network' });
+      if (seq <= confirmedReadFloor(conversationId, null)) return Promise.resolve({ ok: true, value: null });
+      const key = readKey(conversationId, null);
+      const inFlight = explicitReads.get(key);
+      if (inFlight !== undefined && seq <= inFlight.seq) return inFlight.result;
+      const queued = readQueue.get(key);
+      if (queued !== undefined) {
+        // 대기 중인 대화 화면 위치는 이 요청이 덮는다 — 버리지 않고 보류했다가 실패하면 되살린다.
+        readQueue = new Map([...readQueue].filter(([k]) => k !== key));
+        if (queued.seq < seq) holdRead(queued);
+        else readQueue = new Map(readQueue).set(key, queued);
+      }
+      const result = new Promise<ActionResult<null>>((resolve) => {
+        sendRead({
+          conversationId,
+          rootId: null,
+          seq,
+          done: (result) => {
+            // 결과 미확인: 실패를 단정하지 않고 목록을 다시 읽어 서버 위치로 맞춘다(§2-18-3, G-78·G-79).
+            if (!result.ok && result.status === 'network' && result.timedOut === true && !ended) {
+              void loadList().then(
+                () => {
+                  if (!ended) emit();
+                },
+                () => undefined,
+              );
+            }
+            if (explicitReads.get(key)?.result === pendingResult) explicitReads.delete(key);
+            resolve(result);
+          },
+        });
+      });
+      const pendingResult = result;
+      explicitReads.set(key, { seq, result });
+      return result;
+    },
     listSaved: (cursor) =>
       attempt(async () => {
         const query = new URLSearchParams(cursor === null ? {} : { cursor });
