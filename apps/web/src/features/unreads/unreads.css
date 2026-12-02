@@ -1,0 +1,65 @@
+/* CMP-38 새 글(UI_STATES §2-17). 저장 목록 행 스타일 재사용, 새 색·토큰 0. */
+.unreads-group {
+  border-bottom: 1px solid var(--border-subtle);
+}
+.unreads-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-1);
+}
+.unreads-group-title {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+.unreads-group-count {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+.unreads-mark-read {
+  min-height: 32px;
+}
+.unreads-list,
+.unreads-thread-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.unreads-item:hover {
+  background: var(--bg-hover);
+}
+.unreads-note {
+  padding: 0 var(--space-4);
+}
+.unreads-more-link,
+.unreads-thread-link {
+  display: block;
+  padding: var(--space-2) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.unreads-threads-title {
+  margin: 0;
+  padding: var(--space-2) var(--space-4) 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.unreads-more-link:focus-visible,
+.unreads-thread-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .unreads-mark-read {
+    min-height: 44px;
+  }
+}
+[data-layout='compact'] .unreads-mark-read {
+  min-height: 44px;
+}

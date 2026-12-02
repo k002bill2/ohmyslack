@@ -1,10 +1,7 @@
-import { BotBadge } from '../../ui/BotBadge.js';
-import { MESSAGE_ACTION_COPY, SAVED_COPY } from '../../ui/copy.js';
-import { plainSegments } from '../conversation';
+import { SAVED_COPY } from '../../ui/copy.js';
+import { MessageSummary } from './MessageSummary.js';
 import type { SavedEntry } from '../../data/index.js';
 
-const TIME = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
-const FULL = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeStyle: 'short' });
 
 /** `/c/:id(?thread=:root)#message-:id` — 메시지 링크 복사·알림 탭 앵커와 같은 형식(message-anchor.ts). */
 export function savedItemHref(entry: Pick<SavedEntry, 'conversationId' | 'rootId' | 'messageId'>): string {
@@ -23,16 +20,6 @@ export interface SavedItemProps {
   readonly note: string | null;
   readonly onOpen: (href: string, messageId: string) => void;
   readonly onUnsave: (messageId: string) => void;
-}
-
-function Preview({ body }: { readonly body: string }) {
-  const segments = plainSegments(body);
-  if (segments.every((s) => s.text.trim() === '')) return null;
-  return (
-    <span className="saved-preview">
-      {segments.map((s, i) => (s.code === true ? <code key={i} className="saved-code">{s.text}</code> : s.text))}
-    </span>
-  );
 }
 
 /** CMP-37 항목: 열기 링크(본체 전체)와 「저장 취소」 버튼이 형제(중첩 대화형 요소 금지, §2-16-5). */
@@ -58,18 +45,15 @@ export function SavedItem({ entry, conversationName, bot, busy, inert, note, onO
           </span>
           {entry.rootId !== null && <span>{SAVED_COPY.threadReply}</span>}
         </span>
-        <span className="saved-meta" id={metaId}>
-          <span className="saved-author">
-            {entry.author}
-            {bot && <BotBadge />}
-          </span>{' '}
-          <time className="saved-time" dateTime={entry.createdAt} title={FULL.format(new Date(entry.createdAt))}>
-            {TIME.format(new Date(entry.createdAt))}
-          </time>
-          {entry.editedAt !== null && <span className="saved-edited"> {MESSAGE_ACTION_COPY.edited}</span>}
-        </span>
-        <Preview body={entry.body} />
-        {entry.attachmentCount > 0 && <span className="saved-attachments">{SAVED_COPY.attachments(entry.attachmentCount)}</span>}
+        <MessageSummary
+          metaId={metaId}
+          author={entry.author}
+          bot={bot}
+          createdAt={entry.createdAt}
+          editedAt={entry.editedAt}
+          body={entry.body}
+          attachmentCount={entry.attachmentCount}
+        />
       </a>
       <div className="saved-actions">
         <button

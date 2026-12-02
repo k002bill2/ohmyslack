@@ -18,6 +18,8 @@ export interface Space {
   readonly unreadThreadCount: number;
   /** `unread_threads[]` 중 아직 새 답글이 남은 스레드 root id(CMP-14 「새 답글」, W-10i). */
   readonly unreadThreadRoots?: readonly string[];
+  /** 본문 읽음 위치(서버 `last_read_seq`와 `read.updated`의 단조 병합). 「새 글」 화면이 이 위치 뒤 원문만 보인다(FR-MSG-13). 없으면 0. */
+  readonly lastReadSeq?: number;
   /** 이번 세션에 본인이 나간 채널(UI_STATES §2-3 「나간 채널」). 서버 목록은 나간 채널을 주지 않아 클라이언트가 기억한다. */
   readonly left?: boolean;
   /** 상대가 봇(`GET /api/members` kind)인 DM — 목록 최상단 고정 + CMP-26 배지(UI_STATES §2-3 「Jarvis DM」, W-19b). */
@@ -249,6 +251,16 @@ export interface DataSource extends SpacesApi, MembershipApi {
   sttStatus?(): Promise<ActionResult<SttStatus>>;
   /** `POST /api/stt`(녹음 원시 바이트 → 받아쓴 텍스트, 빈 문자열 = 무음). 바이트는 어디에도 저장하지 않는다(B7). */
   transcribe?(audio: Blob, options?: TranscribeOptions): Promise<ActionResult<string>>;
+  /**
+   * 「새 글」(FR-MSG-13): `GET /api/conversations/{id}/messages?after_seq=` 원문 중 다른 사람이 쓴 삭제 안 된 것(서버 unread_count와 같은 기준),
+   * 오래된 순. 화면 상태(fold)에는 넣지 않는다.
+   */
+  listUnread?(conversationId: string, afterSeq: number): Promise<ActionResult<readonly Message[]>>;
+  /**
+   * 「읽음으로 표시」(FR-MSG-13): 사용자가 누른 명시 동작이라 열린 대화가 아니어도 기존 `PUT /api/read-state`(본문)로 그 seq를 보낸다.
+   * 단조 — 이미 그 위치 이하면 보내지 않고 성공으로 본다.
+   */
+  markReadUpTo?(conversationId: string, seq: number): Promise<ActionResult<null>>;
 }
 
 export interface MemoryDataSource extends DataSource {
@@ -290,6 +302,31 @@ export function createMemoryDataSource(seed: Snapshot): MemoryDataSource {
       replace({ ...snapshot, connection });
     },
     ...memorySaved(() => snapshot, replace),
+    ...memoryUnreads(() => snapshot, replace),
+  };
+}
+
+/** 메모리 구현의 새 글(개발·테스트용 fake): 대화 원문 순번을 seq로 보고, 마지막 unreadCount개를 안 읽은 것으로 본다. */
+function memoryUnreads(get: () => Snapshot, replace: (next: Snapshot) => void): Pick<DataSource, 'listUnread' | 'markReadUpTo'> {
+  const rootsOf = (snap: Snapshot, conversationId: string): readonly Message[] =>
+    snap.messages.filter((m) => m.conversationId === conversationId && m.rootId === undefined).map((m, i) => ({ ...m, seq: m.seq ?? i + 1 }));
+  return {
+    listUnread: (conversationId, afterSeq) => {
+      const snap = get();
+      const space = snap.spaces.find((s) => s.id === conversationId);
+      const roots = rootsOf(snap, conversationId).filter((m) => m.deleted !== true);
+      const unread = roots.slice(Math.max(0, roots.length - (space?.unreadCount ?? 0))).filter((m) => (m.seq ?? 0) > afterSeq);
+      return Promise.resolve({ ok: true, value: unread });
+    },
+    markReadUpTo: (conversationId, seq) => {
+      const snap = get();
+      const remaining = (s: Space) => rootsOf(snap, s.id).slice(-s.unreadCount).filter((m) => (m.seq ?? 0) > seq).length;
+      replace({
+        ...snap,
+        spaces: snap.spaces.map((s) => (s.id === conversationId ? { ...s, lastReadSeq: Math.max(s.lastReadSeq ?? 0, seq), unreadCount: remaining(s) } : s)),
+      });
+      return Promise.resolve({ ok: true, value: null });
+    },
   };
 }
 

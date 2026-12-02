@@ -141,6 +141,7 @@ function toSpace(c: Summary, names: ReadonlyMap<string, string>, reads: Readonly
     mentionCount: c.mention_count,
     unreadThreadCount: Math.max(0, c.unread_thread_count - threadsRead),
     unreadThreadRoots: unreadRoots(c, reads),
+    lastReadSeq: read,
     // 봇 DM 판정은 목록 projection의 peer_kind — 비활성 봇은 GET /api/members(활성만)에 없어도 배지·고정 유지(W-22b, Codex W-19b P2).
     ...(c.kind === 'dm' && c.peer_kind === 'bot' ? { bot: true } : {}),
     ...(peerInactive === undefined ? {} : { peerInactiveName: peerInactive }),
@@ -1606,6 +1607,35 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       }),
     save: (messageId) => attemptSaved(messageId, true),
     unsave: (messageId) => attemptSaved(messageId, false),
+    listUnread: (conversationId, afterSeq) =>
+      attempt(async () => {
+        const query = new URLSearchParams({ after_seq: String(afterSeq), limit: String(HISTORY_LIMIT), roots_only: 'true' });
+        const res = await api.get<{ messages: SnapshotResponse['messages'] }>(`/api/conversations/${encodeURIComponent(conversationId)}/messages?${query.toString()}`);
+        // 화면 fold와 섞지 않는 임시 접기 — 이름 해석·tombstone 규칙은 같은 함수로.
+        let temp = emptyFold;
+        for (const view of res.messages) {
+          if (view.author_id === userId || view.deleted_at !== null || view.thread_root_id !== null) continue;
+          noteAuthor(view);
+          temp = foldMessage(temp, 0, view, author, inactiveName);
+        }
+        return orderedMessages(temp);
+      }),
+    markReadUpTo: (conversationId, seq) =>
+      attempt(async () => {
+        if (seq <= readFloor(conversationId, null)) return null;
+        const key = readKey(conversationId, null);
+        readSent = new Map(readSent).set(key, seq);
+        let res: ReadStateResponse;
+        try {
+          res = await api.put<ReadStateResponse>('/api/read-state', { conversation_id: conversationId, thread_root_id: null, last_read_seq: seq });
+        } catch (e) {
+          // 실패: 보낸 기록을 되돌린다(다시 누르면 다시 보낸다).
+          if (readSent.get(key) === seq) readSent = new Map([...readSent].filter(([k]) => k !== key));
+          throw e;
+        }
+        if (!ended) applyRead(res.conversation_id, res.thread_root_id, res.last_read_seq);
+        return null;
+      }),
     listSaved: (cursor) =>
       attempt(async () => {
         const query = new URLSearchParams(cursor === null ? {} : { cursor });

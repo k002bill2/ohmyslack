@@ -32,8 +32,8 @@ export interface SavedItemsProps {
 
 type Focus = { readonly kind: 'link' | 'unsave'; readonly index: number } | { readonly kind: 'empty' | 'h1' } | { readonly kind: 'id'; readonly id: string };
 
-/** 불러오기 실패 원인 문장(G-102 `{원인}`). */
-function causeOf(f: ActionFailure): string {
+/** 불러오기 실패 원인 문장(G-102 `{원인}`). 새 글(G-112·G-117 `{원인}`)도 같은 분류를 쓴다. */
+export function loadFailureCause(f: ActionFailure): string {
   if (f.status === 'network') return f.timedOut === true ? ERROR_COPY.timeout : ERROR_COPY.network;
   if (f.status === 429) return ERROR_COPY.rateLimited;
   if (f.status >= 500) return ERROR_COPY.server;
@@ -95,7 +95,7 @@ export function SavedItems(props: SavedItemsProps) {
         setPhase('ready');
         setMoreNote(null);
       } else if (!quiet) {
-        setError(SAVED_COPY.loadFailed(causeOf(result)));
+        setError(SAVED_COPY.loadFailed(loadFailureCause(result)));
         setPhase('error');
       }
     },
@@ -220,7 +220,7 @@ export function SavedItems(props: SavedItemsProps) {
       setMore('idle');
       if (seq !== requestSeq.current) return;
       if (!result.ok) {
-        setMoreNote(SAVED_COPY.moreFailed(causeOf(result)));
+        setMoreNote(SAVED_COPY.moreFailed(loadFailureCause(result)));
         return;
       }
       const known = new Set(itemsRef.current.map((e) => e.messageId));

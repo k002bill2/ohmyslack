@@ -1,0 +1,172 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { ActionResult, ConnectionState, ListState, Message, Space } from '../../data/index.js';
+import { UNREADS_COPY } from '../../ui/copy.js';
+import { loadFailureCause } from '../saved';
+import { UnreadGroup } from './UnreadGroup.js';
+import { unreadOf, useUnreadGroups } from './use-unread-groups.js';
+import './unreads.css';
+
+export interface UnreadsScreenProps {
+  readonly spaces: readonly Space[];
+  readonly listState?: ListState;
+  /** 스레드 원문 요약용(현재 스냅숏 메시지). */
+  readonly messages?: readonly Message[];
+  readonly connection: ConnectionState;
+  readonly load: (conversationId: string, afterSeq: number) => Promise<ActionResult<readonly Message[]>>;
+  readonly markRead: (conversationId: string, seq: number) => Promise<ActionResult<null>>;
+  readonly announce: (text: string) => void;
+  /** 항목 열기(같은 탭 이동). */
+  readonly onOpen: (href: string, messageId: string) => void;
+  /** 뒤로 돌아왔을 때 포커스를 돌려줄 항목(방금 연 메시지 id). */
+  readonly restoreFocusId?: string | null;
+  /** compact 헤더 「뒤로」(사이드바로). */
+  readonly onBack?: () => void;
+  readonly isBot?: (userId: string) => boolean;
+}
+
+const without = (set: ReadonlySet<string>, v: string): ReadonlySet<string> => new Set([...set].filter((x) => x !== v));
+
+/** 그룹 순서: 처음 받은 시점의 최신 안 읽은 원문 시각 내림차순, 열려 있는 동안 고정 — 새 그룹은 끝에(스크롤 보존, §2-17-2). */
+function useStableOrder(paged: readonly Space[], newestOf: (id: string) => string, settled: (id: string) => boolean): readonly Space[] {
+  const order = useRef<readonly string[]>([]);
+  const known = paged.filter((s) => order.current.includes(s.id)).sort((a, b) => order.current.indexOf(a.id) - order.current.indexOf(b.id));
+  const fresh = paged.filter((s) => !order.current.includes(s.id)).sort((a, b) => newestOf(b.id).localeCompare(newestOf(a.id)));
+  const ready = fresh.every((s) => settled(s.id));
+  useEffect(() => {
+    if (ready && fresh.length > 0) order.current = [...order.current, ...fresh.map((s) => s.id)];
+  });
+  return [...known, ...fresh];
+}
+
+/** CMP-38 「새 글」 화면(UI_STATES §2-17). 여는 것만으로는 읽음 처리 0 — 「읽음으로 표시」만 보낸다. */
+export function UnreadsScreen(props: UnreadsScreenProps) {
+  const { spaces, connection, announce } = props;
+  const titleId = useId();
+  const root = useRef<HTMLElement>(null);
+  const groups = useUnreadGroups(spaces, connection, props.load);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const [notes, setNotes] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [offlineNote, setOfflineNote] = useState(false);
+  const offline = connection === 'offline';
+  const ordered = useStableOrder(
+    groups.paged,
+    (id) => groups.cache.get(id)?.messages.at(-1)?.createdAt ?? '',
+    (id) => groups.cache.has(id) || groups.status.get(id)?.kind === 'error',
+  );
+  const focusWant = useRef<string | null>(props.restoreFocusId ?? null);
+  const lastGroups = useRef<readonly string[]>([]);
+  const focusedGroup = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (focusWant.current === null) root.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+    // 마운트 1회.
+  }, []);
+  useEffect(() => {
+    if (!offline) setOfflineNote(false);
+  }, [offline]);
+
+  // 포커스 복원(뒤로) · 사라진 그룹 안 포커스는 다음 → 이전 그룹 제목 → 빈 상태 제목(body 금지, §2-17-3).
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (el === null) return;
+    const ids = ordered.map((s) => s.id);
+    if (focusWant.current !== null) {
+      const link = el.querySelector<HTMLElement>(`[data-unread-id="${CSS.escape(focusWant.current)}"] a`);
+      if (link !== null) {
+        focusWant.current = null;
+        link.focus();
+      }
+    }
+    const gone = focusedGroup.current;
+    if (gone !== null && !ids.includes(gone) && !el.contains(document.activeElement)) {
+      const at = lastGroups.current.indexOf(gone);
+      const target = [...lastGroups.current.slice(at + 1), ...lastGroups.current.slice(0, at).reverse()].find((id) => ids.includes(id));
+      focusedGroup.current = null;
+      const next = target === undefined ? null : el.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(target)}"] h2`);
+      (next ?? el.querySelector<HTMLElement>('.unreads-empty h2') ?? el.querySelector<HTMLElement>('h1'))?.focus();
+    }
+    lastGroups.current = ids;
+  });
+
+  const onMarkRead = (space: Space, seq: number) => {
+    if (offline) {
+      setOfflineNote(true);
+      return;
+    }
+    if (busy.has(space.id)) return;
+    setBusy((b) => new Set(b).add(space.id));
+    setNotes((n) => new Map([...n].filter(([k]) => k !== space.id)));
+    void props.markRead(space.id, seq).then((result) => {
+      setBusy((b) => without(b, space.id));
+      if (result.ok) announce(UNREADS_COPY.markedRead);
+      else setNotes((n) => new Map(n).set(space.id, UNREADS_COPY.markReadFailed(loadFailureCause(result))));
+    });
+  };
+
+  const findMessage = (id: string) => props.messages?.find((m) => m.id === id) ?? [...groups.cache.values()].flatMap((c) => c.messages).find((m) => m.id === id);
+  const listLoading = props.listState === 'loading' && spaces.length === 0;
+
+  return (
+    <section
+      ref={root}
+      className="saved-screen unreads-screen"
+      aria-labelledby={titleId}
+      onFocus={(e) => {
+        const group = (e.target as HTMLElement).closest<HTMLElement>('[data-group-id]');
+        focusedGroup.current = group?.dataset['groupId'] ?? null;
+      }}
+    >
+      <header className="conversation-header saved-header">
+        {props.onBack !== undefined && (
+          <button type="button" className="icon-button conversation-back" aria-label="뒤로" title="뒤로" onClick={props.onBack}>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="m10 3.5-4.5 4.5 4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
+        <h1 id={titleId} className="conversation-title saved-title" tabIndex={-1}>
+          {UNREADS_COPY.title}
+        </h1>
+      </header>
+      <div className="saved-body">
+        {offlineNote && (
+          <p className="saved-note saved-list-note" role="status">
+            {UNREADS_COPY.offline}
+          </p>
+        )}
+        {listLoading ? (
+          <div className="skeleton saved-skeleton" aria-hidden="true" />
+        ) : ordered.length === 0 ? (
+          <div className="saved-empty unreads-empty empty-state">
+            <h2 tabIndex={-1}>{UNREADS_COPY.emptyTitle}</h2>
+            <p>{UNREADS_COPY.emptyHint}</p>
+          </div>
+        ) : (
+          ordered.map((space) => (
+            <UnreadGroup
+              key={space.id}
+              space={space}
+              unread={unreadOf(groups.cache.get(space.id), space)}
+              status={groups.status.get(space.id)}
+              findMessage={findMessage}
+              offline={offline}
+              busy={busy.has(space.id)}
+              note={notes.get(space.id) ?? null}
+              {...(props.isBot === undefined ? {} : { isBot: props.isBot })}
+              onOpen={props.onOpen}
+              onMarkRead={onMarkRead}
+              onRetry={groups.retry}
+            />
+          ))
+        )}
+        {groups.remaining > 0 && (
+          <div className="saved-more">
+            <button type="button" className="btn btn-secondary saved-more-button" onClick={groups.more}>
+              {UNREADS_COPY.moreConversations(groups.remaining)}
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
