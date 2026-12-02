@@ -17,13 +17,15 @@ export interface SplitterProps {
   readonly onEdge: (edge: -1 | 1) => void;
   readonly onEnter: () => void;
   readonly onReset: () => void;
+  /** 끌기를 놓았을 때(pointerup·cancel) — 저장 시점. */
+  readonly onDragEnd?: () => void;
 }
 
 /**
  * R4 분할선(시안 Main): `role="separator"` + 포커스 가능(APG Window Splitter). 포인터 캡처로 끌고,
  * ←→로 한 칸, Home/End로 최소/최대, Enter로 접기/닫기, 더블클릭으로 기본 폭. 손잡이는 hover·포커스·끌기 중에 길어지고 accent가 된다(CSS).
  */
-export function Splitter({ label, now, min, max, dir, measure, onResize, onStep, onEdge, onEnter, onReset }: SplitterProps) {
+export function Splitter({ label, now, min, max, dir, measure, onResize, onStep, onEdge, onEnter, onReset, onDragEnd }: SplitterProps) {
   const drag = useRef<{ readonly x: number; readonly base: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -42,8 +44,10 @@ export function Splitter({ label, now, min, max, dir, measure, onResize, onStep,
     if (d !== null) onResize(d.base + dir * (e.clientX - d.x));
   };
   const end = () => {
+    const was = drag.current !== null;
     drag.current = null;
     setDragging(false);
+    if (was) onDragEnd?.();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {

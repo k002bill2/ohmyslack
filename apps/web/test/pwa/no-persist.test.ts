@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 
 describe('FR-CLIENT-04 본문 지속 캐시 금지', () => {
-  it('FR-CLIENT-04 SW·Cache Storage·IndexedDB·localStorage에 본문·인증 응답이 없고 숫자 checkpoint만 예외이며 API·WS는 SW를 우회하고 로그아웃 시 화면 본문 상태가 지워진다', async () => {
+  it('FR-CLIENT-04 SW·Cache Storage·IndexedDB·localStorage에 본문·인증 응답이 없고 숫자 checkpoint·분할선 레이아웃 폭 숫자만 예외이며 API·WS는 SW를 우회하고 로그아웃 시 화면 본문 상태가 지워진다', async () => {
     // 1) SW: API·WS·인증 요청은 respondWith 없이 네트워크 직통, precache에는 /api가 들어갈 수 없다
     const { storage, stores } = fakeCacheStorage();
     const entries = parsePrecacheManifest([
@@ -48,8 +48,12 @@ describe('FR-CLIENT-04 본문 지속 캐시 금지', () => {
     writeCheckpoint('u1', 7);
     expect(() => writeCheckpoint('u1', '안녕하세요' as unknown as number)).toThrow(TypeError);
     const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
-    expect(keys).toEqual(['oms.cp.u1']);
+    expect([...keys].sort()).toEqual(['oms.cp.u1', 'oms.split.v1']);
     expect(localStorage.getItem('oms.cp.u1')).toMatch(/^(0|[1-9][0-9]*)$/);
+    // 분할선 키(split-prefs.ts)는 레이아웃 3필드뿐 — 본문이 섞이지 않는다.
+    const split = localStorage.getItem('oms.split.v1') ?? '';
+    expect(Object.keys(JSON.parse(split) as object).sort()).toEqual(['navCollapsed', 'navW', 'threadW']);
+    expect(split).not.toContain('안녕하세요');
     expect(sessionStorage.length).toBe(0);
     expect(globalThis.indexedDB).toBeUndefined(); // jsdom; 실기 확인은 QA-FR-CLIENT-04
 
@@ -59,7 +63,8 @@ describe('FR-CLIENT-04 본문 지속 캐시 금지', () => {
     expect(screen.queryByText('반갑습니다')).toBeNull();
     expect(screen.queryByRole('button', { name: 'general' })).toBeNull();
     expect(readCheckpoint('u1')).toBeNull();
-    expect(localStorage.length).toBe(0);
+    // 남는 것은 분할선 레이아웃 폭(기기별 UI 선호, 로그아웃 때 지우지 않음 — DEV_DESIGN B7)뿐이다.
+    expect(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))).toEqual(['oms.split.v1']);
 
     // 401도 같은 경로
     writeCheckpoint('u1', 8);

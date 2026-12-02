@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { splitLimits as L } from '../../ui/tokens.js';
 import { SHELL_COPY } from './copy.js';
 import { NAV_DEFAULT, RAIL_WIDTH, dragNav, dragThread, gridThread, navMax, nextThreadIntent, threadMax, type SplitRoom } from './split-math.js';
+import { readSplitPrefs, writeSplitPrefs } from './split-prefs.js';
 import { Splitter } from './Splitter.js';
 
 export interface SplitState {
@@ -12,8 +13,6 @@ export interface SplitState {
   /** 사용자가 끈 스레드 폭. null = 토큰 기본(--thread-w clamp). */
   readonly threadW: number | null;
 }
-
-const INITIAL: SplitState = { navW: null, navCollapsed: false, threadW: null };
 
 /**
  * 공간 변화 때 내비 사용자 폭만 상한 안으로 자른다. 스레드 사용자 폭(의도)은 줄이지 않는다 — 표시 폭은 CSS가
@@ -54,7 +53,8 @@ const viewportWidth = (): number | undefined => (typeof window === 'undefined' ?
 /**
  * R4 분할선(wide 전용): 내비 | 본문 | 스레드 사이 두 분할선과 사용자 폭 상태.
  * 폭은 셸의 CSS 사용자 속성(--sidebar-w·--thread-w)을 CSSOM으로 덮어써 기존 grid 규칙을 그대로 쓴다(CSP style 속성 없음).
- * 상태는 메모리만(지속 저장 없음 — 새로고침이면 기본 폭).
+ * 상태는 split-prefs(localStorage, 숫자 3필드만)로 새로고침 뒤에도 복원한다. 저장값은 첫 측정 때 clampToRoom이 현재 창 폭에 맞춰 자른다.
+ * 끌기 중(pointermove)에는 쓰지 않고 놓을 때 한 번 저장한다.
  */
 export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
   readonly enabled: boolean;
@@ -69,8 +69,19 @@ export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
   readonly navSplitter: ReactNode;
   readonly threadSplitter: ReactNode;
 } {
-  const [s, setS] = useState<SplitState>(INITIAL);
+  const [s, setS] = useState<SplitState>(() => readSplitPrefs());
   const { enabled, threadOpen, autoCollapsed } = opts;
+  const dragging = useRef(false);
+  const latest = useRef(s);
+  useEffect(() => {
+    latest.current = s;
+    if (!dragging.current) writeSplitPrefs(s);
+  }, [s]);
+  const endDrag = () => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    writeSplitPrefs(latest.current);
+  };
 
   useLayoutEffect(() => {
     const el = shell.current;
@@ -131,8 +142,10 @@ export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
       dir={1}
       measure={() => navNow}
       onResize={(w) => {
+        dragging.current = true;
         if (!autoCollapsed) setNav(w);
       }}
+      onDragEnd={endDrag}
       onStep={(d) => {
         if (autoCollapsed) return;
         // 레일에서 → 는 최소 폭으로 펼친다(한 칸씩으로는 접힘 경계를 못 넘는다).
@@ -176,7 +189,11 @@ export function useSplit(shell: RefObject<HTMLElement | null>, opts: {
       max={threadMax(known)}
       dir={-1}
       measure={() => shown(room())}
-      onResize={setThread}
+      onResize={(w) => {
+        dragging.current = true;
+        setThread(w);
+      }}
+      onDragEnd={endDrag}
       // ← 는 스레드를 넓힌다(분할선이 왼쪽으로).
       onStep={(d) => setThread(shown(room()) - d * L.step)}
       onEdge={(edge) => (edge < 0 ? threadHome() : setThread(threadMax(room())))}

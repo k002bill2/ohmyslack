@@ -41,7 +41,7 @@ pnpm 모노레포 3패키지:
 - **B3** realtime은 DB **커밋 후** 서비스가 내는 도메인 이벤트만 팬아웃.
 - **B4** WS는 알림 경로, 진실의 원천은 DB. 클라이언트는 전역 숫자 checkpoint + `GET /api/sync`(change_id 기준)로 catch-up, 410이면 snapshot 재초기화.
 - **B6** 로그는 `ops` 로거만(허용 필드 외 제거). 본문·토큰·쿠키·ID 로깅 금지(`check:log-leak` 카나리아).
-- **B7** 웹은 대화 본문·인증 응답을 localStorage/sessionStorage/IndexedDB/Cache Storage에 저장 금지. 예외: `features/pwa/sw.ts`(셸 정적 자원), `features/sync/checkpoint.ts`(숫자 checkpoint만).
+- **B7** 웹은 대화 본문·인증 응답을 localStorage/sessionStorage/IndexedDB/Cache Storage에 저장 금지. 예외: `features/pwa/sw.ts`(셸 정적 자원), `features/sync/checkpoint.ts`(숫자 checkpoint만), `features/layout/split-prefs.ts`(분할선 레이아웃 폭 숫자만).
 - **B8** 웹 기능 폴더끼리는 폴더 경로(`index.ts`)로만 import.
 
 메시지 전송 흐름·멱등성(같은 `client_message_id` 재시도=원결과, 다른 payload=409)·읽음 병합(`max`) 등 세부는 DEV_DESIGN §2-3.
