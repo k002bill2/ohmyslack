@@ -158,6 +158,44 @@ describe('FR-MSG-13 새 글 화면', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: UNREADS_COPY.title }));
   });
 
+  it('FR-MSG-13 D1 스레드 새 답글 수는 스레드 수가 아니라 unread_reply_count 합 (스레드 1개·답글 2개 → 2)', async () => {
+    setup([sp('c1', 'general', 1, { unreadThreadCount: 1, unreadReplyCount: 2, unreadThreadRoots: ['r1'] })], { c1: [msg('c1', 2, 1)] });
+    await flush();
+    expect(within(groupNamed('#general')).getByText(UNREADS_COPY.threads(2))).toBeTruthy();
+    expect(within(groupNamed('#general')).queryByText(UNREADS_COPY.threads(1))).toBeNull();
+  });
+
+  describe('FR-MSG-13 D4 뒤로 포커스 폴백(§2-17-7)', () => {
+    const three = [sp('c1', 'a', 1), sp('c2', 'b', 1), sp('c3', 'c', 1)];
+    const data = { c1: [msg('c1', 1, 3)], c2: [msg('c2', 1, 2)], c3: [msg('c3', 1, 1)] };
+    const order = ['c1', 'c2', 'c3'];
+    const h2Of = (name: string) => within(groupNamed(name)).getByRole('heading', { level: 2 });
+
+    it('열었던 그룹이 사라졌으면 다음 그룹 h2', async () => {
+      setup([three[0]!, three[2]!], data, { restoreFocusId: 'c2-m1', restoreGroup: { id: 'c2', order } });
+      await flush();
+      expect(document.activeElement).toBe(h2Of('#c'));
+    });
+
+    it('다음 그룹이 없으면 이전 그룹 h2', async () => {
+      setup([three[0]!], data, { restoreFocusId: 'c3-m1', restoreGroup: { id: 'c3', order } });
+      await flush();
+      expect(document.activeElement).toBe(h2Of('#a'));
+    });
+
+    it('그룹이 모두 사라졌으면 h1', async () => {
+      setup([], data, { restoreFocusId: 'c2-m1', restoreGroup: { id: 'c2', order } });
+      await flush();
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: UNREADS_COPY.title }));
+    });
+
+    it('항목만 사라지고 그룹이 남으면 그 그룹 h2', async () => {
+      setup([three[1]!], { c2: [msg('c2', 2, 2)] }, { restoreFocusId: 'c2-m1', restoreGroup: { id: 'c2', order } });
+      await flush();
+      expect(document.activeElement).toBe(h2Of('#b'));
+    });
+  });
+
   it('항목 클릭은 그 메시지 링크로 이동한다', async () => {
     const h = setup([sp('c1', 'general', 1)], { c1: range('c1', 1, 1, 0) });
     await flush();

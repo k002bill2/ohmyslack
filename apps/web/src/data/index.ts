@@ -18,6 +18,8 @@ export interface Space {
   readonly unreadThreadCount: number;
   /** `unread_threads[]` 중 아직 새 답글이 남은 스레드 root id(CMP-14 「새 답글」, W-10i). */
   readonly unreadThreadRoots?: readonly string[];
+  /** `unreadThreadRoots` 스레드들의 `unread_reply_count` 합 — 「새 글」 「스레드 새 답글 {n}개」(UI_STATES §2-17-2). 없으면 `unreadThreadCount`. */
+  readonly unreadReplyCount?: number;
   /** 본문 읽음 위치(서버 `last_read_seq`와 `read.updated`의 단조 병합). 「새 글」 화면이 이 위치 뒤 원문만 보인다(FR-MSG-13). 없으면 0. */
   readonly lastReadSeq?: number;
   /** 이번 세션에 본인이 나간 채널(UI_STATES §2-3 「나간 채널」). 서버 목록은 나간 채널을 주지 않아 클라이언트가 기억한다. */

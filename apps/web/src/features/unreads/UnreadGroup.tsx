@@ -36,7 +36,7 @@ function ThreadRows({ space, findMessage, onOpen }: Pick<UnreadGroupProps, 'spac
   if (space.unreadThreadCount <= 0 || roots.length === 0) return null;
   return (
     <div className="unreads-threads">
-      <p className="unreads-threads-title">{UNREADS_COPY.threads(space.unreadThreadCount)}</p>
+      <p className="unreads-threads-title">{UNREADS_COPY.threads(space.unreadReplyCount ?? space.unreadThreadCount)}</p>
       <ul className="unreads-thread-list" role="list">
         {roots.map((rootId) => {
           const root = findMessage(rootId);

@@ -375,6 +375,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   }, [dataSource]);
   /** 새 글 목록에서 방금 연 메시지(§2-17-7). 메모리만. */
   const unreadsOpened = useRef<string | null>(null);
+  const unreadsOpenedGroup = useRef<{ readonly id: string; readonly order: readonly string[] } | null>(null);
   /** `openedFromSaved`가 가리키는 목록 화면(저장 목록 또는 새 글) — 그 대화의 「뒤로」가 돌아갈 곳. */
   const openedFromScreen = useRef<'saved' | 'unreads'>('saved');
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
@@ -737,6 +738,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
             onOpenUnreads: () => {
               openedFromSaved.current = null;
               unreadsOpened.current = null;
+              unreadsOpenedGroup.current = null;
               setSettings('unreads');
               // 열린 대화를 닫아 배경 구독으로 돌린다 — 그 대화 새 글도 목록 재조회로 unread 수에 반영(§2-17-4).
               dispatch({ type: 'route', conversationId: null });
@@ -836,6 +838,10 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         markRead={unreadsApi.markRead}
         announce={setAnnouncement}
         restoreFocusId={unreadsOpened.current}
+        restoreGroup={unreadsOpenedGroup.current}
+        onOpenGroup={(group) => {
+          unreadsOpenedGroup.current = group;
+        }}
         onOpen={(href, messageId) => {
           unreadsOpened.current = messageId;
           const url = new URL(href, 'https://app.invalid');

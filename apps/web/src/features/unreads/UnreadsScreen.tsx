@@ -23,8 +23,12 @@ export interface UnreadsScreenProps {
   readonly announce: (text: string) => void;
   /** 항목 열기(같은 탭 이동). */
   readonly onOpen: (href: string, messageId: string) => void;
+  /** 항목을 열기 직전, 그 그룹과 현재 그룹 순서를 알린다(뒤로 포커스 폴백용, `restoreGroup`). */
+  readonly onOpenGroup?: (group: { readonly id: string; readonly order: readonly string[] }) => void;
   /** 뒤로 돌아왔을 때 포커스를 돌려줄 항목(방금 연 메시지 id). */
   readonly restoreFocusId?: string | null;
+  /** 방금 연 항목의 그룹(대화 id)과 그때의 그룹 순서 — 항목·그룹이 사라졌을 때 다음→이전 그룹 h2로 포커스(§2-17-7). */
+  readonly restoreGroup?: { readonly id: string; readonly order: readonly string[] } | null;
   /** compact 헤더 「뒤로」(사이드바로). */
   readonly onBack?: () => void;
   readonly isBot?: (userId: string) => boolean;
@@ -61,6 +65,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
     (id) => groups.cache.has(id) || groups.status.get(id)?.kind === 'error',
   );
   const focusWant = useRef<string | null>(props.restoreFocusId ?? null);
+  const groupWant = useRef(props.restoreGroup ?? null);
   const lastGroups = useRef<readonly string[]>([]);
   const focusedGroup = useRef<string | null>(null);
   /** 「대화 n개 더」 뒤 포커스할 그룹 위치(새로 붙은 첫 그룹 h2, §2-17-2). */
@@ -86,6 +91,16 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
         focusWant.current = null;
         link.focus();
       }
+    }
+    // 열었던 항목이 사라졌다 — 모든 그룹이 자리 잡은 뒤 그 그룹 h2 → 다음 → 이전 그룹 h2(둘 다 없으면 h1 유지, §2-17-7).
+    const want = groupWant.current;
+    if (focusWant.current !== null && want !== null && ids.length > 0 && ordered.every((s) => groups.cache.has(s.id) || groups.status.get(s.id)?.kind === 'error')) {
+      focusWant.current = null;
+      groupWant.current = null;
+      const at = want.order.indexOf(want.id);
+      const around = at < 0 ? [] : [...want.order.slice(at + 1), ...want.order.slice(0, at).reverse()];
+      const target = [want.id, ...around].find((id) => ids.includes(id));
+      if (target !== undefined) el.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(target)}"] h2`)?.focus();
     }
     const moreAt = focusMoreAt.current;
     if (moreAt !== null && ordered[moreAt] !== undefined) {
@@ -187,7 +202,10 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
               busy={busy.has(space.id)}
               note={notes.get(space.id) ?? null}
               {...(props.isBot === undefined ? {} : { isBot: props.isBot })}
-              onOpen={props.onOpen}
+              onOpen={(href, messageId) => {
+                props.onOpenGroup?.({ id: space.id, order: ordered.map((s) => s.id) });
+                props.onOpen(href, messageId);
+              }}
               onMarkRead={onMarkRead}
               onRetry={onRetry}
             />

@@ -149,6 +149,7 @@ function toSpace(c: Summary, names: ReadonlyMap<string, string>, reads: Readonly
     mentionCount: c.mention_count,
     unreadThreadCount: Math.max(0, c.unread_thread_count - threadsRead),
     unreadThreadRoots: unreadRoots(c, reads),
+    unreadReplyCount: unreadReplies(c, reads),
     lastReadSeq: read,
     // 봇 DM 판정은 목록 projection의 peer_kind — 비활성 봇은 GET /api/members(활성만)에 없어도 배지·고정 유지(W-22b, Codex W-19b P2).
     ...(c.kind === 'dm' && c.peer_kind === 'bot' ? { bot: true } : {}),
@@ -157,10 +158,17 @@ function toSpace(c: Summary, names: ReadonlyMap<string, string>, reads: Readonly
 }
 
 /** 새 답글이 남은 스레드 root id(CMP-14): `unread_reply_count > 0`이고 로컬 읽음 위치가 마지막 답글에 닿지 않은 것(W-10i). */
+function remainingThreads(c: Summary, reads: ReadonlyMap<string, number>): Summary['unread_threads'] {
+  return c.unread_threads.filter((t) => t.unread_reply_count > 0 && (reads.get(readKey(c.id, t.root_message_id)) ?? 0) < t.last_reply_seq);
+}
+
 function unreadRoots(c: Summary, reads: ReadonlyMap<string, number>): readonly string[] {
-  return c.unread_threads
-    .filter((t) => t.unread_reply_count > 0 && (reads.get(readKey(c.id, t.root_message_id)) ?? 0) < t.last_reply_seq)
-    .map((t) => t.root_message_id);
+  return remainingThreads(c, reads).map((t) => t.root_message_id);
+}
+
+/** 남은 스레드들의 안 읽은 답글 수 합(「새 글」 §2-17-2 n). */
+function unreadReplies(c: Summary, reads: ReadonlyMap<string, number>): number {
+  return remainingThreads(c, reads).reduce((sum, t) => sum + t.unread_reply_count, 0);
 }
 
 /** 요청 오류 → ActionFailure(분류 밖 예외는 null). 401은 api가 이미 세션 종료를 처리했다. */
