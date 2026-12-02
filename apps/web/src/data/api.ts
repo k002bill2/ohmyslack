@@ -63,6 +63,8 @@ export interface RawBody {
   readonly type: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
+  /** 원시 업로드의 시간 상한(ms). 없으면 상한 면제(첨부 업로드). 음성 변환은 상한을 둔다. */
+  readonly timeoutMs?: number;
 }
 
 /** 요청 1건의 전송 문맥. `onStatus`: 헤더(상태) 수신 — 이후 시간 초과는 그 상태로 끝낸다. */
@@ -94,7 +96,7 @@ export function createApi(deps: ApiDeps) {
       notified = true;
       deps.onNetwork?.(ok);
     };
-    if (raw !== undefined) {
+    if (raw !== undefined && raw.timeoutMs === undefined) {
       // 원시 업로드는 20초 상한 면제(UI-D4) — 끊기는 호출자 signal(「첨부 제거」)뿐이다.
       const ctx: SendContext = { body, raw, notify, isTimedOut: () => false, onStatus: () => undefined, ...(raw.signal === undefined ? {} : { signal: raw.signal }) };
       return send<T>(method, path, ctx);
@@ -102,6 +104,9 @@ export function createApi(deps: ApiDeps) {
     // 상한에 닿으면 fetch를 abort하고 끝낸다. signal을 무시하는 fetch여도 race로 끝난다.
     // 헤더 전이면 TimeoutError, 오류 상태 헤더를 이미 받았으면 그 상태의 HttpStatusError(코드 미상)다(Codex r1 P2).
     const controller = new AbortController();
+    // 시간 상한이 있는 원시 업로드(음성 변환): 호출자 취소도 같은 fetch를 끊는다.
+    raw?.signal?.addEventListener('abort', () => controller.abort(), { once: true });
+    const limit = raw?.timeoutMs ?? REQUEST_TIMEOUT_MS;
     let timedOut = false;
     let status: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,9 +116,9 @@ export function createApi(deps: ApiDeps) {
         controller.abort();
         notify(false);
         reject(status !== undefined && !isOkStatus(status) ? new HttpStatusError(status) : new TimeoutError('timeout'));
-      }, REQUEST_TIMEOUT_MS);
+      }, limit);
     });
-    const ctx: SendContext = { body, notify, signal: controller.signal, isTimedOut: () => timedOut, onStatus: (s) => (status = s) };
+    const ctx: SendContext = { body, ...(raw === undefined ? {} : { raw }), notify, signal: controller.signal, isTimedOut: () => timedOut, onStatus: (s) => (status = s) };
     try {
       return await Promise.race([send<T>(method, path, ctx), deadline]);
     } finally {
@@ -168,7 +173,7 @@ export function createApi(deps: ApiDeps) {
     get: <T>(path: string) => request<T>('GET', path),
     post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
     /** 원시 바이트 `POST`(첨부 업로드, W-22). 바이트는 그대로 보내고 어디에도 저장하지 않는다(B7). */
-    upload: <T>(path: string, bytes: Blob, type: string, extra: Pick<RawBody, 'headers' | 'signal'> = {}) =>
+    upload: <T>(path: string, bytes: Blob, type: string, extra: Pick<RawBody, 'headers' | 'signal' | 'timeoutMs'> = {}) =>
       request<T>('POST', path, undefined, { bytes, type, ...extra }),
     /** `PATCH`(메시지 수정, W-10i). */
     patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
