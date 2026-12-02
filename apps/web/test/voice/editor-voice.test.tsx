@@ -58,6 +58,23 @@ describe('편집기 음성 입력', () => {
     expect(area().value).toBe('고칠 원문');
   });
 
+  it('IME 확정 Enter(keyCode 229, isComposing false)는 음성이 소비하지 않는다 — 듣는 중 유지·저장 0', () => {
+    const { engine, emit, calls } = fakeEngine();
+    const { onSave, onCancel, area } = setup(engine);
+    fireEvent.compositionStart(area());
+    fireEvent.click(screen.getByRole('button', { name: VOICE_COPY.button }));
+    fireEvent.compositionEnd(area());
+    expect(calls.start).toBe(1);
+    emit((h) => h.onListening());
+    fireEvent.keyDown(area(), { key: 'Enter', keyCode: 229, isComposing: false });
+    fireEvent.keyDown(area(), { key: 'Escape', keyCode: 229, isComposing: false });
+    expect(calls.stop).toBe(0);
+    expect(screen.getByRole('button', { name: VOICE_COPY.button }).getAttribute('aria-pressed')).toBe('true');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(area().value).toBe('고칠 원문');
+  });
+
   it('받아쓴 텍스트를 편집기 캐럿 위치에 넣는다', () => {
     const { engine, emit } = fakeEngine();
     const { area } = setup(engine);

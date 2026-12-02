@@ -301,6 +301,21 @@ describe('VOICE-AC-09 IME·멘션', () => {
     expect(calls.start).toBe(1);
   });
 
+  it('조합 예약 → compositionend로 시작 → 확정 Enter(keyCode 229, isComposing false)는 음성이 소비하지 않는다', () => {
+    const { engine, emit, calls } = fakeEngine();
+    const { area, onSend } = renderComposer(engine, { initial: '초안' });
+    fireEvent.compositionStart(area());
+    fireEvent.click(voiceButton());
+    fireEvent.compositionEnd(area());
+    expect(calls.start).toBe(1);
+    emit((h) => h.onListening());
+    fireEvent.keyDown(area(), { key: 'Enter', keyCode: 229, isComposing: false });
+    expect(calls.stop).toBe(0);
+    expect(voiceButton().getAttribute('aria-pressed')).toBe('true');
+    expect(onSend).not.toHaveBeenCalled();
+    expect(area().value).toBe('초안');
+  });
+
   it('멘션 후보 열림 중 시작 → 후보 닫힘 후 시작, @질의 텍스트 보존', () => {
     const { engine, calls } = fakeEngine();
     const store = createDraftStore();

@@ -6,6 +6,7 @@ import {
   canSend,
   codePointLength,
   decideKey,
+  isImeKey,
 } from './ime.js';
 import type { DraftStore } from './drafts.js';
 import { MENTION_DRAFT_SUFFIX, filterCandidates, insertMention, mentionIdsIn, mentionQuery, parseSelections, type MentionCandidate, type MentionQuery, type MentionSelection } from './mention.js';
@@ -192,16 +193,15 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const native = e.nativeEvent;
-    // 순위 1.5(U §2-17-6): 듣는 중·변환 중 Enter·Esc는 음성이 소비한다(스레드 패널 Esc 닫기보다 먼저).
-    if (!native.isComposing && !composing.current && voice.handleKey(e.key)) {
+    const keyInfo = { key: e.key, keyCode: native.keyCode, isComposing: native.isComposing, shiftKey: e.shiftKey };
+    const keyState = { composing: composing.current, justComposed: justComposed.current, mentionOpen: mentionOpen || pickerOpen };
+    // 순위 1.5(U §2-17-6): 듣는 중·변환 중 Enter·Esc는 음성이 소비한다(스레드 패널 Esc 닫기보다 먼저). IME 키(순위 1)는 넘기지 않는다.
+    if (!isImeKey(keyInfo, keyState) && voice.handleKey(e.key)) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
-    const decision = decideKey(
-      { key: e.key, keyCode: native.keyCode, isComposing: native.isComposing, shiftKey: e.shiftKey },
-      { composing: composing.current, justComposed: justComposed.current, mentionOpen: mentionOpen || pickerOpen },
-    );
+    const decision = decideKey(keyInfo, keyState);
     if (decision === 'swallow-commit-enter') {
       e.preventDefault();
       endJustComposed();

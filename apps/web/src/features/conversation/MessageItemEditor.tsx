@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ActionResult } from '../../data/index.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { CANCEL_LABEL, MESSAGE_ACTION_COPY } from '../../ui/copy.js';
-import { JUST_COMPOSED_WINDOW_MS, canSend, decideKey } from './ime.js';
+import { JUST_COMPOSED_WINDOW_MS, canSend, decideKey, isImeKey } from './ime.js';
 import { failureView, type FailureView } from './MessageItemRules.js';
 import { VoiceInputButton, VoiceStatusLine, useVoiceInput } from '../voice/index.js';
 
@@ -57,15 +57,14 @@ export function MessageEditor({ initial, onSave, onCancel }: MessageEditorProps)
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const native = e.nativeEvent;
-    if (!native.isComposing && !composing.current && voice.handleKey(e.key)) {
+    const keyInfo = { key: e.key, keyCode: native.keyCode, isComposing: native.isComposing, shiftKey: e.shiftKey };
+    const keyState = { composing: composing.current, justComposed: justComposed.current, mentionOpen: false };
+    if (!isImeKey(keyInfo, keyState) && voice.handleKey(e.key)) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
-    const decision = decideKey(
-      { key: e.key, keyCode: native.keyCode, isComposing: native.isComposing, shiftKey: e.shiftKey },
-      { composing: composing.current, justComposed: justComposed.current, mentionOpen: false },
-    );
+    const decision = decideKey(keyInfo, keyState);
     if (decision === 'ime') return;
     if (decision === 'swallow-commit-enter') {
       e.preventDefault();
