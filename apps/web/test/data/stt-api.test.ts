@@ -13,10 +13,18 @@ describe('stt 응답 검증', () => {
     expect(parseSttStatus(null)).toBeNull();
   });
 
+  it('status: shared 정수 스키마 — 소수 max_seconds·max_bytes 거부, 정수는 통과', () => {
+    expect(parseSttStatus({ available: true, max_seconds: 0.5, max_bytes: 4194304 })).toBeNull();
+    expect(parseSttStatus({ available: true, max_seconds: 60, max_bytes: 0.5 })).toBeNull();
+    expect(parseSttStatus({ available: false, max_seconds: 60, max_bytes: 4194304 })).toEqual({ available: false, maxSeconds: 60, maxBytes: 4194304 });
+  });
+
   it('transcript: text 문자열(빈 문자열 허용), 아니면 null', () => {
     expect(parseTranscript({ text: '안녕' })).toBe('안녕');
     expect(parseTranscript({ text: '' })).toBe('');
     expect(parseTranscript({ text: 1 })).toBeNull();
+    expect(parseTranscript({})).toBeNull();
+    expect(parseTranscript(null)).toBeNull();
   });
 });
 
