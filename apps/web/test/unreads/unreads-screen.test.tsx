@@ -140,6 +140,12 @@ describe('FR-MSG-13 새 글 화면', () => {
     expect(new Set(h.load.mock.calls.map((c) => c[0])).size).toBe(32);
   });
 
+  it('뒤로 돌아왔는데 방금 연 항목이 읽혀 사라졌으면 포커스는 제목(h1) — body로 떨어지지 않는다', async () => {
+    setup([sp('c1', 'general', 1)], { c1: range('c1', 1, 1, 0) }, { restoreFocusId: 'gone-id' });
+    await flush();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: UNREADS_COPY.title }));
+  });
+
   it('항목 클릭은 그 메시지 링크로 이동한다', async () => {
     const h = setup([sp('c1', 'general', 1)], { c1: range('c1', 1, 1, 0) });
     await flush();

@@ -59,8 +59,9 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   /** 「대화 n개 더」 뒤 포커스할 그룹 위치(새로 붙은 첫 그룹 h2, §2-17-2). */
   const focusMoreAt = useRef<number | null>(null);
 
+  // 진입: 헤더 h1에 먼저 포커스(§4-2). 뒤로 돌아왔으면 방금 연 항목이 그려질 때 그 링크로 옮긴다 — 그새 읽혀 사라졌으면 h1에 남는다(body 금지).
   useEffect(() => {
-    if (focusWant.current === null) root.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+    root.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
     // 마운트 1회.
   }, []);
   useEffect(() => {
