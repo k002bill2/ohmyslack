@@ -70,6 +70,13 @@ export interface Account {
 /** 공간 목록 요청 상태(UI_STATES §2-3 로딩·오류). 없으면 `ready`로 본다(메모리 구현). */
 export type ListState = 'loading' | 'ready' | 'error';
 
+/** 현재 대화의 이전 페이지 조회 상태(Snapshot.olderHistory). */
+export interface OlderHistory {
+  readonly conversationId: string;
+  readonly state: 'idle' | 'loading' | 'error' | 'done';
+  readonly failure?: ActionFailure;
+}
+
 export interface Snapshot {
   readonly spaces: readonly Space[];
   readonly messages: readonly Message[];
@@ -81,6 +88,11 @@ export interface Snapshot {
    * 이력 조회가 없는 구현(메모리)은 생략한다 — 생략은 「항상 로드됨」으로 본다(W-11d 구분선 고정 시점, Codex r2 P2).
    */
   readonly loadedHistory?: string | null;
+  /**
+   * 현재 대화의 이전 페이지(`before_seq`) 조회 상태(CMP-06 위로 스크롤, FR-MSG-04). `done` = 서버가 더 없다고 답함(has_more=false).
+   * 이전 페이지 조회가 없는 구현(메모리)은 생략한다 — 생략은 「더 없음·idle」로 본다.
+   */
+  readonly olderHistory?: OlderHistory | null;
   /** 기존 답글을 끝까지 읽은 스레드 root id들. 답글 조회가 없는 구현(메모리)은 생략 — 「항상 로드됨」(W-23b 위치 복원). */
   readonly loadedReplies?: readonly string[];
   /**
@@ -245,6 +257,11 @@ export interface DataSource extends SpacesApi, MembershipApi {
   uploadAttachment?(conversationId: string, file: Blob, options?: UploadAttachmentOptions): Promise<ActionResult<AttachmentView>>;
   /** 현재 대화가 바뀔 때 호출(구독·이력 로드). 메모리 구현은 없음. */
   open?(conversationId: string | null): void;
+  /**
+   * 현재 대화의 이전 페이지(`before_seq` = 가진 원문 중 최소 seq, `roots_only=true`)를 하나 더 받는다(CMP-06, FR-MSG-04).
+   * 첫 이력 조회 전·조회 중·더 없음이면 아무것도 안 한다. 메모리 구현은 없음(= 기능 꺼짐).
+   */
+  loadOlder?(conversationId: string): void;
   /** 스레드를 열거나(root id) 닫을 때(null) 호출 — 기존 답글 조회. 메모리 구현은 없음. */
   openThread?(rootId: string | null): void;
   /**

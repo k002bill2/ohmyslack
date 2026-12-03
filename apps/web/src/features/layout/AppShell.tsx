@@ -1,16 +1,17 @@
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
-import type { DataSource, Message, Space, UploadAttachmentOptions } from '../../data';
+import type { DataSource, Message, OlderHistory, Space, UploadAttachmentOptions } from '../../data';
 import { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from '../conversation/attachments/composer-upload.js';
-import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, isAtBottom, MessageItem, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
+import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, isAtBottom, LOAD_OLDER_THRESHOLD_PX, MessageItem, usePreservePrepend, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
 import { Sidebar } from '../sidebar';
 import { PanelRightIcon } from '../sidebar/icons.js';
 import { ConnectionBanner } from '../sync';
-import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, PREFERENCES_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
+import { ErrorState } from '../../ui/ErrorState.js';
+import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, HISTORY_COPY, PREFERENCES_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
 import { SessionList } from '../sessions';
-import { SavedItems } from '../saved';
+import { loadFailureCause, SavedItems } from '../saved';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
@@ -173,6 +174,10 @@ function ConversationPane(props: {
   readonly holding: boolean;
   /** 이 대화의 이력 조회가 끝났는가 — 끝난 뒤에 구분선 위치를 고정한다(Codex r2 P2). */
   readonly historyReady: boolean;
+  /** 이 대화의 이전 페이지 상태(CMP-06). 없으면 기능 꺼짐(메모리 구현). */
+  readonly olderHistory?: OlderHistory;
+  readonly onLoadOlder?: () => void;
+  readonly offline?: boolean;
   /** 본문 `@이름` 토큰 근거(대화 멤버 이름)와 내 표시 이름(「나를 멘션」 판정). */
   readonly mentionNames?: readonly string[];
   readonly selfName?: string;
@@ -199,6 +204,9 @@ function ConversationPane(props: {
   useFocusOnLock(locked, pane, () => pane.current?.querySelector<HTMLElement>('.composer-notice'));
   // a11y-focus-order: 실패 항목을 지우면 포커스를 본문 작성기(없으면 안내)로 — body로 떨어지지 않게.
   const onDiscard = withDiscardFocus(pane, props.onDiscard, MAIN_DISCARD_FOCUS);
+  const older = props.olderHistory?.state ?? 'idle';
+  // 위쪽 상태 행이 생기거나 사라지고, 이전 페이지가 앞에 붙어도 보던 메시지가 그대로(하단 고정보다 먼저).
+  usePreservePrepend(list, space.id, roots[0]?.id, older === 'loading' || older === 'error' ? older : '');
   const onPinScroll = usePinBottom(list, space.id);
   // menu-bots-touch-focus: 봇 추가·제거는 머리 「대화 더보기」 메뉴 항목(머리 버튼 줄 없음 — 390도 한 줄).
   const botMenu = useBotChannelMenu(props.botControl, space.id);
@@ -214,10 +222,34 @@ function ConversationPane(props: {
   };
   // 렌더 후(새 메시지·전환·전경 복귀 재렌더)와 스크롤 때 맨 아래면 본 위치를 알린다. 판정(전경·현재 대화·단조)은 DataSource.
   useEffect(reportSeen);
+  const [olderNote, setOlderNote] = useState<{ readonly id: string; readonly text: string } | null>(null);
   const onListScroll = () => {
     onPinScroll();
     reportSeen();
+    const el = list.current;
+    // 오류는 자동 재요청하지 않는다(「다시 시도」만). 첫 이력 전·조회 중·더 없음도 멈춘다.
+    if (el !== null && el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && props.historyReady && older === 'idle') props.onLoadOlder?.();
   };
+  const retryOlder = () => {
+    if (props.offline === true) {
+      setOlderNote({ id: space.id, text: HISTORY_COPY.offline });
+      return;
+    }
+    setOlderNote(null);
+    props.onLoadOlder?.();
+  };
+  const olderFailure = props.olderHistory?.failure;
+  const historyStatus =
+    older === 'loading' ? (
+      <li className="message-history-status">
+        <p role="status">{HISTORY_COPY.loading}</p>
+      </li>
+    ) : older === 'error' ? (
+      <li className="message-history-status">
+        <ErrorState message={HISTORY_COPY.loadFailed(loadFailureCause(olderFailure ?? { status: 'network' }))} onRetry={retryOlder} retryBlocked={props.offline === true} />
+        {olderNote !== null && olderNote.id === space.id && <p role="status">{olderNote.text}</p>}
+      </li>
+    ) : null;
   return (
     <main ref={pane} className="conversation-pane" inert={props.inert}>
       <header className="conversation-header">
@@ -272,6 +304,7 @@ function ConversationPane(props: {
           onScroll={onListScroll}
           {...(rovingOn ? { onFocus: roving.onFocus, onKeyDown: roving.onKeyDown } : {})}
         >
+          {historyStatus}
           {roots.map((m, i) => (
             <Fragment key={m.id}>
               {startsNewDay(roots, i) && <DateSeparator at={m.createdAt} />}
@@ -932,6 +965,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(threadOpen && state.threadRootId !== null ? { openThreadRootId: state.threadRootId } : {})}
       holding={snap.connection === 'catching-up'}
       historyReady={historyReady}
+      {...(snap.olderHistory?.conversationId === space.id ? { olderHistory: snap.olderHistory } : {})}
+      {...(dataSource.loadOlder === undefined ? {} : { onLoadOlder: () => dataSource.loadOlder?.(space.id) })}
+      offline={snap.connection === 'offline'}
       {...(bp === 'compact' ? {} : { onShortcuts: () => setOverlay('shortcuts') })}
       {...(space.bot === true && pushEnv !== null && dataSource.push ? { onNotifications: () => setOverlay('notifications') } : {})}
       {...(mentionNames === undefined ? {} : { mentionNames })}

@@ -34,6 +34,7 @@ export { canModify, failureView, type FailureView } from './MessageItemRules.js'
 export { ThreadSummary, type ThreadSummaryProps } from './MessageItemThreadSummary.js';
 export { lastServerSeq, scrolledToBottom } from './seen.js';
 export { isAtBottom, PIN_THRESHOLD_PX, pinToBottom, usePinBottom } from './pin-bottom.js';
+export { LOAD_OLDER_THRESHOLD_PX, prependScrollTop, usePreservePrepend } from './preserve-prepend.js';
 export { useMessageRoving } from './message-keys.js';
 export { MessageMenu, type MessageMenuItem, type MessageMenuProps } from './MessageMenu.js';
 export { plainSegments, type PlainSegment } from './plain-text.js';
