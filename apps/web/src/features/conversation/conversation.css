@@ -380,7 +380,9 @@
 @media (hover: hover) and (width > 640px) {
   .msg-item .msg-toolbar {
     position: absolute;
-    top: calc(-1 * var(--space-4));
+    /* 긴 항목: 위쪽 경계가 스크롤 영역 밖이면 use-toolbar-pin이 보이는 위쪽 + scroll-margin-top(간격)까지 내린다. */
+    top: calc(-1 * var(--space-4) + var(--msg-toolbar-shift, 0px));
+    scroll-margin-top: var(--space-1);
     inset-inline-end: var(--space-4);
     z-index: 1;
     padding: 2px;

@@ -12,6 +12,7 @@ import { MessageItemReactions } from './MessageItemReactions.js';
 import { ReactionPicker } from './ReactionPicker.js';
 import { useReactions } from './use-reactions.js';
 import { useSaveToggle } from './use-save.js';
+import { useToolbarPin } from './use-toolbar-pin.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
 import { DeleteMessageDialog } from './MessageItemDelete.js';
 import { MessageEditor } from './MessageItemEditor.js';
@@ -221,6 +222,8 @@ function MessageItemView(props: MessageItemProps) {
       item.current?.focus();
     }
   }, [canReact, picker]);
+  /** 툴바 `data-open`(메뉴 열림 || 반응 선택기 열림)과 같은 값 — 닫히면 고정 해제(use-toolbar-pin). */
+  useToolbarPin(item, menu.menu !== null || picker !== null);
   const copy = (text: string, done: string) => {
     void writeClipboard(text).then((ok) => setCopyNote(ok ? done : MESSAGE_MENU_COPY.copyFailed));
   };
