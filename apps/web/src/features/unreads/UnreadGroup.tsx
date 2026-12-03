@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { formatRoute, withThread } from '../../app/route.js';
 import type { Message, Space } from '../../data/index.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { UNREADS_COPY } from '../../ui/copy.js';
@@ -40,7 +41,8 @@ function ThreadRows({ space, findMessage, onOpen }: Pick<UnreadGroupProps, 'spac
       <ul className="unreads-thread-list" role="list">
         {roots.map((rootId) => {
           const root = findMessage(rootId);
-          const href = savedItemHref({ conversationId: space.id, rootId, messageId: rootId });
+          // 원문 앵커(#message-<root>)를 달지 않는다 — 원문은 패널 맨 위라 긴 스레드가 맨 위에 머문다. 패널은 맨 아래(최신 답글)로 열린다(§2-18-2).
+          const href = withThread(formatRoute({ kind: 'conversation', conversationId: space.id }), rootId);
           return (
             <li key={rootId}>
               <a className="unreads-thread-link" href={href} onClick={openHandler(href, rootId, onOpen)}>

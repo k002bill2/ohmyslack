@@ -86,8 +86,9 @@ export function usePinBottom(ref: RefObject<HTMLElement | null>, conversationKey
   const follow = () => {
     const el = ref.current;
     // 알림 탭 대상 강조 중(message-anchor.ts)에는 따라 내려가지 않는다 — scrollIntoView의 scroll 이벤트가 오기 전 재렌더로 되돌리지 않게.
+    // 단 맨 아래로 맞춘 강조(data-anchor-bottom — 대상이 마지막 화면 안)는 하단 고정 그대로 따라간다.
     if (held.current) return;
-    if (el !== null && pinned.current && el.querySelector('[data-highlighted="true"]') === null) el.scrollTop = el.scrollHeight;
+    if (el !== null && pinned.current && el.querySelector('[data-highlighted="true"]:not([data-anchor-bottom])') === null) el.scrollTop = el.scrollHeight;
   };
   // 대상 전환과 hold 해제를 한 effect에서 정한다 — 따로 두면 전환 렌더에서 해제 재평가가 고정을 덮어쓴다(그때 scrollTop은 옛 위치).
   useLayoutEffect(() => {
