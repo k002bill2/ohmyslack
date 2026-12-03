@@ -33,6 +33,24 @@ async function opened(total: number, extra?: (n: number) => Record<string, unkno
   return ctx;
 }
 
+/** before_seq 요청만 release() 전까지 붙잡는 fetch(FakeServer 핸들러는 동기라 응답 지연을 여기서 만든다). */
+async function gated(total: number) {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  const box: { server?: FakeServer } = {};
+  const fetch = (...args: Parameters<FakeServer['fetch']>) => {
+    const s = box.server as FakeServer;
+    return String(args[0]).includes('before_seq=') ? gate.then(() => s.fetch(...args)) : s.fetch(...args);
+  };
+  const ctx = setup({ fetch });
+  box.server = ctx.server;
+  writeCheckpoint(ME, 5, ctx.storage);
+  paged(ctx.server, total);
+  ctx.ds.open?.(CONV);
+  await settle();
+  return { ...ctx, release: () => release() };
+}
+
 describe('이전 페이지(loadOlder)', () => {
   it('원문 150개: 첫 요청은 before_seq 없음 → loadOlder는 첫 페이지 최소 seq로 → 150개 오름차순·중복 0, 그 뒤 done', async () => {
     const { server, ds } = await opened(150);
@@ -84,27 +102,42 @@ describe('이전 페이지(loadOlder)', () => {
   });
 
   it('요청 중 대화 전환 → 늦은 응답은 fold·olderHistory를 바꾸지 않는다', async () => {
-    const { server, ds } = await opened(150);
+    const { server, ds, release } = await gated(150);
     const OTHER = U(11);
     server.on('GET /api/conversations', () => ({ status: 200, body: { conversations: [summary(), summary({ id: OTHER, name: 'b' })], next_cursor: null } }));
     paged(server, 3, () => ({}), OTHER);
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((r) => (release = r));
-    const original = server.routes.get(`GET /api/conversations/${CONV}/messages`);
-    server.on(`GET /api/conversations/${CONV}/messages`, (url, init) => {
-      const reply = original?.(url, init);
-      return gate.then(() => reply) as never;
-    });
     ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(server)).toHaveLength(1);
     ds.open?.(OTHER);
     await settle();
     release();
     await settle();
+    expect(requests(server)[1]).toContain('before_seq=51&');
     expect(roots(ds, CONV)).toHaveLength(100);
     expect(ds.getSnapshot().olderHistory).toEqual({ conversationId: OTHER, state: 'done' });
     // 돌아오면 그 대화는 idle(진행 중이던 loading이 남지 않음).
     ds.open?.(CONV);
     await settle();
+    expect(ds.getSnapshot().olderHistory?.state).toBe('idle');
+  });
+
+  it('요청 중 410 snapshot 재구성 → 늦은 응답은 새 fold·상태를 바꾸지 않는다', async () => {
+    const { server, ds, release } = await gated(150);
+    server.on('GET /api/sync', (url) =>
+      url.searchParams.get('after') === '5'
+        ? { status: 410 }
+        : { status: 200, body: { changes: [], through_cursor: 40, scanned_through: 40, has_more: false, next_cursor: 40 } },
+    );
+    server.on('GET /api/sync/snapshot', () => ({ status: 200, body: { snapshot_cursor: 30, conversation_id: CONV, messages: [message(150)], has_more: false, next_before_seq: null } }));
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(ds.getSnapshot().olderHistory?.state).toBe('loading');
+    expect(await ds.resume()).toBe(true);
+    release();
+    await settle();
+    expect(requests(server)[1]).toContain('before_seq=51&');
+    expect(roots(ds)).toEqual([150]);
     expect(ds.getSnapshot().olderHistory?.state).toBe('idle');
   });
 

@@ -1416,10 +1416,12 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       for (const m of res.messages) fold = foldView(0, m);
       setOlder(conversationId, res.has_more === false || res.messages.length === 0 ? 'done' : 'idle');
     } catch (e) {
-      if (!(e instanceof NetworkError) && !(e instanceof HttpStatusError)) throw e;
+      // 분류되는 요청 오류(네트워크·시간 초과·HTTP·계약 위반 2xx)는 오류 상태로 — 「불러오는 중」에 갇히지 않게. 그 밖은 그대로 던진다.
+      const failure = knownFailure(e);
+      if (failure === null) throw e;
       if (stale()) return;
       // 404 등 접근 정리는 다른 경로(구독 거절·목록 재조회)가 맡는다 — 여기서는 오류 상태만 둔다.
-      setOlder(conversationId, 'error', failureOf(e));
+      setOlder(conversationId, 'error', failure);
     }
     emit();
   };
