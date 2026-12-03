@@ -150,6 +150,16 @@ describe('본문 목록 내용 높이가 늦게 늘면(이미지 첨부) 맨 아
     expect(list.scrollTop).toBe(100);
   });
 
+  it('FR-MSG-14 맨 아래로 맞춘 직후 항목이 커지고(compact 포커스 「메시지 작업」 44px) 그 위치의 scroll 이벤트가 크기 알림보다 먼저 와도 고정이 풀리지 않는다', async () => {
+    const { list } = await openGeneral();
+    expect(list.scrollTop).toBe(1000 - VIEW);
+    // 실브라우저 한 프레임: 레이아웃만 44px 커짐(DOM 변화 없음) → 앞서 맞춘 위치(700)의 scroll 이벤트 → ResizeObserver 알림.
+    extra = 44;
+    fireEvent.scroll(list);
+    resized(last(list));
+    expect(list.scrollTop).toBe(1000 + 44 - VIEW);
+  });
+
   it('새 메시지가 추가되면 그 항목도 관찰한다', async () => {
     const { ds, list } = await openGeneral();
     act(() => ds.send({ conversationId: 'c1' }, '새 메시지'));

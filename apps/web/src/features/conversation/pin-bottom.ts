@@ -83,12 +83,17 @@ export function usePinBottom(ref: RefObject<HTMLElement | null>, conversationKey
   const pinned = useRef(true);
   const held = useRef(hold);
   const lastKey = useRef(conversationKey);
+  /** 마지막으로 코드가 맞춘 scrollTop — 그 위치의 scroll 이벤트는 사용자 스크롤이 아니다(아래 반환 함수). */
+  const placed = useRef<number | null>(null);
   const follow = () => {
     const el = ref.current;
     // 알림 탭 대상 강조 중(message-anchor.ts)에는 따라 내려가지 않는다 — scrollIntoView의 scroll 이벤트가 오기 전 재렌더로 되돌리지 않게.
     // 단 맨 아래로 맞춘 강조(data-anchor-bottom — 대상이 마지막 화면 안)는 하단 고정 그대로 따라간다.
     if (held.current) return;
-    if (el !== null && pinned.current && el.querySelector('[data-highlighted="true"]:not([data-anchor-bottom])') === null) el.scrollTop = el.scrollHeight;
+    if (el !== null && pinned.current && el.querySelector('[data-highlighted="true"]:not([data-anchor-bottom])') === null) {
+      el.scrollTop = el.scrollHeight;
+      placed.current = el.scrollTop;
+    }
   };
   // 대상 전환과 hold 해제를 한 effect에서 정한다 — 따로 두면 전환 렌더에서 해제 재평가가 고정을 덮어쓴다(그때 scrollTop은 옛 위치).
   useLayoutEffect(() => {
@@ -104,6 +109,11 @@ export function usePinBottom(ref: RefObject<HTMLElement | null>, conversationKey
   useObserveContent(ref, follow);
   return () => {
     const el = ref.current;
-    if (el !== null) pinned.current = isAtBottom(el);
+    if (el === null) return;
+    // 맨 아래로 맞춘 그 위치의 scroll 이벤트가 레이아웃 성장(compact 포커스 「메시지 작업」 등) 뒤에 오면 바닥과 어긋나 보인다 —
+    // 위치가 그대로면 고정을 풀지 않고 크기 알림(useObserveContent)이 다시 내리게 둔다(FR-MSG-14 새 글 링크 착지).
+    if (pinned.current && placed.current !== null && el.scrollTop === placed.current) return;
+    placed.current = null;
+    pinned.current = isAtBottom(el);
   };
 }
