@@ -387,7 +387,8 @@ export function useMessageAnchor({
     if (reaching.current?.anchor === anchor && !reaching.current.done) return;
     const goal = reachGoal(anchor, messages);
     const reach = reachRef.current;
-    if (reaching.current?.anchor !== anchor && goal !== null && reach !== undefined && olderState !== undefined && olderState !== 'done') {
+    // 스레드 대상은 답글 조회(원문을 함께 준다)가 끝난 뒤에만 — 그 전에 원문이 없다고 이어 받지 않는다.
+    if (reaching.current?.anchor !== anchor && goal !== null && reach !== undefined && olderState !== undefined && olderState !== 'done' && (!anchor.inThread || repliesReady)) {
       startReach(anchor, goal, reach);
       return;
     }

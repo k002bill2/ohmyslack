@@ -71,7 +71,7 @@ afterEach(() => {
 type Until = (roots: readonly Message[]) => boolean;
 
 /** 메모리 DataSource + 테스트가 바꾸는 스냅숏 조각(messages·olderHistory) + 결과를 테스트가 정하는 reachOlder. */
-function mount(opts: { readonly messages: readonly Message[]; readonly older: OlderHistory['state']; readonly unread?: number; readonly path?: string; readonly reach?: boolean }) {
+function mount(opts: { readonly messages: readonly Message[]; readonly older: OlderHistory['state']; readonly unread?: number; readonly path?: string; readonly reach?: boolean; readonly extra?: Partial<Snapshot> }) {
   const base = createMemoryDataSource({
     spaces: [
       { id: C1, kind: 'channel', name: 'general', unreadCount: opts.unread ?? 0, mentionCount: 0, unreadThreadCount: 0 },
@@ -82,7 +82,7 @@ function mount(opts: { readonly messages: readonly Message[]; readonly older: Ol
   });
   const baseGet = base.getSnapshot.bind(base);
   const baseSub = base.subscribe.bind(base);
-  let patch: Partial<Snapshot> = { olderHistory: { conversationId: C1, state: opts.older } };
+  let patch: Partial<Snapshot> = { olderHistory: { conversationId: C1, state: opts.older }, ...opts.extra };
   let cache: { readonly from: Snapshot; readonly patch: Partial<Snapshot>; readonly snap: Snapshot } | null = null;
   const listeners = new Set<() => void>();
   const getSnapshot = () => {
@@ -206,6 +206,18 @@ describe('링크 대상이 받은 목록보다 오래됨(UI_STATES §2-10)', () 
     expect(notices(MESSAGE_ANCHOR_COPY.reaching)).toBe(1);
     await flushTimers(ANCHOR_REPLIES_TIMEOUT_MS);
     expect(notices(MESSAGE_ANCHOR_COPY.notFound)).toBe(0);
+  });
+
+  it('스레드 대상: 답글 조회 전에는 이어 받지 않고, 조회 뒤에도 원문이 없을 때만 원문까지 이어 받는다', async () => {
+    const reply = `00000000-0000-4000-8000-${String(5000).padStart(12, '0')}`;
+    const h = mount({ messages: range(151, 160), older: 'idle', path: `/c/${C1}?thread=${idOf(30)}#message-${reply}`, extra: { loadedReplies: [] } });
+    await flushTimers(0);
+    expect(h.reach).not.toHaveBeenCalled();
+    expect(notices(MESSAGE_ANCHOR_COPY.reaching)).toBe(0);
+    await act(async () => h.set({ loadedReplies: [idOf(30)] }));
+    await flushTimers(0);
+    expect(h.reach).toHaveBeenCalledTimes(1);
+    expect(h.untilOf()(range(1, 160))).toBe(true);
   });
 
   it('이미 끝까지 받은 대화(done)면 이어 받지 않고 유예 뒤 「찾을 수 없음」(기존 동작)', async () => {
