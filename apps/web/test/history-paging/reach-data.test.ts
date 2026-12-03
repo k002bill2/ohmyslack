@@ -1,7 +1,8 @@
 /** CMP-06·CMP-09 조건까지 이전 페이지 연쇄(reachOlder) — http-source 데이터 계약(FR-MSG-04 웹 측, UI_STATES §2-10). */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HISTORY_REACH_MAX_PAGES, type Message } from '../../src/data';
 import { writeCheckpoint } from '../../src/features/sync';
+import { LOAD_OLDER_AUTO_GAP_MS } from '../../src/features/conversation/index.js';
 import { CONV, ME, U, flush, message, setup, summary, type FakeServer } from '../sync/fake-server.js';
 
 const settle = async (n = 6) => {
@@ -238,8 +239,124 @@ describe('snapshot 재구성 틈(floor 없음·첫 이력 재조회 중)', () =>
     expect(outcome).toBeUndefined();
     const before = befores(ctx.server).length;
     release();
-    await settle(12);
-    expect(outcome).toBe('reached');
+    await vi.waitFor(() => expect(outcome).toBe('reached'));
     expect(befores(ctx.server).slice(before)).toEqual(['151', '51']);
+  });
+});
+
+/** 재구성 틈에서 snapshot 요청을 붙잡는다(release(응답)로 푼다). */
+async function heldRebuild() {
+  let release: (res: 'ok' | 'fail' | 'gone') => void = () => undefined;
+  let hold = false;
+  const box: { server?: FakeServer } = {};
+  const fetch = (...args: Parameters<FakeServer['fetch']>) => {
+    const s = box.server as FakeServer;
+    if (hold && String(args[0]).includes('/api/sync/snapshot')) {
+      hold = false;
+      return new Promise<Awaited<ReturnType<FakeServer['fetch']>>>((r) => {
+        release = (res) => {
+          if (res === 'fail') s.on('GET /api/sync/snapshot', () => ({ status: 500 }));
+          if (res === 'gone') s.on('GET /api/sync/snapshot', () => ({ status: 404 }));
+          r(s.fetch(...args));
+        };
+      });
+    }
+    return s.fetch(...args);
+  };
+  const ctx = setup({ fetch });
+  box.server = ctx.server;
+  writeCheckpoint(ME, 5, ctx.storage);
+  paged(ctx.server, 250);
+  ctx.ds.open?.(CONV);
+  await settle();
+  ctx.server.on('GET /api/sync', (url) =>
+    url.searchParams.get('after') === '5'
+      ? { status: 410 }
+      : { status: 200, body: { changes: [], through_cursor: 40, scanned_through: 40, has_more: false, next_cursor: 40 } },
+  );
+  ctx.server.on('GET /api/sync/snapshot', () => ({ status: 200, body: { snapshot_cursor: 30, conversation_id: CONV, messages: [message(250)], has_more: false, next_before_seq: null } }));
+  hold = true;
+  void ctx.ds.resume().catch(() => undefined);
+  await settle();
+  let outcome: string | undefined;
+  void ctx.ds.reachOlder?.(CONV, has(30)).then((o) => (outcome = o));
+  await settle();
+  return { ...ctx, outcome: () => outcome, release: (res: 'ok' | 'fail' | 'gone') => release(res) };
+}
+
+describe('F3: 재구성 틈 대기는 끝난다(영원히 기다리는 reach 없음)', () => {
+  it('snapshot 500 → error', async () => {
+    const h = await heldRebuild();
+    expect(h.outcome()).toBeUndefined();
+    h.release('fail');
+    await vi.waitFor(() => expect(h.outcome()).toBe('error'));
+  });
+
+  it('대기 중 채널 나가기 → cancelled', async () => {
+    const h = await heldRebuild();
+    h.server.on(`DELETE /api/conversations/${CONV}/membership`, () => ({ status: 204 }));
+    expect(h.outcome()).toBeUndefined();
+    await h.ds.leaveChannel?.(CONV);
+    await vi.waitFor(() => expect(h.outcome()).toBe('cancelled'));
+  });
+
+  it('대기 중 접근 상실(snapshot 404 → release) → cancelled', async () => {
+    const h = await heldRebuild();
+    expect(h.outcome()).toBeUndefined();
+    h.release('gone');
+    await vi.waitFor(() => expect(h.outcome()).toBe('cancelled'));
+  });
+});
+
+describe('F4: 연쇄의 다음 페이지도 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS(UI_STATES §2-4)', () => {
+  const adv = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    for (let i = 0; i < 6; i += 1) await vi.advanceTimersByTimeAsync(0);
+  };
+  async function fakeOpened(total: number) {
+    const ctx = setup({ now: () => Date.now() });
+    writeCheckpoint(ME, 5, ctx.storage);
+    paged(ctx.server, total);
+    ctx.ds.open?.(CONV);
+    await adv(0);
+    return ctx;
+  }
+
+  it('2페이지 사이 시작 간격 ≥300ms: 299ms 시점 요청 0, 300ms에 1', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const { server, ds } = await fakeOpened(250);
+      const p = ds.reachOlder?.(CONV, has(30));
+      await adv(0);
+      expect(befores(server)).toEqual(['151']);
+      await adv(LOAD_OLDER_AUTO_GAP_MS - 1);
+      expect(befores(server)).toEqual(['151']);
+      await adv(1);
+      expect(befores(server)).toEqual(['151', '51']);
+      await adv(0);
+      expect(await p).toBe('reached');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('연쇄 중 사용자 스크롤(loadOlder)이 겹쳐도 요청은 간격 하나로 1건', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const { server, ds } = await fakeOpened(250);
+      const p = ds.reachOlder?.(CONV, has(30));
+      await adv(0);
+      await adv(LOAD_OLDER_AUTO_GAP_MS - 1);
+      expect(befores(server)).toEqual(['151']);
+      await vi.advanceTimersByTimeAsync(1);
+      ds.loadOlder?.(CONV);
+      await adv(0);
+      expect(befores(server)).toEqual(['151', '51']);
+      expect(await p).toBe('reached');
+      await adv(LOAD_OLDER_AUTO_GAP_MS * 3);
+      expect(befores(server)).toEqual(['151', '51']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

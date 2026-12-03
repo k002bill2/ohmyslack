@@ -22,7 +22,7 @@ import type {
   SyncResponse,
   WsServerFrame,
 } from '../../../../packages/shared/src/index.js';
-import { createSendController, type PendingMessage, type PostResult } from '../features/conversation';
+import { createSendController, LOAD_OLDER_AUTO_GAP_MS, type PendingMessage, type PostResult } from '../features/conversation';
 import { adoptAccount, clearCheckpoints, readCheckpoint, writeCheckpoint, type SessionBus, type StorageLike } from '../features/sync';
 import { pushSubscriptionCreatedSchema, pushSubscriptionCreateSchema, vapidPublicKeyResponseSchema } from '../../../../packages/shared/src/push.js';
 import { ATTACHMENT_FILENAME_HEADER } from '../../../../packages/shared/src/attachments.js';
@@ -341,11 +341,21 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
    * 첫 페이지를 다시 받는다(loadedHistory는 그대로) — 그 틈에 시작한 reachOlder가 진전 없음으로 끝나지 않고 이것을 기다린다.
    */
   const settledSignal = () => {
-    let resolve: () => void = () => undefined;
-    const promise = new Promise<void>((r) => (resolve = r));
+    let resolve: (result?: 'ok' | 'error') => void = () => undefined;
+    const promise = new Promise<'ok' | 'error'>((r) => (resolve = (result = 'ok') => r(result)));
     return { promise, resolve };
   };
   let historySettled = settledSignal();
+  /**
+   * 첫 이력을 기다리는 reach를 지금 깨운다 — 재구성 실패는 'error', 나가기·접근 상실(current 해제)은 깨어난 쪽이 stale로
+   * cancelled를 확인한다. 영원히 기다리는 reach가 없게(history-reach-fix1 F3).
+   */
+  const wakeHistoryWaiters = (result: 'ok' | 'error') => {
+    historySettled.resolve(result);
+    historySettled = settledSignal();
+  };
+  /** 대화별 직전 이전 페이지 응답 시각(now()) — 연쇄의 다음 페이지도 이 뒤 LOAD_OLDER_AUTO_GAP_MS(UI_STATES §2-4, F4). */
+  let olderSettledAt: ReadonlyMap<string, number> = new Map();
   let olderView: OlderHistory | null = null;
   const olderHistoryView = (): OlderHistory | null => {
     if (current === null) return (olderView = null);
@@ -377,9 +387,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     // 옛 세대의 진행 중 요청·연쇄에 새 조회가 묶이지 않게(늦은 응답은 epoch로 버려진다).
     olderInFlight = new Map();
     reachChain = new Map();
+    olderSettledAt = new Map();
     // 옛 세대를 기다리던 reach는 깨어나 무효(cancelled)를 확인한다.
-    historySettled.resolve();
-    historySettled = settledSignal();
+    wakeHistoryWaiters('ok');
   };
   let readFailures = 0;
   /** 오래된 목록 때문에 보류한 스레드 위치 — 목록 재조회 뒤 다시 평가한다(Codex r1 P2-1). */
@@ -800,6 +810,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       acks.get(conversationId)?.reject(new SubscribeRejected('not_found'));
       acks.delete(conversationId);
       current = null;
+      wakeHistoryWaiters('ok');
     }
     summaries = listed(summaries).filter((c) => c.id !== conversationId);
     if ([...readQueue.values()].some((r) => r.conversationId === conversationId)) {
@@ -1054,7 +1065,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
 
   /** 거절된 대화를 현재 대화에서 내리고 목록을 다시 읽는다(접근 권한이 사라졌으면 목록에서도 빠진다). */
   const release = async (conversationId: string) => {
-    if (current === conversationId) current = null;
+    if (current === conversationId) {
+      current = null;
+      wakeHistoryWaiters('ok');
+    }
     const list = await loadList();
     // not_found + 다시 읽은 목록에도 없음 → 오프라인 중 삭제 또는 다른 기기에서 나감(구분 불가): 접근 정리만 한다(Aside r3).
     // 초안·전송 큐·`deleted`는 남긴다 — 다시 참여하면 목록이 되살린다.
@@ -1089,6 +1103,15 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     unreadsEpoch += 1;
     // 이전 페이지 상태·floor도 옛 fold 기준. 첫 이력 재조회 전에는 이전 페이지를 요청하지 않는다.
     resetOlder();
+    try {
+      return await rebuildFromSnapshot();
+    } catch (e) {
+      // 재구성 실패: 새 첫 이력을 기다리던 reach는 오류로 끝낸다(F3).
+      wakeHistoryWaiters('error');
+      throw e;
+    }
+  };
+  const rebuildFromSnapshot = async (): Promise<number> => {
     let first: number | null = null;
     for (const c of await loadList()) {
       if (deleted.has(c.id)) continue;
@@ -1474,6 +1497,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       for (const m of res.messages) fold = foldView(0, m);
       // floor는 반드시 내려가야 한다 — 같은(또는 위) 페이지를 돌려주는 비정상 응답에서 무한 재요청하지 않게 done.
       const floor = pageFloor(res.messages);
+      olderSettledAt = new Map(olderSettledAt).set(conversationId, now());
       const lowered = floor !== undefined && floor < before;
       if (lowered) historyFloor.set(conversationId, floor);
       setOlder(conversationId, res.has_more && lowered ? 'idle' : 'done');
@@ -1502,6 +1526,15 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     return p;
   };
 
+  /** 같은 대화의 직전 이전 페이지 응답 뒤 LOAD_OLDER_AUTO_GAP_MS가 안 지났으면 남은 만큼 기다린다. 기다렸으면 true. */
+  const olderGap = async (conversationId: string): Promise<boolean> => {
+    const at = olderSettledAt.get(conversationId);
+    const wait = at === undefined ? 0 : at + LOAD_OLDER_AUTO_GAP_MS - now();
+    if (wait <= 0) return false;
+    await new Promise<void>((r) => setTimeout(r, wait));
+    return true;
+  };
+
   /** 화면과 같은 원문 목록: 그 대화의 최상위 메시지(보류 포함), seq 오름차순. */
   const reachRoots = (conversationId: string): readonly Message[] =>
     snapshot.messages.filter((m) => m.conversationId === conversationId && m.rootId === undefined);
@@ -1517,8 +1550,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (until(reachRoots(conversationId))) return 'reached';
     // snapshot 재구성 틈(floor 없음·idle): 새 첫 페이지를 기다린다 — 페이지로 세지 않는다.
     if (historyFloor.get(conversationId) === undefined && olderState.get(conversationId) === undefined) {
-      await historySettled.promise;
+      const waited = await historySettled.promise;
       if (stale()) return 'cancelled';
+      if (waited === 'error') return 'error';
       if (until(reachRoots(conversationId))) return 'reached';
     }
     const initial = olderState.get(conversationId);
@@ -1526,6 +1560,14 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (initial === 'done') return 'done';
     if (maxPages < 1) return 'limit';
     for (let pages = 1; ; pages += 1) {
+      // 직전 응답 뒤 간격(#115와 같은 기준) — 그사이 사용자 스크롤이 받은 페이지도 반영해 다시 본다.
+      if (await olderGap(conversationId)) {
+        if (stale()) return 'cancelled';
+        if (until(reachRoots(conversationId))) return 'reached';
+        const after = olderState.get(conversationId);
+        if (after === 'done') return 'done';
+        if (after === 'error') return 'error';
+      }
       const floorBefore = historyFloor.get(conversationId);
       const stateBefore = olderState.get(conversationId);
       try {
@@ -1694,6 +1736,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           acks.get(conversationId)?.reject(new Error('left'));
           acks.delete(conversationId);
           current = null;
+          wakeHistoryWaiters('ok');
         }
         historyFloor.delete(conversationId);
         setOlder(conversationId, 'idle');

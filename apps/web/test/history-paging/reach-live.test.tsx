@@ -54,6 +54,11 @@ describe('실제 데이터 소스로 이어 받기', () => {
     paged(server, 250);
     mount(server, createMemoryHistory(`/c/${CONV}#message-${U(130)}`));
     await settle();
+    // 연쇄의 다음 페이지는 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS(실시간)를 기다린다(fix1 F4).
+    await vi.waitFor(async () => {
+      await settle(2);
+      expect(document.querySelector(`[data-message-id="${U(130)}"]`)?.getAttribute('data-highlighted')).toBe('true');
+    }, { timeout: 3000 });
     // 첫 진입은 snapshot 재구성이 floor를 방문 단위로 다시 정해 151이 한 번 더 나갈 수 있다 — 그 뒤 51까지 이어 받아야 한다.
     const seen = befores(server);
     expect(seen.slice(seen.lastIndexOf('151'))).toEqual(['151', '51']);
