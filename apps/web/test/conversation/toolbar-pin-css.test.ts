@@ -32,7 +32,10 @@ function rules(src: string): Rule[] {
       if (prelude.startsWith('@media')) {
         let depth = 1;
         let j = open + 1;
-        while (depth > 0) depth += src[j] === '{' ? 1 : src[j] === '}' ? -1 : 0, j++;
+        while (depth > 0) {
+          depth += src[j] === '{' ? 1 : src[j] === '}' ? -1 : 0;
+          j++;
+        }
         i = open + 1;
         walk(j - 1, prelude.replace(/\s+/g, ' '));
         i = j;
