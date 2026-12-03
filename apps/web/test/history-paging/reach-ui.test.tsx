@@ -204,3 +204,53 @@ describe('링크 대상이 받은 목록보다 오래됨(UI_STATES §2-10)', () 
     expect(notices(MESSAGE_ANCHOR_COPY.notFound)).toBe(1);
   });
 });
+
+describe('「여기부터 새 메시지」가 첫 페이지 밖(CMP-09)', () => {
+  const divider = () => document.querySelector('.new-messages-divider');
+  const dividerBefore = () => divider()?.nextElementSibling?.getAttribute('data-message-id');
+
+  it('미읽음 150, 받은 원문 100(151..250) → 연쇄 뒤 구분선 seq = 101(정답)', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150 });
+    await flushTimers(0);
+    expect(h.reach).toHaveBeenCalledTimes(1);
+    expect(divider()).toBeNull();
+    // 셈: 받은 서버 원문 수 ≥ 150이면 참.
+    expect(h.untilOf()(range(151, 250))).toBe(false);
+    expect(h.untilOf()(range(51, 250))).toBe(true);
+    await h.settle('reached', { messages: [...range(51, 250), msg(9000, C2)] });
+    expect(dividerBefore()).toBe(idOf(101));
+    expect(divider()?.textContent).toBe(CONVERSATION_DESIGN_COPY.newMessages);
+  });
+
+  it('미읽음 1,200(상한 < 필요) → limit: 가장 오래된 받은 원문 앞 + 상한 문구', async () => {
+    const h = mount({ messages: range(1101, 1200), older: 'idle', unread: 1200 });
+    await flushTimers(0);
+    await h.settle('limit', { messages: [...range(101, 1200), msg(9000, C2)] });
+    expect(dividerBefore()).toBe(idOf(101));
+    expect(divider()?.textContent).toBe(CONVERSATION_DESIGN_COPY.newMessagesMore);
+    expect(divider()?.getAttribute('aria-label')).toBe(CONVERSATION_DESIGN_COPY.newMessagesMore);
+  });
+
+  it('error → 구분선 없음', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150 });
+    await flushTimers(0);
+    await h.settle('error');
+    expect(divider()).toBeNull();
+  });
+
+  it('진입 착지 위치 불변: 이어 받는 동안과 뒤에도 바닥', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150 });
+    await flushTimers(0);
+    const atBottom = () => list().scrollTop === list().scrollHeight - list().clientHeight;
+    expect(atBottom()).toBe(true);
+    await h.settle('reached', { messages: [...range(51, 250), msg(9000, C2)] });
+    await flushTimers(0);
+    expect(atBottom()).toBe(true);
+  });
+
+  it('이어 받는 동안 도착한 실시간 원문은 셈에서 뺀다', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150 });
+    await flushTimers(0);
+    expect(h.untilOf()([...range(102, 250), ...range(251, 260)])).toBe(false);
+  });
+});

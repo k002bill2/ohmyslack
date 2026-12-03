@@ -415,6 +415,8 @@ export const CONVERSATION_DESIGN_COPY = {
   mentionedSelf: '나를 멘션',
   /** UI_STATES §2-4 CMP-09. */
   newMessages: '여기부터 새 메시지',
+  /** CMP-09 이어 받기 상한: 첫 미읽음이 받은 원문보다 더 위(COPY_GAPS G-138). */
+  newMessagesMore: '이 위로도 새 메시지가 더 있습니다',
   /** UI_STATES §2-4 CMP-10. */
   today: '오늘',
   yesterday: '어제',

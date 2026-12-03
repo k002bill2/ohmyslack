@@ -178,6 +178,8 @@ function ConversationPane(props: {
   /** 이 대화의 이전 페이지 상태(CMP-06). 없으면 기능 꺼짐(메모리 구현). */
   readonly olderHistory?: OlderHistory;
   readonly onLoadOlder?: () => void;
+  /** 조건까지 이전 페이지 이어 받기(CMP-09 미읽음 100개 초과). 없으면 기능 꺼짐(메모리 구현). */
+  readonly onReachOlder?: (until: (roots: readonly Message[]) => boolean) => Promise<ReachOutcome>;
   readonly offline?: boolean;
   /** 본문 `@이름` 토큰 근거(대화 멤버 이름)와 내 표시 이름(「나를 멘션」 판정). */
   readonly mentionNames?: readonly string[];
@@ -192,7 +194,10 @@ function ConversationPane(props: {
   readonly deletion?: HeaderDelete;
 }) {
   const { space, roots, breakpoint, membership, onSeen } = props;
-  const newSeq = useNewMessagesSeq(space.id, space.unreadCount, roots, props.holding, props.historyReady, props.itemActions?.selfId);
+  const newMark = useNewMessagesSeq(space.id, space.unreadCount, roots, props.holding, props.historyReady, props.itemActions?.selfId, {
+    state: props.olderHistory?.state,
+    ...(props.onReachOlder === undefined ? {} : { run: props.onReachOlder }),
+  });
   const { mentionNames, selfName } = props;
   const selfId = props.itemActions?.selfId;
   const mentionsSelf = (m: Message) => mentionsSelfOf(m, selfName, selfId, mentionNames);
@@ -415,7 +420,7 @@ function ConversationPane(props: {
           {roots.map((m, i) => (
             <Fragment key={m.id}>
               {startsNewDay(roots, i) && <DateSeparator at={m.createdAt} />}
-              {newSeq !== null && m.seq === newSeq && <NewMessagesDivider />}
+              {newMark !== null && m.seq === newMark.seq && <NewMessagesDivider more={newMark.more} />}
               <MessageItem
                 message={m}
                 onReply={props.onReply}
@@ -1092,6 +1097,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       historyReady={historyReady}
       {...(snap.olderHistory?.conversationId === space.id ? { olderHistory: snap.olderHistory } : {})}
       {...(dataSource.loadOlder === undefined ? {} : { onLoadOlder: () => dataSource.loadOlder?.(space.id) })}
+      {...(dataSource.reachOlder === undefined ? {} : { onReachOlder: reachFor(space.id) })}
       offline={snap.connection === 'offline'}
       {...(bp === 'compact' ? {} : { onShortcuts: () => setOverlay('shortcuts') })}
       {...(space.bot === true && pushEnv !== null && dataSource.push ? { onNotifications: () => setOverlay('notifications') } : {})}
