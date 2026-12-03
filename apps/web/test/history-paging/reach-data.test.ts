@@ -202,3 +202,44 @@ describe('조건까지 이전 페이지(reachOlder)', () => {
     expect(sent).toEqual(['151', '151']);
   });
 });
+
+describe('snapshot 재구성 틈(floor 없음·첫 이력 재조회 중)', () => {
+  it('그 틈에 시작한 reach는 새 첫 페이지를 기다린 뒤 이어 받는다 — 진전 없음 done으로 끝나지 않는다', async () => {
+    let hold = false;
+    let release: () => void = () => undefined;
+    const box: { server?: FakeServer } = {};
+    const fetch = (...args: Parameters<FakeServer['fetch']>) => {
+      const s = box.server as FakeServer;
+      if (hold && String(args[0]).includes('/messages?limit=')) {
+        hold = false;
+        return new Promise<Awaited<ReturnType<FakeServer['fetch']>>>((r) => (release = () => r(s.fetch(...args))));
+      }
+      return s.fetch(...args);
+    };
+    const ctx = setup({ fetch });
+    box.server = ctx.server;
+    writeCheckpoint(ME, 5, ctx.storage);
+    paged(ctx.server, 250);
+    ctx.ds.open?.(CONV);
+    await settle();
+    ctx.server.on('GET /api/sync', (url) =>
+      url.searchParams.get('after') === '5'
+        ? { status: 410 }
+        : { status: 200, body: { changes: [], through_cursor: 40, scanned_through: 40, has_more: false, next_cursor: 40 } },
+    );
+    ctx.server.on('GET /api/sync/snapshot', () => ({ status: 200, body: { snapshot_cursor: 30, conversation_id: CONV, messages: [message(250)], has_more: false, next_before_seq: null } }));
+    hold = true;
+    expect(await ctx.ds.resume()).toBe(true);
+    // 첫 페이지 재조회가 붙잡혀 floor가 비어 있다(loadedHistory는 그대로).
+    expect(ctx.ds.getSnapshot().loadedHistory).toBe(CONV);
+    let outcome: string | undefined;
+    void ctx.ds.reachOlder?.(CONV, has(30)).then((o) => (outcome = o));
+    await settle();
+    expect(outcome).toBeUndefined();
+    const before = befores(ctx.server).length;
+    release();
+    await settle(12);
+    expect(outcome).toBe('reached');
+    expect(befores(ctx.server).slice(before)).toEqual(['151', '51']);
+  });
+});

@@ -336,6 +336,16 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let olderInFlight: ReadonlyMap<string, Promise<void>> = new Map();
   /** 대화별 마지막 `reachOlder` — 다음 호출은 앞 것이 끝난 뒤 시작한다. */
   let reachChain: ReadonlyMap<string, Promise<unknown>> = new Map();
+  /**
+   * 이번 세대의 첫 이력 응답(성공·실패)이 끝나면 풀린다. snapshot 재구성은 floor를 비운 채 목록·snapshot·catch-up을 기다린 뒤
+   * 첫 페이지를 다시 받는다(loadedHistory는 그대로) — 그 틈에 시작한 reachOlder가 진전 없음으로 끝나지 않고 이것을 기다린다.
+   */
+  const settledSignal = () => {
+    let resolve: () => void = () => undefined;
+    const promise = new Promise<void>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+  let historySettled = settledSignal();
   let olderView: OlderHistory | null = null;
   const olderHistoryView = (): OlderHistory | null => {
     if (current === null) return (olderView = null);
@@ -367,6 +377,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     // 옛 세대의 진행 중 요청·연쇄에 새 조회가 묶이지 않게(늦은 응답은 epoch로 버려진다).
     olderInFlight = new Map();
     reachChain = new Map();
+    // 옛 세대를 기다리던 reach는 깨어나 무효(cancelled)를 확인한다.
+    historySettled.resolve();
+    historySettled = settledSignal();
   };
   let readFailures = 0;
   /** 오래된 목록 때문에 보류한 스레드 위치 — 목록 재조회 뒤 다시 평가한다(Codex r1 P2-1). */
@@ -1399,13 +1412,14 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
 
   const loadHistory = async (conversationId: string) => {
     const epoch = olderEpoch;
+    const settled = historySettled;
     const stale = () => ended || stopped || epoch !== olderEpoch || current !== conversationId;
     try {
       const parsed = historyResponseSchema.safeParse(await api.get<unknown>(
         `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${HISTORY_LIMIT}&roots_only=true`,
       ));
       if (!parsed.success) throw new ResponseContractError();
-      if (stale()) return;
+      if (stale()) return settled.resolve();
       const res = parsed.data;
       for (const m of res.messages) fold = foldView(0, m);
       // 첫 페이지는 floor·done을 새로 정한다(min 아님) — 이번 방문의 연속 구간만 믿는다.
@@ -1415,13 +1429,17 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       setOlder(conversationId, res.has_more && floor !== undefined ? 'idle' : 'done');
     } catch (e) {
       const failure = knownFailure(e);
-      if (failure === null) throw e;
+      if (failure === null) {
+        settled.resolve();
+        throw e;
+      }
       // floor 없이 끝나면 이전 페이지가 조용히 꺼지지 않게 오류 + 「다시 시도」(첫 페이지 재요청).
       if (!stale()) {
         historyFloor.delete(conversationId);
         setOlder(conversationId, 'error', failure);
       }
     }
+    settled.resolve();
     if (stale()) return;
     // 실패해도 「끝남」으로 알린다. snapshot 재조회 중에는 기존 loadedHistory를 내리지 않는다.
     loadedHistory = conversationId;
@@ -1497,6 +1515,12 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   ): Promise<ReachOutcome> => {
     if (stale() || loadedHistory !== conversationId) return 'cancelled';
     if (until(reachRoots(conversationId))) return 'reached';
+    // snapshot 재구성 틈(floor 없음·idle): 새 첫 페이지를 기다린다 — 페이지로 세지 않는다.
+    if (historyFloor.get(conversationId) === undefined && olderState.get(conversationId) === undefined) {
+      await historySettled.promise;
+      if (stale()) return 'cancelled';
+      if (until(reachRoots(conversationId))) return 'reached';
+    }
     const initial = olderState.get(conversationId);
     if (initial === 'error') return 'error';
     if (initial === 'done') return 'done';
