@@ -81,7 +81,7 @@ describe('이전 페이지(loadOlder)', () => {
     expect(roots(ds)).toEqual(Array.from({ length: 150 }, (_, i) => i + 1));
   });
 
-  it('재방문 최신 페이지가 바뀌어도 확보한 floor 151 유지', async () => {
+  it('floor는 방문 단위: 재방문 첫 페이지 351..450이면 이전 방문 floor 151이 아니라 before_seq=351', async () => {
     const { server, ds } = await opened(350);
     ds.loadOlder?.(CONV);
     await settle();
@@ -91,7 +91,62 @@ describe('이전 페이지(loadOlder)', () => {
     await settle();
     ds.loadOlder?.(CONV);
     await settle();
-    expect(requests(server).at(-1)).toContain('before_seq=151&');
+    expect(requests(server).at(-1)).toContain('before_seq=351&');
+  });
+
+  it('리뷰 재현: 나가 있는 동안 151..300(sync·replay 없음) → 재방문 첫 페이지 201..300 → before_seq=201로 틈 151..200을 채워 1..300 연속·중복 0', async () => {
+    const { server, ds } = await opened(150);
+    expect(roots(ds)[0]).toBe(51);
+    ds.open?.(null);
+    paged(server, 300);
+    ds.open?.(CONV);
+    await settle();
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(server).at(-1)).toContain('before_seq=201&');
+    expect(roots(ds)).toEqual(Array.from({ length: 250 }, (_, i) => i + 51));
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(server).at(-1)).toContain('before_seq=101&');
+    expect(roots(ds)).toEqual(Array.from({ length: 300 }, (_, i) => i + 1));
+    expect(ds.getSnapshot().olderHistory?.state).toBe('done');
+  });
+
+  it('재방문 때 done은 첫 페이지 has_more로 다시 정한다(지난 방문 done이 남지 않음)', async () => {
+    const { server, ds } = await opened(30);
+    expect(ds.getSnapshot().olderHistory?.state).toBe('done');
+    ds.open?.(null);
+    paged(server, 150);
+    ds.open?.(CONV);
+    await settle();
+    expect(ds.getSnapshot().olderHistory?.state).toBe('idle');
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(server).at(-1)).toContain('before_seq=51&');
+  });
+
+  it('첫 페이지 네트워크 오류 → error(failure) → loadOlder(다시 시도)는 before_seq 없는 첫 페이지 1건 → idle', async () => {
+    const { server, ds, storage } = setup();
+    writeCheckpoint(ME, 5, storage);
+    server.on(`GET /api/conversations/${CONV}/messages`, () => 'network');
+    ds.open?.(CONV);
+    await settle();
+    expect(ds.getSnapshot().olderHistory).toEqual({ conversationId: CONV, state: 'error', failure: { status: 'network' } });
+    paged(server, 150);
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(server)).toHaveLength(2);
+    expect(requests(server)[1]).toBe(`GET /api/conversations/${CONV}/messages?limit=100&roots_only=true`);
+    expect(ds.getSnapshot().olderHistory?.state).toBe('idle');
+    expect(roots(ds)).toHaveLength(100);
+  });
+
+  it('floor가 내려가지 않는 응답(같은 페이지 반복)은 done — 무한 재요청 방어', async () => {
+    const { server, ds } = await opened(150);
+    server.on(`GET /api/conversations/${CONV}/messages`, () => ({ status: 200, body: { messages: [message(51), message(52)], has_more: true } }));
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(ds.getSnapshot().olderHistory?.state).toBe('done');
   });
 
   it('옛 첫 페이지 has_more=false는 재방문 새 세대 floor·done·loadedHistory 불변', async () => {
