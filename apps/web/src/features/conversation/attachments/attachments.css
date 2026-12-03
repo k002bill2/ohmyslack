@@ -59,6 +59,11 @@
   max-height: var(--attachment-thumb-max-height);
   object-fit: contain;
 }
+/* 로드 전 자리 확보(QA3 D-1): 로드 뒤 width:auto가 정하는 상자(원본 폭 ≤ 최대 폭, 높이 ≤ 최대 높이, 비율 유지)를 미리 쓴다. */
+.attachment-thumb-sized {
+  width: min(var(--attachment-thumb-natural-width), var(--attachment-thumb-max-width), calc(var(--attachment-thumb-max-height) * var(--attachment-thumb-ratio)));
+  aspect-ratio: var(--attachment-thumb-ratio);
+}
 .attachment-full {
   width: auto;
   max-width: min(100%, var(--attachment-full-max-width));

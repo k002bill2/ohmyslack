@@ -7,6 +7,7 @@ import { ATTACHMENTS_PER_MESSAGE_MAX } from '../../../../../packages/shared/src/
 import { foldMessage } from '../../../src/data/fold.js';
 import { MessageItem } from '../../../src/features/conversation';
 import { AttachmentList, ImageAttachment } from '../../../src/features/conversation/attachments/index.js';
+import { reservedBox } from '../../../src/features/conversation/attachments/thumb-box.js';
 import { ATTACHMENT_COPY } from '../../../src/ui/copy.js';
 import { message } from '../../sync/fake-server.js';
 import { attachment } from './fixtures.js';
@@ -20,6 +21,38 @@ describe('CMP-29 ImageAttachment', () => {
     const img = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
     expect(img.getAttribute('loading')).toBe('lazy');
     expect(img.getAttribute('src')).toBe(`/api/attachments/${a.id}`);
+  });
+
+  it('QA3 D-1: 가로·세로가 있으면 로드 전 자리 확보(원본 폭·비율 CSS 변수 + sized 클래스)', () => {
+    const a = attachment({ mime: 'image/png', width: 800, height: 600 });
+    render(<ImageAttachment attachment={a} />);
+    const img = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
+    expect(img.classList.contains('attachment-thumb-sized')).toBe(true);
+    expect(img.style.getPropertyValue('--attachment-thumb-natural-width')).toBe('800px');
+    expect(Number(img.style.getPropertyValue('--attachment-thumb-ratio'))).toBeCloseTo(800 / 600);
+  });
+
+  it.each([
+    [undefined, undefined],
+    [800, undefined],
+    [0, 600],
+  ])('대조: 치수 없음·불완전(%s×%s)이면 자리 확보 없음(기존 width:auto)', (width, height) => {
+    expect(reservedBox(width, height)).toBeNull();
+    render(<ImageAttachment attachment={attachment({ mime: 'image/png', ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) })} />);
+    const img = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
+    expect(img.classList.contains('attachment-thumb-sized')).toBe(false);
+    expect(img.style.getPropertyValue('--attachment-thumb-ratio')).toBe('');
+  });
+
+  it('QA3 D-1 H1 기각 근거: 메시지 재렌더(새 객체·같은 첨부)에도 img 요소가 다시 만들어지지 않는다', () => {
+    const a = attachment({ mime: 'image/png', width: 800, height: 600 });
+    const m = { id: 'm1', author: 'A', createdAt: '2026-11-08T00:00:00Z', body: '사진', attachments: [a] };
+    const { rerender } = render(<ul><MessageItem message={m} /></ul>);
+    const before = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
+    rerender(<ul><MessageItem message={{ ...m, body: `${m.body} ` }} /></ul>);
+    const after = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
+    expect(after).toBe(before);
+    expect(after.getAttribute('src')).toBe(before.getAttribute('src'));
   });
 
   it('탭하면 CMP-18 Dialog로 확대, 닫으면 사라진다', () => {
