@@ -248,7 +248,8 @@
 /* 메시지 툴바(R4 Floating-Menus A·B): 떠 있는 둥근 막대 — 「답글」 글자 칩 + 수정·더보기 아이콘. 메뉴가 열린 동안은 계속 보인다. */
 @media (hover: hover) and (width > 640px) {
   .msg-item .msg-toolbar {
-    top: calc(-1 * var(--space-5));
+    /* 실효 top(conversation.css보다 나중) — use-toolbar-pin 내림량을 여기서 더한다. */
+    top: calc(-1 * var(--space-5) + var(--msg-toolbar-shift, 0px));
     inset-inline-end: var(--space-2);
     gap: 2px;
     padding: var(--space-1);
