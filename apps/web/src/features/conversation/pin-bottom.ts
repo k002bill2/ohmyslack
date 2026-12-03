@@ -70,6 +70,20 @@ function useObserveContent(ref: RefObject<HTMLElement | null>, onResize: () => v
   );
 }
 
+/** 스크롤 상자 → 그 상자를 관리하는 `usePinBottom`의 「맨 아래로 고정」 동작. 상자 요소가 사라지면 함께 사라진다. */
+const pinners = new WeakMap<HTMLElement, () => void>();
+
+/**
+ * 코드가 스크롤 상자를 맨 아래에 놓는 단일 경로(FR-MSG-14, unreads-open-bottom-fix2): 맨 아래로 옮기고 그 상자의 하단 고정을
+ * 세운다(고정 + 맞춘 위치 기록). 그래서 직전에 위로 올려 읽던 중(고정 해제)이었어도, 착지 뒤 레이아웃이 커진 다음 도착한
+ * 착지 위치의 scroll 이벤트가 고정을 풀지 않고 이후 새 메시지를 따라간다. 관리하는 훅이 없는 상자는 옮기기만 한다.
+ */
+export function pinToBottom(el: HTMLElement): void {
+  const pin = pinners.get(el);
+  if (pin !== undefined) pin();
+  else el.scrollTop = el.scrollHeight;
+}
+
 /**
  * CMP-06 하단 고정(UI_STATES §2-4, D §6-2): 대화 전환·첫 진입 → 맨 아래.
  * 목록이 바뀌거나(새 메시지·자기 전송·수정·요약 추가) 보이는 높이가 줄면(작성기 여러 줄·배너, Codex r1 P2)
@@ -83,26 +97,65 @@ export function usePinBottom(ref: RefObject<HTMLElement | null>, conversationKey
   const pinned = useRef(true);
   const held = useRef(hold);
   const lastKey = useRef(conversationKey);
+  /** 마지막으로 코드가 맞춘 scrollTop — 그 위치의 scroll 이벤트는 사용자 스크롤이 아니다(아래 반환 함수). */
+  const placed = useRef<number | null>(null);
+  /**
+   * 고정 여부를 바꾸는 유일한 곳. 고정 중에는 브라우저 스크롤 앵커링을 끈다(overflow-anchor: none) — 위쪽 항목이 줄고 아래 항목이
+   * 늘어 높이 합이 그대로일 때(compact 포커스 이동: 옛 대상 「메시지 작업」 −44·새 대상 +44) 크기 알림 없이 앵커링이 맨 아래 위치를
+   * 올려 고정을 풀었다(QA 재측정 thread-diag). 위로 올려 읽는 중에는 되돌려 읽던 위치를 지킨다. 미지원 브라우저는 앵커링이 없어 무해.
+   */
+  const markPinned = (el: HTMLElement, on: boolean) => {
+    pinned.current = on;
+    el.style.overflowAnchor = on ? 'none' : '';
+  };
+  /** 맨 아래로 옮기고 고정을 세운다 — 자동 추적(follow)과 외부 착지(pinToBottom)가 함께 쓰는 유일한 경로. */
+  const pin = () => {
+    const el = ref.current;
+    if (el === null) return;
+    markPinned(el, true);
+    el.scrollTop = el.scrollHeight;
+    placed.current = el.scrollTop;
+  };
+  /**
+   * 지금 위치로 고정 여부를 다시 정한다(scroll 이벤트·hold 해제). 코드가 맞춘 위치 그대로면 그 뒤 레이아웃이 커져(compact 포커스
+   * 「메시지 작업」 등) 바닥과 어긋나 보여도 고정을 풀지 않고 크기 알림(useObserveContent)이 다시 내리게 둔다(FR-MSG-14).
+   */
+  const settle = (el: HTMLElement) => {
+    if (pinned.current && placed.current !== null && el.scrollTop === placed.current) return;
+    placed.current = null;
+    markPinned(el, isAtBottom(el));
+  };
   const follow = () => {
     const el = ref.current;
     // 알림 탭 대상 강조 중(message-anchor.ts)에는 따라 내려가지 않는다 — scrollIntoView의 scroll 이벤트가 오기 전 재렌더로 되돌리지 않게.
+    // 단 맨 아래로 맞춘 강조(data-anchor-bottom — 대상이 마지막 화면 안)는 하단 고정 그대로 따라간다.
     if (held.current) return;
-    if (el !== null && pinned.current && el.querySelector('[data-highlighted="true"]') === null) el.scrollTop = el.scrollHeight;
+    if (el !== null && pinned.current && el.querySelector('[data-highlighted="true"]:not([data-anchor-bottom])') === null) pin();
   };
   // 대상 전환과 hold 해제를 한 effect에서 정한다 — 따로 두면 전환 렌더에서 해제 재평가가 고정을 덮어쓴다(그때 scrollTop은 옛 위치).
   useLayoutEffect(() => {
     const el = ref.current;
     if (lastKey.current !== conversationKey) {
       lastKey.current = conversationKey;
-      pinned.current = true;
-    } else if (held.current && !hold && el !== null) pinned.current = isAtBottom(el);
+      if (el === null) pinned.current = true;
+      else markPinned(el, true);
+    } else if (held.current && !hold && el !== null) settle(el);
     held.current = hold;
   }, [conversationKey, hold, ref]);
+  // 이 상자의 「맨 아래로 고정」을 등록한다 — 앵커(message-anchor.ts)의 맨 아래 착지가 pinToBottom으로 같은 상태를 세운다.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    pinners.set(el, pin);
+    return () => {
+      if (pinners.get(el) === pin) pinners.delete(el);
+    };
+  });
   // 매 렌더 후: 내용이 바뀌었으면 고정 상태일 때만 맨 아래로(대입 1회 — 위로 읽는 중이면 아무것도 안 한다).
   useLayoutEffect(follow);
   useObserveContent(ref, follow);
   return () => {
     const el = ref.current;
-    if (el !== null) pinned.current = isAtBottom(el);
+    if (el !== null) settle(el);
   };
 }

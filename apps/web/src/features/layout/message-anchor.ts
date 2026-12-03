@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { Message } from '../../data';
+import { pinToBottom } from '../conversation';
 import { MESSAGE_ANCHOR_COPY } from '../../ui/copy.js';
 
 /**
@@ -154,6 +155,13 @@ function watchReveal(scope: HTMLElement, again: () => void, onUserScroll: () => 
   return stop;
 }
 
+/** 대상 위쪽 끝이 마지막 화면(맨 아래로 내렸을 때 보이는 범위) 안인가. 레이아웃이 없으면(보이는 높이 0) 아니다. */
+function inLastScreen(scope: HTMLElement, el: HTMLElement): boolean {
+  if (scope.clientHeight <= 0) return false;
+  const top = el.getBoundingClientRect().top - scope.getBoundingClientRect().top + scope.scrollTop;
+  return top >= scope.scrollHeight - scope.clientHeight;
+}
+
 /** 강조를 건 자리 — 대화를 옮기거나 그 스레드를 닫거나 바꾸면 강조를 끝낸다. 본문 대상은 `threadRootId`가 null. */
 interface RevealPlace {
   readonly conversationId: string;
@@ -173,6 +181,7 @@ function endHighlight(h: Highlight): void {
   clearTimeout(h.timer);
   h.unwatch();
   h.el.removeAttribute('data-highlighted');
+  h.el.removeAttribute('data-anchor-bottom');
   // 작성기 높이로 둔 값은 강조 동안만 — 남기면 작성기 높이가 바뀌거나 다른 스레드에서도 옛 값이 남는다(agy r2 #5).
   if (h.scope !== null) h.scope.style.scrollPaddingBottom = '';
 }
@@ -211,14 +220,19 @@ function useAnchorFeedback() {
   );
   const reveal = (el: HTMLElement, scope: HTMLElement | null, place: RevealPlace) => {
     clearHighlight();
+    // 대상이 마지막 화면 안이면 가운데 대신 맨 아래 — 하단 고정이 유지돼 이후 새 메시지를 따라간다(FR-MSG-14 새 글 링크 착지).
+    const bottom = scope !== null && inLastScreen(scope, el);
     const scroll = () => {
       if (scope !== null) padForComposer(scope);
-      el.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+      // 맨 아래 착지는 하단 고정의 단일 경로로 — 직전에 위로 올려 둔(고정 해제) 상태여도 고정이 선다(QA6 P2).
+      if (bottom && scope !== null) pinToBottom(scope);
+      else el.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     };
     scroll();
     // 키보드 사용자가 이어서 그 메시지를 조작할 수 있게 항목에 포커스(UI_STATES §2-16-9 「그 메시지 항목에 포커스」). 스크롤은 위 규칙이 맡는다.
     el.focus({ preventScroll: true });
     el.setAttribute('data-highlighted', 'true');
+    if (bottom) el.setAttribute('data-anchor-bottom', 'true');
     const unwatch = scope === null ? () => undefined : watchReveal(scope, scroll, clearHighlight);
     highlight.current = { el, scope, place, timer: setTimeout(clearHighlight, ANCHOR_HIGHLIGHT_MS), unwatch };
     // 앵커 상태를 지우는 같은 effect·타이머 안에서 정한다 — 한 렌더라도 hold가 비면 t=0 해제가 되살아난다.
@@ -227,7 +241,7 @@ function useAnchorFeedback() {
   const missing = (scope: HTMLElement | null, inThread: boolean) => {
     // 대상 없음 → 맨 아래: 남은 강조(hold)도 즉시 끝내 고정·읽음을 정상 재개한다.
     clearHighlight();
-    if (scope !== null) scope.scrollTop = scope.scrollHeight;
+    if (scope !== null) pinToBottom(scope);
     setNotice({ text: MESSAGE_ANCHOR_COPY.notFound, inThread });
     if (noticeTimer.current !== null) clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), ANCHOR_NOTICE_MS);

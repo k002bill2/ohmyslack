@@ -77,9 +77,9 @@ describe('FR-MSG-14 새 글 화면', () => {
     const g = groupNamed('#general');
     expect(within(g).getByText(UNREADS_COPY.threads(2))).toBeTruthy();
     const known = within(g).getByRole('link', { name: /원문 요약 글/ });
-    expect(known.getAttribute('href')).toBe('/c/c1?thread=r1#message-r1');
+    expect(known.getAttribute('href')).toBe('/c/c1?thread=r1');
     const unknown = within(g).getByRole('link', { name: UNREADS_COPY.openThread });
-    expect(unknown.getAttribute('href')).toBe('/c/c1?thread=r2#message-r2');
+    expect(unknown.getAttribute('href')).toBe('/c/c1?thread=r2');
   });
 
   it('실시간: 다른 기기 읽음·대화 삭제로 그룹이 사라지고, 새 글은 이어서 조회해 추가한다', async () => {

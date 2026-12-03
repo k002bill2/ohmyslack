@@ -50,8 +50,8 @@ describe('FR-MSG-14 새 답글만 있는 대화', () => {
     expect(within(dev).queryByText(UNREADS_COPY.count(0))).toBeNull();
     expect(within(dev).getByText(UNREADS_COPY.threads(3))).toBeTruthy();
     expect(within(dev).getAllByRole('link', { name: UNREADS_COPY.openThread }).map((a) => a.getAttribute('href'))).toEqual([
-      '/c/c2?thread=r1#message-r1',
-      '/c/c2?thread=r2#message-r2',
+      '/c/c2?thread=r1',
+      '/c/c2?thread=r2',
     ]);
     expect(within(dev).queryByRole('button', { name: UNREADS_COPY.markRead })).toBeNull();
     expect(dev.querySelector('.unreads-list')).toBeNull();
