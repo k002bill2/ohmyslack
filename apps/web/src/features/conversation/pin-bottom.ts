@@ -99,11 +99,20 @@ export function usePinBottom(ref: RefObject<HTMLElement | null>, conversationKey
   const lastKey = useRef(conversationKey);
   /** 마지막으로 코드가 맞춘 scrollTop — 그 위치의 scroll 이벤트는 사용자 스크롤이 아니다(아래 반환 함수). */
   const placed = useRef<number | null>(null);
+  /**
+   * 고정 여부를 바꾸는 유일한 곳. 고정 중에는 브라우저 스크롤 앵커링을 끈다(overflow-anchor: none) — 위쪽 항목이 줄고 아래 항목이
+   * 늘어 높이 합이 그대로일 때(compact 포커스 이동: 옛 대상 「메시지 작업」 −44·새 대상 +44) 크기 알림 없이 앵커링이 맨 아래 위치를
+   * 올려 고정을 풀었다(QA 재측정 thread-diag). 위로 올려 읽는 중에는 되돌려 읽던 위치를 지킨다. 미지원 브라우저는 앵커링이 없어 무해.
+   */
+  const markPinned = (el: HTMLElement, on: boolean) => {
+    pinned.current = on;
+    el.style.overflowAnchor = on ? 'none' : '';
+  };
   /** 맨 아래로 옮기고 고정을 세운다 — 자동 추적(follow)과 외부 착지(pinToBottom)가 함께 쓰는 유일한 경로. */
   const pin = () => {
     const el = ref.current;
     if (el === null) return;
-    pinned.current = true;
+    markPinned(el, true);
     el.scrollTop = el.scrollHeight;
     placed.current = el.scrollTop;
   };
@@ -114,7 +123,7 @@ export function usePinBottom(ref: RefObject<HTMLElement | null>, conversationKey
   const settle = (el: HTMLElement) => {
     if (pinned.current && placed.current !== null && el.scrollTop === placed.current) return;
     placed.current = null;
-    pinned.current = isAtBottom(el);
+    markPinned(el, isAtBottom(el));
   };
   const follow = () => {
     const el = ref.current;
@@ -128,7 +137,8 @@ export function usePinBottom(ref: RefObject<HTMLElement | null>, conversationKey
     const el = ref.current;
     if (lastKey.current !== conversationKey) {
       lastKey.current = conversationKey;
-      pinned.current = true;
+      if (el === null) pinned.current = true;
+      else markPinned(el, true);
     } else if (held.current && !hold && el !== null) settle(el);
     held.current = hold;
   }, [conversationKey, hold, ref]);

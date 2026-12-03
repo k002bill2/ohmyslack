@@ -233,6 +233,34 @@ describe('FR-MSG-14 위로 올려 둔 상태에서 같은 대화 해시 이동 �
     expect(panel.scrollTop).toBe(maxScroll(panel));
   });
 
+  it('FR-MSG-14 스레드(390): 착지 뒤 포커스가 옮겨 가며(위 항목 −44·대상 +44, 높이 합 그대로) 브라우저 스크롤 앵커링이 위치를 옮기지 못한다 — 고정 유지, 새 답글 따라감', () => {
+    const { ds, push } = longConversation();
+    const history = createMemoryHistory(`/c/${C1}?thread=${ROOT}`);
+    const view = render(<AppShell dataSource={ds} history={history} />);
+    const panel = view.container.querySelector<HTMLElement>('.thread-panel')!;
+    act(() => vi.advanceTimersByTime(100));
+    panel.scrollTop = 100;
+    pendingScroll = [];
+    act(() => history.navigate!(`/c/${C1}?thread=${ROOT}#message-${lastScreenReply}`));
+    expect(panel.scrollTop).toBe(maxScroll(panel));
+    // 실브라우저(QA 재측정 thread-diag.json): 내용 높이는 그대로인데 스크롤 앵커링(overflow-anchor: auto)이 scrollTop을 44px 올린다.
+    if (getComputedStyle(panel).overflowAnchor !== 'none') panel.scrollTop -= 44;
+    act(() => flushScroll());
+    act(() => vi.advanceTimersByTime(ANCHOR_HIGHLIGHT_MS + 100));
+    act(() => push(msg(id('e', 2), 201, { rootId: ROOT, body: '방금 온 답글' })));
+    expect(panel.scrollTop).toBe(maxScroll(panel));
+  });
+
+  it('FR-MSG-14 대조: 위로 올려 읽는 중에는 스크롤 앵커링을 끄지 않는다(읽던 위치 유지)', () => {
+    const { ds } = longConversation();
+    const history = createMemoryHistory(`/c/${C1}`);
+    const view = render(<AppShell dataSource={ds} history={history} />);
+    const list = view.container.querySelector<HTMLElement>('.conversation-pane .message-list')!;
+    expect(getComputedStyle(list).overflowAnchor).toBe('none');
+    list.scrollTop = 100;
+    expect(getComputedStyle(list).overflowAnchor).not.toBe('none');
+  });
+
   it('FR-MSG-14 대조: 착지 뒤 사용자가 직접 위로 올리면 고정이 풀리고 새 메시지에 끌려 내려가지 않는다', () => {
     const { ds, push } = longConversation();
     const history = createMemoryHistory(`/c/${C1}`);
