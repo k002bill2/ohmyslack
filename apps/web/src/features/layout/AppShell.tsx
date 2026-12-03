@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
-import type { DataSource, Message, OlderHistory, Space, UploadAttachmentOptions } from '../../data';
+import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
 import { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from '../conversation/attachments/composer-upload.js';
 import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
 import { Sidebar } from '../sidebar';
@@ -576,7 +576,24 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const historyReady = snap.loadedHistory === undefined || snap.loadedHistory === state.conversationId;
   // 알림 탭 `#message-:id` → 대상 메시지 스크롤·강조(W-23 Codex P2-3).
   const repliesReady = state.threadRootId === null || snap.loadedReplies === undefined || snap.loadedReplies.includes(state.threadRootId);
-  const { notice: anchorNotice, pendingThreadRoot } = useMessageAnchor({ history, shell, conversationId: state.conversationId, threadRootId: state.threadRootId, messages: snap.messages, historyReady, repliesReady, threadOpen });
+  /** 조건까지 이전 페이지 이어 받기(CMP-06·09, UI_STATES §2-10) — 구현이 없으면(메모리) undefined. */
+  const reachFor = (conversationId: string) => (until: (roots: readonly Message[]) => boolean) =>
+    // 분류 밖 예외(구현이 다시 던짐)도 화면에서는 오류로 끝낸다 — 「이동하는 중」·구분선 보류에 갇히지 않게.
+    (dataSource.reachOlder?.(conversationId, until) ?? Promise.resolve<ReachOutcome>('cancelled')).catch((): ReachOutcome => 'error');
+  const anchorOlder = snap.olderHistory?.conversationId === state.conversationId ? snap.olderHistory?.state : undefined;
+  const anchorReach = state.conversationId === null || dataSource.reachOlder === undefined ? undefined : reachFor(state.conversationId);
+  const { notice: anchorNotice, pendingThreadRoot } = useMessageAnchor({
+    history,
+    shell,
+    conversationId: state.conversationId,
+    threadRootId: state.threadRootId,
+    messages: snap.messages,
+    historyReady,
+    repliesReady,
+    threadOpen,
+    ...(anchorOlder === undefined ? {} : { olderState: anchorOlder }),
+    ...(anchorReach === undefined ? {} : { reachOlder: anchorReach }),
+  });
   const anchorNoticeEl = (inThread: boolean) =>
     anchorNotice !== null && anchorNotice.inThread === inThread && (
       <p className="message-anchor-notice" role="status">
