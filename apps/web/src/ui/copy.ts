@@ -380,7 +380,7 @@ export const UNREADS_COPY = {
   /** G-133 */
   groupFailed: (cause: string): string => `이 대화의 새 글을 불러오지 못했습니다. ${cause}`,
   /** G-134(저장 목록 G-10x와 같은 문장) */
-  offline: '연결되면 다시 시도할 수 있습니다',
+  offline: RETRY_WHEN_ONLINE,
 } as const;
 
 /** 메시지 본문 코드 블록 복사 아이콘 버튼(CMP-08): 접근 이름·툴팁 `label`, 성공 낭독 `copied`. 실패 낭독은 MESSAGE_MENU_COPY.copyFailed. */
