@@ -117,7 +117,8 @@ describe('ReactionPicker popover 배치', () => {
 describe('ReactionPicker popover 트리거 기준 배치', () => {
   const ITEM = { left: 100, top: 300, width: 800, height: 120 };
   const PICKER = { width: 300, height: 200 };
-  const GAP = 0; // jsdom은 CSS를 계산하지 않아 간격(--space-1)은 CSS 쪽 calc가 맡는다.
+  // jsdom은 CSS를 계산하지 않아 간격(--space-1)은 모의 rect가 흉내 낸다(기본 0, 경계 케이스는 4px).
+  let GAP = 0;
   let trigger = { left: 120, top: 400, width: 30, height: 20 };
   let area = { top: 0, bottom: 1000 };
 
@@ -126,6 +127,7 @@ describe('ReactionPicker popover 트리거 기준 배치', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    GAP = 0;
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       if (this.classList.contains('message-list')) return box(0, area.top, 1200, area.bottom - area.top);
       if (this.classList.contains('msg-item')) return box(ITEM.left, ITEM.top, ITEM.width, ITEM.height);
@@ -213,6 +215,32 @@ describe('ReactionPicker popover 트리거 기준 배치', () => {
     // 아래 500 − 420 = 80, 위 400 − 250 = 150 → 위, 150px.
     expect(el.dataset['flip']).toBe('up');
     expect(px(el, '--reaction-picker-max')).toBe('150px');
+  });
+
+  it('c3. 간격 4px: 위로 줄여도 선택기가 스크롤 영역 위를 넘지 않는다(간격을 뺀 공간)', () => {
+    GAP = 4;
+    trigger = { left: 120, top: 400, width: 30, height: 20 };
+    area = { top: 250, bottom: 500 };
+    const el = openAnchored();
+    // 아래 500 − 420 − 4 = 76, 위 400 − 250 − 4 = 146 → 위, 146px.
+    expect(el.dataset['flip']).toBe('up');
+    expect(px(el, '--reaction-picker-max')).toBe('146px');
+    const r = el.getBoundingClientRect();
+    expect(r.top).toBeGreaterThanOrEqual(area.top);
+    expect(r.bottom).toBeLessThanOrEqual(area.bottom);
+  });
+
+  it('c4. 간격 4px: 아래로 줄여도 선택기가 스크롤 영역 아래를 넘지 않는다(간격을 뺀 공간)', () => {
+    GAP = 4;
+    trigger = { left: 120, top: 330, width: 30, height: 20 };
+    area = { top: 320, bottom: 500 };
+    const el = openAnchored();
+    // 아래 500 − 350 − 4 = 146, 위 330 − 320 − 4 = 6 → 아래, 146px.
+    expect(el.dataset['flip']).toBeUndefined();
+    expect(px(el, '--reaction-picker-max')).toBe('146px');
+    const r = el.getBoundingClientRect();
+    expect(r.top).toBeGreaterThanOrEqual(area.top);
+    expect(r.bottom).toBeLessThanOrEqual(area.bottom);
   });
 
   it('d. 트리거가 오른쪽 끝에 붙어 넘치면 [0, 항목폭 − 선택기폭]으로 clamp', () => {

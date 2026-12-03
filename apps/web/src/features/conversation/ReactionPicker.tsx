@@ -66,12 +66,15 @@ function placeAtAnchor(el: HTMLElement, anchor: HTMLElement, box: HTMLElement, s
   el.style.setProperty(Y_PROP, `${t.bottom - b.top}px`);
   if (scroller === null) return;
   const area = scroller.getBoundingClientRect();
-  if (el.getBoundingClientRect().bottom <= area.bottom) return;
+  const down = el.getBoundingClientRect();
+  if (down.bottom <= area.bottom) return;
   el.dataset['flip'] = 'up';
   el.style.setProperty(Y_PROP, `${b.bottom - t.top}px`);
-  if (el.getBoundingClientRect().top >= area.top) return;
-  const below = area.bottom - t.bottom;
-  const above = t.top - area.top;
+  const up = el.getBoundingClientRect();
+  if (up.top >= area.top) return;
+  // 트리거와 선택기 사이 간격(CSS --space-1)은 측정값으로 빼야 상한을 적용해도 영역을 넘지 않는다.
+  const below = area.bottom - t.bottom - Math.max(0, down.top - t.bottom);
+  const above = t.top - area.top - Math.max(0, t.top - up.bottom);
   if (below > above) {
     delete el.dataset['flip'];
     el.style.setProperty(Y_PROP, `${t.bottom - b.top}px`);
