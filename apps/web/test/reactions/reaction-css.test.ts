@@ -87,6 +87,20 @@ describe('선택기 popover CSS', () => {
     // 남은 공간(px)은 테두리 상자 기준 — content-box면 padding·border만큼 영역을 넘는다(1280×450 실측 9px).
     expect(body('.reaction-picker-popover')).toMatch(/box-sizing:\s*border-box/);
   });
+  it('트리거 기준 배치(data-at=anchor) 규칙이 있고 기존 [data-flip=up]보다 뒤에 온다', () => {
+    const anchor = body(".reaction-picker-popover[data-at='anchor']");
+    expect(anchor).toMatch(/inset-inline-start:\s*var\(--reaction-picker-x/);
+    expect(anchor).toMatch(/inset-inline-end:\s*auto/);
+    expect(anchor).toMatch(/inset-block-start:\s*calc\(var\(--reaction-picker-y[^;]*var\(--space-1\)/);
+    const up = body(".reaction-picker-popover[data-at='anchor'][data-flip='up']");
+    expect(up).toMatch(/inset-block-start:\s*auto/);
+    expect(up).toMatch(/inset-block-end:\s*calc\(var\(--reaction-picker-y[^;]*var\(--space-1\)/);
+    const at = (sel: string) => conversation.search(new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{'));
+    const flip = at(".reaction-picker-popover[data-flip='up']");
+    expect(flip).toBeGreaterThan(-1);
+    expect(at(".reaction-picker-popover[data-at='anchor']")).toBeGreaterThan(flip);
+    expect(at(".reaction-picker-popover[data-at='anchor'][data-flip='up']")).toBeGreaterThan(flip);
+  });
 });
 
 describe('반응 칩 테두리 없음(영환님 요청 2026-12-02)', () => {

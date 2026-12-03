@@ -13,21 +13,33 @@ export interface ReactionPickerProps {
   /** 닫을 때 포커스를 돌려줄 요소(연 버튼). 사라졌으면 `fallbackFocus`. */
   readonly returnFocus?: RefObject<HTMLElement | null>;
   readonly fallbackFocus?: RefObject<HTMLElement | null>;
+  /** popover만: 배치 기준 트리거(연 요소). 없거나 항목 밖·분리됐으면 항목 아래 오른쪽(기존 규칙). */
+  readonly anchor?: RefObject<HTMLElement | null>;
   /** 키보드 열 수(popover = 8열, sheet는 auto-fill이라 호출자가 넘긴다). */
   readonly columns?: number;
 }
 
 const PAGE_ROWS = 3;
 const MAX_PROP = '--reaction-picker-max';
+const X_PROP = '--reaction-picker-x';
+const Y_PROP = '--reaction-picker-y';
 
 /**
  * §2-15 선택기 「배치」: 스크롤 영역(목록·스레드 패널) 아래로 넘치면 위로 펼치고(data-flip="up"),
  * 위로도 넘치면 더 넓은 쪽에 두고 높이를 남은 공간으로 줄인다(그리드 세로 스크롤). 값은 CSSOM 사용자 속성(CSP).
+ * `anchor`(연 요소)가 위치 기준 요소 안에 연결돼 있으면 그 트리거 바로 아래/위에 붙인다(data-at="anchor").
  */
-export function placePopover(el: HTMLElement): void {
+export function placePopover(el: HTMLElement, anchor?: HTMLElement | null): void {
   const scroller = el.closest('.message-list, .thread-panel');
   delete el.dataset['flip'];
-  el.style.removeProperty(MAX_PROP);
+  delete el.dataset['at'];
+  for (const prop of [MAX_PROP, X_PROP, Y_PROP]) el.style.removeProperty(prop);
+  // jsdom은 offsetParent가 없어 부모로 대신한다(브라우저에선 position: relative인 .msg-item).
+  const box = el.offsetParent instanceof HTMLElement ? el.offsetParent : el.parentElement;
+  if (anchor?.isConnected === true && box !== null && anchor !== box && box.contains(anchor)) {
+    placeAtAnchor(el, anchor, box, scroller);
+    return;
+  }
   if (scroller === null) return;
   const area = scroller.getBoundingClientRect();
   const down = el.getBoundingClientRect();
@@ -38,6 +50,32 @@ export function placePopover(el: HTMLElement): void {
   const below = area.bottom - down.top;
   const above = up.bottom - area.top;
   if (below > above) delete el.dataset['flip'];
+  el.style.setProperty(MAX_PROP, `${Math.max(0, Math.floor(Math.max(below, above)))}px`);
+}
+
+/** 트리거 기준: 가로는 트리거가 항목 왼쪽 절반이면 왼쪽 끝, 오른쪽 절반이면 오른쪽 끝 정렬 후 항목 안으로 clamp. */
+function placeAtAnchor(el: HTMLElement, anchor: HTMLElement, box: HTMLElement, scroller: Element | null): void {
+  const t = anchor.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  const width = el.getBoundingClientRect().width;
+  const leftHalf = (t.left + t.right) / 2 < b.left + b.width / 2;
+  const x = leftHalf ? t.left - b.left : t.right - b.left - width;
+  const clamped = Math.min(Math.max(0, x), Math.max(0, b.width - width));
+  el.dataset['at'] = 'anchor';
+  el.style.setProperty(X_PROP, `${clamped}px`);
+  el.style.setProperty(Y_PROP, `${t.bottom - b.top}px`);
+  if (scroller === null) return;
+  const area = scroller.getBoundingClientRect();
+  if (el.getBoundingClientRect().bottom <= area.bottom) return;
+  el.dataset['flip'] = 'up';
+  el.style.setProperty(Y_PROP, `${b.bottom - t.top}px`);
+  if (el.getBoundingClientRect().top >= area.top) return;
+  const below = area.bottom - t.bottom;
+  const above = t.top - area.top;
+  if (below > above) {
+    delete el.dataset['flip'];
+    el.style.setProperty(Y_PROP, `${t.bottom - b.top}px`);
+  }
   el.style.setProperty(MAX_PROP, `${Math.max(0, Math.floor(Math.max(below, above)))}px`);
 }
 
@@ -68,7 +106,7 @@ export function gridMove(key: string, index: number, total: number, cols: number
 }
 
 /** CMP-36 ReactionPicker — 비모달 popover(`role="dialog"`) 안 `role="grid"`, roving tabindex. */
-export function ReactionPicker({ variant, reactions, selfId, onPick, onClose, returnFocus, fallbackFocus, columns = 8 }: ReactionPickerProps) {
+export function ReactionPicker({ variant, reactions, selfId, onPick, onClose, returnFocus, fallbackFocus, anchor, columns = 8 }: ReactionPickerProps) {
   const [active, setActive] = useState(0);
   const cells = useRef<(HTMLButtonElement | null)[]>([]);
   const root = useRef<HTMLDivElement>(null);
@@ -97,7 +135,7 @@ export function ReactionPicker({ variant, reactions, selfId, onPick, onClose, re
     const el = root.current;
     if (variant !== 'popover' || el === null) return;
     const scroller = el.closest('.message-list, .thread-panel');
-    const place = () => placePopover(el);
+    const place = () => placePopover(el, anchor?.current);
     place();
     window.addEventListener('resize', place);
     scroller?.addEventListener('scroll', place, { passive: true });
@@ -105,7 +143,7 @@ export function ReactionPicker({ variant, reactions, selfId, onPick, onClose, re
       window.removeEventListener('resize', place);
       scroller?.removeEventListener('scroll', place);
     };
-  }, [variant]);
+  }, [variant, anchor]);
 
   useEffect(() => {
     cells.current[0]?.focus();
