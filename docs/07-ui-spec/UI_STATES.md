@@ -162,7 +162,7 @@
 
 **NewMessagesDivider**: 「여기부터 새 메시지」. 진입 = 본문 읽음 커서(`last_read_seq`) 다음 원문이 화면 목록에 있을 때 1개. 보이면 스크롤 앵커. 미읽음 점프 라우트 `/c/:conversationId#m-:seq`(D §4-2). 참여 직후에는 서버가 커서를 `joined_seq`로 초기화하므로 그리지 않는다(D §10-2 FR-CONV-02 1). catch-up 중에는 위치 갱신을 보류한다.
 
-**DateSeparator**: 「오늘」 / 「어제」 / `YYYY-MM-DD`. 고유 상태 없음. 날짜 계산은 `Intl.DateTimeFormat('ko-KR')`(D §7-5).
+**DateSeparator**: 「오늘」 / 「어제」 / `YYYY-MM-DD`. 표시 = 좌우로 이어지는 1px 가로선 + 가운데 알약(날짜 + 요일), `aria-label`은 화면 문구와 동일. 고유 상태 없음. 날짜 계산은 `Intl.DateTimeFormat('ko-KR')`(D §7-5).
 
 ### 2-5. CMP-07 `MessageItem` · CMP-08 `MessageBody` · CMP-26–29 — 메시지 상태 (정본: D §6-3, P FR-MSG-02·03, T §2·§3·§4)
 
