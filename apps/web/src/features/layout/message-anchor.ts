@@ -341,8 +341,14 @@ export function useMessageAnchor({
       endProgress();
       // 상한은 연쇄가 끝난 시점부터 다시 센다 — 긴 연쇄 뒤 바로 「찾을 수 없음」이 뜨지 않게.
       waitStart.current = { anchor: target, at: Date.now() };
+      // 같은 대상인데 취소(snapshot 재구성 등 같은 대화의 세대 교체) — 다음 렌더에서 처음부터 다시 이어 받는다.
+      if (outcome === 'cancelled') {
+        if (reaching.current === entry) reaching.current = null;
+        reachSettled();
+        return;
+      }
       // 받았으면(또는 스레드 대상) 기존 탐색으로 — 다음 렌더에서 DOM의 대상을 찾는다.
-      if (outcome === 'reached' || outcome === 'cancelled' || target.inThread) {
+      if (outcome === 'reached' || target.inThread) {
         reachSettled();
         return;
       }

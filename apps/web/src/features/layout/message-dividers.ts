@@ -114,7 +114,9 @@ export function useNewMessagesSeq(
       countServerRoots(list.filter((m) => m.seq === undefined || (!e.late.has(m.seq) && m.seq <= pending.ceiling)), selfId);
     void run((list) => counted(list) >= pending.need).then((outcome) => {
       if (entry.current !== e) return;
-      pending.outcome = outcome;
+      // 같은 공간인데 취소(snapshot 재구성 등) — 보류를 풀고 다음 렌더에서 처음부터 다시 정한다.
+      if (outcome === 'cancelled') e.reach = null;
+      else pending.outcome = outcome;
       settled();
     });
   });

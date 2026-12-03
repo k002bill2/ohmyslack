@@ -197,6 +197,17 @@ describe('링크 대상이 받은 목록보다 오래됨(UI_STATES §2-10)', () 
     expect(document.querySelectorAll('.message-anchor-notice')).toHaveLength(0);
   });
 
+  it('같은 대화에서 취소(snapshot 재구성) → 대상이 그대로면 처음부터 다시 이어 받는다', async () => {
+    const h = mount({ messages: range(151, 160), older: 'idle', path });
+    await flushTimers(0);
+    await h.settle('cancelled');
+    await flushTimers(0);
+    expect(h.reach).toHaveBeenCalledTimes(2);
+    expect(notices(MESSAGE_ANCHOR_COPY.reaching)).toBe(1);
+    await flushTimers(ANCHOR_REPLIES_TIMEOUT_MS);
+    expect(notices(MESSAGE_ANCHOR_COPY.notFound)).toBe(0);
+  });
+
   it('이미 끝까지 받은 대화(done)면 이어 받지 않고 유예 뒤 「찾을 수 없음」(기존 동작)', async () => {
     const h = mount({ messages: range(151, 160), older: 'done', path });
     await flushTimers(ANCHOR_GRACE_MS);
@@ -229,6 +240,16 @@ describe('「여기부터 새 메시지」가 첫 페이지 밖(CMP-09)', () => 
     expect(dividerBefore()).toBe(idOf(101));
     expect(divider()?.textContent).toBe(CONVERSATION_DESIGN_COPY.newMessagesMore);
     expect(divider()?.getAttribute('aria-label')).toBe(CONVERSATION_DESIGN_COPY.newMessagesMore);
+  });
+
+  it('같은 공간에서 취소(snapshot 재구성) → 다시 이어 받아 구분선을 정한다', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150 });
+    await flushTimers(0);
+    await h.settle('cancelled');
+    await flushTimers(0);
+    expect(h.reach).toHaveBeenCalledTimes(2);
+    await h.settle('reached', { messages: [...range(51, 250), msg(9000, C2)] });
+    expect(dividerBefore()).toBe(idOf(101));
   });
 
   it('error → 구분선 없음', async () => {
