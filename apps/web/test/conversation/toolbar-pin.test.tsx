@@ -59,7 +59,7 @@ afterEach(() => {
 
 function Harness({ open = false, scroller = 'message-list' }: { readonly open?: boolean; readonly scroller?: string }) {
   const item = useRef<HTMLLIElement>(null);
-  useToolbarPin(item);
+  useToolbarPin(item, open);
   return (
     <div className={scroller}>
       <ul>
@@ -144,6 +144,34 @@ describe('useToolbarPin — 긴 항목의 떠 있는 툴바를 보이는 위쪽�
     rerender(<Harness open />);
     fireEvent.pointerEnter(li);
     fireEvent.pointerLeave(li);
+    expect(toolbarTop(li)).toBe(layout.scrollerTop + GAP);
+  });
+
+  it('e3. 메뉴가 열린 채 포인터·포커스가 떠난 뒤 이벤트 없이 닫히면(open → false) 즉시 속성 제거·리스너 해제', () => {
+    const { getByTestId, container, rerender } = render(<Harness open />);
+    const li = getByTestId('item');
+    const scroller = container.querySelector('.message-list') as HTMLElement;
+    const removed = vi.spyOn(scroller, 'removeEventListener');
+    fireEvent.pointerEnter(li);
+    fireEvent.pointerLeave(li);
+    expect(toolbarTop(li)).toBe(layout.scrollerTop + GAP);
+    rerender(<Harness />);
+    expect(shiftOf(li)).toBe('');
+    expect(removed).toHaveBeenCalledWith('scroll', expect.any(Function));
+    const measured = vi.mocked(HTMLElement.prototype.getBoundingClientRect).mock.calls.length;
+    fireEvent.scroll(scroller);
+    expect(vi.mocked(HTMLElement.prototype.getBoundingClientRect).mock.calls.length).toBe(measured);
+    expect(shiftOf(li)).toBe('');
+  });
+
+  it('e4. 컨트롤: hover 중이면 open → false여도 고정 유지', () => {
+    const { getByTestId, container, rerender } = render(<Harness open />);
+    const li = getByTestId('item');
+    fireEvent.pointerEnter(li);
+    rerender(<Harness />);
+    expect(toolbarTop(li)).toBe(layout.scrollerTop + GAP);
+    layout.itemTop = -400;
+    fireEvent.scroll(container.querySelector('.message-list') as HTMLElement);
     expect(toolbarTop(li)).toBe(layout.scrollerTop + GAP);
   });
 

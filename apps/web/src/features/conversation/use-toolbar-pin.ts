@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 const SHIFT = '--msg-toolbar-shift';
 /** 고정 기준 스크롤 영역(UI_STATES §2-15-2 2번과 같은 두 곳). 없으면 뷰포트 위쪽(0). */
@@ -30,9 +30,13 @@ export function toolbarShift(item: HTMLElement, scroller: HTMLElement | null): n
 /**
  * UI_STATES §2-15-2 「본문을 가리지 않는 규칙」 1번: 긴 항목의 위쪽 경계가 스크롤 영역 위로 지나가 있으면
  * 떠 있는 툴바(와 기본 배치 메시지 메뉴)를 보이는 위쪽 바로 아래로 내린다(`li`의 CSSOM 사용자 속성 — CSP상 마크업 style 금지).
- * hover·focus-within·툴바 `data-open`인 항목 1개만 스크롤·resize를 듣고, 상태가 끝나면 해제하고 속성을 지운다.
+ * hover·focus-within·`open`(메뉴·반응 선택기 열림 = 툴바 `data-open`과 같은 값)인 항목 1개만 스크롤·resize를 듣고,
+ * 상태가 끝나면 해제하고 속성을 지운다. `open`이 이벤트 없이 false가 되어도(포인터·포커스가 이미 떠난 뒤 닫힘) 즉시 해제한다.
  */
-export function useToolbarPin(item: RefObject<HTMLElement | null>): void {
+export function useToolbarPin(item: RefObject<HTMLElement | null>, open: boolean): void {
+  const openRef = useRef(open);
+  openRef.current = open;
+  const release = useRef<(() => void) | null>(null);
   useEffect(() => {
     const el = item.current;
     if (el === null) return;
@@ -43,7 +47,7 @@ export function useToolbarPin(item: RefObject<HTMLElement | null>): void {
       if (shift === null || shift <= 0) el.style.removeProperty(SHIFT);
       else el.style.setProperty(SHIFT, `${shift}px`);
     };
-    const active = () => hovered || el.matches(':focus-within') || toolbarOf(el)?.dataset['open'] === 'true';
+    const active = () => hovered || el.matches(':focus-within') || openRef.current;
     const stop = () => {
       if (scroller !== null) {
         scroller.removeEventListener('scroll', onScroll);
@@ -74,7 +78,10 @@ export function useToolbarPin(item: RefObject<HTMLElement | null>): void {
     };
     const onFocusOut = (e: FocusEvent) => {
       if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
-      if (!hovered && toolbarOf(el)?.dataset['open'] !== 'true') stop();
+      if (!hovered && !openRef.current) stop();
+    };
+    release.current = () => {
+      if (!active()) stop();
     };
     el.addEventListener('pointerenter', onEnter);
     el.addEventListener('pointerleave', onLeave);
@@ -85,7 +92,11 @@ export function useToolbarPin(item: RefObject<HTMLElement | null>): void {
       el.removeEventListener('pointerleave', onLeave);
       el.removeEventListener('focusin', start);
       el.removeEventListener('focusout', onFocusOut);
+      release.current = null;
       stop();
     };
   }, [item]);
+  useEffect(() => {
+    if (!open) release.current?.();
+  }, [open]);
 }

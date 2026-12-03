@@ -164,7 +164,6 @@ function MessageItemView(props: MessageItemProps) {
   const canEdit = actionable && !isEditing && onEdit !== undefined;
   const canDelete = actionable && !isEditing && onDelete !== undefined;
   useRovingInner(item, props.rovingActive);
-  useToolbarPin(item);
   /** 복사(텍스트·링크) 가능 조건 — 툴바 메뉴와 compact 액션 시트가 같은 판정을 쓴다. */
   const copyable = message.deleted !== true && pending === undefined && !isEditing;
   const { messageLink } = props;
@@ -223,6 +222,8 @@ function MessageItemView(props: MessageItemProps) {
       item.current?.focus();
     }
   }, [canReact, picker]);
+  /** 툴바 `data-open`(메뉴 열림 || 반응 선택기 열림)과 같은 값 — 닫히면 고정 해제(use-toolbar-pin). */
+  useToolbarPin(item, menu.menu !== null || picker !== null);
   const copy = (text: string, done: string) => {
     void writeClipboard(text).then((ok) => setCopyNote(ok ? done : MESSAGE_MENU_COPY.copyFailed));
   };
