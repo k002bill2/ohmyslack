@@ -316,7 +316,6 @@ export const REACTION_COPY = {
   deletedTarget: '삭제된 메시지에는 반응할 수 없습니다',
 } as const;
 
-/** 저장된 항목(CMP-37, COPY_GAPS §17 G-93–G-106). 키 이름은 COPY_GAPS 그대로. */
 /** 끊김 중 「다시 시도」 안내 — 저장 목록 다시 시도와 이전 메시지 다시 시도가 같은 문장을 쓴다. */
 export const RETRY_WHEN_ONLINE = '연결되면 다시 시도할 수 있습니다';
 
@@ -327,6 +326,7 @@ export const HISTORY_COPY = {
   offline: RETRY_WHEN_ONLINE,
 } as const;
 
+/** 저장된 항목(CMP-37, COPY_GAPS §17 G-93–G-106). 키 이름은 COPY_GAPS 그대로. */
 export const SAVED_COPY = {
   save: '저장',
   unsave: '저장 취소',
