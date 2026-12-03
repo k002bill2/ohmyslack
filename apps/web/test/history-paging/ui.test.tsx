@@ -319,8 +319,13 @@ describe('QA4 D-3: 앵커 보정이 낸 scroll 이벤트도 간격을 지킨다(
 
 describe('QA5: 다른 대화로 전환한 첫 렌더의 idle은 응답이 아니다(간격은 같은 대화 응답만)', () => {
   const dev = Array.from({ length: 10 }, (_, i) => ({ id: `v${i}`, conversationId: 'c2', author: '홍길동', createdAt: T0, body: `개발 ${i}`, replyCount: 0 }));
-  it('A 이전 페이지 loading 중 B로 전환 → B 첫 이력 뒤 맨 위 스크롤은 지연 없이 즉시 1건', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it('A 이전 페이지 loading 중 B로 전환 → B 첫 이력 뒤 맨 위 스크롤은 지연 없이 즉시 1건(시계 정지 0ms)', async () => {
     const { loadOlder, set } = await controlled(older('loading'), [...many, ...dev]);
+    // 시계를 멈춘다: 전환~스크롤 사이 실시간 지연이 있어도 300ms 간격 판정이 흔들리지 않는다(Date.now 고정).
+    vi.useFakeTimers();
     fireEvent.click(screen.getByRole('button', { name: /^dev/ }));
     const list = document.querySelector<HTMLElement>('.message-list') as HTMLElement;
     act(() => set({ olderHistory: { conversationId: 'c2', state: 'idle' } }));
