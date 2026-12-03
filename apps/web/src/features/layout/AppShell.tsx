@@ -224,31 +224,63 @@ function ConversationPane(props: {
   // 렌더 후(새 메시지·전환·전경 복귀 재렌더)와 스크롤 때 맨 아래면 본 위치를 알린다. 판정(전경·현재 대화·단조)은 DataSource.
   useEffect(reportSeen);
   const [olderNote, setOlderNote] = useState<{ readonly id: string; readonly text: string } | null>(null);
+  // 부모의 인라인 화살표가 매 렌더 바뀌어도 재평가 effect가 다시 돌지 않게 최신 함수만 ref로 읽는다.
+  const loadOlderRef = useRef(props.onLoadOlder);
+  loadOlderRef.current = props.onLoadOlder;
+  // 알림·저장 링크 강조(data-highlighted, message-anchor.ts가 DOM에 직접 쓴다)가 끝나면 재평가 — 그 해제는 렌더를 만들지 않는다.
+  const [highlightTick, bumpHighlight] = useReducer((n: number) => n + 1, 0);
+  const listShown = !(membership && left) && roots.length > 0;
+  useEffect(() => {
+    const el = list.current;
+    if (el === null || typeof MutationObserver === 'undefined') return;
+    const mo = new MutationObserver(bumpHighlight);
+    mo.observe(el, { subtree: true, attributes: true, attributeFilter: ['data-highlighted'] });
+    return () => mo.disconnect();
+  }, [space.id, listShown]);
+  /** 이전 페이지를 불러도 되나: 첫 이력 뒤·idle·강조 중 아님(강조 대상이 밀려나지 않게 보류, fix3 P2). */
+  const olderReady = (el: HTMLElement) => props.historyReady && older === 'idle' && el.querySelector('[data-highlighted="true"]') === null;
   const onListScroll = () => {
     onPinScroll();
     recordAnchor();
     reportSeen();
     const el = list.current;
-    // 오류는 자동 재요청하지 않는다(「다시 시도」만). 첫 이력 전·조회 중·더 없음도 멈춘다.
-    if (el !== null && el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && props.historyReady && older === 'idle') props.onLoadOlder?.();
+    // 오류는 자동 재요청하지 않는다(「다시 시도」만). 첫 이력 전·조회 중·더 없음·강조 중도 멈춘다.
+    if (el !== null && el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && olderReady(el)) loadOlderRef.current?.();
   };
-  // 스크롤이 없는 짧은 목록도 상태 전이마다 한 페이지씩. error는 자동 재시도하지 않는다.
+  // 재평가: 맨 위 근처이거나 짧은 목록이면 한 페이지 더 — idle 전환(이미 가진 구간 재조회 포함)·강조 해제·첫 이력 완료 렌더마다.
+  // done·error·loading이면 멈춘다(error는 「다시 시도」만). 위치 보정(useLayoutEffect) 뒤라 scrollTop은 보정된 값이다.
   useEffect(() => {
     const el = list.current;
-    if (el !== null && props.historyReady && older === 'idle' && el.scrollHeight <= el.clientHeight + LOAD_OLDER_THRESHOLD_PX) props.onLoadOlder?.();
-  }, [space.id, older, roots.length, props.historyReady, props.onLoadOlder]);
+    if (el === null || !olderReady(el)) return;
+    if (el.scrollTop <= LOAD_OLDER_THRESHOLD_PX || el.scrollHeight <= el.clientHeight + LOAD_OLDER_THRESHOLD_PX) loadOlderRef.current?.();
+    // olderReady는 아래 값(historyReady·older·DOM 강조)만 읽는다.
+  }, [space.id, older, roots.length, props.historyReady, highlightTick]);
+  /** 다시 시도 직전 오류 행 높이 — 로딩 행이 그 높이를 유지해 맨 위 내용이 당겨지지 않게(QA O-1). idle 등으로 바뀌면 버린다. */
+  const [retryHeight, setRetryHeight] = useState<{ readonly id: string; readonly px: number } | null>(null);
+  useEffect(() => {
+    if (older !== 'loading') setRetryHeight(null);
+  }, [older]);
   const retryOlder = () => {
     if (props.offline === true) {
       setOlderNote({ id: space.id, text: HISTORY_COPY.offline });
       return;
     }
     setOlderNote(null);
-    props.onLoadOlder?.();
+    const el = list.current;
+    const row = el?.querySelector<HTMLElement>('.message-history-status');
+    if (row != null) setRetryHeight({ id: space.id, px: row.getBoundingClientRect().height });
+    // 버튼이 로딩 행으로 바뀌어 사라진다 — 포커스를 화면 맨 위에 보이는 메시지로(BODY 유실 방지, QA O-2).
+    if (el !== null) {
+      const top = el.getBoundingClientRect().top;
+      const first = Array.from(el.querySelectorAll<HTMLElement>('li[data-message-id]')).find((li) => li.getBoundingClientRect().bottom > top);
+      first?.focus({ preventScroll: true });
+    }
+    loadOlderRef.current?.();
   };
   const olderFailure = props.olderHistory?.failure;
   const historyStatus =
     older === 'loading' ? (
-      <li className="message-history-status">
+      <li className="message-history-status" {...(retryHeight !== null && retryHeight.id === space.id ? { style: { minHeight: retryHeight.px } } : {})}>
         <p role="status">{HISTORY_COPY.loading}</p>
       </li>
     ) : older === 'error' ? (

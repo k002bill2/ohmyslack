@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { isAtBottom, useObserveContent } from './pin-bottom.js';
+import { isAtBottom, isPinned, useObserveContent } from './pin-bottom.js';
 
 /** 위로 스크롤 → 이전 페이지 트리거 여유(px, CMP-06). 레이아웃 토큰이 아닌 동작 임계값이다. */
 export const LOAD_OLDER_THRESHOLD_PX = 200;
@@ -31,7 +31,7 @@ function readAnchor(el: HTMLElement, key: string): Anchor {
  * CMP-06 위치 보존(UI_STATES §2-4): 위로 올려 읽는 중 보던 첫 메시지(앵커)가 화면에서 같은 자리에 있게 한다.
  * 앞에 이전 페이지·상태 행이 붙거나(커밋) 위쪽 이미지가 늦게 레이아웃돼도(ResizeObserver) 앵커가 밀린 만큼만 scrollTop을 옮긴다.
  * 수동 앵커가 정본: 목록 CSS의 overflow-anchor: none으로 native 이중 보정을 차단한다. 사용자 스크롤은 내용 좌표 변화에 섞이지 않는다.
- * 대화 전환·첫 진입·맨 아래 고정·알림 대상 강조 중·앵커가 사라짐(삭제)은 보정하지 않고 다시 기록만 한다.
+ * 대화 전환·첫 진입·맨 아래 고정(`usePinBottom` 고정 상태 — 코드가 맞춘 위치가 늦은 레이아웃으로 바닥과 어긋난 #110 placed 포함)·알림 대상 강조 중·앵커가 사라짐(삭제)은 보정하지 않고 다시 기록만 한다.
  * `usePinBottom` 다음에 호출한다 — 고정이면 pin이 먼저 맨 아래로 내리고 여기서는 맨 아래로 기록된다. 반환값은 목록 `onScroll`에서 부른다(기록).
  */
 export function useScrollAnchor(ref: RefObject<HTMLElement | null>, conversationKey: string): () => void {
@@ -46,7 +46,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, conversation
   const restore = () => {
     const el = ref.current;
     const a = anchor.current;
-    if (el !== null && a !== null && a.key === key.current && !a.atBottom && a.id !== null && el.querySelector('[data-highlighted="true"]') === null) {
+    if (el !== null && a !== null && a.key === key.current && !a.atBottom && !isPinned(el) && a.id !== null && el.querySelector('[data-highlighted="true"]') === null) {
       const li = items(el).find((x) => x.dataset.messageId === a.id);
       if (li !== undefined) {
         const d = contentShift(a.contentTop, offsetOf(li, el.getBoundingClientRect().top) + el.scrollTop);

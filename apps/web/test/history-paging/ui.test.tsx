@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App.js';
-import type { OlderHistory } from '../../src/data';
+import type { OlderHistory, Snapshot } from '../../src/data';
 import { contentShift, LOAD_OLDER_THRESHOLD_PX, usePinBottom, useScrollAnchor } from '../../src/features/conversation/index.js';
 import { T0, memory } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
@@ -76,6 +76,44 @@ const scrollTo = (list: HTMLElement, top: number) => {
   fireEvent.scroll(list);
 };
 
+/** olderHistory·messages를 테스트가 바꿀 수 있는 메모리 DataSource(변경은 act 안에서 `set`). */
+async function controlled(older: OlderHistory, messages = many) {
+  installViewport(1280);
+  const base = memory({ messages, olderHistory: older });
+  const baseGet = base.getSnapshot.bind(base);
+  const baseSub = base.subscribe.bind(base);
+  let patch: Partial<Snapshot> = {};
+  let cache: { readonly from: Snapshot; readonly snap: Snapshot } | null = null;
+  const listeners = new Set<() => void>();
+  const getSnapshot = () => {
+    const from = baseGet();
+    if (cache === null || cache.from !== from) cache = { from, snap: Object.freeze({ ...from, ...patch }) };
+    return cache.snap;
+  };
+  const subscribe = (l: () => void) => {
+    listeners.add(l);
+    const off = baseSub(l);
+    return () => {
+      listeners.delete(l);
+      off();
+    };
+  };
+  const set = (p: Partial<Snapshot>) => {
+    patch = { ...patch, ...p };
+    cache = null;
+    listeners.forEach((l) => l());
+  };
+  const loadOlder = vi.fn();
+  const ds = Object.assign(base, { getSnapshot, subscribe, loadOlder });
+  const user = userEvent.setup();
+  render(<App dataSource={ds} />);
+  await user.click(screen.getByRole('button', { name: 'general' }));
+  const list = document.querySelector<HTMLElement>('.message-list');
+  if (list === null) throw new Error('목록 없음');
+  return { list, loadOlder, set, user };
+}
+const older = (state: OlderHistory['state']): OlderHistory => ({ conversationId: 'c1', state, ...(state === 'error' ? { failure: { status: 'network' as const } } : {}) });
+
 describe('트리거(위로 스크롤)', () => {
   it('임계 이하로 올리면 loadOlder(현재 대화) 1회, 임계 위는 0회', async () => {
     const { list, loadOlder } = await openGeneral({ conversationId: 'c1', state: 'idle' });
@@ -104,7 +142,63 @@ describe('트리거(위로 스크롤)', () => {
   });
 });
 
+describe('재평가(맨 위 근처·짧은 목록)·강조 중 보류', () => {
+  it('이미 가진 구간 재조회(맨 위에 붙는 것 없음) 뒤 맨 위 근처면 다음 요청 자동 1건', async () => {
+    const { list, loadOlder, set } = await controlled(older('idle'));
+    scrollTo(list, 0);
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    act(() => set({ olderHistory: older('loading') }));
+    act(() => set({ olderHistory: older('idle') }));
+    expect(list.scrollTop).toBeLessThanOrEqual(LOAD_OLDER_THRESHOLD_PX);
+    expect(loadOlder).toHaveBeenCalledTimes(2);
+  });
+
+  it('대조: 정상 prepend 뒤(앵커 보정으로 scrollTop이 커짐) 자동 요청 0건', async () => {
+    const { list, loadOlder, set } = await controlled(older('idle'));
+    scrollTo(list, 0);
+    act(() => set({ olderHistory: older('loading') }));
+    const prepended = Array.from({ length: 5 }, (_, i) => ({ id: `q${i}`, conversationId: 'c1', author: '홍길동', createdAt: T0, body: `이전 ${i}`, replyCount: 0 }));
+    act(() => set({ olderHistory: older('idle'), messages: [...prepended, ...many] }));
+    expect(list.scrollTop).toBe(500);
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it('강조(data-highlighted) 중 맨 위 scroll → 0회, 강조 해제 → 재평가 1회', async () => {
+    const { list, loadOlder } = await controlled(older('idle'));
+    const target = list.querySelector('li[data-message-id="p5"]') as HTMLElement;
+    await act(async () => target.setAttribute('data-highlighted', 'true'));
+    scrollTo(list, 0);
+    expect(loadOlder).not.toHaveBeenCalled();
+    await act(async () => target.removeAttribute('data-highlighted'));
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('위쪽 상태 행', () => {
+  it('다시 시도: 로딩 행이 직전 오류 행 높이를 min-height로 유지, idle 뒤 로딩은 유지 안 함', async () => {
+    const { list, loadOlder, set, user } = await controlled(older('error'));
+    loadOlder.mockImplementation(() => set({ olderHistory: older('loading') }));
+    const h = (list.querySelector('.message-history-status') as HTMLElement).getBoundingClientRect().height;
+    await user.click(screen.getByRole('button', { name: '다시 시도' }));
+    const row = list.querySelector<HTMLElement>('.message-history-status');
+    expect(row?.textContent).toBe('이전 메시지를 불러오는 중…');
+    expect(row?.style.minHeight).toBe(`${h}px`);
+    act(() => set({ olderHistory: older('idle') }));
+    act(() => set({ olderHistory: older('loading') }));
+    expect(list.querySelector<HTMLElement>('.message-history-status')?.style.minHeight).toBe('');
+  });
+
+  it('다시 시도 뒤 포커스는 맨 위에 보이는 메시지(BODY 아님)', async () => {
+    const { list, loadOlder, set, user } = await controlled(older('error'));
+    loadOlder.mockImplementation(() => set({ olderHistory: older('loading') }));
+    const topVisible = Array.from(list.querySelectorAll<HTMLElement>('li[data-message-id]')).find((li) => li.getBoundingClientRect().bottom > 0);
+    expect(topVisible?.dataset.messageId).toMatch(/^p[1-9]$/);
+    await user.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(topVisible);
+    expect(list.contains(document.activeElement)).toBe(true);
+  });
+
   it('loading: 첫 자식 li에 role=status 「이전 메시지를 불러오는 중…」', async () => {
     const { list } = await openGeneral({ conversationId: 'c1', state: 'loading' });
     const first = list.firstElementChild;
@@ -268,6 +362,25 @@ describe('위치 보존(useScrollAnchor) — 앵커 = 위쪽에 보이는 첫 �
       grown.set(item(list, 'm19'), 320);
       resized(item(list, 'm19'));
       expect(list.scrollTop).toBe(1320 - VIEW);
+    });
+
+    it('#110 placed(고정이지만 늦은 레이아웃으로 바닥과 어긋남)에서 앵커 위 높이가 줄어도 바닥에 남는다', () => {
+      const { list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+      expect(list.scrollTop).toBe(1000 - VIEW);
+      // 코드가 맞춘 위치 그대로 마지막 항목이 커진 뒤 scroll 이벤트 — 고정 유지(placed), 앵커 기록은 「맨 아래 아님」.
+      grown.set(item(list, 'm19'), 320);
+      fireEvent.scroll(list);
+      grown.set(item(list, 'm12'), -50);
+      resized(item(list, 'm12'));
+      expect(list.scrollTop).toBe(list.scrollHeight - VIEW);
+    });
+
+    it('대조: 위로 읽는 중(고정 해제)이면 앵커 위 높이 감소만큼 보정', () => {
+      const { list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+      scrollTo(list, 450);
+      grown.set(item(list, 'm11'), -50);
+      resized(item(list, 'm11'));
+      expect(list.scrollTop).toBe(400);
     });
 
     it.each([0, 320])('scroll 이벤트 전 사용자 이동 + 내용 %ipx 변경: RO에서 이동 보존', (growth) => {

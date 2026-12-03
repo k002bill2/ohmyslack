@@ -72,6 +72,13 @@ export function useObserveContent(ref: RefObject<HTMLElement | null>, onResize: 
 
 /** 스크롤 상자 → 그 상자를 관리하는 `usePinBottom`의 「맨 아래로 고정」 동작. 상자 요소가 사라지면 함께 사라진다. */
 const pinners = new WeakMap<HTMLElement, () => void>();
+/** 스크롤 상자 → 그 상자의 하단 고정 여부(placed 상태 포함). 앵커 보정(scroll-anchor.ts)이 고정 중에는 비켜선다. */
+const pinnedOf = new WeakMap<HTMLElement, () => boolean>();
+
+/** 이 상자를 관리하는 `usePinBottom`이 지금 하단 고정인가(관리 훅이 없으면 false). */
+export function isPinned(el: HTMLElement): boolean {
+  return pinnedOf.get(el)?.() ?? false;
+}
 
 /**
  * 코드가 스크롤 상자를 맨 아래에 놓는 단일 경로(FR-MSG-14, unreads-open-bottom-fix2): 맨 아래로 옮기고 그 상자의 하단 고정을
@@ -146,9 +153,12 @@ export function usePinBottom(ref: RefObject<HTMLElement | null>, conversationKey
   useLayoutEffect(() => {
     const el = ref.current;
     if (el === null) return;
+    const isOn = () => pinned.current;
     pinners.set(el, pin);
+    pinnedOf.set(el, isOn);
     return () => {
       if (pinners.get(el) === pin) pinners.delete(el);
+      if (pinnedOf.get(el) === isOn) pinnedOf.delete(el);
     };
   });
   // 매 렌더 후: 내용이 바뀌었으면 고정 상태일 때만 맨 아래로(대입 1회 — 위로 읽는 중이면 아무것도 안 한다).
