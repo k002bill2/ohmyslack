@@ -42,7 +42,7 @@ const stopObserving = (o: Observed) => {
  * 직계 자식 집합은 렌더 뒤 빠른 경로로 확인하고, 개수·끝이 같은 중간 교체(스레드 「답글 없음」 → 답글 목록)는
  * MutationObserver(childList)가 고친다 — 실브라우저에서 그 콜백은 ResizeObserver 알림보다 먼저 돈다.
  */
-function useObserveContent(ref: RefObject<HTMLElement | null>, onResize: () => void): void {
+export function useObserveContent(ref: RefObject<HTMLElement | null>, onResize: () => void): void {
   const observed = useRef<Observed | null>(null);
   useEffect(() => {
     const el = ref.current;

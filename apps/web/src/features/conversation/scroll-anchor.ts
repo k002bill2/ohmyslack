@@ -1,0 +1,61 @@
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { isAtBottom, useObserveContent } from './pin-bottom.js';
+
+/** 위로 스크롤 → 이전 페이지 트리거 여유(px, CMP-06). 레이아웃 토큰이 아닌 동작 임계값이다. */
+export const LOAD_OLDER_THRESHOLD_PX = 200;
+
+/** 앵커가 기록 때보다 아래로 밀린 만큼(+) 또는 올라간 만큼(-) scrollTop을 옮길 양. 0이면 손대지 않는다(브라우저가 이미 맞춤). */
+export function anchorCorrection(prevOffset: number, nowOffset: number): number {
+  return nowOffset - prevOffset;
+}
+
+/** 기록한 앵커: 대화 키, 스크롤 상자 위쪽에 보이는 첫 메시지 id와 상자 위 가장자리로부터의 offset, 그때 맨 아래였나. */
+interface Anchor {
+  readonly key: string;
+  readonly id: string | null;
+  readonly offset: number;
+  readonly atBottom: boolean;
+}
+
+const items = (el: HTMLElement) => Array.from(el.querySelectorAll<HTMLElement>('li[data-message-id]'));
+const offsetOf = (li: HTMLElement, top: number) => li.getBoundingClientRect().top - top;
+
+/** 상자 위쪽 가장자리 아래에 (일부라도) 보이는 첫 메시지와 그 offset. */
+function readAnchor(el: HTMLElement, key: string): Anchor {
+  const top = el.getBoundingClientRect().top;
+  const li = items(el).find((x) => x.getBoundingClientRect().bottom > top);
+  return { key, id: li?.dataset.messageId ?? null, offset: li === undefined ? 0 : offsetOf(li, top), atBottom: isAtBottom(el) };
+}
+
+/**
+ * CMP-06 위치 보존(UI_STATES §2-4): 위로 올려 읽는 중 보던 첫 메시지(앵커)가 화면에서 같은 자리에 있게 한다.
+ * 앞에 이전 페이지·상태 행이 붙거나(커밋) 위쪽 이미지가 늦게 레이아웃돼도(ResizeObserver) 앵커가 밀린 만큼만 scrollTop을 옮긴다.
+ * 브라우저 자동 앵커(`overflow-anchor` 기본 auto)가 이미 맞췄으면 차이가 0이라 아무것도 안 한다 — 이중 보정 없음, Safari처럼 없으면 이 경로가 맞춘다.
+ * 대화 전환·첫 진입·맨 아래 고정·알림 대상 강조 중·앵커가 사라짐(삭제)은 보정하지 않고 다시 기록만 한다.
+ * `usePinBottom` 다음에 호출한다 — 고정이면 pin이 먼저 맨 아래로 내리고 여기서는 맨 아래로 기록된다. 반환값은 목록 `onScroll`에서 부른다(기록).
+ */
+export function useScrollAnchor(ref: RefObject<HTMLElement | null>, conversationKey: string): () => void {
+  const anchor = useRef<Anchor | null>(null);
+  const key = useRef(conversationKey);
+  key.current = conversationKey;
+  // ResizeObserver 콜백은 첫 렌더의 함수를 계속 쓰므로 ref만 읽는다.
+  const record = () => {
+    const el = ref.current;
+    anchor.current = el === null ? null : readAnchor(el, key.current);
+  };
+  const restore = () => {
+    const el = ref.current;
+    const a = anchor.current;
+    if (el !== null && a !== null && a.key === key.current && !a.atBottom && a.id !== null && el.querySelector('[data-highlighted="true"]') === null) {
+      const li = items(el).find((x) => x.dataset.messageId === a.id);
+      if (li !== undefined) {
+        const d = anchorCorrection(a.offset, offsetOf(li, el.getBoundingClientRect().top));
+        if (d !== 0) el.scrollTop += d;
+      }
+    }
+    record();
+  };
+  useLayoutEffect(restore);
+  useObserveContent(ref, restore);
+  return record;
+}

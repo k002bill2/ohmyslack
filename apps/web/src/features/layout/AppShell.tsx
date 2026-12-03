@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, Space, UploadAttachmentOptions } from '../../data';
 import { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from '../conversation/attachments/composer-upload.js';
-import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, isAtBottom, LOAD_OLDER_THRESHOLD_PX, MessageItem, usePreservePrepend, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
+import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, isAtBottom, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
 import { Sidebar } from '../sidebar';
 import { PanelRightIcon } from '../sidebar/icons.js';
 import { ConnectionBanner } from '../sync';
@@ -205,9 +205,9 @@ function ConversationPane(props: {
   // a11y-focus-order: 실패 항목을 지우면 포커스를 본문 작성기(없으면 안내)로 — body로 떨어지지 않게.
   const onDiscard = withDiscardFocus(pane, props.onDiscard, MAIN_DISCARD_FOCUS);
   const older = props.olderHistory?.state ?? 'idle';
-  // 위쪽 상태 행이 생기거나 사라지고, 이전 페이지가 앞에 붙어도 보던 메시지가 그대로(하단 고정보다 먼저).
-  usePreservePrepend(list, space.id, roots[0]?.id, older === 'loading' || older === 'error' ? older : '');
   const onPinScroll = usePinBottom(list, space.id);
+  // 위쪽 상태 행·이전 페이지가 앞에 붙거나 위쪽 이미지가 늦게 커져도 보던 메시지가 그대로(하단 고정 다음 — 고정이면 pin이 이긴다).
+  const recordAnchor = useScrollAnchor(list, space.id);
   // menu-bots-touch-focus: 봇 추가·제거는 머리 「대화 더보기」 메뉴 항목(머리 버튼 줄 없음 — 390도 한 줄).
   const botMenu = useBotChannelMenu(props.botControl, space.id);
   // focus-after-leave: 나가기 성공 뒤 사라진 「대화 더보기」 대신 머리 「다시 참여」로(BODY 유실 방지).
@@ -225,6 +225,7 @@ function ConversationPane(props: {
   const [olderNote, setOlderNote] = useState<{ readonly id: string; readonly text: string } | null>(null);
   const onListScroll = () => {
     onPinScroll();
+    recordAnchor();
     reportSeen();
     const el = list.current;
     // 오류는 자동 재요청하지 않는다(「다시 시도」만). 첫 이력 전·조회 중·더 없음도 멈춘다.

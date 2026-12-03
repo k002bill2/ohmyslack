@@ -5,20 +5,33 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App.js';
 import type { OlderHistory } from '../../src/data';
-import { LOAD_OLDER_THRESHOLD_PX, prependScrollTop, usePinBottom, usePreservePrepend } from '../../src/features/conversation/index.js';
+import { anchorCorrection, LOAD_OLDER_THRESHOLD_PX, usePinBottom, useScrollAnchor } from '../../src/features/conversation/index.js';
 import { T0, memory } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 
-/** jsdom은 레이아웃이 없다 — 메시지 항목 100px, 위쪽 상태 행 40px, 보이는 높이 300px. scrollTop은 [0, max]. */
+/**
+ * jsdom은 레이아웃이 없다 — 메시지 항목 100px(+늦게 커진 만큼 `grown`), 위쪽 상태 행 40px, 보이는 높이 300px. scrollTop은 [0, max].
+ * getBoundingClientRect: 목록 상자 top=0, 직계 자식 top = 앞 형제 높이 합 - 목록 scrollTop.
+ */
 const ITEM = 100;
 const STATUS = 40;
 const VIEW = 300;
 const tops = new WeakMap<Element, number>();
-const descriptors = ['scrollHeight', 'clientHeight', 'scrollTop'].map((k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const);
-const height = (el: Element) =>
-  el.classList.contains('message-list')
-    ? el.querySelectorAll(':scope > li[data-message-id]').length * ITEM + el.querySelectorAll(':scope > .message-history-status').length * STATUS
-    : 0;
+const grown = new WeakMap<Element, number>();
+/** 목록 scrollTop 대입 횟수(이중 보정 검사). */
+let sets = 0;
+const descriptors = ['scrollHeight', 'clientHeight', 'scrollTop', 'getBoundingClientRect'].map((k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const);
+const isList = (el: Element) => el.classList.contains('message-list');
+const own = (el: Element) => (el.matches('li[data-message-id]') ? ITEM + (grown.get(el) ?? 0) : el.classList.contains('message-history-status') ? STATUS : 0);
+const height = (el: Element) => (isList(el) ? Array.from(el.children).reduce((s, c) => s + own(c), 0) : 0);
+const rect = (top: number, h: number) => ({ top, bottom: top + h, left: 0, right: 0, width: 0, height: h, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+function layoutRect(this: Element): DOMRect {
+  if (isList(this)) return rect(0, VIEW);
+  const parent = this.parentElement;
+  if (parent === null || !isList(parent)) return rect(0, 0);
+  const before = Array.from(parent.children).slice(0, Array.from(parent.children).indexOf(this));
+  return rect(before.reduce((s, c) => s + own(c), 0) - (tops.get(parent) ?? 0), own(this));
+}
 
 beforeEach(() => {
   Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get(this: Element) { return height(this); } });
@@ -26,11 +39,16 @@ beforeEach(() => {
   Object.defineProperty(Element.prototype, 'scrollTop', {
     configurable: true,
     get(this: Element) { return tops.get(this) ?? 0; },
-    set(this: Element, v: number) { tops.set(this, Math.max(0, Math.min(v, height(this) - VIEW))); },
+    set(this: Element, v: number) {
+      if (isList(this)) sets += 1;
+      tops.set(this, Math.max(0, Math.min(v, height(this) - VIEW)));
+    },
   });
+  Object.defineProperty(Element.prototype, 'getBoundingClientRect', { configurable: true, value: layoutRect });
 });
 afterEach(() => {
   cleanup();
+  sets = 0;
   vi.unstubAllGlobals();
   for (const [k, d] of descriptors) {
     if (d === undefined) delete (Element.prototype as unknown as Record<string, unknown>)[k];
@@ -120,36 +138,45 @@ describe('위쪽 상태 행', () => {
   });
 });
 
-function Harness({ conv, ids, top }: { conv: string; ids: readonly string[]; top: '' | 'loading' }) {
+function Harness({ conv, ids, top, highlighted }: { conv: string; ids: readonly string[]; top: '' | 'loading'; highlighted?: string }) {
   const ref = useRef<HTMLUListElement>(null);
-  usePreservePrepend(ref, conv, ids[0], top);
-  const onScroll = usePinBottom(ref, conv);
+  const onPinScroll = usePinBottom(ref, conv);
+  const recordAnchor = useScrollAnchor(ref, conv);
+  const onScroll = () => {
+    onPinScroll();
+    recordAnchor();
+  };
   return (
     <ul ref={ref} className="message-list" onScroll={onScroll}>
       {top !== '' && <li className="message-history-status">…</li>}
-      {ids.map((id) => <li key={id} data-message-id={id} />)}
+      {ids.map((id) => <li key={id} data-message-id={id} {...(id === highlighted ? { 'data-highlighted': 'true' } : {})} />)}
     </ul>
   );
 }
 const ids = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `m${from + i}`);
+const mount = (props: Parameters<typeof Harness>[0]) => {
+  const view = render(<Harness {...props} />);
+  return { ...view, list: view.container.querySelector('ul') as HTMLElement };
+};
+const item = (list: HTMLElement, id: string) => list.querySelector(`li[data-message-id="${id}"]`) as Element;
 
-describe('위치 보존(usePreservePrepend)', () => {
-  it('prependScrollTop = prevTop + Δheight', () => {
-    expect(prependScrollTop(150, 1000, 1600)).toBe(750);
+describe('위치 보존(useScrollAnchor) — 앵커 = 위쪽에 보이는 첫 메시지', () => {
+  it('anchorCorrection = nowOffset - prevOffset(0이면 손대지 않음)', () => {
+    expect(anchorCorrection(-50, 550)).toBe(600);
+    expect(anchorCorrection(-50, -50)).toBe(0);
   });
 
-  it('앞에 원문이 붙으면 scrollTop = prevTop + Δheight(하단 고정이 덮지 않음)', () => {
-    const { rerender, container } = render(<Harness conv="a" ids={ids(10, 20)} top="" />);
-    const list = container.querySelector('ul') as HTMLElement;
+  it('앞에 원문이 붙으면 앵커 offset 유지(하단 고정이 덮지 않음)', () => {
+    const { rerender, list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
     expect(list.scrollTop).toBe(1000 - VIEW);
     scrollTo(list, 150);
     rerender(<Harness conv="a" ids={ids(4, 20)} top="" />);
     expect(list.scrollTop).toBe(150 + 600);
+    expect(item(list, 'm11').getBoundingClientRect().top).toBe(-50);
   });
 
   it('상태 행이 생기고 사라져도 보던 위치 유지', () => {
-    const { rerender, container } = render(<Harness conv="a" ids={ids(10, 20)} top="" />);
-    const list = container.querySelector('ul') as HTMLElement;
+    const { rerender, list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
     scrollTo(list, 100);
     rerender(<Harness conv="a" ids={ids(10, 20)} top="loading" />);
     expect(list.scrollTop).toBe(100 + STATUS);
@@ -158,12 +185,78 @@ describe('위치 보존(usePreservePrepend)', () => {
   });
 
   it('대조: 대화 전환 렌더는 보정 없이 맨 아래, 맨 아래 고정 중 뒤에 붙는 새 메시지는 하단 고정 그대로', () => {
-    const { rerender, container } = render(<Harness conv="a" ids={ids(10, 20)} top="" />);
-    const list = container.querySelector('ul') as HTMLElement;
+    const { rerender, list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
     scrollTo(list, 150);
     rerender(<Harness conv="b" ids={ids(0, 16)} top="" />);
     expect(list.scrollTop).toBe(1600 - VIEW);
     rerender(<Harness conv="b" ids={ids(0, 17)} top="" />);
     expect(list.scrollTop).toBe(1700 - VIEW);
+  });
+
+  it('대조: 알림 대상 강조(data-highlighted) 중에는 보정하지 않는다', () => {
+    const { rerender, list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+    scrollTo(list, 150);
+    rerender(<Harness conv="a" ids={ids(4, 20)} top="" highlighted="m15" />);
+    expect(list.scrollTop).toBe(150);
+  });
+
+  it('앵커 메시지가 사라지면(삭제) 보정 없이 다시 기록만', () => {
+    const { rerender, list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+    scrollTo(list, 150);
+    rerender(<Harness conv="a" ids={ids(10, 20).filter((id) => id !== 'm11')} top="" />);
+    expect(list.scrollTop).toBe(150);
+  });
+
+  describe('커밋 없이 위쪽 내용만 커짐(늦은 이미지, ResizeObserver)', () => {
+    const observers: { cb: () => void; targets: Set<Element> }[] = [];
+    beforeEach(() => {
+      observers.length = 0;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          readonly targets = new Set<Element>();
+          constructor(readonly cb: () => void) {
+            observers.push(this);
+          }
+          observe(el: Element) { this.targets.add(el); }
+          unobserve(el: Element) { this.targets.delete(el); }
+          disconnect() { this.targets.clear(); }
+        },
+      );
+    });
+    /** 그 target을 관찰하는 observer만 알린다. */
+    const resized = (el: Element) => act(() => {
+      for (const o of [...observers]) if (o.targets.has(el)) o.cb();
+    });
+
+    it('위로 읽는 중 앵커 위 메시지가 320px 커지면 앵커 offset 유지', () => {
+      const { list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+      scrollTo(list, 450);
+      const before = item(list, 'm14').getBoundingClientRect().top;
+      grown.set(item(list, 'm11'), 320);
+      resized(item(list, 'm11'));
+      expect(list.scrollTop).toBe(450 + 320);
+      expect(item(list, 'm14').getBoundingClientRect().top).toBe(before);
+    });
+
+    it('대조: 하단 고정 상태면 앵커 보정 없이 pin이 맨 아래로', () => {
+      const { list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+      expect(list.scrollTop).toBe(1000 - VIEW);
+      grown.set(item(list, 'm11'), 320);
+      resized(item(list, 'm11'));
+      expect(list.scrollTop).toBe(1320 - VIEW);
+    });
+
+    it('브라우저가 이미 맞췄으면(앵커 offset 그대로) scrollTop 대입 0회 — 이중 보정 없음', () => {
+      const { rerender, list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+      scrollTo(list, 450);
+      sets = 0;
+      grown.set(item(list, 'm11'), 320);
+      tops.set(list, 450 + 320); // native overflow-anchor가 레이아웃 때 옮김(대입 세지 않음)
+      resized(item(list, 'm11'));
+      rerender(<Harness conv="a" ids={ids(10, 20)} top="" />);
+      expect(sets).toBe(0);
+      expect(list.scrollTop).toBe(770);
+    });
   });
 });
