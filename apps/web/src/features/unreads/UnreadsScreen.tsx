@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ActionResult, ConnectionState, ListState, Message, Space } from '../../data/index.js';
 import type { UnreadLoader } from './loader.js';
-import { UNREADS_COPY } from '../../ui/copy.js';
+import { ERROR_COPY, UNREADS_COPY } from '../../ui/copy.js';
+import { ErrorState } from '../../ui/ErrorState.js';
 import { loadFailureCause } from '../saved';
 import { UnreadGroup } from './UnreadGroup.js';
 import { needsRoots, unreadOf, useUnreadGroups } from './use-unread-groups.js';
@@ -32,6 +33,18 @@ export interface UnreadsScreenProps {
   /** compact 헤더 「뒤로」(사이드바로). */
   readonly onBack?: () => void;
   readonly isBot?: (userId: string) => boolean;
+  /** 대화 목록 다시 읽기(사이드바 「다시 시도」와 같은 경로) — 목록 오류 상태의 「다시 시도」. */
+  readonly onRetryList?: () => void;
+}
+
+/** 화면 본문 상태 — 서로 배타(UI_STATES §2-18-5). 확정 빈 상태는 목록을 실제로 받았을 때만. */
+type UnreadsView = 'loading' | 'list-error' | 'empty' | 'groups';
+
+/** 목록을 아직 못 받았으면(로딩·오류) 그룹 수와 무관하게 그 상태, 받았으면 그룹 유무로 빈/그룹. `listState` 생략은 받은 목록(사이드바와 같은 기본값). */
+function viewOf(listState: ListState | undefined, spaces: readonly Space[], groupCount: number): UnreadsView {
+  if (spaces.length === 0 && listState === 'loading') return 'loading';
+  if (spaces.length === 0 && listState === 'error') return 'list-error';
+  return groupCount === 0 ? 'empty' : 'groups';
 }
 
 const without = (set: ReadonlySet<string>, v: string): ReadonlySet<string> => new Set([...set].filter((x) => x !== v));
@@ -159,7 +172,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
   };
 
   const findMessage = (id: string) => props.messages?.find((m) => m.id === id) ?? [...groups.cache.values()].flatMap((c) => c.messages).find((m) => m.id === id);
-  const listLoading = props.listState === 'loading' && spaces.length === 0;
+  const view = viewOf(props.listState, spaces, ordered.length);
 
   return (
     <section
@@ -189,9 +202,11 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
             {UNREADS_COPY.offline}
           </p>
         )}
-        {listLoading ? (
+        {view === 'loading' ? (
           <div className="skeleton saved-skeleton" aria-hidden="true" />
-        ) : ordered.length === 0 ? (
+        ) : view === 'list-error' ? (
+          <ErrorState message={ERROR_COPY.network} {...(props.onRetryList === undefined ? {} : { onRetry: props.onRetryList })} />
+        ) : view === 'empty' ? (
           <div className="saved-empty unreads-empty empty-state">
             <h2 tabIndex={-1}>{UNREADS_COPY.emptyTitle}</h2>
             <p>{UNREADS_COPY.emptyHint}</p>
@@ -217,7 +232,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
             />
           ))
         )}
-        {groups.remaining > 0 && (
+        {view === 'groups' && groups.remaining > 0 && (
           <div className="saved-more">
             <button type="button" className="btn btn-secondary saved-more-button" {...(canWrite ? {} : { 'aria-disabled': true })} onClick={onMore}>
               {UNREADS_COPY.moreConversations(groups.remaining)}

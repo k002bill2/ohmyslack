@@ -951,6 +951,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         {...(snap.unreadsEpoch === undefined ? {} : { epoch: snap.unreadsEpoch })}
         markRead={unreadsApi.markRead}
         announce={setAnnouncement}
+        {...(dataSource.reload ? { onRetryList: () => dataSource.reload?.() } : {})}
         restoreFocusId={unreadsOpened.current}
         restoreGroup={unreadsOpenedGroup.current}
         onOpenGroup={(group) => {

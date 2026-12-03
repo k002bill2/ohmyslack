@@ -189,7 +189,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const listeners = new Set<() => void>();
   /** 채널 삭제 알림 구독자(FR-CONV-06) — 화면이 그 대화의 초안·첨부 초안을 버린다. */
   const deletedListeners = new Set<(conversationId: string) => void>();
-  let snapshot: Snapshot = Object.freeze({ spaces: [], messages: [], connection: 'catching-up' as ConnectionState, loadedHistory: null });
+  let snapshot: Snapshot = Object.freeze({ spaces: [], messages: [], connection: 'catching-up' as ConnectionState, listState: 'loading' as ListState, loadedHistory: null });
   let fold: FoldState = emptyFold;
   let spaces: readonly Space[] = [];
   let summaries: readonly Summary[] = [];
