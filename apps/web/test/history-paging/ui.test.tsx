@@ -242,8 +242,9 @@ describe('위치 보존(useScrollAnchor) — 앵커 = 위쪽에 보이는 첫 �
     it('대조: 하단 고정 상태면 앵커 보정 없이 pin이 맨 아래로', () => {
       const { list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
       expect(list.scrollTop).toBe(1000 - VIEW);
-      grown.set(item(list, 'm11'), 320);
-      resized(item(list, 'm11'));
+      // 마지막 메시지가 커지면 pin은 맨 아래(1020), 앵커(m17)를 지키는 보정이라면 700으로 되돌린다 — 둘이 갈린다.
+      grown.set(item(list, 'm19'), 320);
+      resized(item(list, 'm19'));
       expect(list.scrollTop).toBe(1320 - VIEW);
     });
 
