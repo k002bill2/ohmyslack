@@ -589,9 +589,14 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 알림 탭 `#message-:id` → 대상 메시지 스크롤·강조(W-23 Codex P2-3).
   const repliesReady = state.threadRootId === null || snap.loadedReplies === undefined || snap.loadedReplies.includes(state.threadRootId);
   /** 조건까지 이전 페이지 이어 받기(CMP-06·09, UI_STATES §2-10) — 구현이 없으면(메모리) undefined. */
-  const reachFor = (conversationId: string) => (until: (roots: readonly Message[]) => boolean) =>
+  const reachFor = (conversationId: string, hold?: () => boolean) => (until: (roots: readonly Message[]) => boolean) =>
     // 분류 밖 예외(구현이 다시 던짐)도 화면에서는 오류로 끝낸다 — 「이동하는 중」·구분선 보류에 갇히지 않게.
-    (dataSource.reachOlder?.(conversationId, until) ?? Promise.resolve<ReachOutcome>('cancelled')).catch((): ReachOutcome => 'error');
+    (dataSource.reachOlder?.(conversationId, until, undefined, hold) ?? Promise.resolve<ReachOutcome>('cancelled')).catch((): ReachOutcome => 'error');
+  /**
+   * 링크 강조 중(data-highlighted)이면 구분선 연쇄(CMP-09)도 다음 페이지를 보내지 않는다 — 링크 연쇄 뒤에 줄 선 구분선 연쇄가
+   * 강조 중 대상을 밀어내지 않게(UI_STATES §2-10 「강조 중 이전 페이지 보류」, fix2 G3).
+   */
+  const highlighted = () => (shell.current?.querySelector('[data-highlighted="true"]') ?? null) !== null;
   const anchorOlder = snap.olderHistory?.conversationId === state.conversationId ? snap.olderHistory?.state : undefined;
   const anchorReach = state.conversationId === null || dataSource.reachOlder === undefined ? undefined : reachFor(state.conversationId);
   const { notice: anchorNotice, pendingThreadRoot } = useMessageAnchor({
@@ -1104,7 +1109,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       historyReady={historyReady}
       {...(snap.olderHistory?.conversationId === space.id ? { olderHistory: snap.olderHistory } : {})}
       {...(dataSource.loadOlder === undefined ? {} : { onLoadOlder: () => dataSource.loadOlder?.(space.id) })}
-      {...(dataSource.reachOlder === undefined ? {} : { onReachOlder: reachFor(space.id) })}
+      {...(dataSource.reachOlder === undefined ? {} : { onReachOlder: reachFor(space.id, highlighted) })}
       offline={snap.connection === 'offline'}
       {...(bp === 'compact' ? {} : { onShortcuts: () => setOverlay('shortcuts') })}
       {...(space.bot === true && pushEnv !== null && dataSource.push ? { onNotifications: () => setOverlay('notifications') } : {})}

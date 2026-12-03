@@ -405,3 +405,35 @@ describe('「대화의 시작」(CMP-06)', () => {
     expect(firstVisibleItem(list())).toBe(item(1));
   });
 });
+
+describe('fix2 G3: 링크 강조 중 구분선 연쇄도 이전 페이지 보류(UI_STATES §2-10)', () => {
+  it('링크 대상 seq 30 + 미읽음 150: 구분선 연쇄에만 hold — 강조 중 참, 강조가 끝나면 거짓. 링크 연쇄는 hold 없음', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150, path: `/c/${C1}#message-${idOf(30)}` });
+    await flushTimers(0);
+    expect(h.reach).toHaveBeenCalledTimes(2);
+    const calls = h.reach.mock.calls as unknown as unknown[][];
+    const dividerIdx = calls.findIndex((c) => typeof c[3] === 'function');
+    expect(dividerIdx).toBeGreaterThanOrEqual(0);
+    expect(calls.filter((c) => typeof c[3] === 'function')).toHaveLength(1);
+    const hold = calls[dividerIdx]?.[3] as () => boolean;
+    expect(hold()).toBe(false);
+    const all = { messages: [...range(1, 250), msg(9000, C2)] };
+    // 결과는 호출 순서대로 끝난다 — 링크 연쇄가 reached여야 강조한다.
+    if (dividerIdx === 0) {
+      await h.settle('reached', all);
+      await h.settle('reached', all);
+    } else {
+      await h.settle('reached', all);
+      await flushTimers(0);
+      // 강조가 걸린 뒤에야 구분선 연쇄가 다음 페이지를 보려 한다 — 그때 보류.
+      expect(hold()).toBe(true);
+      await h.settle('limit', all);
+    }
+    await flushTimers(0);
+    expect(item(30)?.getAttribute('data-highlighted')).toBe('true');
+    expect(hold()).toBe(true);
+    await flushTimers(3000);
+    expect(item(30)?.getAttribute('data-highlighted')).toBeNull();
+    expect(hold()).toBe(false);
+  });
+});

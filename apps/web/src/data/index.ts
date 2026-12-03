@@ -275,8 +275,9 @@ export interface DataSource extends SpacesApi, MembershipApi {
    * 조건(`until`, 받은 원문 오름차순)이 참이 될 때까지 `loadOlder`와 같은 경로로 이전 페이지를 이어 받는다(CMP-06·CMP-09, UI_STATES §2-10).
    * 대화당 하나씩(겹치면 앞 것이 끝난 뒤), 최대 `maxPages` 페이지. 결과: 조건 충족 `reached` / 더 없음 `done` / 상한 `limit` /
    * 요청 실패 `error` / 대화 전환·나가기·세션 종료 `cancelled`. 메모리 구현은 없음(= 기능 꺼짐).
+   * `hold`가 참이면(화면 보류 — 링크 강조 중) 다음 페이지를 보내지 않고 `limit`으로 끝낸다 — 보내기 직전마다 다시 본다.
    */
-  reachOlder?(conversationId: string, until: (roots: readonly Message[]) => boolean, maxPages?: number): Promise<ReachOutcome>;
+  reachOlder?(conversationId: string, until: (roots: readonly Message[]) => boolean, maxPages?: number, hold?: () => boolean): Promise<ReachOutcome>;
   /** 스레드를 열거나(root id) 닫을 때(null) 호출 — 기존 답글 조회. 메모리 구현은 없음. */
   openThread?(rootId: string | null): void;
   /**
