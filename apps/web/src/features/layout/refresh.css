@@ -630,7 +630,6 @@
   font-size: var(--text-sm);
   font-weight: 600;
 }
-.app-shell[data-layout='compact'] .date-separator,
 .app-shell[data-layout='compact'] .new-messages-divider {
   padding-inline-start: var(--msg-gutter);
 }

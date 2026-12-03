@@ -402,20 +402,37 @@
     font-weight: 600;
   }
 }
-/* CMP-10 DateSeparator(01·05): 큰 날짜 + 요일 보조. */
+/* CMP-10 DateSeparator(01·05): 가로선 + 가운데 알약(날짜 + 요일). 선은 의사 요소. 알약 바탕 = 목록의 실효 배경(--bg-app). */
 .date-separator {
   display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.date-separator::before,
+.date-separator::after {
+  content: '';
+  flex: 1 1 auto;
+  min-width: 0;
+  border-top: 1px solid var(--border);
+}
+.date-separator-pill {
+  display: inline-flex;
   align-items: baseline;
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-4) var(--space-1);
+  flex: none;
+  padding: 2px var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-app);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 .date-separator-day {
-  font-size: var(--text-lg);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text);
 }
 .date-separator-weekday {
-  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 /* CMP-09 NewMessagesDivider(01): 빨간 알약 라벨 + 선. */

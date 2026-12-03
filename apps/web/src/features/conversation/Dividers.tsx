@@ -28,16 +28,19 @@ export interface DateSeparatorProps {
   readonly now?: Date;
 }
 
-/** CMP-10 DateSeparator(시안 01·05): 큰 날짜 + 요일 보조. 목록(`ul`) 안에 들어가는 항목. */
+/** CMP-10 DateSeparator(시안 01·05): 가로선 + 가운데 알약(날짜 + 요일 보조). 선은 CSS 의사 요소. 목록(`ul`) 안에 들어가는 항목. */
 export function DateSeparator({ at, now = new Date() }: DateSeparatorProps) {
   const date = new Date(at);
   const label = dateSeparatorText(date, now);
   // `YYYY-MM-DD` 라벨에는 날짜가 이미 있으므로 요일만 덧붙인다.
   const relative = label === COPY.today || label === COPY.yesterday;
+  const weekday = (relative ? MONTH_DAY_WEEKDAY : WEEKDAY).format(date);
   return (
-    <li className="date-separator" role="separator">
-      <span className="date-separator-day">{label}</span>
-      <span className="date-separator-weekday">{(relative ? MONTH_DAY_WEEKDAY : WEEKDAY).format(date)}</span>
+    <li className="date-separator" role="separator" aria-label={`${label} ${weekday}`}>
+      <span className="date-separator-pill">
+        <span className="date-separator-day">{label}</span>
+        <span className="date-separator-weekday">{weekday}</span>
+      </span>
     </li>
   );
 }
