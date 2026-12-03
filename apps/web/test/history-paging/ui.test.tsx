@@ -5,7 +5,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App.js';
 import type { OlderHistory, Snapshot } from '../../src/data';
-import { contentShift, LOAD_OLDER_THRESHOLD_PX, usePinBottom, useScrollAnchor } from '../../src/features/conversation/index.js';
+import { contentShift, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, usePinBottom, useScrollAnchor } from '../../src/features/conversation/index.js';
 import { T0, memory } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 
@@ -147,10 +147,18 @@ describe('재평가(맨 위 근처·짧은 목록)·강조 중 보류', () => {
     const { list, loadOlder, set } = await controlled(older('idle'));
     scrollTo(list, 0);
     expect(loadOlder).toHaveBeenCalledTimes(1);
-    act(() => set({ olderHistory: older('loading') }));
-    act(() => set({ olderHistory: older('idle') }));
-    expect(list.scrollTop).toBeLessThanOrEqual(LOAD_OLDER_THRESHOLD_PX);
-    expect(loadOlder).toHaveBeenCalledTimes(2);
+    vi.useFakeTimers();
+    try {
+      act(() => set({ olderHistory: older('loading') }));
+      act(() => set({ olderHistory: older('idle') }));
+      expect(list.scrollTop).toBeLessThanOrEqual(LOAD_OLDER_THRESHOLD_PX);
+      // 자동 연속 조회는 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS 뒤에(Codex r3 P2).
+      expect(loadOlder).toHaveBeenCalledTimes(1);
+      act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS));
+      expect(loadOlder).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('대조: 정상 prepend 뒤(앵커 보정으로 scrollTop이 커짐) 자동 요청 0건', async () => {
@@ -170,6 +178,73 @@ describe('재평가(맨 위 근처·짧은 목록)·강조 중 보류', () => {
     scrollTo(list, 0);
     expect(loadOlder).not.toHaveBeenCalled();
     await act(async () => target.removeAttribute('data-highlighted'));
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('자동 연속 조회 간격(LOAD_OLDER_AUTO_GAP_MS, Codex r3 P2)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  /** 맨 위에서 1건 요청 → 응답(이미 가진 구간, 붙는 것 없음)까지 만든 뒤 fake timers로 바꾼다. */
+  async function overlapping() {
+    const c = await controlled(older('idle'));
+    c.loadOlder.mockImplementation(() => c.set({ olderHistory: older('loading') }));
+    scrollTo(c.list, 0);
+    expect(c.loadOlder).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers();
+    const respond = () => act(() => c.set({ olderHistory: older('idle') }));
+    return { ...c, respond };
+  }
+
+  it('겹치는 페이지가 연속으로 와도 자동 요청 간격 ≥ 300ms', async () => {
+    const { loadOlder, respond, set } = await overlapping();
+    const at: number[] = [Date.now()];
+    loadOlder.mockImplementation(() => {
+      at.push(Date.now());
+      set({ olderHistory: older('loading') });
+    });
+    for (let i = 0; i < 3; i += 1) {
+      respond();
+      expect(loadOlder).toHaveBeenCalledTimes(1 + i);
+      act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS - 1));
+      expect(loadOlder).toHaveBeenCalledTimes(1 + i);
+      act(() => vi.advanceTimersByTime(1));
+      expect(loadOlder).toHaveBeenCalledTimes(2 + i);
+    }
+    expect(at).toHaveLength(4);
+    for (let i = 1; i < at.length; i += 1) expect((at[i] as number) - (at[i - 1] as number)).toBeGreaterThanOrEqual(LOAD_OLDER_AUTO_GAP_MS);
+  });
+
+  it('대조: 예약 중 조건 유지 → 300ms 뒤 1건', async () => {
+    const { loadOlder, respond } = await overlapping();
+    respond();
+    act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS));
+    expect(loadOlder).toHaveBeenCalledTimes(2);
+  });
+
+  it('예약 중 대화 전환 → 요청 0', async () => {
+    const { loadOlder, respond } = await overlapping();
+    respond();
+    fireEvent.click(screen.getByRole('button', { name: '홍길동' }));
+    act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS * 2));
+    // 전환한 대화(c2)의 자체 첫 평가는 별개 — 예약됐던 c1 요청만 센다.
+    expect(loadOlder.mock.calls.filter(([id]) => id === 'c1')).toHaveLength(1);
+  });
+
+  it('예약 중 강조 시작 → 요청 0', async () => {
+    const { list, loadOlder, respond } = await overlapping();
+    respond();
+    act(() => (list.querySelector('li[data-message-id="p1"]') as HTMLElement).setAttribute('data-highlighted', 'true'));
+    act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS * 2));
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it('예약 중 사용자가 맨 위 근처를 벗어나면(렌더 없음) 실행 시 재검사 → 요청 0', async () => {
+    const { list, loadOlder, respond } = await overlapping();
+    respond();
+    list.scrollTop = LOAD_OLDER_THRESHOLD_PX + 300;
+    act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS * 2));
     expect(loadOlder).toHaveBeenCalledTimes(1);
   });
 });
@@ -197,6 +272,18 @@ describe('위쪽 상태 행', () => {
     expect(loadOlder).toHaveBeenCalledWith('c1');
     expect(document.activeElement).not.toBe(document.body);
     expect(screen.queryByText('첫 메시지를 남겨 보세요')).toBeNull();
+  });
+
+  it('빈 대화 다시 시도 → loading → done(원문 0): 포커스는 빈 상태 안내(BODY 아님, Codex r3 P3)', async () => {
+    const { loadOlder, set, user } = await controlled(older('error'), []);
+    loadOlder.mockImplementation(() => set({ olderHistory: older('loading') }));
+    await user.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(screen.getByRole('status').textContent).toBe('이전 메시지를 불러오는 중…');
+    act(() => set({ olderHistory: older('done') }));
+    const empty = screen.getByText('첫 메시지를 남겨 보세요');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(empty);
+    expect(empty.tabIndex).toBe(-1);
   });
 
   it('다시 시도 뒤 포커스는 맨 위에 보이는 메시지(BODY 아님)', async () => {

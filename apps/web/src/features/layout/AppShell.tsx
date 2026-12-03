@@ -1,8 +1,8 @@
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, Space, UploadAttachmentOptions } from '../../data';
 import { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from '../conversation/attachments/composer-upload.js';
-import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, isAtBottom, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
+import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
 import { Sidebar } from '../sidebar';
 import { PanelRightIcon } from '../sidebar/icons.js';
 import { ConnectionBanner } from '../sync';
@@ -227,6 +227,8 @@ function ConversationPane(props: {
   // 부모의 인라인 화살표가 매 렌더 바뀌어도 재평가 effect가 다시 돌지 않게 최신 함수만 ref로 읽는다.
   const loadOlderRef = useRef(props.onLoadOlder);
   loadOlderRef.current = props.onLoadOlder;
+  const spaceIdRef = useRef(space.id);
+  spaceIdRef.current = space.id;
   // 알림·저장 링크 강조(data-highlighted, message-anchor.ts가 DOM에 직접 쓴다)가 끝나면 재평가 — 그 해제는 렌더를 만들지 않는다.
   const [highlightTick, bumpHighlight] = useReducer((n: number) => n + 1, 0);
   /** 빈 대화라도 첫 페이지 실패·재시도 중이면 상태 행만 있는 목록을 그린다(빈 상태 문구 대신, fix3 항목 5). */
@@ -249,19 +251,53 @@ function ConversationPane(props: {
     // 오류는 자동 재요청하지 않는다(「다시 시도」만). 첫 이력 전·조회 중·더 없음·강조 중도 멈춘다.
     if (el !== null && el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && olderReady(el)) loadOlderRef.current?.();
   };
+  /** 자동 재평가가 다음 페이지를 불러도 되나(맨 위 근처 또는 짧은 목록) — 예약 실행 시점에 최신 렌더 값으로 다시 검사한다. */
+  const autoOlderDue = (el: HTMLElement) => olderReady(el) && (el.scrollTop <= LOAD_OLDER_THRESHOLD_PX || el.scrollHeight <= el.clientHeight + LOAD_OLDER_THRESHOLD_PX);
+  const autoOlderDueRef = useRef(autoOlderDue);
+  autoOlderDueRef.current = autoOlderDue;
+  /** 직전 이전 페이지 응답(loading → 다른 상태) 시각 — 자동 연속 조회 간격의 기준(Codex r3 P2). */
+  const olderSettledAt = useRef<{ readonly id: string; readonly at: number } | null>(null);
+  const prevOlder = useRef(older);
   // 재평가: 맨 위 근처이거나 짧은 목록이면 한 페이지 더 — idle 전환(이미 가진 구간 재조회 포함)·강조 해제·첫 이력 완료 렌더마다.
   // done·error·loading이면 멈춘다(error는 「다시 시도」만). 위치 보정(useLayoutEffect) 뒤라 scrollTop은 보정된 값이다.
+  // 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS 전이면 예약하고, 실행 때 대화·상태·강조·위치를 다시 검사한다. 대화 전환·언마운트·의존 값 변화면 취소.
   useEffect(() => {
+    if (prevOlder.current === 'loading' && older !== 'loading') olderSettledAt.current = { id: space.id, at: Date.now() };
+    prevOlder.current = older;
     const el = list.current;
-    if (el === null || !olderReady(el)) return;
-    if (el.scrollTop <= LOAD_OLDER_THRESHOLD_PX || el.scrollHeight <= el.clientHeight + LOAD_OLDER_THRESHOLD_PX) loadOlderRef.current?.();
-    // olderReady는 아래 값(historyReady·older·DOM 강조)만 읽는다.
+    if (el === null || !autoOlderDue(el)) return;
+    const since = olderSettledAt.current;
+    const wait = since === null || since.id !== space.id ? 0 : since.at + LOAD_OLDER_AUTO_GAP_MS - Date.now();
+    if (wait <= 0) {
+      loadOlderRef.current?.();
+      return;
+    }
+    const key = space.id;
+    const timer = setTimeout(() => {
+      const now = list.current;
+      if (now !== null && key === spaceIdRef.current && autoOlderDueRef.current(now)) loadOlderRef.current?.();
+    }, wait);
+    return () => clearTimeout(timer);
+    // autoOlderDue는 아래 값(historyReady·older·DOM 강조·위치)만 읽는다.
   }, [space.id, older, roots.length, props.historyReady, highlightTick]);
   /** 다시 시도 직전 오류 행 높이 — 로딩 행이 그 높이를 유지해 맨 위 내용이 당겨지지 않게(QA O-1). idle 등으로 바뀌면 버린다. */
   const [retryHeight, setRetryHeight] = useState<{ readonly id: string; readonly px: number } | null>(null);
   useEffect(() => {
     if (older !== 'loading') setRetryHeight(null);
   }, [older]);
+  /** 빈 대화 「다시 시도」 뒤 목록이 빈 상태 문구로 바뀌면 포커스를 받을 대화 키(포커스된 목록이 사라져 BODY로 빠지지 않게). */
+  const focusEmptyFor = useRef<string | null>(null);
+  const emptyNote = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (focusEmptyFor.current === null) return;
+    if (focusEmptyFor.current !== space.id || roots.length > 0) {
+      focusEmptyFor.current = null;
+      return;
+    }
+    if (emptyNote.current === null) return;
+    focusEmptyFor.current = null;
+    emptyNote.current.focus({ preventScroll: true });
+  });
   const retryOlder = () => {
     if (props.offline === true) {
       setOlderNote({ id: space.id, text: HISTORY_COPY.offline });
@@ -273,9 +309,9 @@ function ConversationPane(props: {
     if (row != null) setRetryHeight({ id: space.id, px: row.getBoundingClientRect().height });
     // 버튼이 로딩 행으로 바뀌어 사라진다 — 포커스를 화면 맨 위에 보이는 메시지로(BODY 유실 방지, QA O-2).
     if (el !== null) {
-      const top = el.getBoundingClientRect().top;
-      const first = Array.from(el.querySelectorAll<HTMLElement>('li[data-message-id]')).find((li) => li.getBoundingClientRect().bottom > top);
-      // 보이는 메시지가 없으면(빈 대화) 목록 자체로.
+      const first = firstVisibleItem(el);
+      // 보이는 메시지가 없으면(빈 대화) 목록 자체로 — 성공 응답도 0개라 빈 상태 문구로 바뀌면 그 안내로 옮긴다(아래 effect, Codex r3 P3).
+      if (first === undefined) focusEmptyFor.current = space.id;
       (first ?? el).focus({ preventScroll: true });
     }
     loadOlderRef.current?.();
@@ -336,7 +372,10 @@ function ConversationPane(props: {
       {membership && left ? (
         <LeftChannelNotice onRejoin={membership.onRejoin} />
       ) : roots.length === 0 && !statusOnly ? (
-        <p className="message-empty">첫 메시지를 남겨 보세요</p>
+        // 빈 대화 다시 시도 성공 뒤 포커스 대상(Tab 순서에는 들지 않는다).
+        <p ref={emptyNote} className="message-empty" tabIndex={-1}>
+          첫 메시지를 남겨 보세요
+        </p>
       ) : (
         <ul
           ref={list}

@@ -3,6 +3,8 @@ import { isAtBottom, isPinned, useObserveContent } from './pin-bottom.js';
 
 /** 위로 스크롤 → 이전 페이지 트리거 여유(px, CMP-06). 레이아웃 토큰이 아닌 동작 임계값이다. */
 export const LOAD_OLDER_THRESHOLD_PX = 200;
+/** 자동 연속 이전 페이지 조회(재평가)의 최소 간격(ms) — 직전 응답 뒤 이만큼 지나야 다음 자동 요청(겹치는 페이지 폭주 방지, CMP-06). 사용자 스크롤·「다시 시도」는 제한하지 않는다. */
+export const LOAD_OLDER_AUTO_GAP_MS = 300;
 
 /** 앵커가 기록 때보다 아래로 밀린 만큼(+) 또는 올라간 만큼(-) scrollTop을 옮길 양. 0이면 손대지 않는다(사용자 스크롤은 내용 좌표를 바꾸지 않음). */
 export function contentShift(prevContentTop: number, nowContentTop: number): number {
