@@ -360,6 +360,7 @@ describe('F4: 연쇄의 다음 페이지도 직전 응답 뒤 LOAD_OLDER_AUTO_GA
     }
   });
 });
+
 describe('fix2 G1: 이전 세대 재구성 실패는 새 세대의 대기를 깨우지 않는다(REVIEW §3-13)', () => {
   it('재구성 A 보류 → 새 복귀 절차(재구성 B) → reach가 새 첫 이력 대기 → A snapshot 500 → reach는 error 아님, B 뒤 reached', async () => {
     const gates: ((res: 'ok' | 'fail') => void)[] = [];
@@ -406,5 +407,116 @@ describe('fix2 G1: 이전 세대 재구성 실패는 새 세대의 대기를 깨
     gates[1]?.('ok');
     await vi.waitFor(() => expect(outcome).toBe('reached'), { timeout: 3000 });
     expect(roots(ctx.ds)).toContain(30);
+  });
+});
+
+describe('fix2: 보내기 직전 한 곳에서 최신 상태로 판정(G2·G3)', () => {
+  const adv = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    for (let i = 0; i < 6; i += 1) await vi.advanceTimersByTimeAsync(0);
+  };
+  async function fakeOpened(total: number) {
+    const ctx = setup({ now: () => Date.now() });
+    writeCheckpoint(ME, 5, ctx.storage);
+    paged(ctx.server, total);
+    ctx.ds.open?.(CONV);
+    await adv(0);
+    return ctx;
+  }
+  const at = (server: FakeServer, t0: number, log: { seq: string; t: number }[]) => {
+    const seen = new Set(log.map((l) => l.seq));
+    for (const s of befores(server)) if (!seen.has(s)) log.push({ seq: s, t: Date.now() - t0 });
+  };
+
+  it('G2: 원문 350·대상 30, UI 요청이 간격 만료 직전에 완료 → 세 번째 요청은 두 번째 응답 + 300ms 이후', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const { server, ds } = await fakeOpened(350);
+      const t0 = Date.now();
+      const log: { seq: string; t: number }[] = [];
+      let outcome: string | undefined;
+      void ds.reachOlder?.(CONV, has(30)).then((o) => (outcome = o));
+      await adv(0);
+      at(server, t0, log);
+      await adv(LOAD_OLDER_AUTO_GAP_MS - 1);
+      // 사용자 스크롤(UI)이 간격 만료 직전에 다음 페이지를 받아 끝낸다 — 응답 시각이 새로 정해진다.
+      ds.loadOlder?.(CONV);
+      await adv(0);
+      at(server, t0, log);
+      expect(befores(server)).toEqual(['251', '151']);
+      await adv(1);
+      at(server, t0, log);
+      // 깨어나도 최신 응답(299ms) + 300ms 전이면 보내지 않는다.
+      expect(befores(server)).toEqual(['251', '151']);
+      await adv(LOAD_OLDER_AUTO_GAP_MS - 2);
+      expect(befores(server)).toEqual(['251', '151']);
+      await adv(1);
+      at(server, t0, log);
+      expect(befores(server)).toEqual(['251', '151', '51']);
+      expect(log.map((l) => l.t)).toEqual([0, LOAD_OLDER_AUTO_GAP_MS - 1, 2 * LOAD_OLDER_AUTO_GAP_MS - 1]);
+      await adv(0);
+      expect(outcome).toBe('reached');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('G3: 간격 중 UI 페이지가 대상을 가져오면 깨어난 뒤 최신 roots로 reached — 다음 요청 0', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const { server, ds } = await fakeOpened(350);
+      let outcome: string | undefined;
+      void ds.reachOlder?.(CONV, has(100)).then((o) => (outcome = o));
+      await adv(0);
+      await adv(LOAD_OLDER_AUTO_GAP_MS - 1);
+      ds.loadOlder?.(CONV);
+      await adv(0);
+      expect(roots(ds)).toContain(100);
+      await adv(LOAD_OLDER_AUTO_GAP_MS * 4);
+      expect(outcome).toBe('reached');
+      expect(befores(server)).toEqual(['251', '151']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('G3: 강조 보류(hold)가 간격 중 켜지면 다음 페이지를 보내지 않고 limit — 그 뒤 요청 0', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const { server, ds } = await fakeOpened(350);
+      let held = false;
+      let outcome: string | undefined;
+      void ds.reachOlder?.(CONV, has(30), undefined, () => held).then((o) => (outcome = o));
+      await adv(0);
+      expect(befores(server)).toEqual(['251']);
+      await adv(100);
+      held = true;
+      await adv(LOAD_OLDER_AUTO_GAP_MS);
+      expect(outcome).toBe('limit');
+      await adv(LOAD_OLDER_AUTO_GAP_MS * 10);
+      expect(befores(server)).toEqual(['251']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('G3: 간격을 기다리는 중 무효(나가기)면 타이머를 해제하고 바로 cancelled — 간격 만료를 기다리지 않는다', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const { server, ds } = await fakeOpened(350);
+      server.on(`DELETE /api/conversations/${CONV}/membership`, () => ({ status: 204 }));
+      let outcome: string | undefined;
+      void ds.reachOlder?.(CONV, has(30)).then((o) => (outcome = o));
+      await adv(0);
+      expect(befores(server)).toEqual(['251']);
+      await adv(10);
+      void ds.leaveChannel?.(CONV);
+      await adv(0);
+      expect(outcome).toBe('cancelled');
+      await adv(LOAD_OLDER_AUTO_GAP_MS * 4);
+      expect(befores(server)).toEqual(['251']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

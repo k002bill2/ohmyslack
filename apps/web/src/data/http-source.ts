@@ -353,7 +353,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const wakeHistoryWaiters = (result: 'ok' | 'error') => {
     historySettled.resolve(result);
     historySettled = settledSignal();
+    // 간격을 기다리는 연쇄도 지금 깨운다 — 타이머를 해제하고, 깨어난 쪽이 보내기 직전 판정으로 무효·조건을 다시 본다(fix2 G3).
+    for (const wake of gapWaits) wake();
   };
+  /** 연쇄가 기다리는 간격 타이머의 깨우기 함수들 — 무효(전환·재구성·나가기)면 남김없이 해제한다. */
+  let gapWaits: ReadonlySet<() => void> = new Set();
   /** 대화별 직전 이전 페이지 응답 시각(now()) — 연쇄의 다음 페이지도 이 뒤 LOAD_OLDER_AUTO_GAP_MS(UI_STATES §2-4, F4). */
   let olderSettledAt: ReadonlyMap<string, number> = new Map();
   let olderView: OlderHistory | null = null;
@@ -1529,12 +1533,26 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     return p;
   };
 
-  /** 같은 대화의 직전 이전 페이지 응답 뒤 LOAD_OLDER_AUTO_GAP_MS가 안 지났으면 남은 만큼 기다린다. 기다렸으면 true. */
+  /**
+   * 같은 대화의 직전 이전 페이지 응답 뒤 LOAD_OLDER_AUTO_GAP_MS가 안 지났으면 남은 만큼 기다린다. 기다렸으면 true —
+   * 호출자는 깨어난 뒤 판정을 처음부터 다시 한다(그사이 응답이 오면 새 시각으로 다시 기다린다, fix2 G2).
+   * 무효(wakeHistoryWaiters)면 타이머를 해제하고 바로 깨어난다.
+   */
   const olderGap = async (conversationId: string): Promise<boolean> => {
     const at = olderSettledAt.get(conversationId);
     const wait = at === undefined ? 0 : at + LOAD_OLDER_AUTO_GAP_MS - now();
     if (wait <= 0) return false;
-    await new Promise<void>((r) => setTimeout(r, wait));
+    await new Promise<void>((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        const next = new Set(gapWaits);
+        next.delete(wake);
+        gapWaits = next;
+        resolve();
+      };
+      const timer = setTimeout(wake, wait);
+      gapWaits = new Set(gapWaits).add(wake);
+    });
     return true;
   };
 
@@ -1542,12 +1560,17 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const reachRoots = (conversationId: string): readonly Message[] =>
     snapshot.messages.filter((m) => m.conversationId === conversationId && m.rootId === undefined);
 
-  /** `reachOlder` 본체. 매 페이지 뒤 순서: 무효(cancelled) → 조건(reached) → done → error → 상한(limit). */
+  /**
+   * `reachOlder` 본체. 매 페이지 뒤 순서: 무효(cancelled) → 조건(reached) → done → error → 상한(limit).
+   * 다음 페이지를 보낼지는 보내기 직전 한 곳(fix2 원칙)에서 최신 상태로 정한다: 무효 → 조건(최신 roots) → done/error →
+   * 화면 보류(`hold`, 강조 중 — 상한처럼 끝낸다) → 최신 응답 + 간격. 기다렸으면 처음부터 다시 판정한다.
+   */
   const reachLoop = async (
     conversationId: string,
     until: (roots: readonly Message[]) => boolean,
     maxPages: number,
     stale: () => boolean,
+    hold: () => boolean,
   ): Promise<ReachOutcome> => {
     if (stale() || loadedHistory !== conversationId) return 'cancelled';
     if (until(reachRoots(conversationId))) return 'reached';
@@ -1563,13 +1586,16 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (initial === 'done') return 'done';
     if (maxPages < 1) return 'limit';
     for (let pages = 1; ; pages += 1) {
-      // 직전 응답 뒤 간격(#115와 같은 기준) — 그사이 사용자 스크롤이 받은 페이지도 반영해 다시 본다.
-      if (await olderGap(conversationId)) {
+      // 보내기 직전 판정. 간격은 같은 대화의 최신 응답 시각 기준(#115와 같은 기준) — 그사이 사용자 스크롤이 받은 페이지도 반영한다.
+      for (;;) {
         if (stale()) return 'cancelled';
         if (until(reachRoots(conversationId))) return 'reached';
-        const after = olderState.get(conversationId);
-        if (after === 'done') return 'done';
-        if (after === 'error') return 'error';
+        const before = olderState.get(conversationId);
+        if (before === 'done') return 'done';
+        if (before === 'error') return 'error';
+        // 강조 중 이전 페이지 보류(UI_STATES §2-10): 받은 데까지만 — 그 위는 사용자 스크롤로(fix2 G3).
+        if (hold()) return 'limit';
+        if (!(await olderGap(conversationId))) break;
       }
       const floorBefore = historyFloor.get(conversationId);
       const stateBefore = olderState.get(conversationId);
@@ -1596,12 +1622,13 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     conversationId: string,
     until: (roots: readonly Message[]) => boolean,
     maxPages: number = HISTORY_REACH_MAX_PAGES,
+    hold: () => boolean = () => false,
   ): Promise<ReachOutcome> => {
     // 호출 시점의 세대·대화 기준: 기다리는 사이 전환·나가기·재구성·종료가 있으면 cancelled.
     const epoch = olderEpoch;
     const stale = () => ended || stopped || epoch !== olderEpoch || current !== conversationId;
     const prev = reachChain.get(conversationId) ?? Promise.resolve();
-    const run = prev.catch(() => undefined).then(() => reachLoop(conversationId, until, maxPages, stale));
+    const run = prev.catch(() => undefined).then(() => reachLoop(conversationId, until, maxPages, stale, hold));
     const tail = run.catch(() => undefined);
     reachChain = new Map(reachChain).set(conversationId, tail);
     void tail.then(() => {
