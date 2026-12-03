@@ -20,6 +20,8 @@ const tops = new WeakMap<Element, number>();
 const grown = new WeakMap<Element, number>();
 /** 목록 scrollTop 대입 횟수(이중 보정 검사). */
 let sets = 0;
+/** true면 목록 scrollTop 대입이 값을 바꿀 때 브라우저처럼 `scroll` 이벤트를 낸다(QA4 D-3 — 앵커 보정도 scroll을 일으킨다). */
+let emitScroll = false;
 const descriptors = ['scrollHeight', 'clientHeight', 'scrollTop', 'getBoundingClientRect'].map((k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const);
 const isList = (el: Element) => el.classList.contains('message-list');
 const own = (el: Element) => (el.matches('li[data-message-id]') ? ITEM + (grown.get(el) ?? 0) : el.classList.contains('message-history-status') ? STATUS : 0);
@@ -41,7 +43,9 @@ beforeEach(() => {
     get(this: Element) { return tops.get(this) ?? 0; },
     set(this: Element, v: number) {
       if (isList(this)) sets += 1;
+      const prev = tops.get(this) ?? 0;
       tops.set(this, Math.max(0, Math.min(v, height(this) - VIEW)));
+      if (emitScroll && isList(this) && tops.get(this) !== prev) this.dispatchEvent(new Event('scroll'));
     },
   });
   Object.defineProperty(Element.prototype, 'getBoundingClientRect', { configurable: true, value: layoutRect });
@@ -49,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   sets = 0;
+  emitScroll = false;
   vi.unstubAllGlobals();
   for (const [k, d] of descriptors) {
     if (d === undefined) delete (Element.prototype as unknown as Record<string, unknown>)[k];
@@ -246,6 +251,87 @@ describe('자동 연속 조회 간격(LOAD_OLDER_AUTO_GAP_MS, Codex r3 P2)', () 
     list.scrollTop = LOAD_OLDER_THRESHOLD_PX + 300;
     act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS * 2));
     expect(loadOlder).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('QA4 D-3: 앵커 보정이 낸 scroll 이벤트도 간격을 지킨다(단일 진입점 requestOlder)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  /** scrollTop 대입이 scroll을 내는 하네스에서 맨 위 1건 요청(로딩 행 삽입 → 보정)까지 만든 뒤 fake timers로 바꾼다. */
+  async function emitting() {
+    emitScroll = true;
+    const c = await controlled(older('idle'));
+    c.loadOlder.mockImplementation(() => c.set({ olderHistory: older('loading') }));
+    let scrolls = 0;
+    c.list.addEventListener('scroll', () => {
+      scrolls += 1;
+    });
+    act(() => {
+      c.list.scrollTop = 0;
+    });
+    expect(c.loadOlder).toHaveBeenCalledTimes(1);
+    // 로딩 행(40px)이 맨 위에 붙어 앵커 보정이 scrollTop을 옮겼다(그 scroll은 loading이라 무시).
+    expect(c.list.scrollTop).toBe(STATUS);
+    vi.useFakeTimers();
+    const respond = () => {
+      const before = scrolls;
+      act(() => c.set({ olderHistory: older('idle') }));
+      return scrolls - before;
+    };
+    return { ...c, respond };
+  }
+
+  it('겹치는 응답 뒤 로딩 행 제거 → 보정 scroll: 300ms 전 0건, 300ms 뒤 1건(중복 예약 없음)', async () => {
+    const { list, loadOlder, respond } = await emitting();
+    // 보정이 실제로 scroll 이벤트를 냈다(하네스가 경로를 탄다).
+    expect(respond()).toBeGreaterThan(0);
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    expect(list.scrollTop).toBe(0);
+    // 예약 중 사용자가 맨 위 근처에서 더 움직여도 예약은 하나.
+    act(() => {
+      list.scrollTop = 100;
+    });
+    act(() => {
+      list.scrollTop = 50;
+    });
+    act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS - 1));
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(1));
+    expect(loadOlder).toHaveBeenCalledTimes(2);
+  });
+
+  it('대조: 응답 300ms 뒤 사용자 스크롤로 맨 위 → 즉시 1건', async () => {
+    const { list, loadOlder, respond } = await emitting();
+    respond();
+    // 예약 실행 전에 맨 위 근처를 벗어나 예약은 재검사로 버려진다.
+    act(() => {
+      list.scrollTop = 500;
+    });
+    act(() => vi.advanceTimersByTime(LOAD_OLDER_AUTO_GAP_MS + 100));
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    act(() => {
+      list.scrollTop = 0;
+    });
+    expect(loadOlder).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('QA5: 다른 대화로 전환한 첫 렌더의 idle은 응답이 아니다(간격은 같은 대화 응답만)', () => {
+  const dev = Array.from({ length: 10 }, (_, i) => ({ id: `v${i}`, conversationId: 'c2', author: '홍길동', createdAt: T0, body: `개발 ${i}`, replyCount: 0 }));
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it('A 이전 페이지 loading 중 B로 전환 → B 첫 이력 뒤 맨 위 스크롤은 지연 없이 즉시 1건(시계 정지 0ms)', async () => {
+    const { loadOlder, set } = await controlled(older('loading'), [...many, ...dev]);
+    // 시계를 멈춘다: 전환~스크롤 사이 실시간 지연이 있어도 300ms 간격 판정이 흔들리지 않는다(Date.now 고정).
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: /^dev/ }));
+    const list = document.querySelector<HTMLElement>('.message-list') as HTMLElement;
+    act(() => set({ olderHistory: { conversationId: 'c2', state: 'idle' } }));
+    scrollTo(list, 0);
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    expect(loadOlder).toHaveBeenCalledWith('c2');
   });
 });
 

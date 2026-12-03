@@ -249,7 +249,8 @@ function ConversationPane(props: {
     reportSeen();
     const el = list.current;
     // 오류는 자동 재요청하지 않는다(「다시 시도」만). 첫 이력 전·조회 중·더 없음·강조 중도 멈춘다.
-    if (el !== null && el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && olderReady(el)) loadOlderRef.current?.();
+    // 앵커 보정이 바꾼 scrollTop도 scroll 이벤트를 낸다 — 사용자 스크롤과 구분할 수 없으니 같은 간격 진입점으로(QA4 D-3).
+    if (el !== null && el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && olderReady(el)) requestOlder('scroll');
   };
   /** 자동 재평가가 다음 페이지를 불러도 되나(맨 위 근처 또는 짧은 목록) — 예약 실행 시점에 최신 렌더 값으로 다시 검사한다. */
   const autoOlderDue = (el: HTMLElement) => olderReady(el) && (el.scrollTop <= LOAD_OLDER_THRESHOLD_PX || el.scrollHeight <= el.clientHeight + LOAD_OLDER_THRESHOLD_PX);
@@ -257,27 +258,52 @@ function ConversationPane(props: {
   autoOlderDueRef.current = autoOlderDue;
   /** 직전 이전 페이지 응답(loading → 다른 상태) 시각 — 자동 연속 조회 간격의 기준(Codex r3 P2). */
   const olderSettledAt = useRef<{ readonly id: string; readonly at: number } | null>(null);
-  const prevOlder = useRef(older);
-  // 재평가: 맨 위 근처이거나 짧은 목록이면 한 페이지 더 — idle 전환(이미 가진 구간 재조회 포함)·강조 해제·첫 이력 완료 렌더마다.
-  // done·error·loading이면 멈춘다(error는 「다시 시도」만). 위치 보정(useLayoutEffect) 뒤라 scrollTop은 보정된 값이다.
-  // 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS 전이면 예약하고, 실행 때 대화·상태·강조·위치를 다시 검사한다. 대화 전환·언마운트·의존 값 변화면 취소.
-  useEffect(() => {
-    if (prevOlder.current === 'loading' && older !== 'loading') olderSettledAt.current = { id: space.id, at: Date.now() };
-    prevOlder.current = older;
-    const el = list.current;
-    if (el === null || !autoOlderDue(el)) return;
-    const since = olderSettledAt.current;
-    const wait = since === null || since.id !== space.id ? 0 : since.at + LOAD_OLDER_AUTO_GAP_MS - Date.now();
-    if (wait <= 0) {
+  const prevOlder = useRef<{ readonly id: string; readonly state: typeof older }>({ id: space.id, state: older });
+  /** loading → 다른 상태 전환을 응답 시각으로 남긴다. 보정 scroll(layout effect 중)이 아래 effect보다 먼저 올 수 있어 진입점에서도 부른다. */
+  const noteOlderSettled = () => {
+    // 대화 키가 같을 때만 — 다른 대화로 전환한 첫 렌더의 idle은 그 대화의 응답이 아니다.
+    const prev = prevOlder.current;
+    if (prev.id === space.id && prev.state === 'loading' && older !== 'loading') olderSettledAt.current = { id: space.id, at: Date.now() };
+    prevOlder.current = { id: space.id, state: older };
+  };
+  /** 예약된 이전 페이지 요청(대화당 하나). 대화 전환·언마운트면 취소한다. */
+  const olderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelOlderTimer = () => {
+    if (olderTimer.current !== null) clearTimeout(olderTimer.current);
+    olderTimer.current = null;
+  };
+  useEffect(() => cancelOlderTimer, [space.id]);
+  /**
+   * 이전 페이지 요청의 유일한 진입점(QA4 D-3). 「다시 시도」만 즉시. 스크롤·재평가는 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS 전이면
+   * 같은 예약 하나로 넘기고(중복 예약 없음), 실행 때 대화·상태·강조·위치(맨 위 근처 또는 짧은 목록)를 다시 검사한다.
+   */
+  const requestOlder = (source: 'scroll' | 'auto' | 'retry') => {
+    if (source === 'retry') {
+      cancelOlderTimer();
       loadOlderRef.current?.();
       return;
     }
+    noteOlderSettled();
+    if (olderTimer.current !== null) return;
+    const since = olderSettledAt.current;
+    const wait = since === null || since.id !== space.id ? 0 : since.at + LOAD_OLDER_AUTO_GAP_MS - Date.now();
     const key = space.id;
-    const timer = setTimeout(() => {
+    const fire = () => {
+      olderTimer.current = null;
       const now = list.current;
       if (now !== null && key === spaceIdRef.current && autoOlderDueRef.current(now)) loadOlderRef.current?.();
-    }, wait);
-    return () => clearTimeout(timer);
+    };
+    if (wait <= 0) fire();
+    else olderTimer.current = setTimeout(fire, wait);
+  };
+  // 재평가: 맨 위 근처이거나 짧은 목록이면 한 페이지 더 — idle 전환(이미 가진 구간 재조회 포함)·강조 해제·첫 이력 완료 렌더마다.
+  // done·error·loading이면 멈춘다(error는 「다시 시도」만). 위치 보정(useLayoutEffect) 뒤라 scrollTop은 보정된 값이다.
+  // 간격·예약·실행 때 재검사는 requestOlder가 맡는다(스크롤과 같은 예약 하나).
+  useEffect(() => {
+    noteOlderSettled();
+    const el = list.current;
+    if (el === null || !autoOlderDue(el)) return;
+    requestOlder('auto');
     // autoOlderDue는 아래 값(historyReady·older·DOM 강조·위치)만 읽는다.
   }, [space.id, older, roots.length, props.historyReady, highlightTick]);
   /** 다시 시도 직전 오류 행 높이 — 로딩 행이 그 높이를 유지해 맨 위 내용이 당겨지지 않게(QA O-1). idle 등으로 바뀌면 버린다. */
@@ -314,7 +340,7 @@ function ConversationPane(props: {
       if (first === undefined) focusEmptyFor.current = space.id;
       (first ?? el).focus({ preventScroll: true });
     }
-    loadOlderRef.current?.();
+    requestOlder('retry');
   };
   const olderFailure = props.olderHistory?.failure;
   const historyStatus =
