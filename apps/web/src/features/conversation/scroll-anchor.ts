@@ -20,10 +20,28 @@ interface Anchor {
 const items = (el: HTMLElement) => Array.from(el.querySelectorAll<HTMLElement>('li[data-message-id]'));
 const offsetOf = (li: HTMLElement, top: number) => li.getBoundingClientRect().top - top;
 
+/**
+ * 스크롤 상자 위쪽 가장자리 아래에 (일부라도) 보이는 첫 메시지. 직계 메시지 li(상태 행·구분선 제외)는 위에서 아래로 쌓여 bottom이
+ * 단조 증가하므로 이분 탐색한다 — 스크롤마다 레이아웃 읽기 O(log n)(Codex r3 P3).
+ */
+export function firstVisibleItem(el: HTMLElement): HTMLElement | undefined {
+  const lis: HTMLElement[] = [];
+  for (const c of Array.from(el.children)) if (c instanceof HTMLElement && c.matches('li[data-message-id]')) lis.push(c);
+  const top = el.getBoundingClientRect().top;
+  let lo = 0;
+  let hi = lis.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((lis[mid] as HTMLElement).getBoundingClientRect().bottom > top) hi = mid;
+    else lo = mid + 1;
+  }
+  return lis[lo];
+}
+
 /** 상자 위쪽 가장자리 아래에 (일부라도) 보이는 첫 메시지와 그 내용 좌표. */
 function readAnchor(el: HTMLElement, key: string): Anchor {
   const top = el.getBoundingClientRect().top;
-  const li = items(el).find((x) => x.getBoundingClientRect().bottom > top);
+  const li = firstVisibleItem(el);
   return { key, id: li?.dataset.messageId ?? null, contentTop: li === undefined ? 0 : offsetOf(li, top) + el.scrollTop, atBottom: isAtBottom(el) };
 }
 
