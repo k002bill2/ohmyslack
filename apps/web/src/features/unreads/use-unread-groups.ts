@@ -58,12 +58,15 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
   /** 대화별 세대: 신호 서명이 바뀔 때마다 +1. */
   const gens = useRef(new Map<string, { readonly sig: string; readonly gen: number }>());
 
-  // 연결 복귀(끊김·따라잡기·재연결 → 연결됨): 받은 그룹 전부 다시 조회(B4).
+  // 연결 복귀(끊김·따라잡기·재연결 → 연결됨): 받은 그룹 전부 다시 조회(B4). 첫 로드의 따라잡기(새 문서로 열어 따라잡기 중에
+  // 마운트) → 첫 연결됨은 복귀가 아니다 — 그 사이 변경은 sync가 대화 세대(revision)·전체 세대(epoch)로 이미 알린다. 기준 상태가
+  // 없을 때(null) 첫 연결됨을 복귀로 세면 세대가 올라 대화마다 같은 GET이 2회 나갔다(QA6 P3).
   const [resumes, setResumes] = useState(0);
-  const lastConnection = useRef(connection);
+  const lastConnection = useRef<ConnectionState | null>(connection === 'catching-up' ? null : connection);
   useEffect(() => {
-    if (connection === 'connected' && lastConnection.current !== 'connected') setResumes((n) => n + 1);
-    lastConnection.current = connection;
+    const last = lastConnection.current;
+    if (connection === 'connected' && last !== null && last !== 'connected') setResumes((n) => n + 1);
+    if (last !== null || connection !== 'catching-up') lastConnection.current = connection;
   }, [connection]);
 
   const genOf = (space: Space): number => {
