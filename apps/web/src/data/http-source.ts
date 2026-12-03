@@ -1103,11 +1103,14 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     unreadsEpoch += 1;
     // 이전 페이지 상태·floor도 옛 fold 기준. 첫 이력 재조회 전에는 이전 페이지를 요청하지 않는다.
     resetOlder();
+    // 이 재구성의 세대와 신호 — 실패가 늦게 와도 뒤 세대(전환·새 복귀 절차)의 대기는 깨우지 않는다(REVIEW §3-13, fix2 G1).
+    const epoch = olderEpoch;
+    const settled = historySettled;
     try {
       return await rebuildFromSnapshot();
     } catch (e) {
-      // 재구성 실패: 새 첫 이력을 기다리던 reach는 오류로 끝낸다(F3).
-      wakeHistoryWaiters('error');
+      // 재구성 실패: 새 첫 이력을 기다리던 reach는 오류로 끝낸다(F3) — 여전히 이 세대일 때만.
+      if (epoch === olderEpoch && settled === historySettled) wakeHistoryWaiters('error');
       throw e;
     }
   };

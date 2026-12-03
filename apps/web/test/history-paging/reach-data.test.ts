@@ -360,3 +360,51 @@ describe('F4: 연쇄의 다음 페이지도 직전 응답 뒤 LOAD_OLDER_AUTO_GA
     }
   });
 });
+describe('fix2 G1: 이전 세대 재구성 실패는 새 세대의 대기를 깨우지 않는다(REVIEW §3-13)', () => {
+  it('재구성 A 보류 → 새 복귀 절차(재구성 B) → reach가 새 첫 이력 대기 → A snapshot 500 → reach는 error 아님, B 뒤 reached', async () => {
+    const gates: ((res: 'ok' | 'fail') => void)[] = [];
+    const box: { server?: FakeServer } = {};
+    const fetch = (...args: Parameters<FakeServer['fetch']>) => {
+      const s = box.server as FakeServer;
+      if (!String(args[0]).includes('/api/sync/snapshot')) return s.fetch(...args);
+      return new Promise<Awaited<ReturnType<FakeServer['fetch']>>>((r) => {
+        gates.push((res) => {
+          if (res === 'ok') return r(s.fetch(...args));
+          s.on('GET /api/sync/snapshot', () => ({ status: 500 }));
+          const out = s.fetch(...args);
+          s.on('GET /api/sync/snapshot', okSnap);
+          r(out);
+        });
+      });
+    };
+    const okSnap = () => ({ status: 200, body: { snapshot_cursor: 30, conversation_id: CONV, messages: [message(250)], has_more: false, next_before_seq: null } });
+    const ctx = setup({ fetch });
+    box.server = ctx.server;
+    writeCheckpoint(ME, 5, ctx.storage);
+    paged(ctx.server, 250);
+    ctx.ds.open?.(CONV);
+    await settle();
+    ctx.server.on('GET /api/sync', (url) =>
+      url.searchParams.get('after') === '5'
+        ? { status: 410 }
+        : { status: 200, body: { changes: [], through_cursor: 40, scanned_through: 40, has_more: false, next_cursor: 40 } },
+    );
+    ctx.server.on('GET /api/sync/snapshot', okSnap);
+    void ctx.ds.resume().catch(() => undefined);
+    await settle();
+    void ctx.ds.resume().catch(() => undefined);
+    await settle();
+    expect(gates).toHaveLength(2);
+    let outcome: string | undefined;
+    void ctx.ds.reachOlder?.(CONV, has(30)).then((o) => (outcome = o));
+    await settle();
+    expect(outcome).toBeUndefined();
+    // 옛 세대(A)의 늦은 실패: 지금 세대(B)를 기다리는 reach를 깨우지 않는다.
+    gates[0]?.('fail');
+    await settle();
+    expect(outcome).toBeUndefined();
+    gates[1]?.('ok');
+    await vi.waitFor(() => expect(outcome).toBe('reached'), { timeout: 3000 });
+    expect(roots(ctx.ds)).toContain(30);
+  });
+});
