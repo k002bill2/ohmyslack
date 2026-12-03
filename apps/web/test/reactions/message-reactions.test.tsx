@@ -158,4 +158,14 @@ describe('message reactions', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     vi.useRealTimers();
   });
+
+  it('칩 행 「반응 추가」로 열면 선택기가 그 버튼 기준(data-at="anchor")으로 놓인다', () => {
+    renderItem({}, { reactions: [{ emoji: '👍', count: 1, user_ids: ['x'] }] });
+    const add = within(screen.getByRole('group', { name: REACTION_COPY.group })).getByRole('button', { name: REACTION_COPY.add });
+    fireEvent.click(add);
+    const picker = screen.getByRole('dialog', { name: REACTION_COPY.picker });
+    expect(picker.dataset['at']).toBe('anchor');
+    expect(picker.style.getPropertyValue('--reaction-picker-x')).not.toBe('');
+    expect(picker.style.getPropertyValue('--reaction-picker-y')).not.toBe('');
+  });
 });

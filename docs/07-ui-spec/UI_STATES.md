@@ -494,7 +494,7 @@
 
 **키보드 진입 순서**: 활성 메시지 항목(roving 정류장) → Tab → 칩 행(아래 §2-15-4) → 스레드 요약 → 전송 상태 버튼 → 툴바 버튼들(DOM 순서). 툴바는 지금처럼 버튼마다 Tab 정류장(`role="toolbar"` 안 방향키 이동은 기존에 없음 — 바꾸지 않음, §2-15-10 확인 필요 1).
 
-**더보기 메뉴(`MessageMenu`)에 항목 추가**: 맨 위 「반응 추가…」(G-83, 단축키 표기 없음) → 구분선 없이 기존 「스레드로 답글(R)」… 이어짐. `canReact`일 때만. 고르면 메뉴가 닫히며 포커스를 `returnFocus`(더보기 버튼 또는 메시지 항목)로 먼저 돌려준 뒤 선택기를 같은 기준점(메뉴가 떠 있던 위치: `at`이 있으면 그 좌표, 없으면 툴바 아래 오른쪽 정렬)에 연다. 이것이 **키보드 단축키를 대신하는 키보드 경로**다(Shift+F10 → 첫 항목 Enter).
+**더보기 메뉴(`MessageMenu`)에 항목 추가**: 맨 위 「반응 추가…」(G-83, 단축키 표기 없음) → 구분선 없이 기존 「스레드로 답글(R)」… 이어짐. `canReact`일 때만. 고르면 메뉴가 닫히며 포커스를 `returnFocus`(더보기 버튼 또는 메시지 항목)로 먼저 돌려준 뒤 선택기를 연다. 배치는 §2-15-3 「배치」를 따른다: 「…」(더보기) 버튼 경유는 그 버튼을 트리거로 한 트리거 기준 배치, 우클릭·Shift+F10 경로는 기준(`returnTo`)이 메시지 항목 자신이라 항목 아래·오른쪽 정렬(같은 절의 폴백). 이것이 **키보드 단축키를 대신하는 키보드 경로**다(Shift+F10 → 첫 항목 Enter).
 
 #### 2-15-3. 반응 선택기 (`ReactionPicker`, medium·wide popover)
 
@@ -502,7 +502,7 @@
 |---|---|
 | 열기 트리거 | ① 툴바 「반응 추가」 ② 칩 행 끝 「반응 추가」 ③ 더보기 메뉴 「반응 추가…」(우클릭·Shift+F10 경로 포함) |
 | 구조 | 비모달 popover: 바깥 `role="dialog"`(`aria-modal` 없음) `aria-label` 「반응 선택」(G-84) → 안에 `role="grid"` `aria-label` 「반응 선택」. 행 `role="row"`, 칸 `role="gridcell"` 안에 `button`(roving tabindex: 한 칸만 0). 머리말 텍스트 없음(이름은 aria-label) |
-| 배치 | `MessageMenu`와 같은 규칙 재사용: 기본은 트리거 아래·오른쪽 정렬(`inset-inline-end`), 포인터 좌표가 있으면 `--msg-menu-x/y` 방식 CSSOM 변수(CSP `style-src 'self'` — 마크업 style 속성 금지). 열린 직후 `getBoundingClientRect`로 스크롤 영역(`.message-list, .thread-panel`) 아래를 넘치면 `data-flip="up"`. **위로 뒤집어도 위를 넘치면** `max-block-size`를 그 영역 높이 − `--space-4`로 줄이고 그리드 안에서 세로 스크롤(포커스 칸은 `scrollIntoView({block:'nearest'})`) |
+| 배치 | **트리거 기준**(연 요소: 툴바·칩 행 「반응 추가」, 메뉴 경유면 `returnTo`): 기본은 트리거 바로 아래(간격 `--space-1`). 가로는 트리거 중심이 항목 왼쪽 절반이면 선택기 왼쪽 끝 = 트리거 왼쪽 끝, 오른쪽 절반이면 선택기 오른쪽 끝 = 트리거 오른쪽 끝, 그 뒤 항목 폭 안으로 clamp(`[0, 항목폭 − 선택기폭]`). 값은 CSSOM 사용자 속성 `--reaction-picker-x/y` + `data-at="anchor"`(CSP `style-src 'self'` — 마크업 style 속성 금지). 스크롤 영역(`.message-list, .thread-panel`) 아래를 넘치면 `data-flip="up"` = 트리거 바로 위. **위로 뒤집어도 위를 넘치면** 트리거 기준 남은 공간(아래 = 영역 아래 − 트리거 아래, 위 = 트리거 위 − 영역 위)이 더 넓은 쪽에 두고 `max-block-size`(`--reaction-picker-max`)를 그 공간으로 줄여 그리드 안에서 세로 스크롤(포커스 칸은 `scrollIntoView({block:'nearest'})`). 열린 동안 창 크기 변경·스크롤 영역 스크롤 시 재계산. 트리거가 없거나 항목 밖·분리됐으면 항목 아래·오른쪽 정렬(`inset-inline-end`)에 같은 위/아래 규칙 |
 | 크기·그리드 | fine pointer·width > 640px: 칸 36×36(기존 `.msg-menu-item` 36px 선례), **8열**, 폭 = 8×36 + 패딩 `--space-1`×2. 그 외(coarse): 칸 44×44, 열 수 = `repeat(auto-fill, 44px)`. `max-block-size` = 6행(fine 216px 상당, rem 환산) + 넘치면 그리드 세로 스크롤. 폭 `min(<계산값>, 100%)` |
 | 칸 순서 | `QUICK_REACTIONS` 3개 먼저(첫 행 앞) → 나머지 `REACTION_EMOJI` 정의 순서(중복 제외). 이모지 글자 크기 `--text-lg`(새 크기 토큰 0) |
 | 칸 접근 이름 | 버튼 텍스트 = 이모지 글자 그대로 → 스크린리더는 플랫폼(CLDR) 현지화 이름으로 읽는다. 별도 라벨 맵 없음(★, 확인 필요 3) |

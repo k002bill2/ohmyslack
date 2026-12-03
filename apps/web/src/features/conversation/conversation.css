@@ -825,6 +825,16 @@
   inset-block-start: auto;
   inset-block-end: 100%;
 }
+/* 트리거 기준 배치(ReactionPicker가 data-at·--reaction-picker-x/y를 CSSOM으로 설정, 항목 좌표계 px). */
+.reaction-picker-popover[data-at='anchor'] {
+  inset-inline-start: var(--reaction-picker-x);
+  inset-inline-end: auto;
+  inset-block-start: calc(var(--reaction-picker-y) + var(--space-1));
+}
+.reaction-picker-popover[data-at='anchor'][data-flip='up'] {
+  inset-block-start: auto;
+  inset-block-end: calc(var(--reaction-picker-y) + var(--space-1));
+}
 @keyframes reaction-picker-in {
   from {
     opacity: 0;

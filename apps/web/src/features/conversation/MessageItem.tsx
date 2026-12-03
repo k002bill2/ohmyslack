@@ -406,6 +406,7 @@ function MessageItemView(props: MessageItemProps) {
           reactions={rx.shown}
           selfId={selfId}
           returnFocus={pickerFrom}
+          anchor={pickerFrom}
           fallbackFocus={item}
           onClose={() => setPicker(null)}
           onPick={(emoji) => {
