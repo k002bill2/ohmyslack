@@ -33,7 +33,8 @@ import { createSavedState, toSavedEntry } from './saved.js';
 import { parseSttStatus, parseTranscript } from './stt.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
-import type { Account, ActionFailure, ActionResult, ConnectionState, DataSource, ListState, Message, OlderHistory, Snapshot, Space } from './index.js';
+import type { Account, ActionFailure, ActionResult, ConnectionState, DataSource, ListState, Message, OlderHistory, ReachOutcome, Snapshot, Space } from './index.js';
+import { HISTORY_REACH_MAX_PAGES } from './index.js';
 import { backoffDelay, createRealtimeClient, type SocketLike } from './realtime.js';
 import { probeMark } from '../measure/hook.js';
 import { AUTHOR_NAME_COPY } from '../ui/copy.js';
@@ -331,6 +332,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let olderFailure: ReadonlyMap<string, ActionFailure> = new Map();
   /** 대화 전환·snapshot 재구성·세션 종료마다 오른다 — 그 전에 시작된 이전 페이지 응답은 버린다. */
   let olderEpoch = 0;
+  /** 대화별 진행 중 이전 페이지 조회 — 공개 `loadOlder`와 `reachOlder`가 같은 요청을 기다린다(겹치면 하나로). */
+  let olderInFlight: ReadonlyMap<string, Promise<void>> = new Map();
+  /** 대화별 마지막 `reachOlder` — 다음 호출은 앞 것이 끝난 뒤 시작한다. */
+  let reachChain: ReadonlyMap<string, Promise<unknown>> = new Map();
   let olderView: OlderHistory | null = null;
   const olderHistoryView = (): OlderHistory | null => {
     if (current === null) return (olderView = null);
@@ -359,6 +364,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     historyFloor.clear();
     olderState = new Map();
     olderFailure = new Map();
+    // 옛 세대의 진행 중 요청·연쇄에 새 조회가 묶이지 않게(늦은 응답은 epoch로 버려진다).
+    olderInFlight = new Map();
+    reachChain = new Map();
   };
   let readFailures = 0;
   /** 오래된 목록 때문에 보류한 스레드 위치 — 목록 재조회 뒤 다시 평가한다(Codex r1 P2-1). */
@@ -1462,6 +1470,80 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     emit();
   };
 
+  /** 진행 중인 이전 페이지 조회가 있으면 그것을, 없으면 새로 시작한 `loadOlder`를 돌려준다 — before_seq 병렬 요청 0. */
+  const runOlder = (conversationId: string): Promise<void> => {
+    const running = olderInFlight.get(conversationId);
+    if (running !== undefined) return running;
+    const p: Promise<void> = loadOlder(conversationId).finally(() => {
+      if (olderInFlight.get(conversationId) !== p) return;
+      const next = new Map(olderInFlight);
+      next.delete(conversationId);
+      olderInFlight = next;
+    });
+    olderInFlight = new Map(olderInFlight).set(conversationId, p);
+    return p;
+  };
+
+  /** 화면과 같은 원문 목록: 그 대화의 최상위 메시지(보류 포함), seq 오름차순. */
+  const reachRoots = (conversationId: string): readonly Message[] =>
+    snapshot.messages.filter((m) => m.conversationId === conversationId && m.rootId === undefined);
+
+  /** `reachOlder` 본체. 매 페이지 뒤 순서: 무효(cancelled) → 조건(reached) → done → error → 상한(limit). */
+  const reachLoop = async (
+    conversationId: string,
+    until: (roots: readonly Message[]) => boolean,
+    maxPages: number,
+    stale: () => boolean,
+  ): Promise<ReachOutcome> => {
+    if (stale() || loadedHistory !== conversationId) return 'cancelled';
+    if (until(reachRoots(conversationId))) return 'reached';
+    const initial = olderState.get(conversationId);
+    if (initial === 'error') return 'error';
+    if (initial === 'done') return 'done';
+    if (maxPages < 1) return 'limit';
+    for (let pages = 1; ; pages += 1) {
+      const floorBefore = historyFloor.get(conversationId);
+      const stateBefore = olderState.get(conversationId);
+      try {
+        await runOlder(conversationId);
+      } catch (e) {
+        // 분류되는 요청 오류는 loadOlder가 error 상태로 바꾼다 — 여기 오는 것은 그 밖의 오류라 그대로 던진다(loadOlder 계약).
+        if (stale()) return 'cancelled';
+        throw e;
+      }
+      if (stale()) return 'cancelled';
+      if (until(reachRoots(conversationId))) return 'reached';
+      const state = olderState.get(conversationId);
+      if (state === 'done') return 'done';
+      if (state === 'error') return 'error';
+      if (pages >= maxPages) return 'limit';
+      // 방어: floor도 상태도 그대로면(진전 없음) 같은 요청을 되풀이하지 않는다.
+      if (state !== 'loading' && state === stateBefore && historyFloor.get(conversationId) === floorBefore) return 'done';
+    }
+  };
+
+  /** CMP-06·CMP-09 조건까지 이전 페이지 연쇄(UI_STATES §2-10). 대화당 하나씩 — 겹치면 앞 것이 끝난 뒤 자기 조건으로 다시 본다. */
+  const reachOlder = (
+    conversationId: string,
+    until: (roots: readonly Message[]) => boolean,
+    maxPages: number = HISTORY_REACH_MAX_PAGES,
+  ): Promise<ReachOutcome> => {
+    // 호출 시점의 세대·대화 기준: 기다리는 사이 전환·나가기·재구성·종료가 있으면 cancelled.
+    const epoch = olderEpoch;
+    const stale = () => ended || stopped || epoch !== olderEpoch || current !== conversationId;
+    const prev = reachChain.get(conversationId) ?? Promise.resolve();
+    const run = prev.catch(() => undefined).then(() => reachLoop(conversationId, until, maxPages, stale));
+    const tail = run.catch(() => undefined);
+    reachChain = new Map(reachChain).set(conversationId, tail);
+    void tail.then(() => {
+      if (reachChain.get(conversationId) !== tail) return;
+      const next = new Map(reachChain);
+      next.delete(conversationId);
+      reachChain = next;
+    });
+    return run;
+  };
+
   /** 스레드 기존 답글: `after_seq`로 오름차순 페이지를 끝까지 읽는다(TRD §3 replies, Codex r2 P1). */
   const loadReplies = async (rootId: string) => {
     const epoch = repliesEpoch;
@@ -1760,8 +1842,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     },
     markRead,
     loadOlder(conversationId) {
-      void loadOlder(conversationId);
+      void runOlder(conversationId);
     },
+    reachOlder,
     openThread(rootId) {
       if (ended) return;
       openRoot = rootId === null ? null : { conversationId: current, rootId };
