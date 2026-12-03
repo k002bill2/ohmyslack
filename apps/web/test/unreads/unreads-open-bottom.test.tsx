@@ -24,7 +24,16 @@ const VIEW = 300;
 const SCOPES = ['thread-panel', 'message-list'];
 const isScope = (el: Element) => SCOPES.some((c) => el.classList.contains(c));
 const items = (el: Element) => Array.from(el.querySelectorAll('.msg-item'));
-const height = (el: Element) => (isScope(el) ? items(el).length * ITEM : 0);
+/** 레이아웃만 늘어난 높이(px, DOM 변화 없음) — compact 포커스 「메시지 작업」 44px 흉내. */
+let grow = 0;
+const height = (el: Element) => (isScope(el) ? items(el).length * ITEM + grow : 0);
+/** null이 아니면 scroll 이벤트를 모아 두었다가 flushScroll()에 보낸다 — 실브라우저처럼 레이아웃 변화 뒤에 도착하게. */
+let pendingScroll: Element[] | null = null;
+const flushScroll = () => {
+  const queued = pendingScroll ?? [];
+  pendingScroll = null;
+  for (const el of queued) el.dispatchEvent(new Event('scroll'));
+};
 const tops = new WeakMap<Element, number>();
 const keys = ['scrollHeight', 'clientHeight', 'scrollTop'] as const;
 const descriptors = keys.map((k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const);
@@ -47,7 +56,9 @@ beforeEach(() => {
       const before = tops.get(this) ?? 0;
       const next = Math.max(0, Math.min(v, height(this) - VIEW));
       tops.set(this, next);
-      if (next !== before) this.dispatchEvent(new Event('scroll'));
+      if (next === before) return;
+      if (pendingScroll === null) this.dispatchEvent(new Event('scroll'));
+      else pendingScroll.push(this);
     },
   });
   // 항목 위치 = 목록 안 순서 × ITEM − 그 스크롤 영역의 scrollTop(스크롤 영역 자체는 top 0).
@@ -73,6 +84,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  grow = 0;
+  pendingScroll = null;
   for (const [k, d] of descriptors) {
     if (d === undefined) delete (Element.prototype as unknown as Record<string, unknown>)[k];
     else Object.defineProperty(Element.prototype, k, d);
@@ -166,5 +179,70 @@ describe('FR-MSG-14 새 글 링크 착지 — 맨 위에 머물지 않는다', (
     expect(el.getAttribute('data-highlighted')).toBe('true');
     expect(list.scrollTop).toBeLessThan(maxScroll(list));
     expect(list.scrollTop).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * QA6 P2(unreads-open-bottom-fix2): 위로 올려 둔 상태(고정 해제)에서 같은 문서의 해시만 바뀌어 마지막 화면 안 대상으로 이동하면
+ * 앵커가 맨 아래에 놓는다. 그 뒤 포커스로 항목이 44px 커지고 나서 착지 위치의 scroll 이벤트가 와도 고정이 서 있어야 한다.
+ */
+describe('FR-MSG-14 위로 올려 둔 상태에서 같은 대화 해시 이동 — 앵커의 맨 아래 착지가 하단 고정을 세운다', () => {
+  const lastScreenTarget = ROOTS[ROOTS.length - 2]!;
+  const lastScreenReply = REPLIES[REPLIES.length - 2]!;
+
+  it('FR-MSG-14 본문: pinned=false → 해시 이동으로 맨 아래 착지 → 높이 +44 → scroll 이벤트 → 여전히 고정, 새 메시지 따라감', () => {
+    const { ds, push } = longConversation();
+    const history = createMemoryHistory(`/c/${C1}`);
+    const view = render(<AppShell dataSource={ds} history={history} />);
+    const list = view.container.querySelector<HTMLElement>('.conversation-pane .message-list')!;
+    expect(list.scrollTop).toBe(maxScroll(list));
+    // 사용자가 위로 올려 읽는다 → 고정 해제.
+    list.scrollTop = 100;
+    pendingScroll = [];
+    act(() => history.navigate!(`/c/${C1}#message-${lastScreenTarget}`));
+    const el = list.querySelector<HTMLElement>(`[data-message-id="${lastScreenTarget}"]`)!;
+    expect(el.getAttribute('data-anchor-bottom')).toBe('true');
+    expect(list.scrollTop).toBe(maxScroll(list));
+    // 같은 프레임: 포커스로 「메시지 작업」 44px → 그 뒤 착지 위치의 scroll 이벤트.
+    grow = 44;
+    act(() => flushScroll());
+    act(() => push(msg(id('c', 1), 50, { body: '방금 온 글' })));
+    expect(list.scrollTop).toBe(maxScroll(list));
+    act(() => vi.advanceTimersByTime(ANCHOR_HIGHLIGHT_MS + 100));
+    act(() => push(msg(id('c', 2), 51, { body: '강조 끝난 뒤 온 글' })));
+    expect(list.scrollTop).toBe(maxScroll(list));
+  });
+
+  it('FR-MSG-14 스레드(hold): 위로 올린 패널 → 해시 이동으로 맨 아래 착지 → 높이 +44 → scroll 이벤트 → 강조 끝나도 고정, 새 답글 따라감', () => {
+    const { ds, push } = longConversation();
+    const history = createMemoryHistory(`/c/${C1}?thread=${ROOT}`);
+    const view = render(<AppShell dataSource={ds} history={history} />);
+    const panel = view.container.querySelector<HTMLElement>('.thread-panel')!;
+    act(() => vi.advanceTimersByTime(100));
+    expect(panel.scrollTop).toBe(maxScroll(panel));
+    panel.scrollTop = 100;
+    pendingScroll = [];
+    act(() => history.navigate!(`/c/${C1}?thread=${ROOT}#message-${lastScreenReply}`));
+    const el = panel.querySelector<HTMLElement>(`[data-message-id="${lastScreenReply}"]`)!;
+    expect(el.getAttribute('data-anchor-bottom')).toBe('true');
+    expect(panel.scrollTop).toBe(maxScroll(panel));
+    grow = 44;
+    act(() => flushScroll());
+    act(() => vi.advanceTimersByTime(ANCHOR_HIGHLIGHT_MS + 100));
+    act(() => push(msg(id('e', 1), 200, { rootId: ROOT, body: '방금 온 답글' })));
+    expect(panel.scrollTop).toBe(maxScroll(panel));
+  });
+
+  it('FR-MSG-14 대조: 착지 뒤 사용자가 직접 위로 올리면 고정이 풀리고 새 메시지에 끌려 내려가지 않는다', () => {
+    const { ds, push } = longConversation();
+    const history = createMemoryHistory(`/c/${C1}`);
+    const view = render(<AppShell dataSource={ds} history={history} />);
+    const list = view.container.querySelector<HTMLElement>('.conversation-pane .message-list')!;
+    list.scrollTop = 100;
+    act(() => history.navigate!(`/c/${C1}#message-${lastScreenTarget}`));
+    expect(list.scrollTop).toBe(maxScroll(list));
+    list.scrollTop = 200;
+    act(() => push(msg(id('c', 3), 52, { body: '읽는 중 온 글' })));
+    expect(list.scrollTop).toBe(200);
   });
 });

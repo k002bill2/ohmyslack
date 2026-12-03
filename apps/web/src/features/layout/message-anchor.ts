@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { Message } from '../../data';
+import { pinToBottom } from '../conversation';
 import { MESSAGE_ANCHOR_COPY } from '../../ui/copy.js';
 
 /**
@@ -223,7 +224,8 @@ function useAnchorFeedback() {
     const bottom = scope !== null && inLastScreen(scope, el);
     const scroll = () => {
       if (scope !== null) padForComposer(scope);
-      if (bottom && scope !== null) scope.scrollTop = scope.scrollHeight;
+      // 맨 아래 착지는 하단 고정의 단일 경로로 — 직전에 위로 올려 둔(고정 해제) 상태여도 고정이 선다(QA6 P2).
+      if (bottom && scope !== null) pinToBottom(scope);
       else el.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     };
     scroll();
@@ -239,7 +241,7 @@ function useAnchorFeedback() {
   const missing = (scope: HTMLElement | null, inThread: boolean) => {
     // 대상 없음 → 맨 아래: 남은 강조(hold)도 즉시 끝내 고정·읽음을 정상 재개한다.
     clearHighlight();
-    if (scope !== null) scope.scrollTop = scope.scrollHeight;
+    if (scope !== null) pinToBottom(scope);
     setNotice({ text: MESSAGE_ANCHOR_COPY.notFound, inThread });
     if (noticeTimer.current !== null) clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), ANCHOR_NOTICE_MS);
