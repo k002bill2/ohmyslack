@@ -229,7 +229,9 @@ function ConversationPane(props: {
   loadOlderRef.current = props.onLoadOlder;
   // 알림·저장 링크 강조(data-highlighted, message-anchor.ts가 DOM에 직접 쓴다)가 끝나면 재평가 — 그 해제는 렌더를 만들지 않는다.
   const [highlightTick, bumpHighlight] = useReducer((n: number) => n + 1, 0);
-  const listShown = !(membership && left) && roots.length > 0;
+  /** 빈 대화라도 첫 페이지 실패·재시도 중이면 상태 행만 있는 목록을 그린다(빈 상태 문구 대신, fix3 항목 5). */
+  const statusOnly = older === 'error' || older === 'loading';
+  const listShown = !(membership && left) && (roots.length > 0 || statusOnly);
   useEffect(() => {
     const el = list.current;
     if (el === null || typeof MutationObserver === 'undefined') return;
@@ -273,7 +275,8 @@ function ConversationPane(props: {
     if (el !== null) {
       const top = el.getBoundingClientRect().top;
       const first = Array.from(el.querySelectorAll<HTMLElement>('li[data-message-id]')).find((li) => li.getBoundingClientRect().bottom > top);
-      first?.focus({ preventScroll: true });
+      // 보이는 메시지가 없으면(빈 대화) 목록 자체로.
+      (first ?? el).focus({ preventScroll: true });
     }
     loadOlderRef.current?.();
   };
@@ -332,7 +335,7 @@ function ConversationPane(props: {
       {props.notice}
       {membership && left ? (
         <LeftChannelNotice onRejoin={membership.onRejoin} />
-      ) : roots.length === 0 ? (
+      ) : roots.length === 0 && !statusOnly ? (
         <p className="message-empty">첫 메시지를 남겨 보세요</p>
       ) : (
         <ul

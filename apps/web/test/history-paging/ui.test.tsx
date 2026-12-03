@@ -188,6 +188,17 @@ describe('위쪽 상태 행', () => {
     expect(list.querySelector<HTMLElement>('.message-history-status')?.style.minHeight).toBe('');
   });
 
+  it('빈 대화 첫 페이지 실패: 빈 상태 문구 대신 오류 행 + 다시 시도, 포커스는 목록(BODY 아님)', async () => {
+    const { loadOlder, set, user } = await controlled(older('error'), []);
+    loadOlder.mockImplementation(() => set({ olderHistory: older('loading') }));
+    expect(screen.getByRole('alert').textContent).toContain('이전 메시지를 불러오지 못했습니다.');
+    expect(screen.queryByText('첫 메시지를 남겨 보세요')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(loadOlder).toHaveBeenCalledWith('c1');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.queryByText('첫 메시지를 남겨 보세요')).toBeNull();
+  });
+
   it('다시 시도 뒤 포커스는 맨 위에 보이는 메시지(BODY 아님)', async () => {
     const { list, loadOlder, set, user } = await controlled(older('error'));
     loadOlder.mockImplementation(() => set({ olderHistory: older('loading') }));
