@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type RefObject } from 'react';
 import { parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
-import type { Message, OlderHistory, ReachOutcome } from '../../data';
+import { HISTORY_REACH_MAX_RESTARTS, type Message, type OlderHistory, type ReachOutcome } from '../../data';
 import { pinToBottom } from '../conversation';
 import { MESSAGE_ANCHOR_COPY } from '../../ui/copy.js';
 
@@ -306,6 +306,8 @@ export function useMessageAnchor({
   const { notice, revealing, reveal, missing, releaseIfMoved, progress, tooOld, endProgress } = useAnchorFeedback();
   const waitStart = useRef<{ readonly anchor: Anchor; readonly at: number } | null>(null);
   const reaching = useRef<Reach | null>(null);
+  /** 앵커별 `cancelled` 뒤 재시작 횟수(fix1 F1 안전망). */
+  const restarts = useRef<{ readonly anchor: Anchor; n: number } | null>(null);
   const [reachTick, reachSettled] = useReducer((n: number) => n + 1, 0);
   // 부모 인라인 함수가 매 렌더 바뀌어도 effect가 다시 돌지 않게 최신 값만 ref로 읽는다.
   const reachRef = useRef(reachOlder);
@@ -342,8 +344,14 @@ export function useMessageAnchor({
       // 상한은 연쇄가 끝난 시점부터 다시 센다 — 긴 연쇄 뒤 바로 「찾을 수 없음」이 뜨지 않게.
       waitStart.current = { anchor: target, at: Date.now() };
       // 같은 대상인데 취소(snapshot 재구성 등 같은 대화의 세대 교체) — 다음 렌더에서 처음부터 다시 이어 받는다.
+      // 재시작은 이 대화가 여전히 현재 대화일 때만(아래 effect가 olderState 있음을 요구 — 나가면 없다), 앵커당 상한까지.
+      // 상한을 넘으면 entry를 남겨 다시 시작하지 않고 유예 뒤 「찾을 수 없음」으로 끝낸다(fix1 F1).
       if (outcome === 'cancelled') {
-        if (reaching.current === entry) reaching.current = null;
+        const count = restarts.current?.anchor === target ? restarts.current : (restarts.current = { anchor: target, n: 0 });
+        if (count.n < HISTORY_REACH_MAX_RESTARTS && reaching.current === entry) {
+          count.n += 1;
+          reaching.current = null;
+        }
         reachSettled();
         return;
       }

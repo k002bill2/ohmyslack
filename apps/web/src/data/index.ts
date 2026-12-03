@@ -73,6 +73,9 @@ export type ListState = 'loading' | 'ready' | 'error';
 /** `reachOlder` 연쇄 상한(페이지). 페이지당 원문 100개 → 최대 1,000개 추가(UI_STATES §2-10). */
 export const HISTORY_REACH_MAX_PAGES = 10;
 
+/** 같은 진입(구분선 공간·링크 앵커)에서 `cancelled` 뒤 다시 이어 받는 상한(history-reach-fix1 F1 안전망). */
+export const HISTORY_REACH_MAX_RESTARTS = 2;
+
 /** `reachOlder` 결과. */
 export type ReachOutcome = 'reached' | 'done' | 'limit' | 'error' | 'cancelled';
 

@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef } from 'react';
-import type { Message, OlderHistory, ReachOutcome } from '../../data';
+import { HISTORY_REACH_MAX_RESTARTS, type Message, type OlderHistory, type ReachOutcome } from '../../data';
 import { dayKey } from '../conversation';
 
 /** 서버 미읽음 집계와 같은 대상(자기 메시지·삭제 원문·전송 대기 제외, Codex r1 P2). */
@@ -38,8 +38,13 @@ export interface NewMessagesReach {
 
 interface Entry {
   readonly spaceId: string;
-  /** 진입 시점 미읽음 수. catch-up 중 진입이면 null — 동기화가 끝난 스냅숏 값을 쓴다(Codex r1 P2). */
-  readonly unread: number | null;
+  /**
+   * 진입 기준 미읽음 수. catch-up 중 진입이면 null로 두고 catch-up이 끝난 첫 렌더에서 한 번 고정한다(Codex r1 P2) — 그 뒤
+   * 이 대화를 열어 생긴 읽음 전진(바닥 읽음·read-state PUT)이 연쇄 시작·재시작·완료 계산을 바꾸지 않게(fix1 F2).
+   */
+  unread: number | null;
+  /** `cancelled` 뒤 다시 시작한 횟수 — HISTORY_REACH_MAX_RESTARTS를 넘으면 구분선 없이 끝낸다(fix1 F1). */
+  restarts: number;
   frozen: boolean;
   mark: NewMessagesMark | null;
   /** 진입 때 이미 있던 원문 seq. */
@@ -83,8 +88,10 @@ export function useNewMessagesSeq(
   const entry = useRef<Entry | null>(null);
   const [, settled] = useReducer((n: number) => n + 1, 0);
   if (entry.current?.spaceId !== spaceId) {
-    entry.current = { spaceId, unread: holding ? null : unreadCount, frozen: false, mark: null, known: new Set(seqsOf(roots)), late: new Set(), reach: null };
+    entry.current = { spaceId, unread: holding ? null : unreadCount, frozen: false, mark: null, known: new Set(seqsOf(roots)), late: new Set(), reach: null, restarts: 0 };
   }
+  // 첫 렌더 순서상 읽음 보고(useEffect)보다 먼저 — catch-up이 끝난 시점의 서버 집계를 기준으로 고정한다.
+  if (entry.current.unread === null && !holding) entry.current.unread = unreadCount;
   const current = entry.current;
   if (!current.frozen && !historyReady && current.unread !== null) {
     for (const s of seqsOf(roots)) if (!current.known.has(s)) current.late.add(s);
@@ -93,13 +100,15 @@ export function useNewMessagesSeq(
     const need = current.unread ?? unreadCount;
     const ceiling = current.reach?.ceiling ?? Infinity;
     const base = roots.filter((m) => m.seq === undefined || (!current.late.has(m.seq) && m.seq <= ceiling));
-    if (current.reach === null && reach?.run !== undefined && reach.state !== 'done' && need > countServerRoots(base, selfId)) {
+    // 현재 대화의 이전 페이지 상태가 있어야(=이 대화가 데이터 소스의 current) 시작한다 — 나간 대화는 상태가 없다(fix1 F1).
+    const canReach = reach?.run !== undefined && reach.state !== undefined && reach.state !== 'done';
+    if (current.reach === null && canReach && need > countServerRoots(base, selfId)) {
       current.reach = { ceiling: Math.max(...seqsOf(base)), need, started: false, outcome: null };
     } else if (current.reach === null || current.reach.outcome !== null) {
       current.mark =
         current.reach === null
           ? toMark(firstUnreadSeq(base, need, selfId))
-          : markAfterReach(base, need, current.reach.outcome as ReachOutcome, selfId);
+          : markAfterReach(base, current.reach.need, current.reach.outcome as ReachOutcome, selfId);
       current.frozen = true;
     }
   }
@@ -114,9 +123,12 @@ export function useNewMessagesSeq(
       countServerRoots(list.filter((m) => m.seq === undefined || (!e.late.has(m.seq) && m.seq <= pending.ceiling)), selfId);
     void run((list) => counted(list) >= pending.need).then((outcome) => {
       if (entry.current !== e) return;
-      // 같은 공간인데 취소(snapshot 재구성 등) — 보류를 풀고 다음 렌더에서 처음부터 다시 정한다.
-      if (outcome === 'cancelled') e.reach = null;
-      else pending.outcome = outcome;
+      // 같은 공간인데 취소(snapshot 재구성 등) — 보류를 풀고 다음 렌더에서 처음부터 다시 정한다. 재시작은 그 렌더에서 이 대화가
+      // 여전히 현재 대화일 때만(상태 있음) 일어나고, 상한을 넘으면 구분선 없이 끝낸다(fix1 F1).
+      if (outcome === 'cancelled' && e.restarts < HISTORY_REACH_MAX_RESTARTS) {
+        e.restarts += 1;
+        e.reach = null;
+      } else pending.outcome = outcome;
       settled();
     });
   });

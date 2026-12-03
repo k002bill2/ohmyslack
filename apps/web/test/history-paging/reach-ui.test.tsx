@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from '../../src/app/route.js';
-import { createMemoryDataSource, type Message, type OlderHistory, type ReachOutcome, type Snapshot } from '../../src/data';
+import { createMemoryDataSource, HISTORY_REACH_MAX_RESTARTS, type Message, type OlderHistory, type ReachOutcome, type Snapshot } from '../../src/data';
 import { firstVisibleItem } from '../../src/features/conversation/index.js';
 import { AppShell } from '../../src/features/layout';
 import { ANCHOR_GRACE_MS, ANCHOR_NOTICE_MS, ANCHOR_REPLIES_TIMEOUT_MS } from '../../src/features/layout/message-anchor.js';
@@ -23,6 +23,10 @@ const msg = (seq: number, conversationId = C1): Message => ({
   replyCount: 0,
   seq,
 });
+const spacesWith = (unread: number) => [
+  { id: C1, kind: 'channel' as const, name: 'general', unreadCount: unread, mentionCount: 0, unreadThreadCount: 0 },
+  { id: C2, kind: 'channel' as const, name: 'dev', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 },
+];
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => msg(from + i));
 
 /** jsdom 레이아웃 대용: 메시지 항목 100px, 그 밖 0, 보이는 높이 300px, scrollTop은 [0, max]. */
@@ -220,6 +224,28 @@ describe('링크 대상이 받은 목록보다 오래됨(UI_STATES §2-10)', () 
     expect(h.untilOf()(range(1, 160))).toBe(true);
   });
 
+  it('F1: 연쇄 중 나가기(현재 대화 해제) → 취소 뒤 다시 이어 받지 않는다', async () => {
+    const h = mount({ messages: range(151, 160), older: 'idle', path });
+    await flushTimers(0);
+    await act(async () => h.set({ olderHistory: null }));
+    await h.settle('cancelled');
+    await flushTimers(ANCHOR_REPLIES_TIMEOUT_MS + ANCHOR_GRACE_MS);
+    expect(h.reach).toHaveBeenCalledTimes(1);
+    expect(notices(MESSAGE_ANCHOR_COPY.reaching)).toBe(0);
+  });
+
+  it('F1: 같은 대화 취소 뒤 재시작은 앵커당 HISTORY_REACH_MAX_RESTARTS회까지', async () => {
+    const h = mount({ messages: range(151, 160), older: 'idle', path });
+    await flushTimers(0);
+    for (let i = 0; i < HISTORY_REACH_MAX_RESTARTS + 2; i += 1) {
+      await h.settle('cancelled');
+      await flushTimers(0);
+    }
+    expect(h.reach).toHaveBeenCalledTimes(1 + HISTORY_REACH_MAX_RESTARTS);
+    await flushTimers(ANCHOR_REPLIES_TIMEOUT_MS + ANCHOR_GRACE_MS);
+    expect(h.reach).toHaveBeenCalledTimes(1 + HISTORY_REACH_MAX_RESTARTS);
+  });
+
   it('이미 끝까지 받은 대화(done)면 이어 받지 않고 유예 뒤 「찾을 수 없음」(기존 동작)', async () => {
     const h = mount({ messages: range(151, 160), older: 'done', path });
     await flushTimers(ANCHOR_GRACE_MS);
@@ -260,6 +286,55 @@ describe('「여기부터 새 메시지」가 첫 페이지 밖(CMP-09)', () => 
     await h.settle('cancelled');
     await flushTimers(0);
     expect(h.reach).toHaveBeenCalledTimes(2);
+    await h.settle('reached', { messages: [...range(51, 250), msg(9000, C2)] });
+    expect(dividerBefore()).toBe(idOf(101));
+  });
+
+  it('F1: 연쇄 중 나가기(현재 대화 해제) → 취소 뒤 다시 이어 받지 않는다, 구분선 없음', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150 });
+    await flushTimers(0);
+    expect(h.reach).toHaveBeenCalledTimes(1);
+    await act(async () => h.set({ olderHistory: null }));
+    await h.settle('cancelled');
+    await flushTimers(10_000);
+    expect(h.reach).toHaveBeenCalledTimes(1);
+    expect(divider()).toBeNull();
+  });
+
+  it('F1: 같은 공간 취소 뒤 재시작은 진입당 HISTORY_REACH_MAX_RESTARTS회까지, 넘으면 구분선 없이 끝', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150 });
+    await flushTimers(0);
+    for (let i = 0; i < HISTORY_REACH_MAX_RESTARTS + 2; i += 1) {
+      await h.settle('cancelled');
+      await flushTimers(0);
+    }
+    expect(h.reach).toHaveBeenCalledTimes(1 + HISTORY_REACH_MAX_RESTARTS);
+    await flushTimers(10_000);
+    expect(h.reach).toHaveBeenCalledTimes(1 + HISTORY_REACH_MAX_RESTARTS);
+    expect(divider()).toBeNull();
+  });
+
+  it('F2: catch-up 중 진입 → 재구성 취소 → 재시작 → 읽음 저장으로 unreadCount 0 → 완료: 구분선은 진입 기준(seq 101)', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150, extra: { connection: 'catching-up' } });
+    await flushTimers(0);
+    expect(h.reach).not.toHaveBeenCalled();
+    await act(async () => h.set({ connection: 'connected' }));
+    await flushTimers(0);
+    expect(h.reach).toHaveBeenCalledTimes(1);
+    await h.settle('cancelled');
+    // 이 대화를 열어 생긴 읽음 전진(read-state PUT·바닥 읽음) — 진입 기준을 바꾸면 안 된다.
+    await act(async () => h.set({ spaces: spacesWith(0) }));
+    await flushTimers(0);
+    expect(h.reach).toHaveBeenCalledTimes(2);
+    expect(h.untilOf()(range(151, 250))).toBe(false);
+    await h.settle('reached', { messages: [...range(51, 250), msg(9000, C2)] });
+    expect(dividerBefore()).toBe(idOf(101));
+  });
+
+  it('F2: 이어 받는 중 읽음 저장으로 unreadCount 0이 돼도 완료 계산은 진입 기준(seq 101)', async () => {
+    const h = mount({ messages: range(151, 250), older: 'idle', unread: 150 });
+    await flushTimers(0);
+    await act(async () => h.set({ spaces: spacesWith(0) }));
     await h.settle('reached', { messages: [...range(51, 250), msg(9000, C2)] });
     expect(dividerBefore()).toBe(idOf(101));
   });
