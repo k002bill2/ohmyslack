@@ -324,6 +324,8 @@ export const HISTORY_COPY = {
   loading: '이전 메시지를 불러오는 중…',
   loadFailedPrefix: '이전 메시지를 불러오지 못했습니다.',
   offline: RETRY_WHEN_ONLINE,
+  /** 이전 이력을 끝까지 받았을 때 목록 맨 위 행(CMP-06, COPY_GAPS G-139). */
+  start: '대화의 시작',
 } as const;
 
 /** 저장된 항목(CMP-37, COPY_GAPS §17 G-93–G-106). 키 이름은 COPY_GAPS 그대로. */

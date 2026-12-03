@@ -199,8 +199,13 @@
 }
 .message-empty,
 .thread-empty,
-.message-history-status {
+.message-history-status,
+.message-history-start {
   color: var(--text-muted);
+}
+/* CMP-06 「대화의 시작」: 상태 행과 같은 리듬의 비대화형 행 — 제목만 굵게. */
+.message-history-start-title {
+  font-weight: 700;
 }
 body {
   margin: 0;

@@ -219,7 +219,8 @@ describe('W-10i LiveApp 시나리오', () => {
     }));
     mount(server, createMemoryHistory(`/c/${CONV}`));
     await settle();
-    const [first, second] = within(list()).getAllByRole('listitem');
+    // 맨 위 「대화의 시작」 행(history-reach, CMP-06)은 메시지가 아니다 — 메시지 항목만 센다.
+    const [first, second] = within(list()).getAllByRole('listitem').filter((li) => li.hasAttribute('data-message-id'));
     expect(within(first as HTMLElement).getByRole('button', { name: '답글 3 새 답글' })).toBeTruthy();
     expect(within(second as HTMLElement).getByRole('button', { name: '답글 1' })).toBeTruthy();
     expect(within(second as HTMLElement).queryByText('새 답글')).toBeNull();

@@ -254,3 +254,46 @@ describe('「여기부터 새 메시지」가 첫 페이지 밖(CMP-09)', () => 
     expect(h.untilOf()([...range(102, 250), ...range(251, 260)])).toBe(false);
   });
 });
+
+describe('「대화의 시작」(CMP-06)', () => {
+  const start = () => document.querySelector<HTMLElement>('.message-history-start');
+
+  it('done 뒤 맨 위에 비대화형 행: 「대화의 시작」 + 「#general」', async () => {
+    mount({ messages: range(1, 10), older: 'done' });
+    await flushTimers(0);
+    const row = start();
+    expect(row).not.toBeNull();
+    expect(list().firstElementChild).toBe(row);
+    expect(row?.getAttribute('role')).toBe('listitem');
+    expect(row?.textContent).toContain(HISTORY_COPY.start);
+    expect(row?.textContent).toContain('#general');
+    expect(row?.hasAttribute('data-message-id')).toBe(false);
+    expect(row?.hasAttribute('tabindex')).toBe(false);
+    expect(row?.querySelector('button, a, [tabindex]')).toBeNull();
+  });
+
+  it.each(['idle', 'loading', 'error'] as const)('%s에서는 없다', async (state) => {
+    const h = mount({ messages: range(1, 10), older: state });
+    if (state === 'error') h.set({ olderHistory: { conversationId: C1, state, failure: { status: 'network' } } });
+    await flushTimers(0);
+    expect(start()).toBeNull();
+  });
+
+  it('roving 포커스(Home)가 이 행을 건너뛰고 첫 메시지로', async () => {
+    mount({ messages: range(1, 10), older: 'done' });
+    await flushTimers(0);
+    const last = item(10) as HTMLElement;
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Home' });
+    expect(document.activeElement).toBe(item(1));
+    fireEvent.keyDown(item(1) as HTMLElement, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(item(1));
+  });
+
+  it('firstVisibleItem 이분 탐색이 이 행을 메시지로 보지 않는다', async () => {
+    mount({ messages: range(1, 10), older: 'done' });
+    await flushTimers(0);
+    list().scrollTop = 0;
+    expect(firstVisibleItem(list())).toBe(item(1));
+  });
+});

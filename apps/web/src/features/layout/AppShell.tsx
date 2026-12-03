@@ -358,6 +358,13 @@ function ConversationPane(props: {
         <ErrorState message={prefixedFailureText(HISTORY_COPY.loadFailedPrefix, ERROR_COPY.timeout, olderFailure ?? { status: 'network' })} onRetry={retryOlder} retryBlocked={props.offline === true} />
         {olderNote !== null && olderNote.id === space.id && <p role="status">{olderNote.text}</p>}
       </li>
+    ) : older === 'done' && props.historyReady ? (
+      // 이전 이력 끝(CMP-06): 비대화형 행 — data-message-id가 없어 roving·firstVisibleItem·위치 앵커가 메시지로 보지 않는다.
+      // 생성일은 대화 데이터(Space)에 없어 생략한다(UI_STATES §2-4).
+      <li className="message-history-start" role="listitem">
+        <p className="message-history-start-title">{HISTORY_COPY.start}</p>
+        <p className="message-history-start-name">{spaceTitle(space)}</p>
+      </li>
     ) : null;
   return (
     <main ref={pane} className="conversation-pane" inert={props.inert}>
