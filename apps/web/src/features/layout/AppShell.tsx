@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
-import type { DataSource, Message, OlderHistory, Space, UploadAttachmentOptions } from '../../data';
+import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
 import { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from '../conversation/attachments/composer-upload.js';
 import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
 import { Sidebar } from '../sidebar';
@@ -178,6 +178,8 @@ function ConversationPane(props: {
   /** 이 대화의 이전 페이지 상태(CMP-06). 없으면 기능 꺼짐(메모리 구현). */
   readonly olderHistory?: OlderHistory;
   readonly onLoadOlder?: () => void;
+  /** 조건까지 이전 페이지 이어 받기(CMP-09 미읽음 100개 초과). 없으면 기능 꺼짐(메모리 구현). */
+  readonly onReachOlder?: (until: (roots: readonly Message[]) => boolean) => Promise<ReachOutcome>;
   readonly offline?: boolean;
   /** 본문 `@이름` 토큰 근거(대화 멤버 이름)와 내 표시 이름(「나를 멘션」 판정). */
   readonly mentionNames?: readonly string[];
@@ -192,7 +194,10 @@ function ConversationPane(props: {
   readonly deletion?: HeaderDelete;
 }) {
   const { space, roots, breakpoint, membership, onSeen } = props;
-  const newSeq = useNewMessagesSeq(space.id, space.unreadCount, roots, props.holding, props.historyReady, props.itemActions?.selfId);
+  const newMark = useNewMessagesSeq(space.id, space.unreadCount, roots, props.holding, props.historyReady, props.itemActions?.selfId, {
+    state: props.olderHistory?.state,
+    ...(props.onReachOlder === undefined ? {} : { run: props.onReachOlder }),
+  });
   const { mentionNames, selfName } = props;
   const selfId = props.itemActions?.selfId;
   const mentionsSelf = (m: Message) => mentionsSelfOf(m, selfName, selfId, mentionNames);
@@ -353,6 +358,13 @@ function ConversationPane(props: {
         <ErrorState message={prefixedFailureText(HISTORY_COPY.loadFailedPrefix, ERROR_COPY.timeout, olderFailure ?? { status: 'network' })} onRetry={retryOlder} retryBlocked={props.offline === true} />
         {olderNote !== null && olderNote.id === space.id && <p role="status">{olderNote.text}</p>}
       </li>
+    ) : older === 'done' && props.historyReady ? (
+      // 이전 이력 끝(CMP-06): 비대화형 행 — data-message-id가 없어 roving·firstVisibleItem·위치 앵커가 메시지로 보지 않는다.
+      // 생성일은 대화 데이터(Space)에 없어 생략한다(UI_STATES §2-4).
+      <li className="message-history-start" role="listitem">
+        <p className="message-history-start-title">{HISTORY_COPY.start}</p>
+        <p className="message-history-start-name">{spaceTitle(space)}</p>
+      </li>
     ) : null;
   return (
     <main ref={pane} className="conversation-pane" inert={props.inert}>
@@ -415,7 +427,7 @@ function ConversationPane(props: {
           {roots.map((m, i) => (
             <Fragment key={m.id}>
               {startsNewDay(roots, i) && <DateSeparator at={m.createdAt} />}
-              {newSeq !== null && m.seq === newSeq && <NewMessagesDivider />}
+              {newMark !== null && m.seq === newMark.seq && <NewMessagesDivider more={newMark.more} />}
               <MessageItem
                 message={m}
                 onReply={props.onReply}
@@ -576,7 +588,29 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const historyReady = snap.loadedHistory === undefined || snap.loadedHistory === state.conversationId;
   // 알림 탭 `#message-:id` → 대상 메시지 스크롤·강조(W-23 Codex P2-3).
   const repliesReady = state.threadRootId === null || snap.loadedReplies === undefined || snap.loadedReplies.includes(state.threadRootId);
-  const { notice: anchorNotice, pendingThreadRoot } = useMessageAnchor({ history, shell, conversationId: state.conversationId, threadRootId: state.threadRootId, messages: snap.messages, historyReady, repliesReady, threadOpen });
+  /** 조건까지 이전 페이지 이어 받기(CMP-06·09, UI_STATES §2-10) — 구현이 없으면(메모리) undefined. */
+  const reachFor = (conversationId: string, hold?: () => boolean) => (until: (roots: readonly Message[]) => boolean) =>
+    // 분류 밖 예외(구현이 다시 던짐)도 화면에서는 오류로 끝낸다 — 「이동하는 중」·구분선 보류에 갇히지 않게.
+    (dataSource.reachOlder?.(conversationId, until, undefined, hold) ?? Promise.resolve<ReachOutcome>('cancelled')).catch((): ReachOutcome => 'error');
+  /**
+   * 링크 강조 중(data-highlighted)이면 구분선 연쇄(CMP-09)도 다음 페이지를 보내지 않는다 — 링크 연쇄 뒤에 줄 선 구분선 연쇄가
+   * 강조 중 대상을 밀어내지 않게(UI_STATES §2-10 「강조 중 이전 페이지 보류」, fix2 G3).
+   */
+  const highlighted = () => (shell.current?.querySelector('[data-highlighted="true"]') ?? null) !== null;
+  const anchorOlder = snap.olderHistory?.conversationId === state.conversationId ? snap.olderHistory?.state : undefined;
+  const anchorReach = state.conversationId === null || dataSource.reachOlder === undefined ? undefined : reachFor(state.conversationId);
+  const { notice: anchorNotice, pendingThreadRoot } = useMessageAnchor({
+    history,
+    shell,
+    conversationId: state.conversationId,
+    threadRootId: state.threadRootId,
+    messages: snap.messages,
+    historyReady,
+    repliesReady,
+    threadOpen,
+    ...(anchorOlder === undefined ? {} : { olderState: anchorOlder }),
+    ...(anchorReach === undefined ? {} : { reachOlder: anchorReach }),
+  });
   const anchorNoticeEl = (inThread: boolean) =>
     anchorNotice !== null && anchorNotice.inThread === inThread && (
       <p className="message-anchor-notice" role="status">
@@ -1075,6 +1109,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       historyReady={historyReady}
       {...(snap.olderHistory?.conversationId === space.id ? { olderHistory: snap.olderHistory } : {})}
       {...(dataSource.loadOlder === undefined ? {} : { onLoadOlder: () => dataSource.loadOlder?.(space.id) })}
+      {...(dataSource.reachOlder === undefined ? {} : { onReachOlder: reachFor(space.id, highlighted) })}
       offline={snap.connection === 'offline'}
       {...(bp === 'compact' ? {} : { onShortcuts: () => setOverlay('shortcuts') })}
       {...(space.bot === true && pushEnv !== null && dataSource.push ? { onNotifications: () => setOverlay('notifications') } : {})}

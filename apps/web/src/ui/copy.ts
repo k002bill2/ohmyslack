@@ -324,6 +324,8 @@ export const HISTORY_COPY = {
   loading: '이전 메시지를 불러오는 중…',
   loadFailedPrefix: '이전 메시지를 불러오지 못했습니다.',
   offline: RETRY_WHEN_ONLINE,
+  /** 이전 이력을 끝까지 받았을 때 목록 맨 위 행(CMP-06, COPY_GAPS G-139). */
+  start: '대화의 시작',
 } as const;
 
 /** 저장된 항목(CMP-37, COPY_GAPS §17 G-93–G-106). 키 이름은 COPY_GAPS 그대로. */
@@ -415,6 +417,8 @@ export const CONVERSATION_DESIGN_COPY = {
   mentionedSelf: '나를 멘션',
   /** UI_STATES §2-4 CMP-09. */
   newMessages: '여기부터 새 메시지',
+  /** CMP-09 이어 받기 상한: 첫 미읽음이 받은 원문보다 더 위(COPY_GAPS G-138). */
+  newMessagesMore: '이 위로도 새 메시지가 더 있습니다',
   /** UI_STATES §2-4 CMP-10. */
   today: '오늘',
   yesterday: '어제',
@@ -425,6 +429,10 @@ export const CONVERSATION_DESIGN_COPY = {
 /** 알림 탭 위치 복원(W-23 Codex P2-3): 대상 메시지가 불러온 범위에 없을 때 짧은 안내. */
 export const MESSAGE_ANCHOR_COPY = {
   notFound: '메시지를 찾을 수 없습니다',
+  /** 링크 대상이 받은 목록보다 오래돼 이전 페이지를 이어 받는 동안(UI_STATES §2-10, COPY_GAPS G-136). */
+  reaching: '메시지 위치로 이동하는 중…',
+  /** 이어 받기 상한에 닿을 때까지 못 찾음(COPY_GAPS G-137). */
+  tooOld: '오래된 메시지라 바로 찾지 못했습니다. 위로 스크롤해 더 불러오세요',
 } as const;
 
 /** 나간 채널(UI_STATES §2-3 SpaceListItem·§2-5 ConversationHeader·MessageList 「나간 채널」 행 문구 그대로, W-10j). */

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useReducer, useRef, useState, type RefObject } from 'react';
 import { parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
-import type { Message } from '../../data';
+import { HISTORY_REACH_MAX_RESTARTS, type Message, type OlderHistory, type ReachOutcome } from '../../data';
 import { pinToBottom } from '../conversation';
 import { MESSAGE_ANCHOR_COPY } from '../../ui/copy.js';
 
@@ -90,6 +90,17 @@ export interface MessageAnchorInput {
   /** 열린 스레드의 기존 답글 조회가 끝났는가(스레드 대상은 이것까지 기다린 뒤 부재를 판정). */
   readonly repliesReady: boolean;
   readonly threadOpen: boolean;
+  /** 현재 대화의 이전 페이지 상태 — `done`이면 더 받을 것이 없어 이어 받지 않는다. */
+  readonly olderState?: OlderHistory['state'];
+  /** 현재 대화에서 조건까지 이전 페이지 이어 받기(UI_STATES §2-10). 없으면(메모리 구현) 지금처럼 유예 뒤 「찾을 수 없음」. */
+  readonly reachOlder?: (until: (roots: readonly Message[]) => boolean) => Promise<ReachOutcome>;
+}
+
+/** 이어 받을 대상: 본문 대상은 그 메시지, 스레드 대상은 원문(root)이 목록에 없을 때 그 원문. 이미 받았으면 null. */
+function reachGoal(anchor: Anchor, messages: readonly Message[]): string | null {
+  const goal = anchor.inThread ? anchor.threadRootId : anchor.messageId;
+  if (goal === null) return null;
+  return messages.some((m) => m.id === goal && m.conversationId === anchor.conversationId && m.rootId === undefined) ? null : goal;
 }
 
 /** 직접 스크롤 후보 입력(스크롤바 드래그 = pointerdown, agy r2 #4) — 실제 판정은 `isUserScrollInput`. */
@@ -238,15 +249,25 @@ function useAnchorFeedback() {
     // 앵커 상태를 지우는 같은 effect·타이머 안에서 정한다 — 한 렌더라도 hold가 비면 t=0 해제가 되살아난다.
     setRevealing(place.threadRootId);
   };
+  /** 안내 하나를 띄운다 — `ms`가 null이면 지울 때까지 유지(이어 받는 중). */
+  const show = (text: string, inThread: boolean, ms: number | null) => {
+    setNotice({ text, inThread });
+    if (noticeTimer.current !== null) clearTimeout(noticeTimer.current);
+    noticeTimer.current = ms === null ? null : setTimeout(() => setNotice(null), ms);
+  };
   const missing = (scope: HTMLElement | null, inThread: boolean) => {
     // 대상 없음 → 맨 아래: 남은 강조(hold)도 즉시 끝내 고정·읽음을 정상 재개한다.
     clearHighlight();
     if (scope !== null) pinToBottom(scope);
-    setNotice({ text: MESSAGE_ANCHOR_COPY.notFound, inThread });
-    if (noticeTimer.current !== null) clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(null), ANCHOR_NOTICE_MS);
+    show(MESSAGE_ANCHOR_COPY.notFound, inThread, ANCHOR_NOTICE_MS);
   };
-  return { notice, revealing, reveal, missing, releaseIfMoved };
+  /** 이전 페이지를 이어 받는 동안 「메시지 위치로 이동하는 중…」(UI_STATES §2-10). */
+  const progress = (inThread: boolean) => show(MESSAGE_ANCHOR_COPY.reaching, inThread, null);
+  /** 상한까지 이어 받아도 못 찾음 — 위치는 그대로 두고 안내만(사용자가 위로 스크롤해 이어 받는다). */
+  const tooOld = (inThread: boolean) => show(MESSAGE_ANCHOR_COPY.tooOld, inThread, ANCHOR_NOTICE_MS);
+  /** 이어 받는 중 안내만 지운다(다른 안내는 그대로). */
+  const endProgress = () => setNotice((n) => (n?.text === MESSAGE_ANCHOR_COPY.reaching ? null : n));
+  return { notice, revealing, reveal, missing, releaseIfMoved, progress, tooOld, endProgress };
 }
 
 /** `useMessageAnchor` 결과: 보일 안내와, 아직 처리 중인 스레드 앵커의 원문 id(없으면 null). */
@@ -259,7 +280,16 @@ export interface MessageAnchorState {
   readonly pendingThreadRoot: string | null;
 }
 
-/** 알림 탭 대상 메시지로 스크롤·강조. 못 찾으면 맨 아래 + 짧은 안내(이전 이력 불러오기 API가 없어 대체 동작). */
+/** 이어 받기 하나(앵커당 한 번). `done`이면 결과를 받았다 — 다시 시작하지 않는다. */
+interface Reach {
+  readonly anchor: Anchor;
+  done: boolean;
+}
+
+/**
+ * 알림 탭 대상 메시지로 스크롤·강조. 받은 목록에 없고 이전 이력이 남았으면 이전 페이지를 이어 받으며 찾는다(UI_STATES §2-10) —
+ * 그동안은 유예·상한을 멈춘다. 끝까지 없으면 맨 아래 + 「찾을 수 없음」, 상한이면 「오래된 메시지라…」, 오류면 목록 오류 행에 맡긴다.
+ */
 export function useMessageAnchor({
   history,
   shell,
@@ -269,10 +299,21 @@ export function useMessageAnchor({
   historyReady,
   repliesReady,
   threadOpen,
+  olderState,
+  reachOlder,
 }: MessageAnchorInput): MessageAnchorState {
   const [anchor, setAnchor] = useState<Anchor | null>(() => readAnchor(history));
-  const { notice, revealing, reveal, missing, releaseIfMoved } = useAnchorFeedback();
+  const { notice, revealing, reveal, missing, releaseIfMoved, progress, tooOld, endProgress } = useAnchorFeedback();
   const waitStart = useRef<{ readonly anchor: Anchor; readonly at: number } | null>(null);
+  const reaching = useRef<Reach | null>(null);
+  /** 앵커별 `cancelled` 뒤 재시작 횟수(fix1 F1 안전망). */
+  const restarts = useRef<{ readonly anchor: Anchor; n: number } | null>(null);
+  const [reachTick, reachSettled] = useReducer((n: number) => n + 1, 0);
+  // 부모 인라인 함수가 매 렌더 바뀌어도 effect가 다시 돌지 않게 최신 값만 ref로 읽는다.
+  const reachRef = useRef(reachOlder);
+  reachRef.current = reachOlder;
+  const live = useRef(anchor);
+  live.current = anchor;
 
   // SW `client.navigate`가 같은 문서의 해시만 바꾸면 `popstate`로 온다.
   useEffect(() => history?.listen(() => setAnchor(readAnchor(history))), [history]);
@@ -280,6 +321,51 @@ export function useMessageAnchor({
   // 대화 이동·스레드 닫기/전환·패널 내려감: 남은 강조·크기 관찰·hold를 끝낸다(아래 앵커 effect보다 먼저 — 새 reveal을 지우지 않게).
   // releaseIfMoved는 매 렌더 새 함수지만 ref·setState만 쓴다.
   useEffect(() => releaseIfMoved(conversationId, threadRootId, threadOpen), [conversationId, threadRootId, threadOpen]);
+
+  // 해시가 바뀌거나 대상을 버리면(대화 이동 등) 진행 중 이어 받기의 안내를 바로 지운다 — 요청은 다음 페이지 전에 멈춘다(until).
+  useEffect(() => {
+    const r = reaching.current;
+    if (r !== null && !r.done && r.anchor !== anchor) {
+      r.done = true;
+      endProgress();
+    }
+  }, [anchor]);
+
+  /** 이어 받기 시작. 결과는 그 앵커가 그대로일 때만 반영한다. */
+  const startReach = (target: Anchor, goal: string, reach: NonNullable<MessageAnchorInput['reachOlder']>) => {
+    const entry: Reach = { anchor: target, done: false };
+    reaching.current = entry;
+    progress(target.inThread);
+    void reach((roots) => live.current !== target || roots.some((m) => m.id === goal)).then((outcome) => {
+      const stale = entry.done || live.current !== target;
+      entry.done = true;
+      if (stale) return;
+      endProgress();
+      // 상한은 연쇄가 끝난 시점부터 다시 센다 — 긴 연쇄 뒤 바로 「찾을 수 없음」이 뜨지 않게.
+      waitStart.current = { anchor: target, at: Date.now() };
+      // 같은 대상인데 취소(snapshot 재구성 등 같은 대화의 세대 교체) — 다음 렌더에서 처음부터 다시 이어 받는다.
+      // 재시작은 이 대화가 여전히 현재 대화일 때만(아래 effect가 olderState 있음을 요구 — 나가면 없다), 앵커당 상한까지.
+      // 상한을 넘으면 entry를 남겨 다시 시작하지 않고 유예 뒤 「찾을 수 없음」으로 끝낸다(fix1 F1).
+      if (outcome === 'cancelled') {
+        const count = restarts.current?.anchor === target ? restarts.current : (restarts.current = { anchor: target, n: 0 });
+        if (count.n < HISTORY_REACH_MAX_RESTARTS && reaching.current === entry) {
+          count.n += 1;
+          reaching.current = null;
+        }
+        reachSettled();
+        return;
+      }
+      // 받았으면(또는 스레드 대상) 기존 탐색으로 — 다음 렌더에서 DOM의 대상을 찾는다.
+      if (outcome === 'reached' || target.inThread) {
+        reachSettled();
+        return;
+      }
+      if (outcome === 'done') missing(scopeOf(shell.current, target), target.inThread);
+      else if (outcome === 'limit') tooOld(target.inThread);
+      setAnchor(null);
+      stripHash(history);
+    });
+  };
 
   useEffect(() => {
     if (anchor === null) return;
@@ -305,6 +391,15 @@ export function useMessageAnchor({
       finish();
       return;
     }
+    // 이어 받는 중: 유예·상한을 멈춘다(결과가 오면 다시 센다).
+    if (reaching.current?.anchor === anchor && !reaching.current.done) return;
+    const goal = reachGoal(anchor, messages);
+    const reach = reachRef.current;
+    // 스레드 대상은 답글 조회(원문을 함께 준다)가 끝난 뒤에만 — 그 전에 원문이 없다고 이어 받지 않는다.
+    if (reaching.current?.anchor !== anchor && goal !== null && reach !== undefined && olderState !== undefined && olderState !== 'done' && (!anchor.inThread || repliesReady)) {
+      startReach(anchor, goal, reach);
+      return;
+    }
     if (waitStart.current?.anchor !== anchor) waitStart.current = { anchor, at: Date.now() };
     const timer = setTimeout(
       () => {
@@ -317,8 +412,8 @@ export function useMessageAnchor({
       waitDelay(waitStart.current.at, waitReplies),
     );
     return () => clearTimeout(timer);
-    // reveal·missing은 매 렌더 새 함수지만 ref·setState만 쓴다 — 데이터 변화에만 다시 찾는다.
-  }, [anchor, conversationId, threadRootId, messages, historyReady, repliesReady, threadOpen, history, shell]);
+    // reveal·missing·startReach는 매 렌더 새 함수지만 ref·setState만 쓴다 — 데이터 변화에만 다시 찾는다.
+  }, [anchor, conversationId, threadRootId, messages, historyReady, repliesReady, threadOpen, history, shell, olderState, reachTick]);
 
   return { notice, pendingThreadRoot: anchor?.inThread === true ? anchor.threadRootId : revealing };
 }

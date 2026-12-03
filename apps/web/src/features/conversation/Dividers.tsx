@@ -45,11 +45,15 @@ export function DateSeparator({ at, now = new Date() }: DateSeparatorProps) {
   );
 }
 
-/** CMP-09 NewMessagesDivider(시안 01): 빨간 알약 라벨 + 선. 위치 판정은 목록(MessageList) 책임(UI_STATES §2-4). */
-export function NewMessagesDivider() {
+/**
+ * CMP-09 NewMessagesDivider(시안 01): 빨간 알약 라벨 + 선. 위치 판정은 목록(MessageList) 책임(UI_STATES §2-4).
+ * `more`: 이어 받기 상한이라 첫 미읽음이 받은 원문보다 더 위에 있다 — 문구만 바꾼다(COPY_GAPS G-138).
+ */
+export function NewMessagesDivider({ more = false }: { readonly more?: boolean } = {}) {
+  const label = more ? COPY.newMessagesMore : COPY.newMessages;
   return (
-    <li className="new-messages-divider" role="separator" aria-label={COPY.newMessages}>
-      <span className="new-messages-label">{COPY.newMessages}</span>
+    <li className="new-messages-divider" role="separator" aria-label={label}>
+      <span className="new-messages-label">{label}</span>
     </li>
   );
 }
