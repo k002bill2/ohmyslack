@@ -32,6 +32,16 @@ describe('CMP-29 ImageAttachment', () => {
     expect(Number(img.style.getPropertyValue('--attachment-thumb-ratio'))).toBeCloseTo(800 / 600);
   });
 
+  it('QA3 D-1: 로드 뒤에는 자리 확보를 풀어 실제 원본 크기(EXIF 회전 반영)로 — 같은 img 요소 유지', () => {
+    render(<ImageAttachment attachment={attachment({ mime: 'image/jpeg', width: 800, height: 600 })} />);
+    const img = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
+    fireEvent.load(img);
+    const after = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
+    expect(after).toBe(img);
+    expect(after.classList.contains('attachment-thumb-sized')).toBe(false);
+    expect(after.style.getPropertyValue('--attachment-thumb-ratio')).toBe('');
+  });
+
   it.each([
     [undefined, undefined],
     [800, undefined],
