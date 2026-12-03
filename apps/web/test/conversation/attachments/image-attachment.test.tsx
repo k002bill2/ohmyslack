@@ -59,10 +59,12 @@ describe('CMP-29 ImageAttachment', () => {
     const m = { id: 'm1', author: 'A', createdAt: '2026-11-08T00:00:00Z', body: '사진', attachments: [a] };
     const { rerender } = render(<ul><MessageItem message={m} /></ul>);
     const before = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
+    const beforeSrc = before.getAttribute('src');
     rerender(<ul><MessageItem message={{ ...m, body: `${m.body} ` }} /></ul>);
     const after = screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt });
     expect(after).toBe(before);
-    expect(after.getAttribute('src')).toBe(before.getAttribute('src'));
+    expect(beforeSrc).toBe(`/api/attachments/${a.id}`);
+    expect(after.getAttribute('src')).toBe(beforeSrc);
   });
 
   it('탭하면 CMP-18 Dialog로 확대, 닫으면 사라진다', () => {
