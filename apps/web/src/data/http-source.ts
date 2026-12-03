@@ -1847,8 +1847,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) return Promise.resolve({ ok: false, status: 'network' });
       return attempt(async () => {
         const query = new URLSearchParams({ after_seq: String(afterSeq), limit: String(HISTORY_LIMIT), roots_only: 'true' });
+        // 그룹 조회는 연결 상태를 읽기만 한다 — 실패·성공을 끊김 판정(C6·C7)에 알리지 않는다(UI_STATES §2-18-6, unreads-storm).
         const res = await api.get<{ messages: SnapshotResponse['messages']; has_more: boolean }>(
           `/api/conversations/${encodeURIComponent(conversationId)}/messages?${query.toString()}`,
+          { reportNetwork: false },
         );
         // 응답 뒤 세션 종료·접근 상실을 다시 확인한다 — 결과를 버리고 후속 요청(이름 조회)을 시작하지 않는다(Codex r2 P2-3).
         if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) throw new NetworkError('session ended');

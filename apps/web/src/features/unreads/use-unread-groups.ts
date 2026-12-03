@@ -51,26 +51,28 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
   /** 이 화면이 시작한 진행 중 요청(대화 → 시작 세대·토큰). */
   const inflight = useRef(new Map<string, { readonly gen: number; readonly token: object }>());
   /**
-   * 대화별 마지막으로 끝난 요청의 기록 세대(성공·오류). inflight와 **같은 시점에** 갱신한다 — cache·status state는 다음 커밋에야
+   * 대화별 마지막으로 끝난 요청의 기록(성공·오류). inflight와 **같은 시점에** 갱신한다 — cache·status state는 다음 커밋에야
    * 보이므로, 그 사이에 도는 effect가 낡은 state만 보고 같은 대화를 다시 요청하던 경합을 막는다(UI_STATES §2-18-6 중복 0).
+   * `gen` = 시작 세대, `validThrough` = 이 기록이 유효한 마지막 연결 세대(아래 connectedEpoch).
    */
-  const settled = useRef(new Map<string, number>());
+  const settled = useRef(new Map<string, { readonly gen: number; readonly validThrough: number }>());
   /** 대화별 세대: 신호 서명이 바뀔 때마다 +1. */
   const gens = useRef(new Map<string, { readonly sig: string; readonly gen: number }>());
 
-  // 연결 복귀(끊김·따라잡기·재연결 → 연결됨): 받은 그룹 전부 다시 조회(B4). 첫 로드의 따라잡기(새 문서로 열어 따라잡기 중에
-  // 마운트) → 첫 연결됨은 복귀가 아니다 — 그 사이 변경은 sync가 대화 세대(revision)·전체 세대(epoch)로 이미 알린다. 기준 상태가
-  // 없을 때(null) 첫 연결됨을 복귀로 세면 세대가 올라 대화마다 같은 GET이 2회 나갔다(QA6 P3).
-  const [resumes, setResumes] = useState(0);
-  const lastConnection = useRef<ConnectionState | null>(connection === 'catching-up' ? null : connection);
+  // 연결 세대(connectedEpoch): 이 화면이 본 「연결됨 진입」 횟수(다른 상태 → 연결됨마다 +1, StrictMode 재실행에 멱등).
+  // 재조회는 기록의 유효 세대로 정한다(UI_STATES §2-18-6 「연결 복귀 재조회」) — 연결됨·재연결 중에 받은 그룹과 오류 그룹은 다음
+  // 연결됨에서 1회 다시 조회하고(B4·자동 회복), 따라잡기 중에 받은 그룹은 그 따라잡기가 끝난 연결됨까지 유효하다(그 사이 변경은
+  // sync가 revision·epoch로 알린다 — 직접 로드·끊긴 채 진입의 가짜 재조회 0). 오류 그룹은 연결됨 진입 1회당 최대 1회 재조회한다.
+  // 이 effect는 조회 effect보다 **앞에** 둔다 — 같은 커밋에서 조회 effect가 올라간 세대를 본다.
+  const connectedEpoch = useRef(0);
+  const lastConnection = useRef<ConnectionState>(connection);
   useEffect(() => {
-    const last = lastConnection.current;
-    if (connection === 'connected' && last !== null && last !== 'connected') setResumes((n) => n + 1);
-    if (last !== null || connection !== 'catching-up') lastConnection.current = connection;
+    if (connection === 'connected' && lastConnection.current !== 'connected') connectedEpoch.current += 1;
+    lastConnection.current = connection;
   }, [connection]);
 
   const genOf = (space: Space): number => {
-    const sig = [space.unreadCount, space.lastReadSeq ?? 0, signals.revision?.get(space.id) ?? 0, signals.epoch ?? 0, resumes].join('|');
+    const sig = [space.unreadCount, space.lastReadSeq ?? 0, signals.revision?.get(space.id) ?? 0, signals.epoch ?? 0].join('|');
     const known = gens.current.get(space.id);
     if (known?.sig === sig) return known.gen;
     const gen = (known?.gen ?? 0) + 1;
@@ -98,6 +100,9 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
     const token = {};
     // 다른 화면 수명이 시작한 요청에 합류하면 그 데이터는 지금 세대보다 오래됐을 수 있다 — 기록 뒤 1회 더 조회한다.
     const joined = loader.isLoading(space.id);
+    // 시작 시점의 연결 세대: 따라잡기 중 성공은 다가올 연결됨까지 유효, 그 밖(연결됨·재연결 중) 성공과 모든 오류는 지금 세대까지.
+    const epoch = connectedEpoch.current;
+    const successValidThrough = connection === 'catching-up' ? epoch + 1 : epoch;
     inflight.current.set(space.id, { gen, token });
     if (!cache.has(space.id)) setStatus((m) => (m.get(space.id)?.kind === 'loading' ? m : new Map(m).set(space.id, { kind: 'loading' })));
     void loader.load(space.id, space.lastReadSeq ?? 0).then((result) => {
@@ -108,7 +113,7 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
       if (!result.ok && 'cancelled' in result) return setTick((n) => n + 1);
       if (!spacesRef.current.some((s) => s.id === space.id)) return setTick((n) => n + 1);
       const recorded = joined ? 0 : gen;
-      settled.current.set(space.id, recorded);
+      settled.current.set(space.id, { gen: recorded, validThrough: result.ok ? successValidThrough : epoch });
       if (result.ok) {
         setCache((m) => new Map(m).set(space.id, { fetchedGen: recorded, messages: result.value.messages, hasMoreRaw: result.value.hasMore, lastRawSeq: result.value.lastRawSeq }));
         setStatus((m) => (m.has(space.id) ? new Map([...m].filter(([k]) => k !== space.id)) : m));
@@ -127,8 +132,9 @@ export function useUnreadGroups(spaces: readonly Space[], connection: Connection
     for (const space of fetchable) {
       if (inflight.current.has(space.id)) continue;
       const gen = genOf(space);
-      // 이미 이 세대로 끝났다(성공 또는 오류 — 오류는 「다시 시도」가 기록을 지울 때까지 자동 재요청 0).
-      if (settled.current.get(space.id) === gen) continue;
+      // 이미 이 세대로 끝났고 기록이 아직 유효하다(오류는 「다시 시도」나 다음 연결됨 진입까지 자동 재요청 0).
+      const done = settled.current.get(space.id);
+      if (done !== undefined && done.gen === gen && done.validThrough >= connectedEpoch.current) continue;
       start(space, gen);
     }
   });
