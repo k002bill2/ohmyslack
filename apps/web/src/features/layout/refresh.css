@@ -307,7 +307,8 @@
 .msg-menu {
   position: absolute;
   z-index: 4;
-  top: var(--space-6);
+  /* 툴바가 내려오면(--msg-toolbar-shift, use-toolbar-pin) 그 아래에 연다. */
+  top: calc(var(--space-6) + var(--msg-toolbar-shift, 0px));
   inset-inline-end: var(--space-2);
   width: min(248px, 100%);
   box-sizing: border-box;
@@ -382,7 +383,7 @@
 }
 .msg-menu[data-flip='up'] {
   top: auto;
-  bottom: calc(100% - var(--space-2));
+  bottom: calc(100% - var(--space-2) - var(--msg-toolbar-shift, 0px));
 }
 .msg-menu[data-flip='up'][data-at='pointer'] {
   bottom: calc(100% - var(--msg-menu-y));

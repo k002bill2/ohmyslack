@@ -12,6 +12,7 @@ import { MessageItemReactions } from './MessageItemReactions.js';
 import { ReactionPicker } from './ReactionPicker.js';
 import { useReactions } from './use-reactions.js';
 import { useSaveToggle } from './use-save.js';
+import { useToolbarPin } from './use-toolbar-pin.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
 import { DeleteMessageDialog } from './MessageItemDelete.js';
 import { MessageEditor } from './MessageItemEditor.js';
@@ -163,6 +164,7 @@ function MessageItemView(props: MessageItemProps) {
   const canEdit = actionable && !isEditing && onEdit !== undefined;
   const canDelete = actionable && !isEditing && onDelete !== undefined;
   useRovingInner(item, props.rovingActive);
+  useToolbarPin(item);
   /** 복사(텍스트·링크) 가능 조건 — 툴바 메뉴와 compact 액션 시트가 같은 판정을 쓴다. */
   const copyable = message.deleted !== true && pending === undefined && !isEditing;
   const { messageLink } = props;
