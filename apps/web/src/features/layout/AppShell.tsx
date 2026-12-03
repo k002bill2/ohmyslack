@@ -258,11 +258,13 @@ function ConversationPane(props: {
   autoOlderDueRef.current = autoOlderDue;
   /** 직전 이전 페이지 응답(loading → 다른 상태) 시각 — 자동 연속 조회 간격의 기준(Codex r3 P2). */
   const olderSettledAt = useRef<{ readonly id: string; readonly at: number } | null>(null);
-  const prevOlder = useRef(older);
+  const prevOlder = useRef<{ readonly id: string; readonly state: typeof older }>({ id: space.id, state: older });
   /** loading → 다른 상태 전환을 응답 시각으로 남긴다. 보정 scroll(layout effect 중)이 아래 effect보다 먼저 올 수 있어 진입점에서도 부른다. */
   const noteOlderSettled = () => {
-    if (prevOlder.current === 'loading' && older !== 'loading') olderSettledAt.current = { id: space.id, at: Date.now() };
-    prevOlder.current = older;
+    // 대화 키가 같을 때만 — 다른 대화로 전환한 첫 렌더의 idle은 그 대화의 응답이 아니다.
+    const prev = prevOlder.current;
+    if (prev.id === space.id && prev.state === 'loading' && older !== 'loading') olderSettledAt.current = { id: space.id, at: Date.now() };
+    prevOlder.current = { id: space.id, state: older };
   };
   /** 예약된 이전 페이지 요청(대화당 하나). 대화 전환·언마운트면 취소한다. */
   const olderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
