@@ -77,6 +77,15 @@ interface SendContext {
   readonly onStatus: (status: number) => void;
 }
 
+/**
+ * 요청 1건 옵션. `reportNetwork: false` — 이 요청 결과를 끊김 판정(`onNetwork`, UI_STATES C6·C7)에 알리지 않는다.
+ * 화면이 동시에 여러 개 내는 보조 조회(「새 글」 그룹)용: 그 실패가 연결 상태를 바꾸면 복귀 재조회가 같은 실패를 다시 불러
+ * 끊김↔복귀 고리가 된다(unreads-storm). 401 처리(`onUnauthorized`)는 그대로다.
+ */
+export interface RequestOptions {
+  readonly reportNetwork?: boolean;
+}
+
 export interface ApiDeps {
   readonly fetch: FetchLike;
   readonly onUnauthorized: () => void;
@@ -88,9 +97,10 @@ export function createApi(deps: ApiDeps) {
   let csrf: string | null = null;
 
   /** `raw`: JSON 대신 원시 바이트(첨부 업로드, TRD §3 `POST /api/attachments`) — `Content-Type`은 파일 형식. */
-  const request = async <T>(method: string, path: string, body?: unknown, raw?: RawBody): Promise<T> => {
+  const request = async <T>(method: string, path: string, body?: unknown, raw?: RawBody, options: RequestOptions = {}): Promise<T> => {
     // 네트워크 결과 알림(onNetwork)은 요청당 최대 1회 — 헤더 수신과 시간 초과를 실패 두 건으로 세지 않는다(Codex r1 P2).
-    let notified = false;
+    // 알리지 않는 요청(보조 조회)은 처음부터 알림 끝으로 둔다 — 실패·게이트웨이·시간 초과·성공 세 경로가 모두 이 한 곳을 지난다.
+    let notified = options.reportNetwork === false;
     const notify = (ok: boolean) => {
       if (notified) return;
       notified = true;
@@ -170,7 +180,7 @@ export function createApi(deps: ApiDeps) {
   };
 
   return {
-    get: <T>(path: string) => request<T>('GET', path),
+    get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, undefined, undefined, options),
     post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
     /** 원시 바이트 `POST`(첨부 업로드, W-22). 바이트는 그대로 보내고 어디에도 저장하지 않는다(B7). */
     upload: <T>(path: string, bytes: Blob, type: string, extra: Pick<RawBody, 'headers' | 'signal' | 'timeoutMs'> = {}) =>
