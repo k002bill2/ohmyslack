@@ -1,15 +1,17 @@
-import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
-import type { DataSource, Message, Space, UploadAttachmentOptions } from '../../data';
+import type { DataSource, Message, OlderHistory, Space, UploadAttachmentOptions } from '../../data';
 import { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from '../conversation/attachments/composer-upload.js';
-import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, isAtBottom, MessageItem, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
+import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, type DraftStore, type MessageItemData, type MessageItemProps } from '../conversation';
 import { Sidebar } from '../sidebar';
 import { PanelRightIcon } from '../sidebar/icons.js';
 import { ConnectionBanner } from '../sync';
-import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, PREFERENCES_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
+import { ErrorState } from '../../ui/ErrorState.js';
+import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, ERROR_COPY, HISTORY_COPY, PREFERENCES_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
 import { SessionList } from '../sessions';
+import { prefixedFailureText } from '../spaces';
 import { SavedItems } from '../saved';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { ThreadPanel } from '../thread';
@@ -173,6 +175,10 @@ function ConversationPane(props: {
   readonly holding: boolean;
   /** 이 대화의 이력 조회가 끝났는가 — 끝난 뒤에 구분선 위치를 고정한다(Codex r2 P2). */
   readonly historyReady: boolean;
+  /** 이 대화의 이전 페이지 상태(CMP-06). 없으면 기능 꺼짐(메모리 구현). */
+  readonly olderHistory?: OlderHistory;
+  readonly onLoadOlder?: () => void;
+  readonly offline?: boolean;
   /** 본문 `@이름` 토큰 근거(대화 멤버 이름)와 내 표시 이름(「나를 멘션」 판정). */
   readonly mentionNames?: readonly string[];
   readonly selfName?: string;
@@ -199,7 +205,10 @@ function ConversationPane(props: {
   useFocusOnLock(locked, pane, () => pane.current?.querySelector<HTMLElement>('.composer-notice'));
   // a11y-focus-order: 실패 항목을 지우면 포커스를 본문 작성기(없으면 안내)로 — body로 떨어지지 않게.
   const onDiscard = withDiscardFocus(pane, props.onDiscard, MAIN_DISCARD_FOCUS);
+  const older = props.olderHistory?.state ?? 'idle';
   const onPinScroll = usePinBottom(list, space.id);
+  // 위쪽 상태 행·이전 페이지가 앞에 붙거나 위쪽 이미지가 늦게 커져도 보던 메시지가 그대로(하단 고정 다음 — 고정이면 pin이 이긴다).
+  const recordAnchor = useScrollAnchor(list, space.id);
   // menu-bots-touch-focus: 봇 추가·제거는 머리 「대화 더보기」 메뉴 항목(머리 버튼 줄 없음 — 390도 한 줄).
   const botMenu = useBotChannelMenu(props.botControl, space.id);
   // focus-after-leave: 나가기 성공 뒤 사라진 「대화 더보기」 대신 머리 「다시 참여」로(BODY 유실 방지).
@@ -214,10 +223,111 @@ function ConversationPane(props: {
   };
   // 렌더 후(새 메시지·전환·전경 복귀 재렌더)와 스크롤 때 맨 아래면 본 위치를 알린다. 판정(전경·현재 대화·단조)은 DataSource.
   useEffect(reportSeen);
+  const [olderNote, setOlderNote] = useState<{ readonly id: string; readonly text: string } | null>(null);
+  // 부모의 인라인 화살표가 매 렌더 바뀌어도 재평가 effect가 다시 돌지 않게 최신 함수만 ref로 읽는다.
+  const loadOlderRef = useRef(props.onLoadOlder);
+  loadOlderRef.current = props.onLoadOlder;
+  const spaceIdRef = useRef(space.id);
+  spaceIdRef.current = space.id;
+  // 알림·저장 링크 강조(data-highlighted, message-anchor.ts가 DOM에 직접 쓴다)가 끝나면 재평가 — 그 해제는 렌더를 만들지 않는다.
+  const [highlightTick, bumpHighlight] = useReducer((n: number) => n + 1, 0);
+  /** 빈 대화라도 첫 페이지 실패·재시도 중이면 상태 행만 있는 목록을 그린다(빈 상태 문구 대신, fix3 항목 5). */
+  const statusOnly = older === 'error' || older === 'loading';
+  const listShown = !(membership && left) && (roots.length > 0 || statusOnly);
+  useEffect(() => {
+    const el = list.current;
+    if (el === null || typeof MutationObserver === 'undefined') return;
+    const mo = new MutationObserver(bumpHighlight);
+    mo.observe(el, { subtree: true, attributes: true, attributeFilter: ['data-highlighted'] });
+    return () => mo.disconnect();
+  }, [space.id, listShown]);
+  /** 이전 페이지를 불러도 되나: 첫 이력 뒤·idle·강조 중 아님(강조 대상이 밀려나지 않게 보류, fix3 P2). */
+  const olderReady = (el: HTMLElement) => props.historyReady && older === 'idle' && el.querySelector('[data-highlighted="true"]') === null;
   const onListScroll = () => {
     onPinScroll();
+    recordAnchor();
     reportSeen();
+    const el = list.current;
+    // 오류는 자동 재요청하지 않는다(「다시 시도」만). 첫 이력 전·조회 중·더 없음·강조 중도 멈춘다.
+    if (el !== null && el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && olderReady(el)) loadOlderRef.current?.();
   };
+  /** 자동 재평가가 다음 페이지를 불러도 되나(맨 위 근처 또는 짧은 목록) — 예약 실행 시점에 최신 렌더 값으로 다시 검사한다. */
+  const autoOlderDue = (el: HTMLElement) => olderReady(el) && (el.scrollTop <= LOAD_OLDER_THRESHOLD_PX || el.scrollHeight <= el.clientHeight + LOAD_OLDER_THRESHOLD_PX);
+  const autoOlderDueRef = useRef(autoOlderDue);
+  autoOlderDueRef.current = autoOlderDue;
+  /** 직전 이전 페이지 응답(loading → 다른 상태) 시각 — 자동 연속 조회 간격의 기준(Codex r3 P2). */
+  const olderSettledAt = useRef<{ readonly id: string; readonly at: number } | null>(null);
+  const prevOlder = useRef(older);
+  // 재평가: 맨 위 근처이거나 짧은 목록이면 한 페이지 더 — idle 전환(이미 가진 구간 재조회 포함)·강조 해제·첫 이력 완료 렌더마다.
+  // done·error·loading이면 멈춘다(error는 「다시 시도」만). 위치 보정(useLayoutEffect) 뒤라 scrollTop은 보정된 값이다.
+  // 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS 전이면 예약하고, 실행 때 대화·상태·강조·위치를 다시 검사한다. 대화 전환·언마운트·의존 값 변화면 취소.
+  useEffect(() => {
+    if (prevOlder.current === 'loading' && older !== 'loading') olderSettledAt.current = { id: space.id, at: Date.now() };
+    prevOlder.current = older;
+    const el = list.current;
+    if (el === null || !autoOlderDue(el)) return;
+    const since = olderSettledAt.current;
+    const wait = since === null || since.id !== space.id ? 0 : since.at + LOAD_OLDER_AUTO_GAP_MS - Date.now();
+    if (wait <= 0) {
+      loadOlderRef.current?.();
+      return;
+    }
+    const key = space.id;
+    const timer = setTimeout(() => {
+      const now = list.current;
+      if (now !== null && key === spaceIdRef.current && autoOlderDueRef.current(now)) loadOlderRef.current?.();
+    }, wait);
+    return () => clearTimeout(timer);
+    // autoOlderDue는 아래 값(historyReady·older·DOM 강조·위치)만 읽는다.
+  }, [space.id, older, roots.length, props.historyReady, highlightTick]);
+  /** 다시 시도 직전 오류 행 높이 — 로딩 행이 그 높이를 유지해 맨 위 내용이 당겨지지 않게(QA O-1). idle 등으로 바뀌면 버린다. */
+  const [retryHeight, setRetryHeight] = useState<{ readonly id: string; readonly px: number } | null>(null);
+  useEffect(() => {
+    if (older !== 'loading') setRetryHeight(null);
+  }, [older]);
+  /** 빈 대화 「다시 시도」 뒤 목록이 빈 상태 문구로 바뀌면 포커스를 받을 대화 키(포커스된 목록이 사라져 BODY로 빠지지 않게). */
+  const focusEmptyFor = useRef<string | null>(null);
+  const emptyNote = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (focusEmptyFor.current === null) return;
+    if (focusEmptyFor.current !== space.id || roots.length > 0) {
+      focusEmptyFor.current = null;
+      return;
+    }
+    if (emptyNote.current === null) return;
+    focusEmptyFor.current = null;
+    emptyNote.current.focus({ preventScroll: true });
+  });
+  const retryOlder = () => {
+    if (props.offline === true) {
+      setOlderNote({ id: space.id, text: HISTORY_COPY.offline });
+      return;
+    }
+    setOlderNote(null);
+    const el = list.current;
+    const row = el?.querySelector<HTMLElement>('.message-history-status');
+    if (row != null) setRetryHeight({ id: space.id, px: row.getBoundingClientRect().height });
+    // 버튼이 로딩 행으로 바뀌어 사라진다 — 포커스를 화면 맨 위에 보이는 메시지로(BODY 유실 방지, QA O-2).
+    if (el !== null) {
+      const first = firstVisibleItem(el);
+      // 보이는 메시지가 없으면(빈 대화) 목록 자체로 — 성공 응답도 0개라 빈 상태 문구로 바뀌면 그 안내로 옮긴다(아래 effect, Codex r3 P3).
+      if (first === undefined) focusEmptyFor.current = space.id;
+      (first ?? el).focus({ preventScroll: true });
+    }
+    loadOlderRef.current?.();
+  };
+  const olderFailure = props.olderHistory?.failure;
+  const historyStatus =
+    older === 'loading' ? (
+      <li className="message-history-status" {...(retryHeight !== null && retryHeight.id === space.id ? { style: { minHeight: retryHeight.px } } : {})}>
+        <p role="status">{HISTORY_COPY.loading}</p>
+      </li>
+    ) : older === 'error' ? (
+      <li className="message-history-status">
+        <ErrorState message={prefixedFailureText(HISTORY_COPY.loadFailedPrefix, ERROR_COPY.timeout, olderFailure ?? { status: 'network' })} onRetry={retryOlder} retryBlocked={props.offline === true} />
+        {olderNote !== null && olderNote.id === space.id && <p role="status">{olderNote.text}</p>}
+      </li>
+    ) : null;
   return (
     <main ref={pane} className="conversation-pane" inert={props.inert}>
       <header className="conversation-header">
@@ -261,8 +371,11 @@ function ConversationPane(props: {
       {props.notice}
       {membership && left ? (
         <LeftChannelNotice onRejoin={membership.onRejoin} />
-      ) : roots.length === 0 ? (
-        <p className="message-empty">첫 메시지를 남겨 보세요</p>
+      ) : roots.length === 0 && !statusOnly ? (
+        // 빈 대화 다시 시도 성공 뒤 포커스 대상(Tab 순서에는 들지 않는다).
+        <p ref={emptyNote} className="message-empty" tabIndex={-1}>
+          첫 메시지를 남겨 보세요
+        </p>
       ) : (
         <ul
           ref={list}
@@ -272,6 +385,7 @@ function ConversationPane(props: {
           onScroll={onListScroll}
           {...(rovingOn ? { onFocus: roving.onFocus, onKeyDown: roving.onKeyDown } : {})}
         >
+          {historyStatus}
           {roots.map((m, i) => (
             <Fragment key={m.id}>
               {startsNewDay(roots, i) && <DateSeparator at={m.createdAt} />}
@@ -932,6 +1046,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(threadOpen && state.threadRootId !== null ? { openThreadRootId: state.threadRootId } : {})}
       holding={snap.connection === 'catching-up'}
       historyReady={historyReady}
+      {...(snap.olderHistory?.conversationId === space.id ? { olderHistory: snap.olderHistory } : {})}
+      {...(dataSource.loadOlder === undefined ? {} : { onLoadOlder: () => dataSource.loadOlder?.(space.id) })}
+      offline={snap.connection === 'offline'}
       {...(bp === 'compact' ? {} : { onShortcuts: () => setOverlay('shortcuts') })}
       {...(space.bot === true && pushEnv !== null && dataSource.push ? { onNotifications: () => setOverlay('notifications') } : {})}
       {...(mentionNames === undefined ? {} : { mentionNames })}

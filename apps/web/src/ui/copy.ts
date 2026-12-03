@@ -316,6 +316,16 @@ export const REACTION_COPY = {
   deletedTarget: '삭제된 메시지에는 반응할 수 없습니다',
 } as const;
 
+/** 끊김 중 「다시 시도」 안내 — 저장 목록 다시 시도와 이전 메시지 다시 시도가 같은 문장을 쓴다. */
+export const RETRY_WHEN_ONLINE = '연결되면 다시 시도할 수 있습니다';
+
+/** CMP-06 목록 위쪽 이전 페이지 상태 행(UI_STATES §2-4). `{원인}`은 `ERROR_COPY`. */
+export const HISTORY_COPY = {
+  loading: '이전 메시지를 불러오는 중…',
+  loadFailedPrefix: '이전 메시지를 불러오지 못했습니다.',
+  offline: RETRY_WHEN_ONLINE,
+} as const;
+
 /** 저장된 항목(CMP-37, COPY_GAPS §17 G-93–G-106). 키 이름은 COPY_GAPS 그대로. */
 export const SAVED_COPY = {
   save: '저장',
@@ -330,7 +340,7 @@ export const SAVED_COPY = {
   emptyTitle: '저장한 메시지가 없습니다',
   emptyHint: '메시지 메뉴에서 저장해 보세요',
   offline: '연결되면 저장할 수 있습니다',
-  offlineList: '연결되면 다시 시도할 수 있습니다',
+  offlineList: RETRY_WHEN_ONLINE,
   loadFailed: (cause: string): string => `저장된 항목을 불러오지 못했습니다. ${cause}`,
   moreFailed: (cause: string): string => `더 불러오지 못했습니다. ${cause}`,
   saved: '저장했습니다',
@@ -370,7 +380,7 @@ export const UNREADS_COPY = {
   /** G-133 */
   groupFailed: (cause: string): string => `이 대화의 새 글을 불러오지 못했습니다. ${cause}`,
   /** G-134(저장 목록 G-10x와 같은 문장) */
-  offline: '연결되면 다시 시도할 수 있습니다',
+  offline: RETRY_WHEN_ONLINE,
 } as const;
 
 /** 메시지 본문 코드 블록 복사 아이콘 버튼(CMP-08): 접근 이름·툴팁 `label`, 성공 낭독 `copied`. 실패 낭독은 MESSAGE_MENU_COPY.copyFailed. */

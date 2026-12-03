@@ -26,14 +26,14 @@ import { createSendController, type PendingMessage, type PostResult } from '../f
 import { adoptAccount, clearCheckpoints, readCheckpoint, writeCheckpoint, type SessionBus, type StorageLike } from '../features/sync';
 import { pushSubscriptionCreatedSchema, pushSubscriptionCreateSchema, vapidPublicKeyResponseSchema } from '../../../../packages/shared/src/push.js';
 import { ATTACHMENT_FILENAME_HEADER } from '../../../../packages/shared/src/attachments.js';
-import { messageWriteResponseSchema } from '../../../../packages/shared/src/messages.js';
+import { historyResponseSchema, messageWriteResponseSchema } from '../../../../packages/shared/src/messages.js';
 import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
 import { createSavedState, toSavedEntry } from './saved.js';
 import { parseSttStatus, parseTranscript } from './stt.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
-import type { Account, ActionFailure, ActionResult, ConnectionState, DataSource, ListState, Message, Snapshot, Space } from './index.js';
+import type { Account, ActionFailure, ActionResult, ConnectionState, DataSource, ListState, Message, OlderHistory, Snapshot, Space } from './index.js';
 import { backoffDelay, createRealtimeClient, type SocketLike } from './realtime.js';
 import { probeMark } from '../measure/hook.js';
 import { AUTHOR_NAME_COPY } from '../ui/copy.js';
@@ -324,6 +324,42 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let repliesLoaded: ReadonlySet<string> = new Set();
   /** 현재 대화의 이력 조회가 끝났으면 그 id(Snapshot.loadedHistory). */
   let loadedHistory: string | null = null;
+  /** 이력 응답으로만 확보한 연속 원문 구간의 바닥. sync·WS·답글은 바꾸지 않는다. */
+  const historyFloor = new Map<string, number>();
+  /** 대화별 이전 페이지 조회 상태(없음 = idle). */
+  let olderState: ReadonlyMap<string, 'loading' | 'error' | 'done'> = new Map();
+  let olderFailure: ReadonlyMap<string, ActionFailure> = new Map();
+  /** 대화 전환·snapshot 재구성·세션 종료마다 오른다 — 그 전에 시작된 이전 페이지 응답은 버린다. */
+  let olderEpoch = 0;
+  let olderView: OlderHistory | null = null;
+  const olderHistoryView = (): OlderHistory | null => {
+    if (current === null) return (olderView = null);
+    const state = olderState.get(current) ?? 'idle';
+    const failure = state === 'error' ? olderFailure.get(current) : undefined;
+    if (olderView !== null && olderView.conversationId === current && olderView.state === state && olderView.failure === failure) return olderView;
+    olderView = Object.freeze({ conversationId: current, state, ...(failure === undefined ? {} : { failure }) });
+    return olderView;
+  };
+  const setOlder = (conversationId: string, state: 'loading' | 'error' | 'done' | 'idle', failure?: ActionFailure) => {
+    const next = new Map(olderState);
+    if (state === 'idle') next.delete(conversationId);
+    else next.set(conversationId, state);
+    olderState = next;
+    const failures = new Map(olderFailure);
+    if (failure === undefined) failures.delete(conversationId);
+    else failures.set(conversationId, failure);
+    olderFailure = failures;
+  };
+  /**
+   * 진행 중인 이전 페이지 조회를 버리고 floor·상태(done 포함)를 잊는다 — 대화 전환·snapshot 재구성·종료.
+   * floor는 「이번 방문」에서만 유효하다: 나가 있던 동안의 틈을 옛 floor가 건너뛰지 않게(older-history-fix3 P1).
+   */
+  const resetOlder = () => {
+    olderEpoch += 1;
+    historyFloor.clear();
+    olderState = new Map();
+    olderFailure = new Map();
+  };
   let readFailures = 0;
   /** 오래된 목록 때문에 보류한 스레드 위치 — 목록 재조회 뒤 다시 평가한다(Codex r1 P2-1). */
   let deferredThreadReads: ReadonlyMap<string, { readonly conversationId: string; readonly rootId: string; readonly seq: number }> = new Map();
@@ -528,6 +564,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       connection,
       listState,
       loadedHistory,
+      olderHistory: olderHistoryView(),
       unreadsRevision,
       unreadsEpoch,
       loadedReplies: [...repliesLoaded],
@@ -579,6 +616,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     repliesInFlight = new Map();
     openRoot = null;
     loadedHistory = null;
+    resetOlder();
     readFailures = 0;
     background = new Set();
     deleted = new Set();
@@ -729,6 +767,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
    * 초안·오프라인 전송 큐·`deleted`는 건드리지 않는다 — 다시 참여해 목록에 돌아오면 그대로 이어진다.
    */
   const releaseConversation = (conversationId: string) => {
+    historyFloor.delete(conversationId);
+    setOlder(conversationId, 'idle');
     if (background.has(conversationId)) {
       background = new Set([...background].filter((b) => b !== conversationId));
       if (realtime.isOpen()) realtime.send({ type: 'conversation.unsubscribe', conversation_id: conversationId });
@@ -978,6 +1018,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (startedAt < listApplied) return summaries;
     listApplied = startedAt;
     summaries = listed(all);
+    // 목록에서 빠진 대화의 floor는 버린다 — 다시 나타나면 첫 페이지부터(방어선).
+    for (const id of [...historyFloor.keys()]) if (!summaries.some((c) => c.id === id)) historyFloor.delete(id);
     spaces = withLeft(summaries.map((c) => toSpace(c, names, reads, inactiveNames)));
     listState = 'ready';
     // 성공한 목록이 진실 — 동작 성공 뒤에 시작된 조회면 그 id는 이제 「목록에 있음/없음」이 확정됐다.
@@ -1024,6 +1066,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     repliesEpoch += 1;
     // 「새 글」 받은 그룹도 snapshot 기준으로 다시 조회한다(Codex r1 P2-4).
     unreadsEpoch += 1;
+    // 이전 페이지 상태·floor도 옛 fold 기준. 첫 이력 재조회 전에는 이전 페이지를 요청하지 않는다.
+    resetOlder();
     let first: number | null = null;
     for (const c of await loadList()) {
       if (deleted.has(c.id)) continue;
@@ -1043,6 +1087,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       }
     }
     const through = await catchUp(first ?? 0);
+    if (current !== null && !ended && !leftChannels.has(current) && !deleted.has(current)) void loadHistory(current);
     if (openRoot !== null && !ended) void loadReplies(openRoot.rootId);
     return through;
   };
@@ -1335,19 +1380,85 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     }
   };
 
-  const loadHistory = async (conversationId: string) => {
-    try {
-      const res = await api.get<{ messages: SnapshotResponse['messages'] }>(
-        `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${HISTORY_LIMIT}&roots_only=true`,
-      );
-      if (ended) return;
-      for (const m of res.messages) fold = foldView(0, m);
-    } catch (e) {
-      if (!(e instanceof NetworkError) && !(e instanceof HttpStatusError)) throw e;
+  /** 페이지 원문의 최소 seq(없으면 undefined). sync·WS·답글은 floor에 쓰지 않는다. */
+  const pageFloor = (messages: readonly MessageView[]): number | undefined => {
+    let floor: number | undefined;
+    for (const m of messages) {
+      if (m.thread_root_id === null && (floor === undefined || m.seq < floor)) floor = m.seq;
     }
-    if (ended) return;
-    // 실패해도 「끝남」으로 알린다 — 화면은 가진 원문으로 계산한다. 그새 다른 대화로 옮겼으면 표시하지 않는다.
-    if (current === conversationId) loadedHistory = conversationId;
+    return floor;
+  };
+
+  const loadHistory = async (conversationId: string) => {
+    const epoch = olderEpoch;
+    const stale = () => ended || stopped || epoch !== olderEpoch || current !== conversationId;
+    try {
+      const parsed = historyResponseSchema.safeParse(await api.get<unknown>(
+        `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${HISTORY_LIMIT}&roots_only=true`,
+      ));
+      if (!parsed.success) throw new ResponseContractError();
+      if (stale()) return;
+      const res = parsed.data;
+      for (const m of res.messages) fold = foldView(0, m);
+      // 첫 페이지는 floor·done을 새로 정한다(min 아님) — 이번 방문의 연속 구간만 믿는다.
+      const floor = pageFloor(res.messages);
+      if (floor === undefined) historyFloor.delete(conversationId);
+      else historyFloor.set(conversationId, floor);
+      setOlder(conversationId, res.has_more && floor !== undefined ? 'idle' : 'done');
+    } catch (e) {
+      const failure = knownFailure(e);
+      if (failure === null) throw e;
+      // floor 없이 끝나면 이전 페이지가 조용히 꺼지지 않게 오류 + 「다시 시도」(첫 페이지 재요청).
+      if (!stale()) {
+        historyFloor.delete(conversationId);
+        setOlder(conversationId, 'error', failure);
+      }
+    }
+    if (stale()) return;
+    // 실패해도 「끝남」으로 알린다. snapshot 재조회 중에는 기존 loadedHistory를 내리지 않는다.
+    loadedHistory = conversationId;
+    emit();
+  };
+
+  /** CMP-06 위로 스크롤 → 이전 페이지(`before_seq`, roots_only). 늦은 응답(전환·재구성·종료 뒤)은 fold·상태를 건드리지 않는다. */
+  const loadOlder = async (conversationId: string) => {
+    if (ended || stopped || conversationId !== current || loadedHistory !== conversationId) return;
+    const state = olderState.get(conversationId);
+    if (state === 'loading' || state === 'done') return;
+    const before = historyFloor.get(conversationId);
+    if (before === undefined) {
+      // 첫 페이지 실패 뒤 「다시 시도」: before_seq 없이 첫 페이지부터.
+      if (state !== 'error') return;
+      setOlder(conversationId, 'loading');
+      emit();
+      await loadHistory(conversationId);
+      return;
+    }
+    const epoch = olderEpoch;
+    setOlder(conversationId, 'loading');
+    emit();
+    const stale = () => ended || stopped || epoch !== olderEpoch || current !== conversationId;
+    try {
+      const parsed = historyResponseSchema.safeParse(await api.get<unknown>(
+        `/api/conversations/${encodeURIComponent(conversationId)}/messages?before_seq=${before}&limit=${HISTORY_LIMIT}&roots_only=true`,
+      ));
+      if (!parsed.success) throw new ResponseContractError();
+      const res = parsed.data;
+      if (stale()) return;
+      for (const m of res.messages) fold = foldView(0, m);
+      // floor는 반드시 내려가야 한다 — 같은(또는 위) 페이지를 돌려주는 비정상 응답에서 무한 재요청하지 않게 done.
+      const floor = pageFloor(res.messages);
+      const lowered = floor !== undefined && floor < before;
+      if (lowered) historyFloor.set(conversationId, floor);
+      setOlder(conversationId, res.has_more && lowered ? 'idle' : 'done');
+    } catch (e) {
+      // 분류되는 요청 오류(네트워크·시간 초과·HTTP·계약 위반 2xx)는 오류 상태로 — 「불러오는 중」에 갇히지 않게. 그 밖은 그대로 던진다.
+      const failure = knownFailure(e);
+      if (failure === null) throw e;
+      if (stale()) return;
+      // 404 등 접근 정리는 다른 경로(구독 거절·목록 재조회)가 맡는다 — 여기서는 오류 상태만 둔다.
+      setOlder(conversationId, 'error', failure);
+    }
     emit();
   };
 
@@ -1478,6 +1589,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           acks.delete(conversationId);
           current = null;
         }
+        historyFloor.delete(conversationId);
+        setOlder(conversationId, 'idle');
         if (openRoot?.conversationId === conversationId) openRoot = null;
         // 목록 재조회가 실패해도 나간 상태는 바로 보인다(Codex r1 P2).
         spaces = withLeft(spaces.filter((sp) => sp.id !== conversationId));
@@ -1634,6 +1747,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       openRoot = null;
       readFailures = 0;
       loadedHistory = null;
+      resetOlder();
       // 배경 구독 중이었어도 현재 대화는 기존 절차(ACK 구독)로 다시 구독한다(BRIEF ★2 현재 대화 절차 불변).
       if (current !== null && background.has(current)) background = new Set([...background].filter((b) => b !== current));
       if (current === null || conversationId === null) return;
@@ -1645,6 +1759,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       }
     },
     markRead,
+    loadOlder(conversationId) {
+      void loadOlder(conversationId);
+    },
     openThread(rootId) {
       if (ended) return;
       openRoot = rootId === null ? null : { conversationId: current, rootId };
@@ -1805,6 +1922,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     },
     stop() {
       stopped = true;
+      resetOlder();
       clearRecover();
       if (readTimer !== null) clearTimer(readTimer);
       if (reloadTimer !== null) clearTimer(reloadTimer);
