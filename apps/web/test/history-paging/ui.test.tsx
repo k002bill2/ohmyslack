@@ -5,7 +5,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App.js';
 import type { OlderHistory } from '../../src/data';
-import { anchorCorrection, LOAD_OLDER_THRESHOLD_PX, usePinBottom, useScrollAnchor } from '../../src/features/conversation/index.js';
+import { contentShift, LOAD_OLDER_THRESHOLD_PX, usePinBottom, useScrollAnchor } from '../../src/features/conversation/index.js';
 import { T0, memory } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 
@@ -58,7 +58,7 @@ afterEach(() => {
 
 const many = Array.from({ length: 10 }, (_, i) => ({ id: `p${i}`, conversationId: 'c1', author: '홍길동', createdAt: T0, body: `메시지 ${i}`, replyCount: 0 }));
 
-async function openGeneral(older: OlderHistory | null, extra: { loadedHistory?: string } = {}) {
+async function openGeneral(older: OlderHistory | null, extra: { loadedHistory?: string; messages?: typeof many } = {}) {
   installViewport(1280);
   const base = memory({ messages: many, ...(older === null ? {} : { olderHistory: older }), ...extra });
   const loadOlder = vi.fn();
@@ -92,6 +92,11 @@ describe('트리거(위로 스크롤)', () => {
     expect(loadOlder).not.toHaveBeenCalled();
   });
 
+  it.each(['idle', 'done', 'error', 'loading'] as const)('짧은 목록 %s는 idle에서만 자동 요청 1건', async (state) => {
+    const { loadOlder } = await openGeneral({ conversationId: 'c1', state }, { messages: many.slice(0, 2) });
+    expect(loadOlder).toHaveBeenCalledTimes(state === 'idle' ? 1 : 0);
+  });
+
   it('첫 이력 조회 전(historyReady=false)이면 요청하지 않는다', async () => {
     const { list, loadOlder } = await openGeneral({ conversationId: 'c1', state: 'idle' }, { loadedHistory: 'zz' });
     scrollTo(list, 0);
@@ -112,6 +117,12 @@ describe('위쪽 상태 행', () => {
     expect(screen.getByRole('alert').textContent).toContain('이전 메시지를 불러오지 못했습니다. 서버에 연결하지 못했습니다.');
     await user.click(screen.getByRole('button', { name: '다시 시도' }));
     expect(loadOlder).toHaveBeenCalledWith('c1');
+  });
+
+  it('시간 초과는 실패 접두 없이 미확인 문장만', async () => {
+    await openGeneral({ conversationId: 'c1', state: 'error', failure: { status: 'network', timedOut: true } });
+    expect(screen.getByRole('alert').textContent).toContain('처리 결과를 확인하지 못했습니다.');
+    expect(screen.getByRole('alert').textContent).not.toContain('이전 메시지를 불러오지 못했습니다.');
   });
 
   it('error + 끊김: 다시 시도는 요청 대신 「연결되면 다시 시도할 수 있습니다」', async () => {
@@ -161,9 +172,20 @@ const mount = (props: Parameters<typeof Harness>[0]) => {
 const item = (list: HTMLElement, id: string) => list.querySelector(`li[data-message-id="${id}"]`) as Element;
 
 describe('위치 보존(useScrollAnchor) — 앵커 = 위쪽에 보이는 첫 메시지', () => {
-  it('anchorCorrection = nowOffset - prevOffset(0이면 손대지 않음)', () => {
-    expect(anchorCorrection(-50, 550)).toBe(600);
-    expect(anchorCorrection(-50, -50)).toBe(0);
+  it('contentShift = nowContentTop - prevContentTop(0이면 손대지 않음)', () => {
+    expect(contentShift(-50, 550)).toBe(600);
+    expect(contentShift(-50, -50)).toBe(0);
+  });
+
+  it.each([0, 320])('scroll 이벤트 전 사용자 이동 + 내용 %ipx 변경: 커밋에서 이동 보존', (growth) => {
+    const { rerender, list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+    scrollTo(list, 450);
+    list.scrollTop = 400;
+    grown.set(item(list, 'm11'), growth);
+    sets = 0;
+    rerender(<Harness conv="a" ids={ids(10, 20)} top="" />);
+    expect(list.scrollTop).toBe(400 + growth);
+    expect(sets).toBe(growth === 0 ? 0 : 1);
   });
 
   it('앞에 원문이 붙으면 앵커 offset 유지(하단 고정이 덮지 않음)', () => {
@@ -248,16 +270,17 @@ describe('위치 보존(useScrollAnchor) — 앵커 = 위쪽에 보이는 첫 �
       expect(list.scrollTop).toBe(1320 - VIEW);
     });
 
-    it('브라우저가 이미 맞췄으면(앵커 offset 그대로) scrollTop 대입 0회 — 이중 보정 없음', () => {
-      const { rerender, list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
+    it.each([0, 320])('scroll 이벤트 전 사용자 이동 + 내용 %ipx 변경: RO에서 이동 보존', (growth) => {
+      const { list } = mount({ conv: 'a', ids: ids(10, 20), top: '' });
       scrollTo(list, 450);
+      list.scrollTop = 400;
+      grown.set(item(list, 'm11'), growth);
       sets = 0;
-      grown.set(item(list, 'm11'), 320);
-      tops.set(list, 450 + 320); // native overflow-anchor가 레이아웃 때 옮김(대입 세지 않음)
       resized(item(list, 'm11'));
-      rerender(<Harness conv="a" ids={ids(10, 20)} top="" />);
-      expect(sets).toBe(0);
-      expect(list.scrollTop).toBe(770);
+      expect(list.scrollTop).toBe(400 + growth);
+      expect(sets).toBe(growth === 0 ? 0 : 1);
+      resized(item(list, 'm11'));
+      expect(sets).toBe(growth === 0 ? 0 : 1);
     });
   });
 });

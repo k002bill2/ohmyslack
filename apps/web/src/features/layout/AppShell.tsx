@@ -7,11 +7,12 @@ import { Sidebar } from '../sidebar';
 import { PanelRightIcon } from '../sidebar/icons.js';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
-import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, HISTORY_COPY, PREFERENCES_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
+import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, ERROR_COPY, HISTORY_COPY, PREFERENCES_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
 import { SessionList } from '../sessions';
-import { loadFailureCause, SavedItems } from '../saved';
+import { prefixedFailureText } from '../spaces';
+import { SavedItems } from '../saved';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
@@ -231,6 +232,11 @@ function ConversationPane(props: {
     // 오류는 자동 재요청하지 않는다(「다시 시도」만). 첫 이력 전·조회 중·더 없음도 멈춘다.
     if (el !== null && el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && props.historyReady && older === 'idle') props.onLoadOlder?.();
   };
+  // 스크롤이 없는 짧은 목록도 상태 전이마다 한 페이지씩. error는 자동 재시도하지 않는다.
+  useEffect(() => {
+    const el = list.current;
+    if (el !== null && props.historyReady && older === 'idle' && el.scrollHeight <= el.clientHeight + LOAD_OLDER_THRESHOLD_PX) props.onLoadOlder?.();
+  }, [space.id, older, roots.length, props.historyReady, props.onLoadOlder]);
   const retryOlder = () => {
     if (props.offline === true) {
       setOlderNote({ id: space.id, text: HISTORY_COPY.offline });
@@ -247,7 +253,7 @@ function ConversationPane(props: {
       </li>
     ) : older === 'error' ? (
       <li className="message-history-status">
-        <ErrorState message={HISTORY_COPY.loadFailed(loadFailureCause(olderFailure ?? { status: 'network' }))} onRetry={retryOlder} retryBlocked={props.offline === true} />
+        <ErrorState message={prefixedFailureText(HISTORY_COPY.loadFailedPrefix, ERROR_COPY.timeout, olderFailure ?? { status: 'network' })} onRetry={retryOlder} retryBlocked={props.offline === true} />
         {olderNote !== null && olderNote.id === space.id && <p role="status">{olderNote.text}</p>}
       </li>
     ) : null;

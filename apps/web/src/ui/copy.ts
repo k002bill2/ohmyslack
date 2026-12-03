@@ -322,7 +322,7 @@ export const RETRY_WHEN_ONLINE = '연결되면 다시 시도할 수 있습니다
 /** CMP-06 목록 위쪽 이전 페이지 상태 행(UI_STATES §2-4). `{원인}`은 `ERROR_COPY`. */
 export const HISTORY_COPY = {
   loading: '이전 메시지를 불러오는 중…',
-  loadFailed: (cause: string): string => `이전 메시지를 불러오지 못했습니다. ${cause}`,
+  loadFailedPrefix: '이전 메시지를 불러오지 못했습니다.',
   offline: RETRY_WHEN_ONLINE,
 } as const;
 

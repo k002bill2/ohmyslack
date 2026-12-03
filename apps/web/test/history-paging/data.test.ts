@@ -70,6 +70,86 @@ describe('이전 페이지(loadOlder)', () => {
     expect(requests(server)).toHaveLength(2);
   });
 
+  it('sync가 원문 10을 접어도 이력 floor 51로 이어서 1..150 연속', async () => {
+    const { server, ds } = await opened(150);
+    server.on('GET /api/sync', () => ({ status: 200, body: { changes: [{ type: 'message.updated', change_id: 6, conversation_id: CONV, message: message(10) }], through_cursor: 6, scanned_through: 6, has_more: false, next_cursor: 6 } }));
+    expect(await ds.resume()).toBe(true);
+    expect(roots(ds)).toContain(10);
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(server)[1]).toContain('before_seq=51&');
+    expect(roots(ds)).toEqual(Array.from({ length: 150 }, (_, i) => i + 1));
+  });
+
+  it('재방문 최신 페이지가 바뀌어도 확보한 floor 151 유지', async () => {
+    const { server, ds } = await opened(350);
+    ds.loadOlder?.(CONV);
+    await settle();
+    ds.open?.(null);
+    paged(server, 450);
+    ds.open?.(CONV);
+    await settle();
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(server).at(-1)).toContain('before_seq=151&');
+  });
+
+  it('옛 첫 페이지 has_more=false는 재방문 새 세대 floor·done·loadedHistory 불변', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    const box: { server?: FakeServer } = {};
+    let first = true;
+    const ctx = setup({ fetch: async (...args) => {
+      if (String(args[0]).includes('/messages?') && first) {
+        first = false;
+        await gate;
+        return new Response(JSON.stringify({ messages: [message(1)], has_more: false }), { status: 200 });
+      }
+      return (box.server as FakeServer).fetch(...args);
+    } });
+    box.server = ctx.server;
+    paged(ctx.server, 150);
+    ctx.ds.open?.(CONV);
+    await settle();
+    ctx.ds.open?.(null);
+    ctx.ds.open?.(CONV);
+    await settle();
+    const loaded = ctx.ds.getSnapshot().loadedHistory;
+    release();
+    await settle();
+    expect(ctx.ds.getSnapshot().loadedHistory).toBe(loaded);
+    expect(ctx.ds.getSnapshot().olderHistory?.state).toBe('idle');
+    ctx.ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(ctx.server).at(-1)).toContain('before_seq=51&');
+  });
+
+  it('계약 위반 200 {}는 error·재시도 가능·unhandled rejection 0', async () => {
+    const { server, ds } = await opened(150);
+    const errors: unknown[] = [];
+    const rejected = (e: unknown) => { errors.push(e); };
+    process.on('unhandledRejection', rejected);
+    try {
+      server.on(`GET /api/conversations/${CONV}/messages`, () => ({ status: 200, body: {} }));
+      ds.loadOlder?.(CONV);
+      await settle();
+      expect(ds.getSnapshot().olderHistory?.state).toBe('error');
+      paged(server, 150);
+      ds.loadOlder?.(CONV);
+      await settle();
+      expect(roots(ds)).toHaveLength(150);
+      expect(errors).toEqual([]);
+    } finally { process.off('unhandledRejection', rejected); }
+  });
+
+  it('첫 페이지 계약 위반도 loadedHistory 완료로 처리', async () => {
+    const { server, ds } = setup();
+    server.on(`GET /api/conversations/${CONV}/messages`, () => ({ status: 200, body: {} }));
+    ds.open?.(CONV);
+    await settle();
+    expect(ds.getSnapshot().loadedHistory).toBe(CONV);
+  });
+
   it('첫 페이지 has_more=false면 처음부터 done — loadOlder 요청 0건', async () => {
     const { server, ds } = await opened(30);
     expect(ds.getSnapshot().olderHistory?.state).toBe('done');
@@ -136,9 +216,24 @@ describe('이전 페이지(loadOlder)', () => {
     expect(await ds.resume()).toBe(true);
     release();
     await settle();
-    expect(requests(server)[1]).toContain('before_seq=51&');
-    expect(roots(ds)).toEqual([150]);
+    expect(requests(server)[1]).not.toContain('before_seq=');
+    expect(roots(ds)).toEqual(Array.from({ length: 100 }, (_, i) => i + 51));
     expect(ds.getSnapshot().olderHistory?.state).toBe('idle');
+  });
+
+  it('410 답글만 있는 snapshot 뒤 현재 원문 재조회로 floor 복구·loadedHistory 유지', async () => {
+    const { server, ds } = await opened(150);
+    const seen: (string | null | undefined)[] = [];
+    ds.subscribe(() => { seen.push(ds.getSnapshot().loadedHistory); });
+    server.on('GET /api/sync', (url) => url.searchParams.get('after') === '5' ? { status: 410 } : { status: 200, body: { changes: [], through_cursor: 40, scanned_through: 40, has_more: false, next_cursor: 40 } });
+    server.on('GET /api/sync/snapshot', () => ({ status: 200, body: { snapshot_cursor: 30, conversation_id: CONV, messages: [message(151, { thread_root_id: U(250), root_reply_count: null })], has_more: false, next_before_seq: null } }));
+    expect(await ds.resume()).toBe(true);
+    expect(requests(server)).toHaveLength(2);
+    expect(seen.every((id) => id === CONV)).toBe(true);
+    ds.loadOlder?.(CONV);
+    await settle();
+    expect(requests(server).at(-1)).toContain('before_seq=51&');
+    expect(roots(ds)).toHaveLength(150);
   });
 
   it('네트워크 오류 → error(failure) → 다시 loadOlder → 성공', async () => {

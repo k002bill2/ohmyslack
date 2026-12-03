@@ -26,7 +26,7 @@ import { createSendController, type PendingMessage, type PostResult } from '../f
 import { adoptAccount, clearCheckpoints, readCheckpoint, writeCheckpoint, type SessionBus, type StorageLike } from '../features/sync';
 import { pushSubscriptionCreatedSchema, pushSubscriptionCreateSchema, vapidPublicKeyResponseSchema } from '../../../../packages/shared/src/push.js';
 import { ATTACHMENT_FILENAME_HEADER } from '../../../../packages/shared/src/attachments.js';
-import { messageWriteResponseSchema } from '../../../../packages/shared/src/messages.js';
+import { historyResponseSchema, messageWriteResponseSchema } from '../../../../packages/shared/src/messages.js';
 import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
 import { createSavedState, toSavedEntry } from './saved.js';
@@ -324,7 +324,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let repliesLoaded: ReadonlySet<string> = new Set();
   /** 현재 대화의 이력 조회가 끝났으면 그 id(Snapshot.loadedHistory). */
   let loadedHistory: string | null = null;
-  /** 대화별 이전 페이지 조회 상태(없음 = idle). 커서는 따로 두지 않고 요청 시점 fold의 최소 seq를 쓴다. */
+  /** 이력 응답으로만 확보한 연속 원문 구간의 바닥. sync·WS·답글은 바꾸지 않는다. */
+  const historyFloor = new Map<string, number>();
+  /** 대화별 이전 페이지 조회 상태(없음 = idle). */
   let olderState: ReadonlyMap<string, 'loading' | 'error' | 'done'> = new Map();
   let olderFailure: ReadonlyMap<string, ActionFailure> = new Map();
   /** 대화 전환·snapshot 재구성·세션 종료마다 오른다 — 그 전에 시작된 이전 페이지 응답은 버린다. */
@@ -351,6 +353,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   /** 진행 중인 이전 페이지 조회를 버린다. `all`이면 더 없음(done)도 잊는다(snapshot 재구성·종료). */
   const resetOlder = (all: boolean) => {
     olderEpoch += 1;
+    if (all) historyFloor.clear();
     olderState = all ? new Map() : new Map([...olderState].filter(([, s]) => s === 'done'));
     olderFailure = new Map();
   };
@@ -761,6 +764,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
    * 초안·오프라인 전송 큐·`deleted`는 건드리지 않는다 — 다시 참여해 목록에 돌아오면 그대로 이어진다.
    */
   const releaseConversation = (conversationId: string) => {
+    historyFloor.delete(conversationId);
+    setOlder(conversationId, 'idle');
     if (background.has(conversationId)) {
       background = new Set([...background].filter((b) => b !== conversationId));
       if (realtime.isOpen()) realtime.send({ type: 'conversation.unsubscribe', conversation_id: conversationId });
@@ -1056,7 +1061,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     repliesEpoch += 1;
     // 「새 글」 받은 그룹도 snapshot 기준으로 다시 조회한다(Codex r1 P2-4).
     unreadsEpoch += 1;
-    // 이전 페이지 상태도 옛 fold 기준 — 진행 중 응답은 버리고 커서는 새 fold의 최소 seq에서 다시 잇는다.
+    // 이전 페이지 상태·floor도 옛 fold 기준. 첫 이력 재조회 전에는 이전 페이지를 요청하지 않는다.
     resetOlder(true);
     let first: number | null = null;
     for (const c of await loadList()) {
@@ -1077,6 +1082,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       }
     }
     const through = await catchUp(first ?? 0);
+    if (current !== null && !ended && !leftChannels.has(current) && !deleted.has(current)) await loadHistory(current);
     if (openRoot !== null && !ended) void loadReplies(openRoot.rootId);
     return through;
   };
@@ -1369,51 +1375,57 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     }
   };
 
-  const loadHistory = async (conversationId: string) => {
-    try {
-      const res = await api.get<{ messages: SnapshotResponse['messages']; has_more?: boolean }>(
-        `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${HISTORY_LIMIT}&roots_only=true`,
-      );
-      if (ended) return;
-      for (const m of res.messages) fold = foldView(0, m);
-      // 첫 페이지에 다 들어온 대화는 이전 페이지 트리거 자체가 없다.
-      if (res.has_more === false) setOlder(conversationId, 'done');
-    } catch (e) {
-      if (!(e instanceof NetworkError) && !(e instanceof HttpStatusError)) throw e;
+  /** 페이지 원문만 floor에 반영한다. 재방문 최신 페이지로 기존 연속 구간을 잃지 않는다. */
+  const updateHistoryFloor = (conversationId: string, messages: readonly MessageView[]) => {
+    let floor = historyFloor.get(conversationId);
+    for (const m of messages) {
+      if (m.thread_root_id === null && (floor === undefined || m.seq < floor)) floor = m.seq;
     }
-    if (ended) return;
-    // 실패해도 「끝남」으로 알린다 — 화면은 가진 원문으로 계산한다. 그새 다른 대화로 옮겼으면 표시하지 않는다.
-    if (current === conversationId) loadedHistory = conversationId;
-    emit();
+    if (floor !== undefined) historyFloor.set(conversationId, floor);
   };
 
-  /** fold에 있는 그 대화 server 원문(삭제 자리표시자 포함) 중 최소 seq — 이전 페이지 커서. */
-  const oldestRootSeq = (conversationId: string): number | undefined => {
-    let min: number | undefined;
-    for (const m of orderedMessages(fold)) {
-      if (m.conversationId !== conversationId || m.rootId !== undefined || m.seq === undefined) continue;
-      if (min === undefined || m.seq < min) min = m.seq;
+  const loadHistory = async (conversationId: string) => {
+    const epoch = olderEpoch;
+    const stale = () => ended || stopped || epoch !== olderEpoch || current !== conversationId;
+    try {
+      const parsed = historyResponseSchema.safeParse(await api.get<unknown>(
+        `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${HISTORY_LIMIT}&roots_only=true`,
+      ));
+      if (!parsed.success) throw new ResponseContractError();
+      if (stale()) return;
+      const res = parsed.data;
+      for (const m of res.messages) fold = foldView(0, m);
+      updateHistoryFloor(conversationId, res.messages);
+      setOlder(conversationId, res.has_more ? 'idle' : 'done');
+    } catch (e) {
+      if (knownFailure(e) === null) throw e;
     }
-    return min;
+    if (stale()) return;
+    // 실패해도 「끝남」으로 알린다. snapshot 재조회 중에는 기존 loadedHistory를 내리지 않는다.
+    loadedHistory = conversationId;
+    emit();
   };
 
   /** CMP-06 위로 스크롤 → 이전 페이지(`before_seq`, roots_only). 늦은 응답(전환·재구성·종료 뒤)은 fold·상태를 건드리지 않는다. */
   const loadOlder = async (conversationId: string) => {
-    if (ended || conversationId !== current || loadedHistory !== conversationId) return;
+    if (ended || stopped || conversationId !== current || loadedHistory !== conversationId) return;
     const state = olderState.get(conversationId);
     if (state === 'loading' || state === 'done') return;
-    const before = oldestRootSeq(conversationId);
+    const before = historyFloor.get(conversationId);
     if (before === undefined) return;
     const epoch = olderEpoch;
     setOlder(conversationId, 'loading');
     emit();
-    const stale = () => ended || epoch !== olderEpoch || current !== conversationId;
+    const stale = () => ended || stopped || epoch !== olderEpoch || current !== conversationId;
     try {
-      const res = await api.get<{ messages: SnapshotResponse['messages']; has_more?: boolean }>(
+      const parsed = historyResponseSchema.safeParse(await api.get<unknown>(
         `/api/conversations/${encodeURIComponent(conversationId)}/messages?before_seq=${before}&limit=${HISTORY_LIMIT}&roots_only=true`,
-      );
+      ));
+      if (!parsed.success) throw new ResponseContractError();
+      const res = parsed.data;
       if (stale()) return;
       for (const m of res.messages) fold = foldView(0, m);
+      updateHistoryFloor(conversationId, res.messages);
       setOlder(conversationId, res.has_more === false || res.messages.length === 0 ? 'done' : 'idle');
     } catch (e) {
       // 분류되는 요청 오류(네트워크·시간 초과·HTTP·계약 위반 2xx)는 오류 상태로 — 「불러오는 중」에 갇히지 않게. 그 밖은 그대로 던진다.
@@ -1884,6 +1896,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     },
     stop() {
       stopped = true;
+      resetOlder(true);
       clearRecover();
       if (readTimer !== null) clearTimer(readTimer);
       if (reloadTimer !== null) clearTimer(reloadTimer);
