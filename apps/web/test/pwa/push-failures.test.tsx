@@ -115,6 +115,13 @@ describe('CMP-30 실패 단계 분류 — 상태 확인(status)', () => {
     await expectFailure('status', 'push-service', [C.failedTitle.status, C.pushService], 'InvalidStateError');
   });
 
+  it('getSubscription AbortError → 미지원 브라우저 문구', async () => {
+    const t = setup({ permission: 'granted' });
+    t.manager.getSubscription.mockRejectedValueOnce(domError('AbortError'));
+    t.view();
+    await expectFailure('status', 'push-service', [C.failedTitle.status, C.pushServiceUnavailable], 'AbortError');
+  });
+
   it('재시도(status)는 권한을 요청하지 않고 상태 확인만 다시 한다(vapid 재조회 1회)', async () => {
     const t = setup();
     t.server.vapidPublicKey.mockRejectedValueOnce(requestError({ status: 503 }));
@@ -150,7 +157,7 @@ describe('CMP-30 실패 단계 분류 — 켜기(enable)', () => {
     t.manager.subscribe.mockRejectedValueOnce(domError('AbortError'));
     t.view();
     await clickEnable();
-    await expectFailure('enable', 'push-service', [C.failedTitle.enable, C.pushService], 'AbortError');
+    await expectFailure('enable', 'push-service', [C.failedTitle.enable, C.pushServiceUnavailable], 'AbortError');
     expect(screen.queryByText(/browser detail/)).toBeNull();
     expect(t.server.register).not.toHaveBeenCalled();
   });
@@ -215,6 +222,15 @@ describe('CMP-30 실패 단계 분류 — 끄기(disable)', () => {
     t.view();
     fireEvent.click(await screen.findByRole('button', { name: C.disable }));
     await expectFailure('disable', 'server', [C.failedTitle.disable, ERROR_COPY.server]);
+  });
+
+  it('끄기 중 unsubscribe AbortError → 미지원 브라우저 문구', async () => {
+    const existing = fakeSub();
+    existing.unsubscribe.mockRejectedValueOnce(domError('AbortError'));
+    const t = setup({ permission: 'granted', existing });
+    t.view();
+    fireEvent.click(await screen.findByRole('button', { name: C.disable }));
+    await expectFailure('disable', 'push-service', [C.failedTitle.disable, C.pushServiceUnavailable], 'AbortError');
   });
 
   it('끄기 중 unsubscribe 실패 → push-service 단계', async () => {

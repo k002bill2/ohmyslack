@@ -341,7 +341,7 @@
 | 권한 미결정 | `Notification.permission = 'default'` | 알림 켜기 버튼 | 탭(사용자 제스처) → 권한 요청 → 구독 등록 |
 | 거부됨 | `Notification.permission = 'denied'` | 시스템 설정에서 바꾸라는 안내 | 없음 |
 | 구독됨 | 서버 구독 등록 2xx | 이 기기에서 알림을 받는 중이라는 표시 + 끄기 버튼 | 끄기 → 서버 `DELETE` + `unsubscribe()` |
-| 실패 | 상태 확인(화면 진입)·켜기·끄기 중 한 단계 실패(아래 단계표) | 동작별 제목(굵게) + 단계별 원인·조치 한 문장 + (브라우저 오류일 때) 「오류 코드: <이름>」 작은 muted 줄 — `role="alert"` 한 묶음, 위험색 없음, 포커스 이동 없음(G-140~G-144). 섹션에 `data-op`·`data-stage` | 「다시 시도」 = **실패한 그 동작만** 다시: 상태 확인 → 다시 읽기(권한 요청 없음), 켜기 → 켜기(권한 요청부터), 끄기 → 끄기 |
+| 실패 | 상태 확인(화면 진입)·켜기·끄기 중 한 단계 실패(아래 단계표) | 동작별 제목(굵게) + 단계별 원인·조치 한 문장 + (브라우저 오류일 때) 「오류 코드: <이름>」 작은 muted 줄 — `role="alert"` 한 묶음, 위험색 없음, 포커스 이동 없음(G-140~G-145). 섹션에 `data-op`·`data-stage` | 「다시 시도」 = **실패한 그 동작만** 다시: 상태 확인 → 다시 읽기(권한 요청 없음), 켜기 → 켜기(권한 요청부터), 끄기 → 끄기 |
 
 실패 단계(오류 메시지 문자열이 아니라 감싼 호출 위치로 분류 — `PushSettings.tsx` `step`):
 
@@ -349,7 +349,7 @@
 |---|---|---|
 | `key` | `GET /api/push/vapid-public-key` 실패(404 = 미지원은 제외) | `ERROR_COPY` 원인(`prefixedFailureText`). 시간 초과면 제목 없이 미확인 문장 단독(G-141, G-79 규칙) |
 | `service-worker` | `navigator.serviceWorker.ready`가 10초(`PUSH_READY_TIMEOUT_MS`) 안에 안 끝남, 또는 서비스 워커 준비 reject | G-142 |
-| `push-service` | `getSubscription()`·`subscribe()`·`unsubscribe()` reject. 오류 이름(DOMException `name`)을 오류 코드로 표시(메시지 원문은 표시하지 않음) | G-143. 단, `NotAllowedError` 뒤 권한을 다시 읽어 `denied`면 「거부됨」 상태로 |
+| `push-service` | `getSubscription()`·`subscribe()`·`unsubscribe()` reject. 오류 이름(DOMException `name`)을 오류 코드로 표시(메시지 원문은 표시하지 않음) | G-143(`AbortError`는 G-145). 단, `NotAllowedError` 뒤 권한을 다시 읽어 `denied`면 「거부됨」 상태로 |
 | `server` | 구독 `POST`·`DELETE` 실패 | `key`와 같음 |
 
 - 알림 탭 → payload의 `conversation_id`·`thread_root_id`·`message_id`로 라우팅하고 해당 메시지 위치를 연다(URL이 상태, §3-3, T §6-2).

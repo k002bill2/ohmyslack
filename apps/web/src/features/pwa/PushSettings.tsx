@@ -396,7 +396,9 @@ export function pushFailureLines(f: PushFailure): { readonly title?: string; rea
   const c = PUSH_SETTINGS_COPY;
   const title = c.failedTitle[f.op];
   if (f.stage === 'service-worker') return { title, cause: c.serviceWorker };
-  if (f.stage === 'push-service') return { title, cause: c.pushService };
+  if (f.stage === 'push-service') {
+    return { title, cause: f.name === 'AbortError' ? c.pushServiceUnavailable : c.pushService };
+  }
   const failure = f.failure ?? { status: 'network' };
   const joined = prefixedFailureText(title, c.unconfirmed, failure);
   return joined === c.unconfirmed ? { cause: c.unconfirmed } : { title, cause: failureText(failure) };
