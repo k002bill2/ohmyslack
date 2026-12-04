@@ -184,6 +184,26 @@ function knownFailure(e: unknown): ActionFailure | null {
 /** 읽음 송신 실패 분류 — 분류 밖 예외도 일반 실패로(명시 요청의 busy가 반드시 풀리게). */
 const failureOf = (e: unknown): ActionFailure => knownFailure(e) ?? { status: 'network' };
 
+/**
+ * push API 요청 실패(CMP-30). 화면은 클래스를 import하지 않고 `failure` 필드만 읽는다(B8 — duck typing).
+ * 분류는 다른 화면과 같은 `failureOf`(시간 초과·네트워크·HTTP 상태).
+ */
+class PushRequestError extends Error {
+  override readonly name = 'PushRequestError';
+  constructor(readonly failure: ActionFailure) {
+    super('push request failed');
+  }
+}
+
+/** `run`의 오류를 ActionFailure를 담은 오류로 바꿔 던진다. */
+async function pushRequest<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    throw new PushRequestError(failureOf(e));
+  }
+}
+
 export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const storage = deps.storage === undefined ? undefined : deps.storage;
   const isOnline = deps.isOnline ?? (() => navigator.onLine);
@@ -1859,22 +1879,26 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       nextMentions = undefined;
       nextAttachments = undefined;
     },
-    /** Web Push 구독(W-23, TRD §6-2). 키 404 = push 비활성 → null. 오류는 그대로 던진다(CMP-30 「등록 실패」). */
+    /** Web Push 구독(W-23, TRD §6-2). 키 404 = push 비활성 → null. 그 밖의 오류는 `failure`(ActionFailure)를 담아 던진다(CMP-30 단계별 실패). */
     push: {
       async vapidPublicKey() {
         try {
           return vapidPublicKeyResponseSchema.parse(await api.get('/api/push/vapid-public-key')).public_key;
         } catch (e) {
           if (e instanceof HttpStatusError && e.status === 404) return null;
-          throw e;
+          throw new PushRequestError(failureOf(e));
         }
       },
-      async register(subscription) {
-        const body = pushSubscriptionCreateSchema.parse(subscription);
-        return pushSubscriptionCreatedSchema.parse(await api.post('/api/push/subscriptions', body)).subscription.id;
+      register(subscription) {
+        return pushRequest(async () => {
+          const body = pushSubscriptionCreateSchema.parse(subscription);
+          return pushSubscriptionCreatedSchema.parse(await api.post('/api/push/subscriptions', body)).subscription.id;
+        });
       },
-      async unregister(id) {
-        await api.del(`/api/push/subscriptions/${encodeURIComponent(id)}`);
+      unregister(id) {
+        return pushRequest(async () => {
+          await api.del(`/api/push/subscriptions/${encodeURIComponent(id)}`);
+        });
       },
     },
     sttStatus() {

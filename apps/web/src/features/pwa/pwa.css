@@ -35,6 +35,23 @@
 .push-settings > p {
   margin: 0;
 }
+/* CMP-30 실패(G-140~G-144): 제목 굵게 + 원인 문장 + 작은 muted 오류 코드. 위험색 없음(ErrorState 문장 톤과 같게). */
+.push-failure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.push-failure > p {
+  margin: 0;
+}
+.push-failure-title {
+  font-weight: 600;
+}
+.push-failure-code {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  user-select: text;
+}
 /* Jarvis DM 알림 설정 Dialog(G-74): 안내 한 줄 아래 PushSettings. */
 .push-dialog-hint {
   margin: 0 0 var(--space-3);

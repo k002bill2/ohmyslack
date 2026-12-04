@@ -166,7 +166,7 @@ describe('CMP-30 PushSettings 상태(UI_STATES §2-10)', () => {
     const { server } = setup();
     server.register.mockRejectedValueOnce(new Error('500'));
     fireEvent.click(await screen.findByRole('button', { name: C.enable }));
-    expect(await screen.findByText(C.failed)).toBeTruthy();
+    expect(await screen.findByText(C.failedTitle.enable)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: C.retry }));
     expect(await screen.findByText(C.subscribed)).toBeTruthy();
     expect(server.register).toHaveBeenCalledTimes(2);
@@ -179,7 +179,7 @@ describe('CMP-30 PushSettings 상태(UI_STATES §2-10)', () => {
     server.vapidPublicKey.mockRejectedValueOnce(new Error('network'));
     cleanup();
     render(<PushSettings env={{ userAgent: DESKTOP_UA, standalone: () => false, supported: true, permission: () => 'default', requestPermission: async () => 'default', pushManager: async () => ({ getSubscription: async () => null, subscribe: async () => fakeSub() }) }} server={server} />);
-    expect(await screen.findByText(C.failed)).toBeTruthy();
+    expect(await screen.findByText(C.failedTitle.status)).toBeTruthy();
   });
 });
 
