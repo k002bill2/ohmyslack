@@ -1883,7 +1883,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     push: {
       async vapidPublicKey() {
         try {
-          return vapidPublicKeyResponseSchema.parse(await api.get('/api/push/vapid-public-key')).public_key;
+          const parsed = vapidPublicKeyResponseSchema.safeParse(await api.get('/api/push/vapid-public-key'));
+          if (!parsed.success) throw new ResponseContractError();
+          return parsed.data.public_key;
         } catch (e) {
           if (e instanceof HttpStatusError && e.status === 404) return null;
           throw new PushRequestError(failureOf(e));
@@ -1891,8 +1893,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       },
       register(subscription) {
         return pushRequest(async () => {
+          // 요청 본문 불량은 요청 전 실패(일반 실패). 2xx 응답 계약 위반은 서버가 저장했을 수 있어 미확인(G-79).
           const body = pushSubscriptionCreateSchema.parse(subscription);
-          return pushSubscriptionCreatedSchema.parse(await api.post('/api/push/subscriptions', body)).subscription.id;
+          const parsed = pushSubscriptionCreatedSchema.safeParse(await api.post('/api/push/subscriptions', body));
+          if (!parsed.success) throw new ResponseContractError();
+          return parsed.data.subscription.id;
         });
       },
       unregister(id) {
