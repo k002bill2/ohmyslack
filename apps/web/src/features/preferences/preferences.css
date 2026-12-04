@@ -5,7 +5,8 @@
 .preferences-body {
   display: flex;
   gap: var(--space-4);
-  inline-size: min(48rem, 100%);
+  /* 확정 길이 — 퍼센트는 fit-content Dialog 안에서 순환 참조라 무시된다. 뷰포트 여백: Dialog 좌우 패딩 + 같은 폭 바깥 여백. */
+  inline-size: min(48rem, calc(100vw - 4 * var(--space-6)));
   min-block-size: min(22rem, 60vh);
 }
 .preferences-tabs {

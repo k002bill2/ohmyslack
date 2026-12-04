@@ -31,8 +31,8 @@ describe('CMP-34 환경설정 Dialog 크기', () => {
   const css = read('features/preferences/preferences.css');
   const compact = css.slice(css.indexOf('@media (width <= 640px)'));
 
-  it('wide·medium: 본문 min(48rem, 100%) · 최소 높이 min(22rem, 60vh) · 목록 12rem', () => {
-    expect(topLevelDecl(css, '.preferences-body', 'inline-size')).toBe('min(48rem, 100%)');
+  it('wide·medium: 본문 min(48rem, 100vw − 4×--space-6) · 최소 높이 min(22rem, 60vh) · 목록 12rem', () => {
+    expect(topLevelDecl(css, '.preferences-body', 'inline-size')).toBe('min(48rem, calc(100vw - 4 * var(--space-6)))');
     expect(topLevelDecl(css, '.preferences-body', 'min-block-size')).toBe('min(22rem, 60vh)');
     expect(topLevelDecl(css, '.preferences-tabs', 'inline-size')).toBe('12rem');
   });
