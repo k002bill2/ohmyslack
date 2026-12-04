@@ -13,8 +13,10 @@ export function PushDialog({ env, server, onClose }: {
 }) {
   return (
     <Dialog title={DIALOG_TITLES.notifications} onClose={onClose}>
-      <p className="push-dialog-hint">{PUSH_SETTINGS_COPY.botHint}</p>
-      <PushSettings env={env} server={server} />
+      <div className="push-dialog-body">
+        <p className="push-dialog-hint">{PUSH_SETTINGS_COPY.botHint}</p>
+        <PushSettings env={env} server={server} />
+      </div>
     </Dialog>
   );
 }

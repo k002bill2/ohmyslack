@@ -58,3 +58,14 @@
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
+
+/* 본문 확정 폭(UI_STATES §2-10): 공통 .dialog는 fit-content라 긴 실패 문장이 폭을 키운다 — 상태와 무관하게 고정. 퍼센트 금지(순환). */
+.push-dialog-body {
+  inline-size: min(30rem, calc(100vw - 4 * var(--space-6)));
+}
+/* compact(≤640): 화면 폭 Dialog(.dialog 규칙) 그대로. */
+@media (width <= 640px) {
+  .push-dialog-body {
+    inline-size: auto;
+  }
+}
