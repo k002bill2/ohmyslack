@@ -575,8 +575,10 @@ export const PUSH_SETTINGS_COPY = {
   unconfirmed: '알림 설정 결과를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
   /** 원인·조치(단계별, G-142·G-143). 서버 단계는 ERROR_COPY 원인 문장(prefixedFailureText). */
   serviceWorker: '알림을 처리할 백그라운드 작업(서비스 워커)이 준비되지 않았습니다. 페이지를 새로 고친 뒤 다시 시도해 주세요.',
-  pushService:
-    '브라우저의 푸시 서비스에 연결하지 못했습니다. 브라우저 설정에서 푸시 알림 서비스가 꺼져 있지 않은지, 운영체제 알림 설정에서 이 브라우저가 허용돼 있는지 확인해 주세요.',
+  pushService: '브라우저의 푸시 서비스와 통신하지 못했습니다. 페이지를 새로 고친 뒤 다시 시도해 주세요.',
+  /** AbortError(G-145): 브라우저가 푸시 서비스 등록 자체를 못 한 경우 — 미지원 브라우저 안내. */
+  pushServiceUnavailable:
+    '이 브라우저에서 푸시 서비스 등록에 실패했습니다. 웹 푸시를 지원하지 않는 브라우저일 수 있습니다(일부 Chromium 기반 브라우저). Chrome·Edge·Safari에서 열어 다시 시도해 주세요.',
   /** 기술 정보 한 줄(G-144) — 브라우저 오류 이름만(메시지 원문은 넣지 않는다). */
   errorCode: (name: string): string => `오류 코드: ${name}`,
   retry: RETRY_LABEL,
