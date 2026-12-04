@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ActionFailure } from '../../data';
 import { PUSH_SETTINGS_COPY } from '../../ui/copy.js';
+import { failureText, prefixedFailureText } from '../spaces/index.js';
 import { detectInstallMode, InstallHint } from './install.js';
 import { ensureActiveWorker, type RegistrationLike } from './sw-ready.js';
 
@@ -42,6 +44,99 @@ export interface PushServerApi {
 }
 
 export type PushState = 'loading' | 'unsupported' | 'ios-install' | 'default' | 'denied' | 'subscribed' | 'failed' | 'pending';
+
+/** 실패한 동작: 상태 확인(화면 진입) · 켜기 · 끄기. 「다시 시도」는 이 동작을 다시 한다. */
+export type PushOp = 'status' | 'enable' | 'disable';
+
+/**
+ * 실패 단계(UI_STATES §2-10 CMP-30). 오류 메시지 문자열이 아니라 감싼 호출 위치로 정한다.
+ * - `key`: VAPID 공개키 조회 · `server`: 구독 POST/DELETE — 둘 다 `failure`(ActionFailure).
+ * - `service-worker`: 서비스 워커 준비(`pushManager()`) 실패·상한 초과.
+ * - `push-service`: `getSubscription`·`subscribe`·`unsubscribe` reject — `name` = 브라우저 오류 이름(DOMException).
+ */
+export type PushStage = 'key' | 'service-worker' | 'push-service' | 'server';
+
+export interface PushFailure {
+  readonly op: PushOp;
+  readonly stage: PushStage;
+  readonly name?: string;
+  readonly failure?: ActionFailure;
+}
+
+/**
+ * `navigator.serviceWorker.ready` 대기 상한(ms). SW 등록이 실패한 환경에서 ready는 영원히 끝나지 않는다 —
+ * 넘으면 `service-worker` 단계 실패로 보인다. SW 활성 대기 상한(`SW_ACTIVATE_TIMEOUT_MS`)과 같은 10초.
+ */
+export const PUSH_READY_TIMEOUT_MS = 10_000;
+
+/** 단계가 정해진 내부 오류(화면 메모리에만 — 로그 금지, B6). */
+class PushStepError extends Error {
+  constructor(
+    readonly stage: PushStage,
+    readonly errorName: string | undefined,
+    readonly failure: ActionFailure | undefined,
+  ) {
+    super(stage);
+  }
+}
+
+/** 서버 요청 오류의 ActionFailure(data 경계가 `failure` 필드로 싣는다 — 클래스 import 없이 duck typing, B8). 없으면 네트워크 실패. */
+function requestFailure(e: unknown): ActionFailure {
+  if (typeof e === 'object' && e !== null && 'failure' in e) {
+    const f = (e as { failure: unknown }).failure;
+    if (typeof f === 'object' && f !== null && 'status' in f) return f as ActionFailure;
+  }
+  return { status: 'network' };
+}
+
+/** 브라우저 오류 이름(DOMException 등). 일반 `Error`는 정보가 없어 생략한다. */
+function errorName(e: unknown): string | undefined {
+  if (typeof e !== 'object' || e === null || !('name' in e)) return undefined;
+  const name = (e as { name: unknown }).name;
+  return typeof name === 'string' && name !== '' && name !== 'Error' ? name : undefined;
+}
+
+/** `run`의 실패를 `stage` 단계로 분류해 던진다(이미 분류된 오류는 그대로). */
+async function step<T>(stage: PushStage, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof PushStepError) throw e;
+    if (stage === 'key' || stage === 'server') throw new PushStepError(stage, undefined, requestFailure(e));
+    throw new PushStepError(stage, errorName(e), undefined);
+  }
+}
+
+/** 실패한 동작 + 오류 → PushFailure. 분류되지 않은 오류(권한 요청 reject 등)는 브라우저 단계로 본다. */
+export function classifyPushFailure(op: PushOp, e: unknown): PushFailure {
+  if (!(e instanceof PushStepError)) {
+    const name = errorName(e);
+    return name === undefined ? { op, stage: 'push-service' } : { op, stage: 'push-service', name };
+  }
+  return {
+    op,
+    stage: e.stage,
+    ...(e.errorName === undefined ? {} : { name: e.errorName }),
+    ...(e.failure === undefined ? {} : { failure: e.failure }),
+  };
+}
+
+/** `ready`가 `ms` 안에 끝나지 않으면 reject(서비스 워커 미준비). */
+export function readyWithin<T>(ready: Promise<T>, ms: number = PUSH_READY_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('service worker not ready')), ms);
+    ready.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error('service worker not ready'));
+      },
+    );
+  });
+}
 
 /** 이 탭의 서버 구독 id(endpoint별). 새로 고치면 사라지고, 다음 진입 때 upsert로 다시 받는다. */
 let knownSubscription: { readonly endpoint: string; readonly id: string } | null = null;
@@ -113,7 +208,7 @@ export function browserPushEnv(): PushEnv {
     permission: () => Notification.permission,
     requestPermission: () => Notification.requestPermission(),
     pushManager: async () => {
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await readyWithin(navigator.serviceWorker.ready);
       await ensureActiveWorker(registration as unknown as RegistrationLike);
       return registration.pushManager as unknown as PushManagerLike;
     },
@@ -131,7 +226,7 @@ function boundToOtherKey(sub: PushSubscriptionLike, key: string): boolean {
 
 /** 항상 서버에 upsert한다 — 서버 행은 세션에 결속되므로(로그아웃·재로그인 시 삭제) 캐시로 생략하면 「구독됨」인데 수신 0이 된다. */
 async function registerSubscription(sub: PushSubscriptionLike, server: PushServerApi): Promise<void> {
-  const id = await server.register(sub.toJSON());
+  const id = await step('server', () => server.register(sub.toJSON()));
   knownSubscription = { endpoint: sub.endpoint, id };
 }
 
@@ -147,15 +242,16 @@ export async function syncExistingSubscription(env: PushEnv, server: PushServerA
   const ios = detectInstallMode({ standalone: false, canPrompt: false, userAgent: env.userAgent }) === 'ios';
   if (ios && !env.standalone()) return 'ios-install';
   if (!env.supported) return 'unsupported';
-  const key = await server.vapidPublicKey();
+  const key = await step('key', () => server.vapidPublicKey());
   if (key === null) return 'unsupported';
   onKey(key);
   const permission = env.permission();
   if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'default';
-  const existing = await (await env.pushManager()).getSubscription();
+  const manager = await step('service-worker', () => env.pushManager());
+  const existing = await step('push-service', () => manager.getSubscription());
   if (existing === null) return 'default';
   if (boundToOtherKey(existing, key)) {
-    await existing.unsubscribe();
+    await step('push-service', () => existing.unsubscribe());
     return 'default';
   }
   await registerSubscription(existing, server);
@@ -174,8 +270,13 @@ export function usePushResync(env: PushEnv | null, server: PushServerApi | undef
   }, [env, server, accountId]);
 }
 
+interface PushView {
+  readonly state: PushState;
+  readonly failure: PushFailure | null;
+}
+
 function usePushState(env: PushEnv, server: PushServerApi) {
-  const [state, setRawState] = useState<PushState>('loading');
+  const [view, setView] = useState<PushView>({ state: 'loading', failure: null });
   const key = useRef<string | null>(null);
   // 언마운트 뒤 끝난 작업의 결과는 버린다 — 작업 자체는 끝까지 간다(Dialog 닫기를 막지 않음).
   const mounted = useRef(false);
@@ -186,16 +287,25 @@ function usePushState(env: PushEnv, server: PushServerApi) {
     };
   }, []);
   const setState = useCallback((next: PushState) => {
-    if (mounted.current) setRawState(next);
+    if (mounted.current) setView({ state: next, failure: null });
   }, []);
+  /** 실패 표시. 푸시 서비스의 NotAllowedError는 권한을 다시 읽어 실제로 차단됐으면 「거부됨」으로(권한 허용인데 이 오류를 내는 브라우저도 있다). */
+  const fail = useCallback(
+    (op: PushOp, e: unknown) => {
+      const failure = classifyPushFailure(op, e);
+      if (failure.stage === 'push-service' && failure.name === 'NotAllowedError' && env.permission() === 'denied') return setState('denied');
+      if (mounted.current) setView({ state: 'failed', failure });
+    },
+    [env, setState],
+  );
 
   const init = useCallback(async () => {
     try {
       setState(await serialize(() => syncExistingSubscription(env, server, (k) => (key.current = k))));
-    } catch {
-      setState('failed');
+    } catch (e) {
+      fail('status', e);
     }
-  }, [env, server, setState]);
+  }, [env, server, setState, fail]);
 
   useEffect(() => {
     void init();
@@ -214,7 +324,7 @@ function usePushState(env: PushEnv, server: PushServerApi) {
   }, [init]);
 
   /**
-   * 「알림 켜기」·「다시 시도」 클릭: 권한 요청을 가장 먼저(사용자 제스처 안에서) 호출한다.
+   * 「알림 켜기」·켜기 실패 뒤 「다시 시도」 클릭: 권한 요청을 가장 먼저(사용자 제스처 안에서) 호출한다.
    * 권한 응답 대기는 체인 밖에서 한다 — 프롬프트가 열린 채 Dialog를 닫아도 다시 연 화면의 재동기화를 막지 않는다(Codex 재리뷰 P2).
    */
   const enable = useCallback(() => {
@@ -226,50 +336,101 @@ function usePushState(env: PushEnv, server: PushServerApi) {
         if (permission !== 'granted') return setState(permission === 'denied' ? 'denied' : 'default');
         await serialize(async () => {
           try {
-            if (key.current === null) key.current = await server.vapidPublicKey();
-            if (key.current === null) return setState('unsupported');
-            const manager = await env.pushManager();
-            const sub =
-              (await manager.getSubscription()) ??
-              (await manager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(key.current) }));
+            if (key.current === null) key.current = await step('key', () => server.vapidPublicKey());
+            const current = key.current;
+            if (current === null) return setState('unsupported');
+            const manager = await step('service-worker', () => env.pushManager());
+            const sub = await step(
+              'push-service',
+              async () => (await manager.getSubscription()) ?? (await manager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(current) })),
+            );
             await registerSubscription(sub, server);
             setState('subscribed');
           } finally {
             notifyPushChanged(origin.current);
           }
         });
-      } catch {
-        setState('failed');
+      } catch (e) {
+        fail('enable', e);
       }
     })();
-  }, [env, server, setState]);
+  }, [env, server, setState, fail]);
 
   const disable = useCallback(() => {
     setState('pending');
     void serialize(async () => {
       try {
-        const sub = await (await env.pushManager()).getSubscription();
-        if (knownSubscription !== null) await server.unregister(knownSubscription.id);
+        const manager = await step('service-worker', () => env.pushManager());
+        const sub = await step('push-service', () => manager.getSubscription());
+        if (knownSubscription !== null) {
+          const id = knownSubscription.id;
+          await step('server', () => server.unregister(id));
+        }
         knownSubscription = null;
-        if (sub !== null) await sub.unsubscribe();
+        if (sub !== null) await step('push-service', () => sub.unsubscribe());
         setState('default');
-      } catch {
-        setState('failed');
+      } catch (e) {
+        fail('disable', e);
       } finally {
         notifyPushChanged(origin.current);
       }
     });
-  }, [env, server, setState]);
+  }, [env, server, setState, fail]);
 
-  return { state, enable, disable };
+  /** 「다시 시도」: 실패한 동작만 다시 한다 — 상태 확인은 권한을 요청하지 않는다. */
+  const retry = useCallback(
+    (op: PushOp) => {
+      if (op === 'enable') return enable();
+      if (op === 'disable') return disable();
+      setState('loading');
+      void init();
+    },
+    [enable, disable, init, setState],
+  );
+
+  return { state: view.state, failure: view.failure, enable, disable, retry };
+}
+
+/** 실패 표시 문장: 제목(동작별) + 원인·조치(단계별). 서버 단계가 시간 초과(결과 미확인)면 제목 없이 미확인 문장만(G-79). */
+export function pushFailureLines(f: PushFailure): { readonly title?: string; readonly cause: string } {
+  const c = PUSH_SETTINGS_COPY;
+  const title = c.failedTitle[f.op];
+  if (f.stage === 'service-worker') return { title, cause: c.serviceWorker };
+  if (f.stage === 'push-service') return { title, cause: c.pushService };
+  const failure = f.failure ?? { status: 'network' };
+  const joined = prefixedFailureText(title, c.unconfirmed, failure);
+  return joined === c.unconfirmed ? { cause: c.unconfirmed } : { title, cause: failureText(failure) };
+}
+
+function PushFailureView({ failure, onRetry }: { readonly failure: PushFailure; readonly onRetry: () => void }) {
+  const c = PUSH_SETTINGS_COPY;
+  const { title, cause } = pushFailureLines(failure);
+  return (
+    <>
+      <div role="alert" className="push-failure">
+        {title !== undefined && <p className="push-failure-title">{title}</p>}
+        <p>{cause}</p>
+        {failure.name !== undefined && <p className="push-failure-code">{c.errorCode(failure.name)}</p>}
+      </div>
+      <button type="button" className="btn btn-secondary" onClick={onRetry}>
+        {c.retry}
+      </button>
+    </>
+  );
 }
 
 export function PushSettings({ env, server }: { readonly env: PushEnv; readonly server: PushServerApi }) {
-  const { state, enable, disable } = usePushState(env, server);
+  const { state, failure, enable, disable, retry } = usePushState(env, server);
   const [showInstall, setShowInstall] = useState(false);
   const c = PUSH_SETTINGS_COPY;
+  const failed = state === 'failed' ? failure : null;
   return (
-    <section className="push-settings" aria-label={c.title} data-state={state}>
+    <section
+      className="push-settings"
+      aria-label={c.title}
+      data-state={state}
+      {...(failed === null ? {} : { 'data-op': failed.op, 'data-stage': failed.stage })}
+    >
       {state === 'unsupported' && <p>{c.unsupported}</p>}
       {state === 'ios-install' && (
         <>
@@ -297,14 +458,7 @@ export function PushSettings({ env, server }: { readonly env: PushEnv; readonly 
           </button>
         </>
       )}
-      {state === 'failed' && (
-        <>
-          <p role="alert">{c.failed}</p>
-          <button type="button" className="btn btn-secondary" onClick={enable}>
-            {c.retry}
-          </button>
-        </>
-      )}
+      {failed !== null && <PushFailureView failure={failed} onRetry={() => retry(failed.op)} />}
     </section>
   );
 }
