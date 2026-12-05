@@ -23,6 +23,12 @@ const ROWS = ['.message-history-status', '.message-history-start'] as const;
 const compact = (row: string) => `.app-shell[data-layout='compact'] ${row}`;
 
 describe('이력 상태·대화의 시작 행 좌우 여백', () => {
+  it('실패 행: 안쪽 .error-state의 가로 padding을 0으로 — li 여백과 겹치지 않고 세로 padding은 건드리지 않는다', () => {
+    const sel = '.message-history-status .error-state';
+    const mine = rules.filter((r) => r.selectors.includes(sel));
+    expect(winner(sel, 'padding-inline')).toBe('0');
+    for (const r of mine) expect(r.body).not.toMatch(/(?:^|[;\s])padding\s*:|padding-(?:block|top|bottom)/);
+  });
   it('wide/medium: 두 행 모두 padding-inline: var(--space-4)', () => {
     for (const row of ROWS) expect(winner(row, 'padding-inline')).toBe('var(--space-4)');
   });
