@@ -129,6 +129,9 @@ describe('VOICE-AC-02·03 상태 머신 (B 일괄형)', () => {
       h.onEnd();
     });
     expect(screen.getByRole('alert').textContent).toBe(VOICE_COPY.noSpeech);
+    // 오류가 뜨면 polite 영역의 직전 진행 안내(「변환 중…」)는 비운다 — 오류는 alert 1회만(§2-17-11).
+    expect(live().textContent).toBe('');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(area().value).toBe('초안');
     expect(area().readOnly).toBe(false);
   });
@@ -145,8 +148,12 @@ describe('VOICE-AC-02·03 상태 머신 (B 일괄형)', () => {
     const { engine, emit } = fakeEngine('batch');
     const { area } = renderComposer(engine, { initial: '보존할 초안' });
     fireEvent.click(voiceButton());
+    emit((h) => h.onTranscribing?.());
+    expect(live().textContent).toBe(VOICE_COPY.transcribing);
     emit((h) => h.onError(error));
     expect(screen.getByRole('alert').textContent).toBe(text);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(live().textContent).toBe('');
     expect(voiceButton().getAttribute('aria-pressed')).toBe('false');
     expect(area().value).toBe('보존할 초안');
     fireEvent.change(area(), { target: { value: '보존할 초안!' } });
