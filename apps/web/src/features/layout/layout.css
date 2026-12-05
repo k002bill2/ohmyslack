@@ -203,6 +203,14 @@
 .message-history-start {
   color: var(--text-muted);
 }
+/* 형제 행(.msg-item·.date-separator)처럼 좌우 안쪽 여백 — 세로는 건드리지 않아 상태 행 높이를 유지한다. */
+.message-history-status,
+.message-history-start {
+  padding-inline: var(--space-4);
+}
+.message-history-status .error-state {
+  padding-inline: 0;
+}
 /* CMP-06 「대화의 시작」: 상태 행과 같은 리듬의 비대화형 행 — 제목만 굵게. */
 .message-history-start-title {
   font-weight: 700;
