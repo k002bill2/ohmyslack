@@ -13,6 +13,7 @@ import { ReactionPicker } from './ReactionPicker.js';
 import { useReactions } from './use-reactions.js';
 import { useSaveToggle } from './use-save.js';
 import { useToolbarPin } from './use-toolbar-pin.js';
+import { useModeFlipCleanup } from './use-mode-flip.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
 import { DeleteMessageDialog } from './MessageItemDelete.js';
 import { MessageEditor } from './MessageItemEditor.js';
@@ -252,6 +253,18 @@ function MessageItemView(props: MessageItemProps) {
     item.current?.focus();
     setSheetOpen(true);
   });
+  const flipFocus = useModeFlipCleanup({
+    item,
+    sheetMode,
+    open: menu.menu !== null || picker !== null || sheetOpen,
+    close: () => {
+      menu.setMenu(null);
+      setPicker(null);
+      setSheetOpen(false);
+      setSheetView('actions');
+      setPendingAction(null);
+    },
+  });
   const itemClass = ['msg-item', mentioned ? 'msg-mentioned' : '', sheetMode ? 'msg-item-sheet' : ''].filter(Boolean).join(' ');
 
   const save = async (body: string) => {
@@ -272,6 +285,8 @@ function MessageItemView(props: MessageItemProps) {
       data-message-id={message.id}
       aria-label={messageLabel(message.author, message.createdAt, message.authorKind === 'bot')}
       onContextMenu={menu.onContextMenu}
+      onFocus={flipFocus.onFocus}
+      onBlur={flipFocus.onBlur}
       {...longPress}
     >
       {/* 배지는 작성자 span 안 — msg-item은 flex-wrap이라 형제로 두면 좁은 폭에서 배지만 다음 줄로 갈 수 있다.

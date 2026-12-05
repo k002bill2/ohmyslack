@@ -371,7 +371,8 @@
   color: var(--text);
 }
 /* 11 A·B 툴바: 포인터(hover) 장치의 넓은 폭에서는 메시지 오른쪽 위에 떠 있고 hover·포커스 때만 보인다.
-   툴바 모드(medium·wide)에서 터치 장치는 인라인으로 항상 보인다. compact는 액션 시트(아래 시안 08). 44px 터치 대상 유지. */
+   터치 우선 기기(hover 없음 + coarse)는 폭과 무관하게 툴바 대신 액션 시트(아래 시안 08, useTouchActions)를 쓴다.
+   hover 없음 + 가는 포인터 같은 드문 경우만 툴바가 인라인으로 보인다. compact는 액션 시트. 44px 터치 대상 유지. */
 .msg-toolbar {
   display: inline-flex;
   align-items: center;
@@ -606,6 +607,16 @@
   padding: var(--space-4);
   border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
   border-bottom: 0;
+}
+/* 폭 > 640px(터치 태블릿): 하단 시트를 전체 폭 대신 가운데 고정 폭으로. compact는 위 규칙대로 전체 폭. */
+@media (width > 640px) {
+  .dialog-backdrop:has(.msg-action-sheet) {
+    place-items: end center;
+  }
+  .dialog:has(> .msg-action-sheet) {
+    width: auto;
+    inline-size: min(30rem, calc(100vw - 4 * var(--space-6)));
+  }
 }
 .msg-action-sheet {
   display: flex;

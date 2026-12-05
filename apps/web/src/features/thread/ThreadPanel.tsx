@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { COMPOSER_COPY, THREAD_EMPTY_TEXT, THREAD_SUMMARY_COPY } from '../../ui/copy.js';
 import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
+import { useTouchActions } from '../../ui/touch-actions.js';
 import { Composer, ComposerNotice, MessageItem, lastServerSeq, scrolledToBottom, useFocusOnLock, usePinBottom, withDiscardFocus, THREAD_DISCARD_FOCUS, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
 
 export type ThreadVariant = 'wide' | 'medium' | 'compact';
@@ -78,12 +79,16 @@ function trapTab(root: HTMLElement, shiftKey: boolean): boolean {
 /** CMP-13 ThreadPanel — wide `aside` / medium `role="dialog"` 오버레이 / compact 화면(디자인 §7-2, UI_STATES §2-7). */
 export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload, attachmentDrafts, announce, drafts, onRetry, onDiscard, messageActions, onSeen, spaceTitle, mentionNames, mentionsSelf, notice, composerNotice, holdBottom = false }: ThreadPanelProps) {
   const timePlacement: 'inline' | 'below' = variant === 'compact' ? 'below' : 'inline';
+  // 터치 우선 기기는 폭과 무관하게 액션 시트(UI_STATES §2-15-2).
+  const touchActions = useTouchActions();
+  const actionMode: 'toolbar' | 'sheet' = touchActions || variant === 'compact' ? 'sheet' : 'toolbar';
   const locked = composerNotice !== undefined;
   const container = useRef<HTMLElement>(null);
   // a11y-focus-order: 실패 답글을 지우면 포커스를 스레드 작성기 → 안내 → 닫기 순으로.
   const discard = withDiscardFocus(container, onDiscard, THREAD_DISCARD_FOCUS);
   const actions = {
     timePlacement,
+    actionMode,
     retryLocked: locked,
     ...(onRetry === undefined ? {} : { onRetry }),
     ...(discard === undefined ? {} : { onDiscard: discard }),

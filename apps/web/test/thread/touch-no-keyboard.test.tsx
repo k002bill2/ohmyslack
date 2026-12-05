@@ -112,7 +112,11 @@ describe('터치: 실패 항목 지운 뒤 포커스', () => {
     await settle();
     const trigger = document.querySelector<HTMLElement>(`[data-reply-for="${ROOT}"]`);
     if (trigger === null) throw new Error('답글 버튼 없음');
+    // 터치 기기는 폭과 무관하게 액션 시트 모드(UI_STATES §2-15-2) — data-reply-for는 「메시지 작업」 시트 트리거, 시트의 「답글」로 연다.
     await user.click(trigger);
+    const sheet = document.querySelector<HTMLElement>('.msg-action-sheet');
+    if (sheet === null) throw new Error('액션 시트 없음');
+    await user.click(within(sheet).getByRole('button', { name: '답글' }));
     await settle();
     const panel = screen.getByRole('complementary', { name: '스레드' });
     const heading = within(panel).getByRole('heading', { name: '스레드' });
