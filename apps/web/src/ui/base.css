@@ -113,3 +113,26 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/*
+ * CMP-17 Skeleton(UI_STATES §2-1, QA11 P3): 공용 로딩 자리. 기능 CSS(.saved-skeleton 등)는 크기·여백만 정하고 면·반경·펄스는 여기서.
+ * 펄스는 작성기 칩 비결정 진행 표시(attachments.css .composer-chip-progress)와 같은 값. 움직임 줄이기면 멈춘 면.
+ */
+.skeleton {
+  background: var(--bg-hover-strong);
+  border-radius: var(--radius-md);
+  animation: skeleton-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes skeleton-pulse {
+  from {
+    opacity: 0.3;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

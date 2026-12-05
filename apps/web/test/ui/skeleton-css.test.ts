@@ -1,0 +1,31 @@
+// @vitest-environment node
+/**
+ * QA11 P3: 「새 글」·저장 목록 로딩 스켈레톤이 보이지 않고 목록 aria-busy가 없었다(UI_STATES §2-1 CMP-17, §2-16-6, §2-18-5).
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
+const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+const base = strip(read('../../src/ui/base.css'));
+
+/** 최상위 `.skeleton` 단독 선택자 규칙 본문. */
+function skeletonRule(src: string): string {
+  const m = /(?:^|\})\s*\.skeleton\s*\{([^}]*)\}/.exec(src);
+  return m?.[1] ?? '';
+}
+
+describe('FR-MSG-14 공용 Skeleton 스타일(CMP-17)', () => {
+  it('.skeleton은 토큰 배경·반경을 갖는다(투명 아님)', () => {
+    const body = skeletonRule(base);
+    expect(body).toMatch(/background(?:-color)?:\s*var\(--bg-[a-z-]+\)/);
+    expect(body).toMatch(/border-radius:\s*var\(--radius-[a-z0-9]+\)/);
+  });
+  it('움직임 줄이기면 애니메이션이 멈춘다', () => {
+    expect(skeletonRule(base)).toMatch(/animation:/);
+    const reduced = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?\})\s*\}/g;
+    const blocks = [...base.matchAll(reduced)].map((m) => m[1] ?? '');
+    expect(blocks.some((b) => /\.skeleton\s*\{[^}]*animation:\s*none/.test(b))).toBe(true);
+  });
+});

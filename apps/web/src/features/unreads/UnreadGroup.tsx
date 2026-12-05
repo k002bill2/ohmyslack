@@ -114,8 +114,10 @@ export function UnreadGroup(props: UnreadGroupProps) {
   const shown = roots ? unread.slice(0, UNREADS_GROUP_LIMIT) : [];
   const last = shown.at(-1)?.seq;
   const name = space.kind === 'channel' ? `#${space.name}` : space.name;
+  // RootList가 스켈레톤을 그리는 조건과 같다(UNREAD-AC-11: 로딩 중 aria-busy).
+  const loading = roots && shown.length === 0 && props.status?.kind === 'loading';
   return (
-    <section className="unreads-group" aria-labelledby={titleId} data-group-id={space.id}>
+    <section className="unreads-group" aria-labelledby={titleId} data-group-id={space.id} {...(loading ? { 'aria-busy': true } : {})}>
       <header className="unreads-group-header">
         <h2 id={titleId} className="unreads-group-title" tabIndex={-1}>
           <span className="unreads-group-name">{name}</span>
