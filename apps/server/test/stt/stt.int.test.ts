@@ -194,6 +194,16 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     const big = Buffer.concat([WEBM, Buffer.alloc(STT_MAX_BYTES)]);
     const res = await post(s, big);
     expect([res.statusCode, code(res)]).toEqual([413, 'stt_too_large']);
+    // 413 뒤 같은 계정의 계정 자리가 반환됐다: 다음 요청 200.
+    expect((await post(s, WEBM)).statusCode).toBe(200);
+  });
+
+  it('415 직후 같은 계정 후속 요청 200 — 형식 거부도 계정 자리를 돌려준다', async () => {
+    const s = await setup();
+    const bad = await post(s, Buffer.from('not audio'), { 'content-type': 'audio/webm' });
+    expect([bad.statusCode, code(bad)]).toEqual([415, 'stt_unsupported_media']);
+    expect((await post(s, WEBM)).statusCode).toBe(200);
+    expect(await leftovers()).toEqual([]);
   });
 
   it('비활성(모델 없음): status available=false, 변환 503 stt_unavailable(형식 판정보다 먼저)', async () => {
@@ -276,6 +286,60 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     await expect(readFile(spawns, 'utf8')).rejects.toThrow();
     const next = await post(s, WEBM);
     expect(next.statusCode).toBe(200);
+    expect((await readFile(spawns, 'utf8')).split('\n').filter((line) => line !== '')).toHaveLength(1);
+    expect(await leftovers()).toEqual([]);
+  }, 10_000);
+
+  it('본문 수신 기한 504 — 실소켓(server.listen): 끊긴 연결만 닫히고 다른 연결의 요청은 정상', async () => {
+    const s = await setup({ timeoutMs: 500, ffmpeg: 'ffmpeg-count' });
+    const other = await otherAccount(2);
+    const spawns = join(binDir, 'spawns.log');
+    await rm(spawns, { force: true });
+    const server = app as FastifyInstance;
+    await server.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = server.server.address() as AddressInfo;
+    const started = Date.now();
+    const slow = await new Promise<{ status: number; body: string; closed: boolean }>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: '/api/stt',
+          headers: { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${s.token}`, 'x-csrf-token': s.csrf, 'content-type': 'audio/webm', 'content-length': String(WEBM.length) },
+        },
+        (res) => {
+          let body = '';
+          res.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body, closed: res.headers['connection'] === 'close' }));
+        },
+      );
+      req.on('error', reject);
+      req.write(WEBM.subarray(0, 4)); // 나머지 본문은 보내지 않는다.
+    });
+    expect(slow.status).toBe(504);
+    expect(errorResponseSchema.parse(JSON.parse(slow.body)).error.code).toBe('stt_timeout');
+    expect(slow.closed).toBe(true);
+    expect(Date.now() - started).toBeLessThan(3000);
+    // 다른 계정의 실소켓 요청은 영향 없이 200.
+    const okStatus = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: '/api/stt',
+          headers: { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${other.token}`, 'x-csrf-token': other.csrf, 'content-type': 'audio/webm', 'content-length': String(WEBM.length) },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.end(WEBM);
+    });
+    expect(okStatus).toBe(200);
     expect((await readFile(spawns, 'utf8')).split('\n').filter((line) => line !== '')).toHaveLength(1);
     expect(await leftovers()).toEqual([]);
   }, 10_000);
