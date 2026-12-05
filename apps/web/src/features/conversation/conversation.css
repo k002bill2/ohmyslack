@@ -597,6 +597,24 @@
   font-size: var(--text-sm);
   cursor: pointer;
 }
+/*
+ * 터치 우선 기기(ui/no-auto-keyboard.ts TOUCH_FIRST_QUERY와 같은 조건): 메시지를 탭해 생긴 항목 포커스(:focus-within)로는
+ * 튀어나오지 않는다 — 진입은 길게 누르기 → 액션 시트. 버튼 자체의 키보드 포커스(:focus-visible)는 위 규칙대로 보인다.
+ * sr-only로만 되돌려 스크린리더·스위치 제어 도달은 유지(display:none 금지). min-height: 44px도 0으로 되돌려야 1×1이 된다.
+ */
+@media (hover: none) and (pointer: coarse) {
+  .msg-item:focus-within .msg-sheet-trigger:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    padding: 0;
+    border: 0;
+  }
+}
 .dialog-backdrop:has(.msg-action-sheet) {
   place-items: end stretch;
 }

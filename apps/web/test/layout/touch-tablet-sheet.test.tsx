@@ -59,6 +59,8 @@ describe.each([
     expect(list.querySelectorAll('.msg-toolbar')).toHaveLength(0);
     expect(list.querySelector('.msg-sheet-trigger')).not.toBeNull();
     const li = item(list, 'm1');
+    // 터치에서 탭 포커스로는 보이지 않지만 접근성 트리에는 남는다(스크린리더 도달).
+    expect(within(li).getByRole('button', { name: '메시지 작업' })).toBeTruthy();
     expect(li.classList.contains('msg-item-sheet')).toBe(true);
     const body = li.querySelector<HTMLElement>('.msg-body');
     if (body === null) throw new Error('본문 없음');
