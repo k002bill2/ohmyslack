@@ -329,7 +329,12 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     req.destroy();
     await sleep(1500);
     expect(() => process.kill(pid, 0)).toThrow();
-    expect(await leftovers()).toEqual([]);    await rm(hang, { force: true });
+    expect(await leftovers()).toEqual([]);
+    // 끊긴 연결은 결과 기록 1건(499)만 — 전역 오류 처리기의 http_error 5xx가 겹쳐 남지 않는다.
+    const events = logs.map((line) => JSON.parse(line) as { event?: string; status_code?: number });
+    expect(events.filter((e) => e.event === 'http_error')).toHaveLength(0);
+    expect(events.filter((e) => e.event === 'stt_result' && e.status_code === 499)).toHaveLength(1);
+    await rm(hang, { force: true });
     // 같은 계정·전역 슬롯이 반환됐다: 다음 요청이 바로 실행된다(기한 20초보다 훨씬 빨리).
     const started = Date.now();
     const next = await post(s, WEBM);
