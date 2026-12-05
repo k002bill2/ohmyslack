@@ -54,6 +54,22 @@ export function installViewport(initial: number): void {
   }) as typeof window.matchMedia;
 }
 
+/** 런타임에 터치 우선 여부를 바꾸고 결과가 바뀐 쿼리의 change 리스너를 부른다(실제 구독 경로). */
+export function flipCoarsePointer(next: boolean): void {
+  coarse = next;
+  notifyChanged();
+}
+
+function notifyChanged(): void {
+  for (const entry of lists) {
+    const now = evaluate(entry.query, width);
+    if (now !== entry.last) {
+      entry.last = now;
+      entry.listeners.forEach((l) => l({ matches: now, media: entry.query } as MediaQueryListEvent));
+    }
+  }
+}
+
 /** 폭을 바꾸고 결과가 바뀐 쿼리의 change 리스너를 부른다. */
 export function resizeTo(next: number): void {
   width = next;
