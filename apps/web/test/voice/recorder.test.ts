@@ -1,7 +1,7 @@
 /** 엔진 B 어댑터(MediaRecorder → POST /api/stt). getUserMedia·MediaRecorder는 가짜 구현 주입. 참고 출처: MDN MediaRecorder. */
 import { describe, expect, it, vi } from 'vitest';
 import type { ActionResult } from '../../src/data';
-import { VOICE_TRANSCRIBE_TIMEOUT_MS, createRecorderEngine, mediaError, pickMimeType, transcribeError, type MediaEnv, type VoiceHandlers } from '../../src/features/voice';
+import { VOICE_MIN_AUDIO_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS, createRecorderEngine, mediaError, pickMimeType, transcribeError, type MediaEnv, type VoiceHandlers } from '../../src/features/voice';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -24,7 +24,7 @@ function fakeMedia(opts: { supported?: readonly string[]; reject?: unknown; chun
     }
     stop() {
       this.state = 'inactive';
-      this.ondataavailable?.({ data: opts.chunk ?? new Blob(['abc'], { type: this.mimeType }) });
+      this.ondataavailable?.({ data: opts.chunk ?? new Blob(['a'.repeat(VOICE_MIN_AUDIO_BYTES)], { type: this.mimeType }) });
       this.onstop?.();
     }
   }
@@ -57,7 +57,7 @@ describe('recorder engine (B)', () => {
   it('정지 → 변환 중 → final → end, 트랙 stop, Blob 형식 그대로·시간 상한 전달', async () => {
     const { media, tracks } = fakeMedia({ supported: ['audio/mp4'] });
     const transcribe = vi.fn(async (_b: Blob, _o: unknown): Promise<ActionResult<string>> => ({ ok: true, value: '안녕' }));
-    const engine = createRecorderEngine({ transcribe, maxBytes: 1000, media });
+    const engine = createRecorderEngine({ transcribe, maxBytes: 1_000_000, media });
     const { h, log } = handlers();
     const s = engine.start(h);
     await flush();
@@ -83,6 +83,23 @@ describe('recorder engine (B)', () => {
     expect(log).toEqual(['listening', 'error:unknown']);
   });
 
+  it.each([
+    ['5바이트(헤더만, iOS 무음 실측)', new Blob(['abcde'], { type: 'audio/webm; codecs=' })],
+    ['0바이트', new Blob([])],
+    ['상한 바로 아래', new Blob(['a'.repeat(VOICE_MIN_AUDIO_BYTES - 1)])],
+  ])('소리 없는 녹음(%s)은 업로드하지 않고 no-audio, 트랙 stop', async (_name, chunk) => {
+    const { media, tracks } = fakeMedia({ chunk });
+    const transcribe = vi.fn();
+    const { h, log } = handlers();
+    const s = createRecorderEngine({ transcribe, maxBytes: 1_000_000, media }).start(h);
+    await flush();
+    s.stop();
+    await flush();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(log).toEqual(['listening', 'error:no-audio']);
+    expect(tracks[0]?.stop).toHaveBeenCalled();
+  });
+
   it('abort: 늦게 온 결과는 내지 않고 업로드 signal 취소, 트랙 stop', async () => {
     const { media, tracks } = fakeMedia();
     let resolve: (r: ActionResult<string>) => void = () => undefined;
@@ -92,7 +109,7 @@ describe('recorder engine (B)', () => {
       return new Promise<ActionResult<string>>((r) => (resolve = r));
     });
     const { h, log } = handlers();
-    const s = createRecorderEngine({ transcribe, maxBytes: 1000, media }).start(h);
+    const s = createRecorderEngine({ transcribe, maxBytes: 1_000_000, media }).start(h);
     await flush();
     s.stop();
     await flush();

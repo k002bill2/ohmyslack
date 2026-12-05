@@ -8,4 +8,4 @@ export { useVoiceSupport, type SttApi } from './support.js';
 export { insertTranscript, type InsertResult } from './insert.js';
 export { createRecorderEngine, browserMediaEnv, pickMimeType, mediaError, transcribeError, type MediaEnv, type RecorderEngineDeps } from './recorder.js';
 export type { VoiceEngine, VoiceError, VoiceHandlers, VoiceSession } from './engine.js';
-export { VOICE_MAX_LISTEN_MS, VOICE_TRANSCRIBE_TIMEOUT_MS, VOICE_MIME_PREFERENCE } from './constants.js';
+export { VOICE_MAX_LISTEN_MS, VOICE_MIN_AUDIO_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS, VOICE_MIME_PREFERENCE } from './constants.js';

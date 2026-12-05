@@ -141,6 +141,8 @@ describe('VOICE-AC-02·03 상태 머신 (B 일괄형)', () => {
     [{ kind: 'no-mic' } as const, VOICE_COPY.noMic],
     [{ kind: 'timeout' } as const, VOICE_COPY.timeout],
     [{ kind: 'unknown' } as const, VOICE_COPY.unknown],
+    [{ kind: 'no-audio' } as const, VOICE_COPY.noAudio],
+    [{ kind: 'unsupported-media' } as const, VOICE_COPY.unsupportedMedia],
     [{ kind: 'failed', failure: { status: 'network' } } as const, `${VOICE_COPY.failed} ${ERROR_COPY.network}`],
     [{ kind: 'failed', failure: { status: 503, code: 'stt_busy' } } as const, `${VOICE_COPY.failed} ${ERROR_COPY.server}`],
     [{ kind: 'failed', failure: { status: 429 } } as const, `${VOICE_COPY.failed} ${ERROR_COPY.rateLimited}`],

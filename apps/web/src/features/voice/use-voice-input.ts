@@ -58,6 +58,8 @@ const errorText = (e: VoiceError): string => {
   if (e.kind === 'denied') return VOICE_COPY.denied;
   if (e.kind === 'no-mic') return VOICE_COPY.noMic;
   if (e.kind === 'timeout') return VOICE_COPY.timeout;
+  if (e.kind === 'no-audio') return VOICE_COPY.noAudio;
+  if (e.kind === 'unsupported-media') return VOICE_COPY.unsupportedMedia;
   if (e.kind === 'failed') return prefixedFailureText(VOICE_COPY.failed, VOICE_COPY.timeout, e.failure);
   return VOICE_COPY.unknown;
 };
