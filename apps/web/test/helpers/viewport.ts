@@ -2,13 +2,15 @@
  * jsdom용 `matchMedia` 목. 앱이 만든 실제 쿼리 문자열(§5-1 범위 문법)을 폭에 대해 평가한다 —
  * 구간 이름으로 결과를 정하지 않으므로 쿼리·상수가 틀리면 테스트가 잡는다.
  */
+import { TOUCH_FIRST_QUERY } from '../../src/ui/no-auto-keyboard.js';
+
 type Listener = (e: MediaQueryListEvent) => void;
 
 const LE = /^\(width <= ([\d.]+)px\)$/;
 const GE = /^\(width >= ([\d.]+)px\)$/;
 const BETWEEN = /^\(([\d.]+)px < width < ([\d.]+)px\)$/;
 /** `ui/no-auto-keyboard.ts`의 터치 우선 쿼리 — 폭과 무관하게 `setCoarsePointer`로 정한다(기본 false = 데스크톱). */
-const COARSE = '(hover: none) and (pointer: coarse)';
+const COARSE = TOUCH_FIRST_QUERY;
 let coarse = false;
 
 /** 터치 우선 기기 흉내. `installViewport`가 false로 되돌리므로 그 뒤에 부른다. */

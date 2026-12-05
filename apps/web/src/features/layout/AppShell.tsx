@@ -28,6 +28,7 @@ import { useGlobalShortcuts } from './shortcuts.js';
 import { HeaderMenu, type HeaderDelete } from './HeaderMenu.js';
 import { MissingConversation } from './MissingConversation.js';
 import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
+import { useTouchActions } from '../../ui/touch-actions.js';
 import { useFocusAfterLeave } from './focus-after-leave.js';
 import { SpacePanel, type PanelKind } from './SpacePanel.js';
 import { SpaceSwitcher } from './SpaceSwitcher.js';
@@ -194,6 +195,9 @@ function ConversationPane(props: {
   readonly deletion?: HeaderDelete;
 }) {
   const { space, roots, breakpoint, membership, onSeen } = props;
+  // 터치 우선 기기는 폭과 무관하게 길게 누르기 → 액션 시트(UI_STATES §2-15-2). 시간 위치는 폭 기준 그대로.
+  const touchActions = useTouchActions();
+  const actionMode = touchActions || breakpoint === 'compact' ? 'sheet' : 'toolbar';
   const newMark = useNewMessagesSeq(space.id, space.unreadCount, roots, props.holding, props.historyReady, props.itemActions?.selfId, {
     state: props.olderHistory?.state,
     ...(props.onReachOlder === undefined ? {} : { run: props.onReachOlder }),
@@ -438,6 +442,7 @@ function ConversationPane(props: {
                 threadUnread={space.unreadThreadRoots?.includes(m.id) === true}
                 threadActive={m.id === props.openThreadRootId}
                 timePlacement={breakpoint === 'compact' ? 'below' : 'inline'}
+                actionMode={actionMode}
                 mentionsSelf={mentionsSelf(m)}
                 {...(mentionNames === undefined ? {} : { mentionNames })}
                 {...(rovingOn ? { rovingActive: m.id === roving.activeId } : {})}
