@@ -45,6 +45,7 @@ export function transcribeError(r: Extract<ActionResult<string>, { ok: false }>)
   if (r.status === 'network') return r.timedOut === true ? { kind: 'timeout' } : { kind: 'failed', failure: r };
   if (r.status === 504) return { kind: 'timeout' };
   if (r.status === 429 || r.status >= 500) return { kind: 'failed', failure: r };
+  if (r.status === 415) return { kind: 'unsupported-media' };
   return { kind: 'unknown' };
 }
 

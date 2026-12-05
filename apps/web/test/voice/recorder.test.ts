@@ -141,7 +141,7 @@ describe('recorder engine (B)', () => {
     expect(transcribeError({ ok: false, status: 500, code: 'stt_failed' }).kind).toBe('failed');
     expect(transcribeError({ ok: false, status: 429, code: 'stt_rate_limited' }).kind).toBe('failed');
     expect(transcribeError({ ok: false, status: 413, code: 'stt_too_large' }).kind).toBe('unknown');
-    expect(transcribeError({ ok: false, status: 415, code: 'stt_unsupported_media' }).kind).toBe('unknown');
+    expect(transcribeError({ ok: false, status: 415, code: 'stt_unsupported_media' }).kind).toBe('unsupported-media');
     expect(transcribeError({ ok: false, status: 400, code: 'invalid_request' }).kind).toBe('unknown');
   });
 });
