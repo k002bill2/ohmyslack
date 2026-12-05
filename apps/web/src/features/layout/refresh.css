@@ -632,7 +632,9 @@
   font-size: var(--text-sm);
   font-weight: 600;
 }
-.app-shell[data-layout='compact'] .new-messages-divider {
+.app-shell[data-layout='compact'] .new-messages-divider,
+.app-shell[data-layout='compact'] .message-history-status,
+.app-shell[data-layout='compact'] .message-history-start {
   padding-inline-start: var(--msg-gutter);
 }
 
