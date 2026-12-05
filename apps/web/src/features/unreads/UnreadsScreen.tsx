@@ -196,7 +196,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
           {UNREADS_COPY.title}
         </h1>
       </header>
-      <div className="saved-body">
+      <div className="saved-body" {...(view === 'loading' ? { 'aria-busy': true } : {})}>
         {offlineNote && (
           <p className="saved-note saved-list-note" role="status">
             {UNREADS_COPY.offline}
