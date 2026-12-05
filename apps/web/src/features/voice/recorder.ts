@@ -1,5 +1,5 @@
 import type { ActionResult, TranscribeOptions } from '../../data/index.js';
-import { VOICE_MIME_PREFERENCE, VOICE_TRANSCRIBE_TIMEOUT_MS } from './constants.js';
+import { VOICE_MIME_PREFERENCE, VOICE_MIN_AUDIO_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS } from './constants.js';
 import type { VoiceEngine, VoiceError, VoiceHandlers, VoiceSession } from './engine.js';
 
 /**
@@ -45,6 +45,7 @@ export function transcribeError(r: Extract<ActionResult<string>, { ok: false }>)
   if (r.status === 'network') return r.timedOut === true ? { kind: 'timeout' } : { kind: 'failed', failure: r };
   if (r.status === 504) return { kind: 'timeout' };
   if (r.status === 429 || r.status >= 500) return { kind: 'failed', failure: r };
+  if (r.status === 415) return { kind: 'unsupported-media' };
   return { kind: 'unknown' };
 }
 
@@ -71,11 +72,7 @@ export function createRecorderEngine(deps: RecorderEngineDeps): VoiceEngine {
       if (done) return;
       const blob = new Blob(chunks, type === '' ? {} : { type });
       if (blob.size > deps.maxBytes) return fail({ kind: 'unknown' });
-      if (blob.size === 0) {
-        done = true;
-        h.onEnd();
-        return;
-      }
+      if (blob.size < VOICE_MIN_AUDIO_BYTES) return fail({ kind: 'no-audio' });
       h.onTranscribing?.();
       const r = await deps.transcribe(blob, { signal: upload.signal, timeoutMs: VOICE_TRANSCRIBE_TIMEOUT_MS });
       if (done) return;

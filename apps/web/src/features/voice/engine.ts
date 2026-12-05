@@ -8,6 +8,10 @@ export type VoiceError =
   | { readonly kind: 'denied' }
   | { readonly kind: 'no-mic' }
   | { readonly kind: 'timeout' }
+  /** 녹음 Blob이 `VOICE_MIN_AUDIO_BYTES` 미만(트랙 무음·다른 앱 점유) — 업로드하지 않는다. */
+  | { readonly kind: 'no-audio' }
+  /** 서버 415 `stt_unsupported_media` — 녹음 형식을 처리하지 못함. */
+  | { readonly kind: 'unsupported-media' }
   | { readonly kind: 'failed'; readonly failure: ActionFailure }
   | { readonly kind: 'unknown' };
 
