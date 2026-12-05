@@ -44,6 +44,8 @@ const SCRIPTS: Readonly<Record<string, string>> = {
   'whisper-hang': 'exec sleep 10\n',
   // pid를 남기고, 스크립트 옆 hang 표식이 있으면 멈춘다(연결 종료 중단 확인용).
   'whisper-pid': 'echo $$ > "$(dirname "$0")/whisper.pid"\nif [ -e "$(dirname "$0")/hang" ]; then exec sleep 10; fi\necho ok\n',
+  // 결과는 정상으로 내되 임시 디렉터리를 쓰기 금지(0500)로 바꿔 정리(rm)가 실패하게 한다.
+  'whisper-lock': 'for a in "$@"; do wav="$a"; done\nchmod 500 "$(dirname "$wav")"\necho locked\n',
   'whisper-fail': `echo '${LOG_CANARIES['credential']} stderr detail' >&2\nexit 1\n`,
 };
 
@@ -327,14 +329,26 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     req.destroy();
     await sleep(1500);
     expect(() => process.kill(pid, 0)).toThrow();
-    expect(await leftovers()).toEqual([]);
-    await rm(hang, { force: true });
+    expect(await leftovers()).toEqual([]);    await rm(hang, { force: true });
     // 같은 계정·전역 슬롯이 반환됐다: 다음 요청이 바로 실행된다(기한 20초보다 훨씬 빨리).
     const started = Date.now();
     const next = await post(s, WEBM);
     expect(next.statusCode).toBe(200);
     expect(Date.now() - started).toBeLessThan(3000);
   }, 20_000);
+
+  it('임시 디렉터리 정리가 실패해도 성공 결과는 200 그대로 — 고정 코드 로그 stt_cleanup_failed 1건(경로·텍스트 없음)', async () => {
+    const s = await setup({ whisper: 'whisper-lock' });
+    const res = await post(s, WEBM);
+    const left = await leftovers();
+    for (const name of left) await chmod(join(tmpRoot, name), 0o700);
+    expect([res.statusCode, sttTranscriptResponseSchema.parse(res.json()).text]).toEqual([200, 'locked']);
+    expect(left).toHaveLength(1);
+    const cleanup = logs.filter((line) => line.includes('stt_cleanup_failed'));
+    expect(cleanup).toHaveLength(1);
+    expect(JSON.parse(cleanup[0] ?? '{}')).toEqual({ event: 'stt_cleanup_failed' });
+    expect(logs.join('\n')).not.toContain('http_error');
+  });
 
   it('엔진 실패 500 stt_failed — stderr 원문은 응답·로그에 없다', async () => {
     const s = await setup({ whisper: 'whisper-fail' });

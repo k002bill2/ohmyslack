@@ -140,7 +140,8 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
         const signals = deadlines.get(request);
         const deadline = signals?.deadline ?? AbortSignal.timeout(deps.config.timeoutMs);
         const stop = signals?.any ?? deadline;
-        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad, stop), stop);
+        const cleanupFailed = (): void => deps.logger.log({ event: 'stt_cleanup_failed' });
+        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad, stop, cleanupFailed), stop);
         if (job === undefined) throw new HttpError(503, 'stt_busy');
         const started = deps.clock();
         try {

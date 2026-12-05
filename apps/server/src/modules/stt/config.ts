@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 /** 변환 1건 전체 상한(요청 도착부터: 본문 수신 + 대기열 대기 + ffmpeg·whisper 실행). 초과 시 대기 중이면 실행 없이 대기열에서 빼고, 실행 중이면 두 자식 모두 SIGKILL — 둘 다 504 `stt_timeout`. */
 export const STT_TIMEOUT_MS = 30_000;
+/** 시작 시 잔여 임시 디렉터리 정리 대상의 최소 경과 시간(진행 중 변환의 최대 수명 = 기한 + 자식 close 대기보다 넉넉히). */
+export const STT_STALE_DIR_MS = 2 * STT_TIMEOUT_MS;
 /** 전역 동시 실행 수(GPU 하나를 공유). */
 export const STT_CONCURRENCY = 1;
 /** 실행 대기열 최대 길이. 실행 중 + 대기열이 가득이면 즉시 503 `stt_busy`. */

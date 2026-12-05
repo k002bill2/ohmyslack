@@ -11,7 +11,7 @@ import { createOpsLogger } from './modules/ops/logger.js';
 import { createMetricsRecorder, startMetricRetention } from './modules/ops/metrics.js';
 import { createPgMetricsStore } from './modules/ops/metrics-store.js';
 import { createPgPushStore, loadPushConfig } from './modules/push/index.js';
-import { loadSttConfig } from './modules/stt/index.js';
+import { loadSttConfig, sweepSttTempDirs } from './modules/stt/index.js';
 import { createPgSyncStore } from './modules/sync/index.js';
 import { resolveWebDistDir } from './static/index.js';
 
@@ -39,6 +39,7 @@ const pushConfig = loadPushConfig(process.env, logger);
 const metricsStore = createPgMetricsStore(pool);
 const metrics = createMetricsRecorder({ store: metricsStore, clock: Date.now, onError: (code) => logger.log({ event: 'metric_error', error_code: code }) });
 const stopMetricRetention = startMetricRetention(metricsStore, Date.now, () => logger.log({ event: 'metric_retention_error', error_code: 'metric_retention_failed' }));
+await sweepSttTempDirs();
 const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: createPgAuthStore(pool),
   membersStore: createPgMembersStore(pool),
   conversationsStore: createPgConversationsStore(pool),
