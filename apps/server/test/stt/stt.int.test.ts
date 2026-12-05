@@ -44,6 +44,8 @@ const SCRIPTS: Readonly<Record<string, string>> = {
   'whisper-hang': 'exec sleep 10\n',
   // pid를 남기고, 스크립트 옆 hang 표식이 있으면 멈춘다(연결 종료 중단 확인용).
   'whisper-pid': 'echo $$ > "$(dirname "$0")/whisper.pid"\nif [ -e "$(dirname "$0")/hang" ]; then exec sleep 10; fi\necho ok\n',
+  // 결과는 정상으로 내되 임시 디렉터리를 쓰기 금지(0500)로 바꿔 정리(rm)가 실패하게 한다.
+  'whisper-lock': 'for a in "$@"; do wav="$a"; done\nchmod 500 "$(dirname "$wav")"\necho locked\n',
   'whisper-fail': `echo '${LOG_CANARIES['credential']} stderr detail' >&2\nexit 1\n`,
 };
 
@@ -192,6 +194,16 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     const big = Buffer.concat([WEBM, Buffer.alloc(STT_MAX_BYTES)]);
     const res = await post(s, big);
     expect([res.statusCode, code(res)]).toEqual([413, 'stt_too_large']);
+    // 413 뒤 같은 계정의 계정 자리가 반환됐다: 다음 요청 200.
+    expect((await post(s, WEBM)).statusCode).toBe(200);
+  });
+
+  it('415 직후 같은 계정 후속 요청 200 — 형식 거부도 계정 자리를 돌려준다', async () => {
+    const s = await setup();
+    const bad = await post(s, Buffer.from('not audio'), { 'content-type': 'audio/webm' });
+    expect([bad.statusCode, code(bad)]).toEqual([415, 'stt_unsupported_media']);
+    expect((await post(s, WEBM)).statusCode).toBe(200);
+    expect(await leftovers()).toEqual([]);
   });
 
   it('비활성(모델 없음): status available=false, 변환 503 stt_unavailable(형식 판정보다 먼저)', async () => {
@@ -278,6 +290,60 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     expect(await leftovers()).toEqual([]);
   }, 10_000);
 
+  it('본문 수신 기한 504 — 실소켓(server.listen): 끊긴 연결만 닫히고 다른 연결의 요청은 정상', async () => {
+    const s = await setup({ timeoutMs: 500, ffmpeg: 'ffmpeg-count' });
+    const other = await otherAccount(2);
+    const spawns = join(binDir, 'spawns.log');
+    await rm(spawns, { force: true });
+    const server = app as FastifyInstance;
+    await server.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = server.server.address() as AddressInfo;
+    const started = Date.now();
+    const slow = await new Promise<{ status: number; body: string; closed: boolean }>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: '/api/stt',
+          headers: { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${s.token}`, 'x-csrf-token': s.csrf, 'content-type': 'audio/webm', 'content-length': String(WEBM.length) },
+        },
+        (res) => {
+          let body = '';
+          res.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body, closed: res.headers['connection'] === 'close' }));
+        },
+      );
+      req.on('error', reject);
+      req.write(WEBM.subarray(0, 4)); // 나머지 본문은 보내지 않는다.
+    });
+    expect(slow.status).toBe(504);
+    expect(errorResponseSchema.parse(JSON.parse(slow.body)).error.code).toBe('stt_timeout');
+    expect(slow.closed).toBe(true);
+    expect(Date.now() - started).toBeLessThan(3000);
+    // 다른 계정의 실소켓 요청은 영향 없이 200.
+    const okStatus = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: '/api/stt',
+          headers: { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${other.token}`, 'x-csrf-token': other.csrf, 'content-type': 'audio/webm', 'content-length': String(WEBM.length) },
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.end(WEBM);
+    });
+    expect(okStatus).toBe(200);
+    expect((await readFile(spawns, 'utf8')).split('\n').filter((line) => line !== '')).toHaveLength(1);
+    expect(await leftovers()).toEqual([]);
+  }, 10_000);
+
   it('계정별 동시 1 — 같은 계정 두 번째 요청은 본문 수신 전 429 stt_rate_limited, 첫 요청이 끝나면 다시 가능', async () => {
     const s = await setup({ ffmpeg: 'ffmpeg-count' });
     const spawns = join(binDir, 'spawns.log');
@@ -328,6 +394,10 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     await sleep(1500);
     expect(() => process.kill(pid, 0)).toThrow();
     expect(await leftovers()).toEqual([]);
+    // 끊긴 연결은 결과 기록 1건(499)만 — 전역 오류 처리기의 http_error 5xx가 겹쳐 남지 않는다.
+    const events = logs.map((line) => JSON.parse(line) as { event?: string; status_code?: number });
+    expect(events.filter((e) => e.event === 'http_error')).toHaveLength(0);
+    expect(events.filter((e) => e.event === 'stt_result' && e.status_code === 499)).toHaveLength(1);
     await rm(hang, { force: true });
     // 같은 계정·전역 슬롯이 반환됐다: 다음 요청이 바로 실행된다(기한 20초보다 훨씬 빨리).
     const started = Date.now();
@@ -335,6 +405,19 @@ describe('FR-MSG-13 POST /api/stt (fake local engine)', () => {
     expect(next.statusCode).toBe(200);
     expect(Date.now() - started).toBeLessThan(3000);
   }, 20_000);
+
+  it('임시 디렉터리 정리가 실패해도 성공 결과는 200 그대로 — 고정 코드 로그 stt_cleanup_failed 1건(경로·텍스트 없음)', async () => {
+    const s = await setup({ whisper: 'whisper-lock' });
+    const res = await post(s, WEBM);
+    const left = await leftovers();
+    for (const name of left) await chmod(join(tmpRoot, name), 0o700);
+    expect([res.statusCode, sttTranscriptResponseSchema.parse(res.json()).text]).toEqual([200, 'locked']);
+    expect(left).toHaveLength(1);
+    const cleanup = logs.filter((line) => line.includes('stt_cleanup_failed'));
+    expect(cleanup).toHaveLength(1);
+    expect(JSON.parse(cleanup[0] ?? '{}')).toEqual({ event: 'stt_cleanup_failed' });
+    expect(logs.join('\n')).not.toContain('http_error');
+  });
 
   it('엔진 실패 500 stt_failed — stderr 원문은 응답·로그에 없다', async () => {
     const s = await setup({ whisper: 'whisper-fail' });

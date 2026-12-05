@@ -1,5 +1,6 @@
 import { constants, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { chmod, mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FFMPEG_CODEC_WHITELIST, ffmpegArgs, whisperArgs } from '../../src/modules/stt/args.js';
@@ -7,6 +8,7 @@ import { loadSttConfig, probeAvailable, probeVad, STT_DEFAULTS, STT_THREADS, STT
 import { createSttGate } from '../../src/modules/stt/gate.js';
 import { normalizeTranscript } from '../../src/modules/stt/normalize.js';
 import { createSttRateLimiter } from '../../src/modules/stt/rate-limit.js';
+import { sweepSttTempDirs } from '../../src/modules/stt/runner.js';
 import { essenceType, judgeMedia, sniffAudio } from '../../src/modules/stt/sniff.js';
 import { STT_MAX_BYTES, STT_MAX_SECONDS, sttStatusResponseSchema } from '../../src/shared.js';
 
@@ -238,5 +240,32 @@ describe('stt gate and rate limit', () => {
     expect(limiter.take('b').ok).toBe(true);
     now += 60_000;
     expect(limiter.take('a').ok).toBe(true);
+  });
+});
+
+describe('stt startup sweep of leftover temp dirs', () => {
+  it('removes only stale, own, 0700 ohmyslack-stt-* directories; ignores others and never throws', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'stt-sweep-'));
+    try {
+      const make = async (name: string, mode: number): Promise<void> => {
+        await mkdir(join(root, name));
+        await chmod(join(root, name), mode);
+      };
+      await make('ohmyslack-stt-old', 0o700);
+      await mkdir(join(root, 'ohmyslack-stt-old', 'nested'));
+      await make('ohmyslack-stt-open', 0o755);
+      await make('other-dir', 0o700);
+      await make('target', 0o700);
+      await symlink(join(root, 'target'), join(root, 'ohmyslack-stt-link'));
+      // 지금 기준 신선한 디렉터리(진행 중 변환)는 남긴다.
+      await sweepSttTempDirs(root, Date.now());
+      expect((await readdir(root)).sort()).toEqual(['ohmyslack-stt-link', 'ohmyslack-stt-old', 'ohmyslack-stt-open', 'other-dir', 'target']);
+      // 기한의 두 배가 지난 시점이면 본인 소유 0700만 지운다(링크·권한 다름·다른 이름은 그대로).
+      await sweepSttTempDirs(root, Date.now() + 2 * STT_TIMEOUT_MS + 1_000);
+      expect((await readdir(root)).sort()).toEqual(['ohmyslack-stt-link', 'ohmyslack-stt-open', 'other-dir', 'target']);
+      await expect(sweepSttTempDirs(join(root, 'missing'))).resolves.toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

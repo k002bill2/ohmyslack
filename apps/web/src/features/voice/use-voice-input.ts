@@ -94,6 +94,8 @@ export function useVoiceInput(target: VoiceTarget): VoiceInput {
     session.current = null;
     if (activeStop === stopActive) activeStop = null;
     setErrorMsg(message);
+    // 오류·거부는 상태 줄 role=alert가 1회 낭독한다: polite 영역의 직전 진행 안내(「변환 중…」 등)를 비워 남기지 않는다(U §2-17-11).
+    if (next === 'error' || next === 'denied') setLive('');
     setState(next);
   };
   const stopActive = useRef(() => stopRef.current('button')).current;

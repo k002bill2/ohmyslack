@@ -127,7 +127,7 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
     scope.post(
       '/api/stt',
       { config: { access: 'account' }, bodyLimit: STT_MAX_BYTES, onRequest: [earlyGuard], preValidation: [bodyReceived], preHandler: [account] },
-      async (request, reply): Promise<SttTranscriptResponse> => {
+      async (request, reply): Promise<SttTranscriptResponse | undefined> => {
         const userId = requireAuth(request).user.id;
         const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
         const verdict = judgeMedia(request.headers['content-type'], body);
@@ -140,7 +140,8 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
         const signals = deadlines.get(request);
         const deadline = signals?.deadline ?? AbortSignal.timeout(deps.config.timeoutMs);
         const stop = signals?.any ?? deadline;
-        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad, stop), stop);
+        const cleanupFailed = (): void => deps.logger.log({ event: 'stt_cleanup_failed' });
+        const job = gate.run(() => transcribe(deps.config, verdict.demuxer, body, vad, stop, cleanupFailed), stop);
         if (job === undefined) throw new HttpError(503, 'stt_busy');
         const started = deps.clock();
         try {
@@ -150,8 +151,13 @@ export function registerSttRoutes(app: FastifyInstance, deps: SttRouteDeps): voi
         } catch (error) {
           const http = runError(error, deadline);
           // 클라이언트가 먼저 끊었으면 응답할 대상이 없다: 결과만 기록한다(응답 계약 불변).
-          if (signals?.disconnected.aborted === true && !deadline.aborted) record(body.length, started, 499, 'client_closed');
-          else record(body.length, started, http.statusCode, http.code);
+          // 이때 throw하면 전역 오류 처리기가 http_error 5xx를 한 번 더 남긴다: 응답 경로를 넘겨받고(hijack) 끝낸다.
+          if (signals?.disconnected.aborted === true && !deadline.aborted) {
+            record(body.length, started, 499, 'client_closed');
+            reply.hijack();
+            return undefined;
+          }
+          record(body.length, started, http.statusCode, http.code);
           throw http;
         }
       },
