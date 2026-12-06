@@ -24,6 +24,15 @@ export const BOT_WS_PATH = `${BOT_ROUTE_PREFIX}ws`;
 export const BOT_WS_SWEEP_MS = 2000;
 /** 봇 WS close 사유(코드는 사람 WS와 같은 1008 정책 위반, TRD §5-1 S7·TR-SEC-04 "같은 sweep"). */
 export const BOT_WS_END_REASON = 'token_revoked';
+/**
+ * 토큰당 WS 동시 연결 상한(SR-D-07 a). 어댑터는 토큰 하나로 연결 1개를 유지하고 끊기면 닫은 뒤 다시 연다(adapter.py _reader_loop).
+ * 닫힘 감지가 늦는 겹침 1개 + 여유 1개를 둔다.
+ */
+export const BOT_WS_MAX_CONNECTIONS = 3;
+/**
+ * 상한 초과 close 코드: RFC 6455 등록 1013 "Try Again Later". 1008(정책 위반)은 어댑터가 토큰 무효로 보고 재연결을 멈추므로 쓰지 않는다.
+ */
+export const BOT_WS_BUSY_CLOSE = 1013;
 /** 봇 토큰은 만료 시각이 없다(§5-2 2항, ADR-001 D-7). 허브 만료 타이머는 상한 지연마다 재확인만 한다. */
 const NO_EXPIRY = new Date(8.64e15);
 
@@ -110,12 +119,22 @@ export function registerBotRealtime(app: FastifyInstance, options: BotWsOptions)
         }),
   });
   const heartbeatMs = realtime.heartbeatMs ?? WS_HEARTBEAT_MS;
+  const open = new Map<string, number>();
   app.addHook('onClose', async () => hub.dispose());
   void app.register(async (scope) => {
     await scope.register(websocket, { options: { maxPayload: WS_FRAME_MAX_BYTES } });
     scope.get(BOT_WS_PATH, { websocket: true, config: { access: 'bot' }, preHandler: botTokenGuard(bots) }, (socket, request) => {
       const bot = request.bot;
       if (bot === undefined) return socket.close(1008, 'unauthenticated');
+      // 검사와 기록이 같은 동기 구간이라(await 없음) 동시 업그레이드에도 상한을 넘지 않는다.
+      const current = open.get(bot.tokenId) ?? 0;
+      if (current >= BOT_WS_MAX_CONNECTIONS) return socket.close(BOT_WS_BUSY_CLOSE, 'too_many_connections');
+      open.set(bot.tokenId, current + 1);
+      socket.on('close', () => {
+        const left = (open.get(bot.tokenId) ?? 1) - 1;
+        if (left > 0) open.set(bot.tokenId, left);
+        else open.delete(bot.tokenId);
+      });
       serveSocket(hub, socket, { userId: bot.botUserId, sessionId: bot.tokenId, token: bot.tokenId, expiresAt: NO_EXPIRY }, heartbeatMs);
       return undefined;
     });

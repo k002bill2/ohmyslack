@@ -179,17 +179,29 @@ export async function botIdBySlug(db: Db, slug: string): Promise<string | undefi
   return res.rows[0]?.id;
 }
 
-/** 해시 일치 + 미폐기 + 활성 봇이면 last_used_at을 갱신하고 식별자를 돌려준다(한 문장). */
+/** last_used_at 갱신 해상도(SR-D-07 b): 감사용 "마지막 사용"은 분 단위면 충분하고, 요청마다 UPDATE(행 잠금·WAL)를 없앤다. */
+export const LAST_USED_RESOLUTION_MS = 60_000;
+
+/**
+ * 해시 일치 + 미폐기 + 활성 봇이면 식별자를 돌려준다(한 문장). last_used_at은 비었거나 직전 값이 해상도 이상 지났을 때만 갱신한다.
+ * 갱신 조건은 UPDATE의 WHERE에 있어 동시 요청이 같은 행을 기다리면 커밋된 새 값으로 다시 판정된다(READ COMMITTED 재검사) — 1분 안 UPDATE는 1회.
+ */
 export async function touchLiveToken(
   db: Db,
   tokenHash: string,
   at: Date,
 ): Promise<{ readonly botUserId: string; readonly tokenId: string } | undefined> {
   const res = await db.query<{ id: string; bot_user_id: string }>(
-    `UPDATE bot_tokens t SET last_used_at = $2 FROM users u
-     WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.id = t.bot_user_id AND u.kind = 'bot' AND u.status = 'active'
-     RETURNING t.id, t.bot_user_id`,
-    [tokenHash, at],
+    `WITH live AS (
+       SELECT t.id, t.bot_user_id FROM bot_tokens t JOIN users u ON u.id = t.bot_user_id
+        WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.kind = 'bot' AND u.status = 'active'
+     ), touched AS (
+       UPDATE bot_tokens t SET last_used_at = $2 FROM live
+        WHERE t.id = live.id AND (t.last_used_at IS NULL OR t.last_used_at <= $2::timestamptz - make_interval(secs => $3 / 1000.0))
+        RETURNING t.id
+     )
+     SELECT id, bot_user_id FROM live`,
+    [tokenHash, at, LAST_USED_RESOLUTION_MS],
   );
   const row = res.rows[0];
   return row === undefined ? undefined : { botUserId: row.bot_user_id, tokenId: row.id };

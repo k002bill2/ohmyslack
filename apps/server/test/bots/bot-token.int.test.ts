@@ -40,6 +40,15 @@ describe('봇 토큰 저장 형식', () => {
   });
 });
 
+/** 테스트 스키마에만 last_used_at UPDATE 횟수를 세는 트리거를 건다(행 갱신 실제 횟수 관측). */
+async function countLastUsedUpdates(): Promise<() => Promise<number>> {
+  await fx.schema.pool.query('CREATE TABLE last_used_updates (token_id uuid NOT NULL)');
+  await fx.schema.pool.query(`CREATE FUNCTION log_last_used() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN INSERT INTO last_used_updates VALUES (NEW.id); RETURN NEW; END $$`);
+  await fx.schema.pool.query('CREATE TRIGGER last_used_log AFTER UPDATE OF last_used_at ON bot_tokens FOR EACH ROW EXECUTE FUNCTION log_last_used()');
+  return async () => (await fx.schema.pool.query<{ n: number }>('SELECT count(*)::int AS n FROM last_used_updates')).rows[0]?.n ?? -1;
+}
+
 describe('봇 토큰 검증', () => {
   it('유효 토큰은 봇·토큰 id를 돌려주고 last_used_at을 기록한다', async () => {
     const issued = await fx.service.issueToken(botId, 'adapter');
@@ -47,6 +56,45 @@ describe('봇 토큰 검증', () => {
     expect(await fx.service.verifyToken(issued.token)).toEqual({ botUserId: botId, tokenId: issued.tokenId });
     const row = await fx.schema.pool.query<{ last_used_at: Date }>('SELECT last_used_at FROM bot_tokens WHERE id = $1', [issued.tokenId]);
     expect(row.rows[0]?.last_used_at.toISOString()).toBe('2026-11-08T01:02:03.000Z');
+  });
+
+  it('last_used_at은 분 단위로만 갱신한다(1분 안 연속 검증은 첫 값 유지, 1분 뒤 갱신)', async () => {
+    const issued = await fx.service.issueToken(botId, 'adapter');
+    const updates = await countLastUsedUpdates();
+    const lastUsed = async (): Promise<string | undefined> =>
+      (await fx.schema.pool.query<{ last_used_at: Date }>('SELECT last_used_at FROM bot_tokens WHERE id = $1', [issued.tokenId])).rows[0]?.last_used_at.toISOString();
+    fx.now = Date.parse('2026-11-08T01:00:00Z');
+    expect(await fx.service.verifyToken(issued.token)).toEqual({ botUserId: botId, tokenId: issued.tokenId });
+    for (const at of ['2026-11-08T01:00:01Z', '2026-11-08T01:00:30Z', '2026-11-08T01:00:59.999Z']) {
+      fx.now = Date.parse(at);
+      expect(await fx.service.verifyToken(issued.token)).toEqual({ botUserId: botId, tokenId: issued.tokenId });
+    }
+    expect(await lastUsed()).toBe('2026-11-08T01:00:00.000Z');
+    expect(await updates()).toBe(1);
+    fx.now = Date.parse('2026-11-08T01:01:00Z');
+    await fx.service.verifyToken(issued.token);
+    expect(await lastUsed()).toBe('2026-11-08T01:01:00.000Z');
+    expect(await updates()).toBe(2);
+  });
+
+  it('같은 순간 동시 검증 여러 건도 모두 통과하고 last_used_at UPDATE는 1회다', async () => {
+    const issued = await fx.service.issueToken(botId, 'adapter');
+    const updates = await countLastUsedUpdates();
+    fx.now = Date.parse('2026-11-08T02:00:00Z');
+    const results = await Promise.all(Array.from({ length: 8 }, () => fx.service.verifyToken(issued.token)));
+    for (const r of results) expect(r).toEqual({ botUserId: botId, tokenId: issued.tokenId });
+    const row = await fx.schema.pool.query<{ last_used_at: Date }>('SELECT last_used_at FROM bot_tokens WHERE id = $1', [issued.tokenId]);
+    expect(row.rows[0]?.last_used_at.toISOString()).toBe('2026-11-08T02:00:00.000Z');
+    expect(await updates()).toBe(1);
+  });
+
+  it('폐기된 토큰은 1분 안이라도 거부된다(갱신 생략이 검증을 건너뛰지 않음)', async () => {
+    const issued = await fx.service.issueToken(botId, 'adapter');
+    fx.now = Date.parse('2026-11-08T03:00:00Z');
+    expect(await fx.service.verifyToken(issued.token)).toBeDefined();
+    await fx.schema.pool.query('UPDATE bot_tokens SET revoked_at = now() WHERE id = $1', [issued.tokenId]);
+    fx.now = Date.parse('2026-11-08T03:00:10Z');
+    expect(await fx.service.verifyToken(issued.token)).toBeUndefined();
   });
 
   it('접두사 없는 값·형식만 맞는 미등록 값·짧은 값은 undefined', async () => {
