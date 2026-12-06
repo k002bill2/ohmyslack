@@ -17,10 +17,10 @@
 ## 2. 현행 구조 (사실, file:line — 판독 기록 `dev/active/msg-next-spec/CURRENT.md` §5, 작업 기록·저장소 밖 추적)
 - 서버: `PUT /api/read-state`는 사람·봇 공통 `markReadAs`(`apps/server/src/modules/sync/routes.ts:88-124`) → `sync/service.ts:61-67` → `sync/repo.ts:26-48` `GREATEST` 병합. 범위 밖은 0행 → 400. 멤버십 초기화도 `GREATEST`(`conversations/repo.ts:110-113`).
 - 집계: `unread_count`·`mention_count`·`unread_threads`는 저장된 커서 하나에서 `LIST_FOR_USER_SQL`(`conversations/repo.ts:122-159`)이 파생한다 — 커서가 낮아지면 SQL 수정 없이 늘어난다.
-- 실시간: `read.updated`(`packages/shared/src/realtime.ts:50-56`)는 `change_id` 없음, 본인 연결에만(`realtime/hub.ts:26-40`), 봇 WS도 받음(`bots/ws.ts:35,101`).
+- 실시간: `read.updated`(`packages/shared/src/realtime.ts:50-56`)는 `change_id` 없음, 본인 연결에만(`realtime/hub.ts:295-310`, 구독 `:331`), 봇 WS 허브에도 같은 `readEvents`가 주입됨(`bots/ws.ts:35,101`).
 - 웹 단조 가드: `apps/web/src/data/http-source.ts` `applyRead`(`:1104-1115`, 더 작은 값 폐기)·`toSpace` `Math.max`(`:135-155`)·`readFloor`/`confirmedReadFloor`(`:1259-1272`)·`markReadUpTo`(`:2079-2090`)·메모리 fake(`data/index.ts:380`).
 - 푸시: 발송 시점 1회 읽음 판정(`push/repo.ts:76-79`). 읽음이 알림을 닫지 않고 앱 아이콘 배지는 없다.
-- 단조를 단언하는 테스트: `apps/server/test/sync/read-merge.int.test.ts:39,53`, `sync-service.unit.test.ts:119,128`, `apps/web/test/sync/http-source-w10d.test.ts:139,152`, `read-visibility.test.tsx:93`, `unreads/unreads-data.test.ts:60`, `unreads/unreads-fix-data.test.ts:53`. 읽음 관련 파일은 `rg -l` 기준 40개 이상.
+- 단조를 단언하는 테스트(제목·주석 줄): `apps/server/test/sync/read-merge.int.test.ts:39,53`, `sync-service.unit.test.ts:119,128`, `apps/web/test/sync/http-source-w10d.test.ts:139,152`, `read-visibility.test.tsx:93`, `unreads/unreads-data.test.ts:60`, `unreads/unreads-fix-data.test.ts:53`. 읽음·미읽음 관련 파일 전수: `rg -l "last_read_seq|lastReadSeq|read-state|readState|read\.updated|markRead|applyRead|readFloor|unread_count|unreadCount|unread_threads|unreadThread" apps packages e2e tools` = **97개**(apps/server 40·apps/web 49·packages 3·e2e 2·tools 3, 2026-12-06 base `fd41a6d`). 후퇴(A)는 이 중 읽음 커서를 쓰는 파일 전부가 검토 대상이고, B는 새 표시를 읽는 사이드바·새 글·목록 응답만 대상이다.
 
 ## 3. 대안
 
@@ -32,7 +32,7 @@
 | 「새 글」(FR-MSG-14) | 다시 그룹으로 나타남(쿼리 그대로) | 별도 그룹 규칙 필요(원글 0인데 표시된 대화) | 영향 0 |
 | 푸시 | 커서가 낮아진 대화의 다음 새 메시지는 원래대로 판정 — 이미 보낸 알림은 되살리지 못함 | 영향 0 | 영향 0 |
 | 봇 | `markReadAs` 공유 — 사람 전용으로 분리해야 함 | 영향 0 | 영향 0 |
-| blast radius | 서버 3곳 SQL·서비스·WS 프레임 스키마, 웹 데이터 계층 단조 가드 6곳 이상, 단조 단언 테스트 8개 이상 수정, 정본 문장 5곳 개정, TM-HTTP-13 재검토 | 마이그레이션 1(추가형), 라우트 2–3, 목록 응답 필드 또는 프레임 1, 웹 사이드바·새 글 표시 규칙, 정본 개정 0(새 절만) | 0 |
+| blast radius | 위 97개 파일 검토 대상 — 서버 `GREATEST` 3곳·서비스·WS 프레임 스키마, 웹 데이터 계층 단조 가드 6곳 이상, 단조 단언 테스트 8개 이상 수정, 정본 문장 5곳 개정, TM-HTTP-13 재검토 | 마이그레이션 1(추가형), 라우트 2–3, 목록 응답 필드 또는 프레임 1, 웹 사이드바·새 글 표시 규칙, 정본 개정 0(새 절만) | 0 |
 | 마이그레이션 | 0(컬럼 그대로) 또는 버전 열 추가 | 1(추가형) | 0 |
 | 위험 | **고** — P0 FR 의미 변경, 다기기 수렴 규칙 재설계 | 중 — 새 개인 상태 4번째(반응 제외 저장·끄기·알림 다음) | 없음 |
 
