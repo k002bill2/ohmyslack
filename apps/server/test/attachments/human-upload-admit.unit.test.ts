@@ -126,7 +126,7 @@ describe('사람 업로드 본문 전 판정(선언 길이)', () => {
     expect(spy.taken).toEqual([]);
   });
 
-  it('형식이 잘못된 Content-Length는 411이다', async () => {
+  it('형식이 잘못된 Content-Length는 본문을 받지 않고 거절된다(Node 파서 400이 먼저, admit의 411은 방어용)', async () => {
     const spy = spyOn(createHumanUploadLimiter());
     const port = await start(spy);
     const raw = open(port, { 'content-length': '1e3' });
