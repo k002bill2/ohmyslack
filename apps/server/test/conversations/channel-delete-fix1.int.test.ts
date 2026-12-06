@@ -74,6 +74,7 @@ describe('FR-CONV-06 삭제 = 멤버십 종료', () => {
     );
     const targets = await createPgPushStore(pool).targets({
       conversationId: cid, messageId: msgId, threadRootId: null, seq: 999, everyone: true, userIds: [], authorId: lc.conv.ids.a, keyId: 'k1', now: new Date(),
+      decisionRequest: false, mentionUserIds: [],
     });
     expect(targets).toEqual([]);
   });

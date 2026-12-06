@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,7 @@ const SERVER_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
 /** 저장소의 마이그레이션 파일 전체(0002_bots 추가, W-18). 출력 순서 = 적용 순서. */
 // 0003_attachments 추가(W-21).
-// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12).
+// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12). 0013_thread_mutes 추가(FR-MSG-15).
 const MIGRATIONS = [
   '0001_initial_schema.sql',
   '0002_bots.sql',
@@ -31,6 +31,7 @@ const MIGRATIONS = [
   '0010_attachment_text_types.sql',
   '0011_message_reactions.sql',
   '0012_saved_messages.sql',
+  '0013_thread_mutes.sql',
 ];
 const LISTED = MIGRATIONS.map((name) => `${name}\n`).join('');
 const N = MIGRATIONS.length;
@@ -136,6 +137,33 @@ describe('migrate CLI (실DB, 격리 스키마)', () => {
         expect(io.err()).toMatch(/^MIGRATE FAILED migration_error$/m);
       }
       expect(await ledgerCount()).toBe(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('0013_thread_mutes는 추가형: 0012까지 적용·데이터가 있는 DB에 올려도 기존 열·행 불변, 새 테이블만 생긴다(FR-MSG-15)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'migrate-0013-'));
+    try {
+      for (const name of MIGRATIONS.slice(0, MIGRATIONS.indexOf('0013_thread_mutes.sql'))) await copyFile(join(SERVER_DIR, 'migrations', name), join(dir, name));
+      expect((await run([], dir)).code).toBe(0);
+      await schema.pool.query("INSERT INTO workspaces (id, name, created_at) VALUES (gen_random_uuid(), 'Home', now())");
+      const columns = async (): Promise<unknown[]> =>
+        (
+          await schema.pool.query(
+            "SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name <> 'thread_mutes' ORDER BY table_name, column_name",
+            [schema.name],
+          )
+        ).rows;
+      const before = { columns: await columns(), workspaces: (await schema.pool.query('SELECT id, name FROM workspaces')).rows };
+      expect(await schema.pool.query("SELECT to_regclass('thread_mutes')::text AS reg").then((r) => r.rows[0])).toEqual({ reg: null });
+
+      const up = await run([]);
+      expect(up.code).toBe(0);
+      expect(up.io.out()).toBe(`0013_thread_mutes.sql\nMIGRATE OK applied=1 total=${N}\n`);
+      expect({ columns: await columns(), workspaces: (await schema.pool.query('SELECT id, name FROM workspaces')).rows }).toEqual(before);
+      expect(await schema.pool.query("SELECT to_regclass('thread_mutes')::text AS reg").then((r) => r.rows[0])).toEqual({ reg: 'thread_mutes' });
+      expect((await run([])).io.out()).toBe(`MIGRATE OK applied=0 total=${N}\n`);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

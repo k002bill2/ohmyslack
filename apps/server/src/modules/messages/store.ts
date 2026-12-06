@@ -124,6 +124,38 @@ export interface SavedStore {
   ids(userId: string, limit: number): Promise<readonly string[]>;
 }
 
+/** 스레드 알림 끄기 쓰기(FR-MSG-15). rootId = 원문 id(답글이면 저장소가 invalid). at = 서비스 시계. */
+export interface ThreadMuteWrite {
+  readonly userId: string;
+  readonly rootId: string;
+  readonly at: Date;
+  /** 존재·접근·원문 판정을 통과한 뒤에만 부르는 쓰기 상한 검사(검사·기록 동기). false면 아무것도 바꾸지 않고 rate_limited. */
+  readonly admit: () => boolean;
+}
+
+export type ThreadMuteResult =
+  | { readonly kind: 'changed'; readonly mutedAt: Date | null }
+  | { readonly kind: 'unchanged'; readonly mutedAt: Date | null }
+  /** 없는·삭제된 원문, 삭제 채널, 비참여자(존재 은폐). */
+  | { readonly kind: 'not_found' }
+  /** 답글 id(원문만 끌 수 있다). */
+  | { readonly kind: 'not_root' }
+  /** 사용자별 끄기 상한(THREAD_MUTE_MAX_PER_USER) 이상에서의 새 끄기. */
+  | { readonly kind: 'limit' }
+  /** 쓰기 레이트 리밋 초과(admit false). */
+  | { readonly kind: 'rate_limited' };
+
+/**
+ * 스레드 알림 끄기 저장소(TRD §2 thread_mutes). 사용자 advisory 잠금 → 원문 행 잠금·멤버십 재확인 → 끄기 행을 한 트랜잭션으로.
+ * conversation_changes·thread_unread_targets에는 쓰지 않는다(개인 상태, 끄기 ≠ 팔로우).
+ */
+export interface ThreadMuteStore {
+  mute(write: ThreadMuteWrite): Promise<ThreadMuteResult>;
+  unmute(write: ThreadMuteWrite): Promise<ThreadMuteResult>;
+  /** 현재 활성 멤버인 살아 있는 대화의 끈 원문 id(원문 삭제 여부 무관), muted_at 내림차순. */
+  mutedRootIds(userId: string, limit: number): Promise<readonly string[]>;
+}
+
 export interface NewMessage {
   readonly id: string;
   readonly conversationId: string;
@@ -202,4 +234,6 @@ export interface MessagesStore {
   readonly reactions?: ReactionsStore;
   /** 저장 저장소(FR-MSG-12). 없으면 저장 라우트를 등록하지 않는다(가짜 store 테스트 호환). */
   readonly saved?: SavedStore;
+  /** 스레드 알림 끄기 저장소(FR-MSG-15). 없으면 끄기 라우트를 등록하지 않는다(가짜 store 테스트 호환). */
+  readonly threadMutes?: ThreadMuteStore;
 }

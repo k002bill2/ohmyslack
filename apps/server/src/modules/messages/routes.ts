@@ -24,6 +24,7 @@ import type { AccessAction, ConversationsService } from '../conversations/servic
 import type { MetricsRecorder } from '../ops/metrics.js';
 import type { MessagesService, WriteOutcome } from './service.js';
 import { registerSavedRoutes } from './saved-routes.js';
+import { registerThreadMuteRoutes } from './thread-mute-routes.js';
 import type { MessageReaction, MessageRecord, PageRequest } from './store.js';
 
 export interface MessageRouteDeps {
@@ -290,4 +291,8 @@ export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDe
   }
   const saved = deps.messages.saved;
   if (saved !== undefined) registerSavedRoutes(app, { saved, account: markAccountGuard(accountGuard(deps.auth)), readableMessage: onMessage('read') });
+  const threadMutes = deps.messages.threadMutes;
+  if (threadMutes !== undefined) {
+    registerThreadMuteRoutes(app, { threadMutes, account: markAccountGuard(accountGuard(deps.auth)), readableMessage: onMessage('read') });
+  }
 }

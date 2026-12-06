@@ -4,7 +4,7 @@ import type { MessageChange } from '../messages/events.js';
 import type { OpsLogger } from '../ops/logger.js';
 import type { MetricsRecorder } from '../ops/metrics.js';
 import type { PushConfig } from './config.js';
-import { shouldPushBotReply } from './decision.js';
+import { isDecisionRequest, shouldPushBotReply } from './decision.js';
 import type { PushContext, PushStore, PushTarget } from './repo.js';
 import { topicOf, vapidDetailsOf, webPushSend, type PushSend } from './sender.js';
 
@@ -126,6 +126,9 @@ export function createPushService(deps: PushServiceDeps): PushService {
       authorId: message.authorId,
       keyId: active.keyId,
       now: new Date(now),
+      // 끄기 예외(FR-MSG-15): 결정 요청은 봇 답글만(사람이 쓴 ❓는 예외 아님), 멘션은 이 답글의 멘션 대상만.
+      decisionRequest: message.threadRootId !== null && message.authorKind === 'bot' && isDecisionRequest(message.body),
+      mentionUserIds: message.mentionUserIds,
     });
     const payload: PushPayload = pushPayloadSchema.parse({
       v: 1,
