@@ -51,3 +51,25 @@ describe('compact 본문 작성기 placeholder', () => {
     expect(screen.getByRole('textbox', { name: '#general에 메시지 작성' }).getAttribute('rows')).toBe('1');
   });
 });
+
+describe('rows=1은 compact 본문 작성기에만(나머지는 rows 속성 없음 — 브라우저 기본 2행 유지)', () => {
+  it('대조: wide 본문 작성기에는 rows 속성이 없다', async () => {
+    await enter(1440, 'general');
+    expect(screen.getByRole('textbox', { name: '#general에 메시지 작성' }).hasAttribute('rows')).toBe(false);
+  });
+
+  it('대조: medium 본문 작성기에는 rows 속성이 없다', async () => {
+    await enter(800, 'general');
+    expect(screen.getByRole('textbox', { name: '#general에 메시지 작성' }).hasAttribute('rows')).toBe(false);
+  });
+
+  it.each([
+    ['compact', 400],
+    ['wide', 1440],
+  ] as const)('대조: %s 스레드 작성기에는 rows 속성이 없다', (variant, width) => {
+    installViewport(width);
+    const root = { id: 'r1', author: '나', createdAt: T0, body: '원문' };
+    render(<ThreadPanel variant={variant} root={root} replies={[]} onClose={vi.fn()} onSend={vi.fn()} announce={vi.fn()} />);
+    expect(screen.getByRole('textbox', { name: '답글 작성' }).hasAttribute('rows')).toBe(false);
+  });
+});
