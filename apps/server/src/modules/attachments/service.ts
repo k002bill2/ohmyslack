@@ -16,8 +16,9 @@ import { checkExtension, classify } from './doc-sniff.js';
 import { decodeFilenameHeader, finalizeFilename, parseFilename } from './filename.js';
 import type { AccessAction, ConversationsService } from '../conversations/service.js';
 import type { OpsLogger } from '../ops/logger.js';
-import type { AttachmentMeta, AttachmentsStore, InTxCheck, RetentionResult } from './repo.js';
-import { lockLiveConversation } from './repo.js';
+import type { AttachmentMeta, AttachmentsStore, InTxCheck, RetentionResult, UnboundUsage } from './repo.js';
+import { lockedUnboundUsage, lockLiveConversation } from './repo.js';
+import { HUMAN_UNBOUND_MAX_BYTES, HUMAN_UNBOUND_MAX_COUNT } from './upload-limits.js';
 
 /** 첨부 서비스(정본: TRD §6-1, DEV_DESIGN B10). 사람·봇 라우트가 같은 인스턴스를 쓴다(TRD §5-2 6항). */
 export interface AttachmentsServiceDeps {
@@ -41,6 +42,8 @@ export interface AttachmentsService {
    * `check`가 있으면 저장 트랜잭션 안에서 INSERT 전에 실행한다(봇 경로 전용 — 권한 재확인 + 잠금 유지).
    */
   upload(uploaderId: string, conversationId: string, declared: string, bytes: Buffer, filenameHeader?: string, check?: InTxCheck): Promise<AttachmentMeta>;
+  /** 사람 업로드 body 수신 전 미결속 상한 선판정(SR-D-02 (b)): `bytes`를 더 올리면 넘는지. 초과는 429. 저장 tx 안에서 다시 판정한다. */
+  assertUnboundRoom(uploaderId: string, bytes: number): Promise<void>;
   /**
    * `attachment` 메타 라우트의 접근 판정(B2): 첨부 ID로 대화를 해석한 뒤 `conversations.service.assertAccess` **하나**로 판정한다.
    * 없는 첨부는 존재를 숨기고 404. 미결속 첨부는 업로더 외에는 404(SR-D-04).
@@ -59,6 +62,19 @@ const notFound = (): HttpError => new HttpError(404, 'not_found');
 const liveConversationCheck: InTxCheck = async (client, conversationId) => {
   if (!(await lockLiveConversation(client, conversationId))) throw notFound();
 };
+
+/** 미결속 상한(SR-D-02 (b)): 한 건(`bytes`)을 더하면 개수·바이트 상한을 넘는지. */
+function assertRoom(usage: UnboundUsage, bytes: number): void {
+  if (usage.count + 1 > HUMAN_UNBOUND_MAX_COUNT || usage.bytes + bytes > HUMAN_UNBOUND_MAX_BYTES) throw new HttpError(429, 'rate_limited');
+}
+
+/** 사람 업로드 저장 tx 검사: 대화 생존(FR-CONV-06) → 업로더 미결속 상한(잠금 후 계산). */
+function humanUploadCheck(uploaderId: string, bytes: number, since: Date): InTxCheck {
+  return async (client, conversationId) => {
+    await liveConversationCheck(client, conversationId);
+    assertRoom(await lockedUnboundUsage(client, uploaderId, since), bytes);
+  };
+}
 
 export function retentionMs(mime: string): number {
   if (isAttachmentFileMime(mime)) return ATTACHMENT_DOC_RETENTION_DAYS * DAY_MS;
@@ -157,7 +173,10 @@ export function createAttachmentsService(deps: AttachmentsServiceDeps): Attachme
         expiresAt: new Date(now + retentionMs(sniffed.mime)),
         bytes,
       };
-      return store.insert(row, check ?? liveConversationCheck);
+      return store.insert(row, check ?? humanUploadCheck(uploaderId, bytes.length, new Date(now - ATTACHMENT_UNBOUND_TTL_MS)));
+    },
+    async assertUnboundRoom(uploaderId, bytes) {
+      assertRoom(await store.unboundUsage(uploaderId, new Date(clock() - ATTACHMENT_UNBOUND_TTL_MS)), bytes);
     },
     async resolveAccess(userId, attachmentId, action) {
       const meta = await store.get(attachmentId);

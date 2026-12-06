@@ -20,6 +20,7 @@ import type { AttachmentMeta, InTxCheck } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
 import { attachmentDisposition } from './filename.js';
 import { declaredType } from './sniff.js';
+import { createHumanUploadLimiter, type HumanUploadLimiter, type UploadDecision } from './upload-limits.js';
 
 /** 첨부 라우트(정본: TRD §3 attachments 행, §6-1, DEV_DESIGN 2-4 `attachment` 행). 사람·봇 라우트가 아래 처리 본문을 공유한다. */
 export interface AttachmentRouteDeps {
@@ -225,6 +226,48 @@ export function earlyConversationWriteGuard(conversations: ConversationsService)
   };
 }
 
+/** 상한에 기록할 선언 길이. 없으면(chunked) undefined, 상한 초과·형식 오류는 'invalid'(기록 없이 본문 파서의 413·400에 맡긴다). */
+function declaredUploadBytes(request: FastifyRequest): number | undefined | 'invalid' {
+  const raw = request.headers['content-length'];
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 0 && n <= ATTACHMENT_DOC_MAX_BYTES ? n : 'invalid';
+}
+
+function rejectUpload(reply: FastifyReply, decision: UploadDecision): void {
+  if (decision.ok) return;
+  reply.header('retry-after', String(decision.retryAfterSeconds));
+  throw new HttpError(429, 'rate_limited');
+}
+
+/**
+ * 사람 업로드 사용자별 상한(SR-D-02, 봇 `admit`/`settle`과 같은 구조). `admit`(onRequest, 대화 판정 뒤·body 전)은 미결속 상한을
+ * 선판정하고 건수(분)·선언 길이 바이트(일)를 기록한다. 길이 미상(chunked)은 일 바이트 잔여가 없으면 바로 429, 있으면 건수만 기록하고
+ * 바이트는 `settle`(preHandler)이 받은 길이로 판정한다. 기록한 건수·바이트는 뒤의 413·415 거부에도 되돌리지 않는다(봇과 같은 규칙).
+ */
+export function humanUploadGuards(
+  attachments: AttachmentsService,
+  limiter: HumanUploadLimiter,
+): { admit: onRequestAsyncHookHandler; settle: preHandlerAsyncHookHandler } {
+  const unsized = new WeakSet<FastifyRequest>();
+  const admit: onRequestAsyncHookHandler = async (request, reply) => {
+    const bytes = declaredUploadBytes(request);
+    if (bytes === 'invalid') return;
+    const userId = requireAuth(request).user.id;
+    await attachments.assertUnboundRoom(userId, bytes ?? 0);
+    if (bytes === undefined) {
+      unsized.add(request);
+      rejectUpload(reply, limiter.checkBytes(userId, 1));
+    }
+    rejectUpload(reply, limiter.take(userId, bytes ?? 0));
+  };
+  const settle: preHandlerAsyncHookHandler = async (request, reply) => {
+    if (!unsized.has(request)) return;
+    rejectUpload(reply, limiter.takeBytes(requireAuth(request).user.id, Buffer.isBuffer(request.body) ? request.body.length : 0));
+  };
+  return { admit, settle };
+}
+
 /** `attachment` 메타 가드: 첨부 ID → 대화 해석 → assertAccess(read) 하나(B2). 표식이 없으면 레지스트리가 등록을 거부한다. */
 export function attachmentGuard(service: AttachmentsService): preHandlerAsyncHookHandler {
   return markConversationGuard(async (request: FastifyRequest): Promise<void> => {
@@ -243,10 +286,15 @@ function guarded(request: FastifyRequest): AttachmentMeta {
  */
 export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentRouteDeps): void {
   const account = markAccountGuard(accountGuard(deps.auth));
+  const limits = humanUploadGuards(deps.attachments, createHumanUploadLimiter(deps.clock));
   registerUploadRoute(
     app,
     '/api/attachments',
-    { access: 'account', onRequest: [concurrentUploadGuard(deps.auth), earlyConversationWriteGuard(deps.conversations)], preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write')] },
+    {
+      access: 'account',
+      onRequest: [concurrentUploadGuard(deps.auth), earlyConversationWriteGuard(deps.conversations), limits.admit],
+      preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write'), limits.settle],
+    },
     (request, reply) => uploadAs(deps.attachments, requireAuth(request).user.id, request, reply, deps.clock),
   );
   app.get(

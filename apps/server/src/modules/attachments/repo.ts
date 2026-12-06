@@ -148,8 +148,34 @@ export interface RetentionResult {
  */
 export type InTxCheck = (client: pg.PoolClient, conversationId: string) => Promise<void>;
 
+/** 사용자의 미결속 첨부 사용량(아직 결속 가능한 것만: 미결속·미삭제·유예 안). */
+export interface UnboundUsage {
+  readonly count: number;
+  readonly bytes: number;
+}
+
+const UNBOUND_USAGE_SQL = `SELECT count(*)::int AS count, COALESCE(sum(byte_size), 0)::bigint AS bytes FROM attachments
+  WHERE uploader_id = $1 AND message_id IS NULL AND deleted_at IS NULL AND created_at > $2`;
+
+async function unboundUsage(db: Queryable, uploaderId: string, since: Date): Promise<UnboundUsage> {
+  const res = await db.query<{ count: number; bytes: string }>(UNBOUND_USAGE_SQL, [uploaderId, since]);
+  const row = res.rows[0];
+  return { count: row?.count ?? 0, bytes: Number(row?.bytes ?? 0) };
+}
+
+/**
+ * 저장 tx 안 미결속 사용량(SR-D-02 (b)): 같은 업로더의 저장 tx를 advisory xact 잠금으로 직렬화한 뒤 센다 —
+ * 동시 업로드 2건이 서로의 INSERT를 못 보고 상한을 함께 넘는 경쟁을 막는다. 잠금은 COMMIT·ROLLBACK에 풀린다.
+ */
+export async function lockedUnboundUsage(client: pg.PoolClient, uploaderId: string, since: Date): Promise<UnboundUsage> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('attachments.unbound:' || $1, 0))", [uploaderId]);
+  return unboundUsage(client, uploaderId, since);
+}
+
 export interface AttachmentsStore {
   insert(a: NewAttachment, check?: InTxCheck): Promise<AttachmentMeta>;
+  /** 미결속 사용량(잠금 없음, body 전 선판정용). */
+  unboundUsage(uploaderId: string, since: Date): Promise<UnboundUsage>;
   get(id: string): Promise<AttachmentMeta | undefined>;
   /** 바이트. 행이 없으면(삭제됨) undefined. */
   bytes(id: string): Promise<Buffer | undefined>;
@@ -209,6 +235,7 @@ async function retain(pool: pg.Pool, now: Date, unboundBefore: Date): Promise<Re
 export function createPgAttachmentsStore(pool: pg.Pool): AttachmentsStore {
   return {
     insert: (a, check) => insertTx(pool, a, check),
+    unboundUsage: (uploaderId, since) => unboundUsage(pool, uploaderId, since),
     async get(id) {
       const res = await pool.query<MetaRow>(`SELECT ${META_COLUMNS} FROM attachments WHERE id = $1`, [id]);
       const row = res.rows[0];
