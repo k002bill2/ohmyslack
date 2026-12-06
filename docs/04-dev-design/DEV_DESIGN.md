@@ -184,6 +184,8 @@ ohmyslack/
 | W-31 | **첨부 표시 순서(p2s1-attach-order, TRD R3.7):** 마이그레이션 `0007_attachment_bind_order.sql`(열 추가만 — 배포 순서: 새 서버를 올리기 전에 먼저 적용), 결속 때 요청 위치 기록, projection 정렬 `bind_order NULLS LAST, created_at, id`, 작성기 칩 순서 테스트 고정 | Developer | W-28 | 통합 `apps/server/test/attachments/attachment-order.int.test.ts`·컴포넌트 `apps/web/test/conversation/attachments/composer-upload.test.tsx`(칩 순서 ≠ 완료 순서) 통과, `migrate-cli.int.test.ts` 0007 포함 | OPS-05 | S |
 | W-32 | **3a 서버 스레드 알림 끄기(제안, TRD R3.16):** 마이그레이션 `0013_thread_mutes.sql`(추가형 — 6-7 초안), shared `thread-mute.ts`(상수·스키마), `messages` 모듈 `thread-mute-{repo,service,routes}.ts`(saved 패턴: 사용자 advisory xact lock, 404→429→409), `conversations/repo.ts` `LIST_FOR_USER_SQL` `unread_threads` 필터, `push/repo.ts` `TARGETS_SQL` 조건 1개 + `PushTargetQuery`에 결정 요청·멘션 대상 전달 | Developer | 승인(DECISIONS D1) | 6-7 3a 테스트 통과, `migrate-cli.int.test.ts` 0013 포함, 6-6 FR-MSG-15 행을 같은 PR에서 추가 | MSG-15 | M |
 | W-33 | **3a 웹 스레드 알림 끄기(제안):** CMP-40(UI_STATES §2-19, COPY_GAPS G-146–G-155) — 스레드 패널 헤더 토글, 원문 더보기·시트 항목, 스레드 요약 꺼짐 표지, `data/` `GET /api/threads/muted` 수렴(시작·재연결·패널 열기) | Developer | W-32 shared 스키마 | TMUTE-AC-01–10 컴포넌트 테스트, 1280·1024·390 ego-browser 확인 | MSG-15 | S |
+| W-34 | **3b 서버 나중에 알림(제안, TRD R3.17):** 마이그레이션 `0014_message_reminders.sql`(추가형 — 6-7 초안), shared `reminders.ts`(상수·스키마)·`push.ts` `kind` 확장, `messages` 모듈 `reminder-{repo,service,routes,scheduler}.ts`, `push` 서비스 `notifyReminder`(Topic 없음·묶음 맵 미사용), `main.ts` 타이머 시작·정지 | Developer | 승인(DECISIONS D1), W-32 병합 뒤(같은 `push` 모듈) | 6-7 3b 테스트 통과, `migrate-cli.int.test.ts` 0014 포함, 6-6 FR-MSG-16 행 같은 PR | MSG-16 | M |
+| W-35 | **3b 웹 나중에 알림(제안):** CMP-41(UI_STATES §2-20, COPY_GAPS G-156–G-175) — 메뉴·시트 항목, 시각 선택 Dialog, 메시지 표지, 사이드바 행·`/reminders` 화면, SW `toPushPayload`·`notificationFor` `kind:"reminder"`(제목·tag) | Developer | W-34 shared 스키마. **배포는 W-34보다 먼저**(옛 SW 대비) | REMIND-AC-01–12 컴포넌트·SW 단위 테스트, 1280·1024·390 ego-browser, `QA-FR-MSG-16`(iPhone 홈 화면 PWA 실기 수신·탭 이동) | MSG-16 | M |
 
 - **Slice 순서의 이유:** 초기 owner → 인증 → 접근 검사 → 메시지 → 동기화 → UI입니다. 보안 경계(FR-CONV-04)가 메시지 기능보다 먼저 서야, 이후 추가하는 모든 라우트가 처음부터 레지스트리 매트릭스에 걸립니다.
 - **R3.3 Hermes 연동 순서(ADR-001 §7):** W-18 단독 선행 → W-19 ∥ W-20 ∥ W-21 병렬 → W-22·W-23 → W-24. H1 = W-18–W-20, H2 = W-21·W-22(+ W-20 첨부 확장), H3 = W-23, H4 전환 판정은 영환님.
@@ -432,6 +434,36 @@ CREATE INDEX thread_mutes_root_idx ON thread_mutes (root_message_id, user_id);
 
 레인 분할(★): 서버 1(W-32) → 웹 1(W-33). 웹은 shared 스키마만 먼저 받으면 병렬 가능하나 같은 `ThreadPanel`·`MessageItem`을 건드리는 다른 레인과 겹치지 않게 순차 권장.
 
+#### 6-7-2. 3b 나중에 알림 (FR-MSG-16, TRD R3.17 제안)
+
+마이그레이션 초안 `0014_message_reminders.sql`(추가형, 기존 테이블 변경·백필 0):
+
+```sql
+-- 0014: 나중에 알림(FR-MSG-16, TRD R3.17). 사용자 개인 상태 — conversation_changes 미기록.
+CREATE TABLE message_reminders (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  remind_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL,
+  fired_at timestamptz,
+  PRIMARY KEY (user_id, message_id)
+);
+-- 스케줄러 선점 스캔(due = fired_at IS NULL AND remind_at <= now)
+CREATE INDEX message_reminders_due_idx ON message_reminders (remind_at) WHERE fired_at IS NULL;
+-- 목록(사용자별 remind_at 오름차순)
+CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at, message_id);
+```
+
+| 지정 테스트 이름(6-6 행 후보) | 계층·파일 | 보조 |
+|---|---|---|
+| `FR-MSG-16 알림 걸기·같은 시각 재요청 변화 0·시각 바꾸기는 지난 표시 해제·지우기, 시각 범위 밖 400, 원문·답글 모두` | 통합 `apps/server/test/messages/reminders.int.test.ts` | 같은 파일: CSRF 403·404(비참여·없는·삭제 메시지·삭제 채널), 동시 2회 행 1, 409 `reminder_limit`, 목록 정렬·필터(탈퇴·재가입·삭제), 저장과 독립 |
+| (보조) 스케줄러 | 통합 `apps/server/test/messages/reminder-scheduler.int.test.ts` | 가짜 시계·가짜 sender: 기한 도래 1회 발송·두 번째 스캔 0(최대 1회), 동시 스캔 2개(`SKIP LOCKED`) 중복 0, 삭제 메시지·삭제 대화·탈퇴 → 푸시 0, 12시간 초과 지연 → 푸시 0·`fired_at` 기록, 읽은 메시지도 발송, 기동 즉시 1회 스캔 |
+| (보조) 푸시 경로 | 단위 `apps/server/test/push/reminder-push.unit.test.ts` | payload `kind:"reminder"`·키 집합, `Topic` 없음, 같은 대화 메시지 알림의 60초 묶음과 서로 간섭 0 |
+| (보조) 격리 | 통합 `apps/server/test/messages/reminder-isolation.int.test.ts` | `conversation_changes`·unread·저장·반응 불변, 봇 라우트 404, 다른 사용자 목록 0 |
+| 웹 | 컴포넌트 `apps/web/test/reminders/reminders.test.tsx`, SW 단위 `apps/web/test/pwa/push-notify-reminder.test.ts` | REMIND-AC-01–12(UI_STATES §2-20-9), SW: `kind:"reminder"` 제목·`tag`·옛 키 집합 유지 |
+
+레인 분할(★): 서버 1(W-34) → 웹 1(W-35). 서버는 W-32와 같은 `push` 모듈을 고치므로 3a 병합 뒤 시작. 배포는 웹(SW) 먼저, 서버 나중.
+
 ## 7. 위험
 
 | ID | 위험 | 영향 | 대응 | 상태 |
@@ -505,7 +537,7 @@ CREATE INDEX thread_mutes_root_idx ON thread_mutes (root_message_id, user_id);
 | R3.4 (BOT_CHANNEL_SPEC) | 2026-11-10 | 봇 채널 참여 P1 FR(영환님 결정, BOT_CHANNEL_SPEC §10-1 Q1–Q8 ★ 채택): 2-4 `conversation` 메타 예시에 봇 추가·제거 라우트, 단계 P2 v1 후보에 FR-BOT-08–11, 새 절 6-6 P1 선택 FR 매핑(4행). 6-2·6-3·P0 42개 불변 |
 | R3.5 (ADR-002 정합) | 2026-11-13 | ADR-002 1단계 정본 정합(p2s1-canon-align): 6-6에 FR-OPS-09·FR-AUTH-04 행, WBS W-25–W-30(1a 구현 완료·미배포, 1b S1·A1·W1, 1c 서버·웹), B10 문서 판정기 한 줄, 6-3 TR-SEC-14에 FR-OPS-09 참조. 6-2·P0 42개 불변 |
 | R3.6 (p2s1-attach-order) | 2026-11-14 | TRD R3.7 첨부 표시 순서: WBS W-31(마이그레이션 `0007`), 6-2 FR-OPS-05 보조 증거에 `attachment-order.int.test.ts`. 6-2 지정 테스트·P0 42개 불변 |
-| R3.7 (msg-next-spec, 제안) | 2026-12-06 | 3단계 후보 설계: WBS W-32·W-33(3a 스레드 알림 끄기), 새 절 6-7(3단계 테스트 목록·마이그레이션 SQL 초안 — 6-6 행은 구현 레인이 테스트와 같은 PR에서). 6-2·6-6·P0 42개 불변 |
+| R3.7 (msg-next-spec, 제안) | 2026-12-06 | 3단계 후보 설계: WBS W-32·W-33(3a 스레드 알림 끄기)·W-34·W-35(3b 나중에 알림), 새 절 6-7(3단계 테스트 목록·마이그레이션 SQL 초안 — 6-6 행은 구현 레인이 테스트와 같은 PR에서). 6-2·6-6·P0 42개 불변 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).
