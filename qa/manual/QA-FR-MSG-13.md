@@ -7,7 +7,7 @@
 |---|---|
 | 실행자 | Jarvis(①②⑤ iPhone 미러링 실기 조작, ④ iOS 시뮬레이터 실제 탭, macOS Chrome 실제 마이크) · 영환님(iPhone ③ 실기 발화) |
 | 일시(KST) | 2026-12-05 ~ 2026-12-06 |
-| 기기·OS·브라우저(버전) | iPhone 홈 화면 웹 앱(사용자 기기, iOS 버전 미기록) · iOS 시뮬레이터 iPhone 17 Pro Max / Safari 26.5(④) · macOS Chrome 계열 ego lite 0.6.4.28(Chromium) + iPhone 연속성 마이크 |
+| 기기·OS·브라우저(버전) | iPhone 홈 화면 웹 앱(사용자 기기, iOS 버전 미기록) · iOS 시뮬레이터 iPhone 17 Pro Max / Safari 26.5(④) · macOS Chrome 계열 ego lite 0.6.4.31(Chromium 158) + iPhone 연속성 마이크 |
 | 접속 경로 | iPhone: tailnet Serve HTTPS(`https://<tailnet-host>`, 운영 `91aefee`·`638c026` 이후) · 시뮬레이터·Chrome: 로컬 검증 서버(테스트 DB) |
 | 절차 | 아래 "준비"와 "체크리스트". 범위: iPhone 5칸 실기 필수, macOS Chrome은 가능한 칸 기록, macOS Safari는 범위 제외(2026-12-06 범위 결정) |
 | 기대 결과 | iPhone 5칸이 "기대" 열과 일치(초안 손실 0, 의도하지 않은 전송 0) |
