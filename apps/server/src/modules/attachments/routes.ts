@@ -1,11 +1,9 @@
-import { Transform } from 'node:stream';
 import type {
   FastifyInstance,
   FastifyReply,
   FastifyRequest,
   onRequestAsyncHookHandler,
   preHandlerAsyncHookHandler,
-  preParsingAsyncHookHandler,
   RouteHandlerMethod,
 } from 'fastify';
 import { z } from 'zod';
@@ -177,7 +175,7 @@ export async function attachmentCspOnSend(_request: FastifyRequest, reply: Fasti
 export function registerUploadRoute(
   app: FastifyInstance,
   url: string,
-  options: { readonly access: 'account' | 'bot'; readonly preHandler: preHandlerAsyncHookHandler[]; readonly onRequest?: onRequestAsyncHookHandler[]; readonly preParsing?: preParsingAsyncHookHandler[] },
+  options: { readonly access: 'account' | 'bot'; readonly preHandler: preHandlerAsyncHookHandler[]; readonly onRequest?: onRequestAsyncHookHandler[] },
   handler: RouteHandlerMethod,
 ): void {
   app.register(async (scope) => {
@@ -185,7 +183,7 @@ export function registerUploadRoute(
     scope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: ATTACHMENT_DOC_MAX_BYTES }, (_request, body, done) => done(null, body));
     scope.post(
       url,
-      { config: { access: options.access }, bodyLimit: ATTACHMENT_DOC_MAX_BYTES, onRequest: options.onRequest ?? [], preParsing: options.preParsing ?? [], preHandler: options.preHandler },
+      { config: { access: options.access }, bodyLimit: ATTACHMENT_DOC_MAX_BYTES, onRequest: options.onRequest ?? [], preHandler: options.preHandler },
       handler,
     );
   });
@@ -235,12 +233,18 @@ export function earlyConversationWriteGuard(conversations: ConversationsService)
   };
 }
 
-/** 상한에 기록할 선언 길이. 없으면(chunked) undefined, 상한 초과·형식 오류는 'invalid'(기록 없이 본문 파서의 413·400에 맡긴다). */
-function declaredUploadBytes(request: FastifyRequest): number | undefined | 'invalid' {
+/** 사람 업로드 선언 길이(10진 숫자만). 없거나(chunked) 형식이 틀리면 'missing' — 본문을 받지 않고 411로 거절한다. */
+function declaredUploadLength(request: FastifyRequest): number | 'missing' {
+  if (request.headers['transfer-encoding'] !== undefined) return 'missing';
   const raw = request.headers['content-length'];
-  if (raw === undefined) return undefined;
-  const n = Number(raw);
-  return Number.isSafeInteger(n) && n >= 0 && n <= ATTACHMENT_DOC_MAX_BYTES ? n : 'invalid';
+  if (raw === undefined || !/^\d+$/.test(raw)) return 'missing';
+  return Number(raw);
+}
+
+/** 본문을 읽지 않고 거절하는 응답: 클라이언트가 보내는 중인 본문을 받지 않도록 연결을 닫는다. */
+function refuseBody(reply: FastifyReply, status: 411 | 413, code: string): never {
+  reply.header('connection', 'close');
+  throw new HttpError(status, code);
 }
 
 function rejectUpload(reply: FastifyReply, decision: UploadDecision): void {
@@ -250,52 +254,20 @@ function rejectUpload(reply: FastifyReply, decision: UploadDecision): void {
 }
 
 /**
- * 사람 업로드 사용자별 상한(SR-D-02, 봇 `admit`/`settle`과 같은 구조). `admit`(onRequest, 대화 판정 뒤·body 전)은 미결속 상한을
- * 선판정하고 건수(분)·선언 길이 바이트(일)를 기록한다. 길이 미상(chunked)은 일 바이트 잔여가 없으면 바로 429, 있으면 건수만 기록하고
- * 바이트는 `settle`(preHandler)이 받은 길이로 판정한다. 기록한 건수·바이트는 뒤의 413·415 거부에도 되돌리지 않는다(봇과 같은 규칙).
+ * 사람 업로드 사용자별 상한(SR-D-02). 모든 판정·기록은 본문 전(onRequest, 대화 판정 뒤)에 선언 길이로 한다:
+ * Content-Length가 없으면 411(RFC 9110 §15.5.12), 25 MiB 초과 413, 미결속 상한 선판정, 건수(분)·바이트(일) 초과 429(기록 없음).
+ * 허용되면 선언 바이트를 그 자리에서 기록하고, 뒤의 415·400·중단으로 끝나도 되돌리지 않는다(이미 수신을 허용했으므로).
  */
-export function humanUploadGuards(
-  attachments: AttachmentsService,
-  limiter: HumanUploadLimiter,
-): { admit: onRequestAsyncHookHandler; count: preParsingAsyncHookHandler; settle: preHandlerAsyncHookHandler } {
-  const unsized = new WeakMap<FastifyRequest, { received: number; settled: boolean }>();
+export function humanUploadGuards(attachments: AttachmentsService, limiter: HumanUploadLimiter): { admit: onRequestAsyncHookHandler } {
   const admit: onRequestAsyncHookHandler = async (request, reply) => {
-    const bytes = declaredUploadBytes(request);
-    if (bytes === 'invalid') return;
+    const bytes = declaredUploadLength(request);
+    if (bytes === 'missing') refuseBody(reply, 411, 'length_required');
+    if (bytes > ATTACHMENT_DOC_MAX_BYTES) refuseBody(reply, 413, 'payload_too_large');
     const userId = requireAuth(request).user.id;
-    await attachments.assertUnboundRoom(userId, bytes ?? 0);
-    if (bytes === undefined) {
-      const state = { received: 0, settled: false };
-      unsized.set(request, state);
-      // 본문 파서가 413·400으로 끝내거나 클라이언트가 끊어 settle(preHandler)에 못 닿아도, 응답 소켓이 닫힐 때 실제 받은 바이트를 한 번 기록한다.
-      reply.raw.once('close', () => {
-        if (state.settled) return;
-        state.settled = true;
-        limiter.recordBytes(userId, state.received);
-      });
-      rejectUpload(reply, limiter.checkBytes(userId, 1));
-    }
-    rejectUpload(reply, limiter.take(userId, bytes ?? 0));
+    await attachments.assertUnboundRoom(userId, bytes);
+    rejectUpload(reply, limiter.take(userId, bytes));
   };
-  const count: preParsingAsyncHookHandler = async (request, _reply, payload) => {
-    const state = unsized.get(request);
-    if (state === undefined) return payload;
-    const counter = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        state.received += chunk.length;
-        done(null, chunk);
-      },
-    });
-    payload.once('error', (error) => counter.destroy(error));
-    return payload.pipe(counter);
-  };
-  const settle: preHandlerAsyncHookHandler = async (request, reply) => {
-    const state = unsized.get(request);
-    if (state === undefined || state.settled) return;
-    state.settled = true;
-    rejectUpload(reply, limiter.takeBytes(requireAuth(request).user.id, Buffer.isBuffer(request.body) ? request.body.length : 0));
-  };
-  return { admit, count, settle };
+  return { admit };
 }
 
 /** `attachment` 메타 가드: 첨부 ID → 대화 해석 → assertAccess(read) 하나(B2). 표식이 없으면 레지스트리가 등록을 거부한다. */
@@ -323,8 +295,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     {
       access: 'account',
       onRequest: [concurrentUploadGuard(deps.auth), earlyConversationWriteGuard(deps.conversations), limits.admit],
-      preParsing: [limits.count],
-      preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write'), limits.settle],
+      preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write')],
     },
     (request, reply) => uploadAs(deps.attachments, requireAuth(request).user.id, request, reply, deps.clock),
   );

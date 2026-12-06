@@ -20,12 +20,6 @@ export type UploadDecision = { readonly ok: true } | { readonly ok: false; reado
 export interface HumanUploadLimiter {
   /** 건수(분)와 바이트(일)를 함께 검사하고, 둘 다 허용일 때만 둘 다 기록한다. */
   take(userId: string, bytes: number): UploadDecision;
-  /** 바이트(일)만 검사·기록한다. 길이를 미리 모르는(chunked) 업로드가 body를 받은 뒤 쓴다. */
-  takeBytes(userId: string, bytes: number): UploadDecision;
-  /** 이미 수신한 바이트(일)를 판정 없이 기록한다. 본문 도중 거부·중단으로 끝난 chunked 업로드의 정산에 쓴다. */
-  recordBytes(userId: string, bytes: number): void;
-  /** 바이트(일)에 `bytes`만큼 잔여가 있는지 판정만 한다(기록 없음). */
-  checkBytes(userId: string, bytes: number): UploadDecision;
 }
 
 interface ByteEntry {
@@ -69,22 +63,6 @@ export function createHumanUploadLimiter(clock: () => number = Date.now): HumanU
       counts.set(userId, [...recent, now]);
       byteWindows.set(userId, [...used, { at: now, bytes }]);
       return { ok: true };
-    },
-    takeBytes(userId, bytes) {
-      const now = clock();
-      const used = recentBytes(userId, now);
-      const sized = byteDecision(used, bytes, now);
-      if (sized.ok) byteWindows.set(userId, [...used, { at: now, bytes }]);
-      return sized;
-    },
-    recordBytes(userId, bytes) {
-      if (bytes <= 0) return;
-      const now = clock();
-      byteWindows.set(userId, [...recentBytes(userId, now), { at: now, bytes }]);
-    },
-    checkBytes(userId, bytes) {
-      const now = clock();
-      return byteDecision(recentBytes(userId, now), bytes, now);
     },
   };
 }

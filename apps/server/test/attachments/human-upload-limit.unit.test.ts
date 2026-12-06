@@ -33,8 +33,6 @@ describe('사람 업로드 limiter', () => {
     }
     const over = limiter.take('u1', 1);
     expect(over.ok).toBe(false);
-    expect(limiter.checkBytes('u1', 1).ok).toBe(false);
-    expect(limiter.takeBytes('u1', 1).ok).toBe(false);
     advance(DAY);
     expect(limiter.take('u1', chunk).ok).toBe(true);
   });

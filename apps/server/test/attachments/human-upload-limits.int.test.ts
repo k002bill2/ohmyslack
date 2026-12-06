@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { request as httpRequest } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SESSION_COOKIE } from '../../src/modules/auth/routes.js';
 import { HUMAN_UNBOUND_MAX_BYTES, HUMAN_UPLOAD_BYTES_PER_DAY, HUMAN_UNBOUND_MAX_COUNT, HUMAN_UPLOADS_PER_MINUTE } from '../../src/modules/attachments/upload-limits.js';
@@ -56,35 +55,28 @@ async function fillUnboundBytes(c: ConvIntContext, channel: string, userId: stri
   return rows;
 }
 
-/** Content-Length 없이(chunked) 실제 소켓으로 올린다. 응답 상태 코드. */
-function chunkedUpload(port: number, session: Session, conversationId: string, bytes: Buffer): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const r = httpRequest({
-      host: '127.0.0.1',
-      port,
-      method: 'POST',
-      path: `/api/attachments?conversation_id=${conversationId}`,
-      headers: {
-        host: HOST,
-        origin: ORIGIN,
-        cookie: `${SESSION_COOKIE}=${session.token}`,
-        'x-csrf-token': session.csrf,
-        'content-type': 'image/png',
-        'transfer-encoding': 'chunked',
-      },
+/** 실제 소켓으로 요청 머리를 보낸다(본문은 호출자가 쓴다). 첫 응답의 상태 코드(응답 없이 닫히면 0). */
+function openUpload(port: number, session: Session, conversationId: string, head: Record<string, string>): { socket: Socket; status: Promise<number> } {
+  const socket = connect(port, '127.0.0.1');
+  socket.on('error', () => undefined);
+  let text = '';
+  const status = new Promise<number>((resolve) => {
+    socket.on('data', (chunk: Buffer) => {
+      text += chunk.toString('latin1');
+      const m = /^HTTP\/1\.1 (\d{3})/.exec(text);
+      if (m) resolve(Number(m[1]));
     });
-    r.on('response', (res) => {
-      res.resume();
-      resolve(res.statusCode ?? 0);
-    });
-    r.on('error', reject);
-    r.end(bytes);
+    socket.on('close', () => resolve(0));
   });
+  const headers = { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${session.token}`, 'x-csrf-token': session.csrf, 'content-type': 'image/png', ...head };
+  const lines = Object.entries(headers).map(([k, v]) => `${k}: ${v}`);
+  socket.write([`POST /api/attachments?conversation_id=${conversationId} HTTP/1.1`, ...lines, '', ''].join('\r\n'));
+  return { socket, status };
 }
 
-/** Content-Length 없이(chunked) `bytes`만큼 보내는 사용자별 일 바이트 정산 검증용: 상태 코드만 돌려준다(413이면 서버가 끊으므로 소켓 오류는 무시). */
-function chunkedStatus(port: number, session: Session, conversationId: string, bytes: Buffer): Promise<number> {
-  return chunkedUpload(port, session, conversationId, bytes).catch(() => 0);
+async function listen(c: ConvIntContext): Promise<number> {
+  await c.app.listen({ port: 0, host: '127.0.0.1' });
+  return (c.app.server.address() as AddressInfo).port;
 }
 
 async function shared(): Promise<{ c: ConvIntContext; a: Session; b: Session; channel: string }> {
@@ -126,26 +118,60 @@ describe('사람 업로드 사용자별 상한(SR-D-02)', () => {
     expect(await stored(c, c.ids.a)).toBe(HUMAN_UNBOUND_MAX_COUNT + 1);
   });
 
-  it('길이를 미리 알리지 않은(chunked) 업로드도 저장 트랜잭션 안 판정으로 미결속 바이트 상한을 넘으면 429·저장 0이다', async () => {
+  it('Content-Length 없는(chunked) 업로드는 본문 전 411이고 저장 0, 일 사용량을 쓰지 않는다', async () => {
     const { c, a, channel } = await shared();
-    await fillUnboundBytes(c, channel, c.ids.a);
-    await c.app.listen({ port: 0, host: '127.0.0.1' });
-    const port = (c.app.server.address() as AddressInfo).port;
-    expect(await chunkedUpload(port, a, channel, png())).toBe(429);
-    expect(await stored(c, c.ids.a)).toBe(HUMAN_UNBOUND_MAX_BYTES / ATTACHMENT_DOC_MAX_BYTES);
+    const port = await listen(c);
+    const days = Math.floor(HUMAN_UPLOAD_BYTES_PER_DAY / ATTACHMENT_DOC_MAX_BYTES);
+    for (let i = 0; i < 3; i += 1) {
+      const raw = openUpload(port, a, channel, { 'transfer-encoding': 'chunked' });
+      expect(await raw.status).toBe(411);
+      raw.socket.destroy();
+    }
+    expect(await stored(c, c.ids.a)).toBe(0);
+    // 일 사용량이 그대로면 25 MiB 선언 ×(일 상한/25 MiB)번이 모두 허용된다.
+    for (let i = 0; i < days; i += 1) {
+      const raw = openUpload(port, a, channel, { 'content-length': String(ATTACHMENT_DOC_MAX_BYTES) });
+      raw.socket.write(Buffer.alloc(1024, 0x41));
+      await new Promise((r) => setTimeout(r, 50));
+      raw.socket.destroy();
+    }
+    expect((await upload(c.app, a, channel, png(), 'image/png')).statusCode).toBe(429);
+  }, 30_000);
+
+  it('25 MiB를 넘는 선언 길이는 본문을 보내지 않아도 413이고 저장 0이다', async () => {
+    const { c, a, channel } = await shared();
+    const port = await listen(c);
+    const raw = openUpload(port, a, channel, { 'content-length': String(ATTACHMENT_DOC_MAX_BYTES + 1) });
+    expect(await raw.status).toBe(413);
+    raw.socket.destroy();
+    expect(await stored(c, c.ids.a)).toBe(0);
+    expect((await upload(c.app, a, channel, png(), 'image/png')).statusCode).toBe(201);
   });
 
-  it('25 MiB를 넘는 chunked 본문이 413으로 끝나도 받은 바이트가 일 상한에 정산되어 반복하면 다음 업로드가 429다', async () => {
-    const { c, a, channel } = await shared();
-    await c.app.listen({ port: 0, host: '127.0.0.1' });
-    const port = (c.app.server.address() as AddressInfo).port;
-    const big = Buffer.alloc(ATTACHMENT_DOC_MAX_BYTES + 1024, 0x41);
-    const rounds = Math.ceil(HUMAN_UPLOAD_BYTES_PER_DAY / ATTACHMENT_DOC_MAX_BYTES);
-    for (let i = 0; i < rounds; i += 1) expect(await chunkedStatus(port, a, channel, big)).toBe(413);
-    // 분당 건수(30)는 남아 있다: 거절 사유는 일 바이트 정산뿐이다.
-    expect(await chunkedUpload(port, a, channel, png())).toBe(429);
-    expect(await stored(c, c.ids.a)).toBe(0);
-  }, 60_000);
+  it('허용된 선언 바이트는 본문 도중 끊겨도 일 사용량에 남아, 잔여 이내는 201이고 잔여를 넘는 선언은 본문 전 429다', async () => {
+    const { c, a, b, channel } = await shared();
+    const port = await listen(c);
+    const rounds = Math.floor(HUMAN_UPLOAD_BYTES_PER_DAY / ATTACHMENT_DOC_MAX_BYTES) - 1;
+    for (let i = 0; i < rounds; i += 1) {
+      const raw = openUpload(port, a, channel, { 'content-length': String(ATTACHMENT_DOC_MAX_BYTES) });
+      raw.socket.write(Buffer.alloc(1024, 0x41));
+      await new Promise((r) => setTimeout(r, 50));
+      raw.socket.destroy();
+    }
+    const left = HUMAN_UPLOAD_BYTES_PER_DAY - rounds * ATTACHMENT_DOC_MAX_BYTES;
+    const small = png();
+    expect((await upload(c.app, a, channel, small, 'image/png')).statusCode).toBe(201);
+    const over = openUpload(port, a, channel, { 'content-length': String(left - small.length + 1) });
+    expect(await over.status).toBe(429);
+    over.socket.destroy();
+    expect(await stored(c, c.ids.a)).toBe(1);
+    // 바로 앞 429는 기록되지 않았다: 잔여 정확히 맞는 선언은 여전히 허용된다(본문 전 판정만 보려고 끊는다).
+    const exact = openUpload(port, a, channel, { 'content-length': String(left - small.length) });
+    await new Promise((r) => setTimeout(r, 50));
+    exact.socket.destroy();
+    expect((await upload(c.app, a, channel, png(), 'image/png')).statusCode).toBe(429);
+    expect((await upload(c.app, b, channel, png(), 'image/png')).statusCode).toBe(201);
+  }, 30_000);
 
   it('미결속 바이트 상한을 채운 사용자의 다음 업로드는 429·저장 0이고 다른 사용자는 201이다', async () => {
     const { c, a, b, channel } = await shared();
