@@ -1,11 +1,22 @@
 // @ts-check
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
-/** 서버 도메인 모듈(정본: DEV_DESIGN §2-1). B1: 다른 모듈의 repo는 직접 import하지 않는다. */
-const SERVER_MODULES = ['auth', 'conversations', 'messages', 'sync', 'realtime', 'ops'];
-/** 웹 기능 폴더(정본: DEV_DESIGN §2-1). B8: 다른 기능은 index.ts 공개 API로만 참조한다. */
-const WEB_FEATURES = ['auth', 'sidebar', 'conversation', 'thread', 'sync', 'pwa'];
+/** @param {string} rel 저장소 루트 기준 디렉터리 — 그 아래 폴더 이름 목록 */
+function subfolders(rel) {
+  return readdirSync(join(import.meta.dirname, rel), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+}
+
+/** 서버 도메인 모듈 = `apps/server/src/modules/*` 폴더(DEV_DESIGN §2-1). B1: 다른 모듈의 repo는 직접 import하지 않는다. */
+const SERVER_MODULES = subfolders('apps/server/src/modules');
+/** 웹 기능 폴더 = `apps/web/src/features/*` 폴더(DEV_DESIGN §2-1). B8: 다른 기능은 index.ts 공개 API로만 참조한다. */
+const WEB_FEATURES = subfolders('apps/web/src/features');
+/** 기능 폴더 경로 뒤의 내부 경로. `index`(공개 API) 자체는 허용한다. */
+const FEATURE_INTERNAL = '/(?!index(?:\\.[jt]sx?)?$).+';
 /** B7: 지속 저장소 전역. 예외 파일은 자기 전역 하나만 허용한다. */
 const PERSIST_GLOBALS = ['localStorage', 'sessionStorage', 'indexedDB', 'caches'];
 const PERSIST_EXCEPTIONS = {
@@ -59,8 +70,9 @@ function webFeatureBlock(own) {
         {
           patterns: [
             {
-              regex: `(?:^|/)(?:${others})/.+`,
-              message: 'B8: 다른 기능 폴더는 index.ts 공개 API(폴더 경로)로만 import합니다.',
+              regex: `(?:^|/)(?:${others})${FEATURE_INTERNAL}`,
+              message:
+                'B8: 다른 기능 폴더는 index.ts 공개 API(폴더 경로)로만 import합니다 — 필요한 이름을 그 기능의 index.ts에서 export하고 `../<기능>`에서 import하세요.',
             },
           ],
         },
@@ -106,8 +118,9 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex: '(?:^|/)features/[^/]+/.+',
-              message: 'B8: 기능 폴더는 index.ts 공개 API(폴더 경로)로만 import합니다.',
+              regex: `(?:^|/)features/[^/]+${FEATURE_INTERNAL}`,
+              message:
+                'B8: 기능 폴더는 index.ts 공개 API(폴더 경로)로만 import합니다 — 필요한 이름을 그 기능의 index.ts에서 export하고 `./features/<기능>`에서 import하세요.',
             },
           ],
         },
