@@ -272,10 +272,11 @@ describe('「여기부터 새 메시지」가 첫 페이지 밖(CMP-09)', () => 
   });
 
   it('미읽음 1,200(상한 < 필요) → limit: 가장 오래된 받은 원문 앞 + 상한 문구', async () => {
-    const h = mount({ messages: range(1101, 1200), older: 'idle', unread: 1200 });
+    // 셈: 받은 원문 20 < 미읽음 1,200 — 상한 결과의 위치·문구만 본다. 받은 원문 수만큼 렌더하므로 건수는 최소로.
+    const h = mount({ messages: range(1191, 1200), older: 'idle', unread: 1200 });
     await flushTimers(0);
-    await h.settle('limit', { messages: [...range(101, 1200), msg(9000, C2)] });
-    expect(dividerBefore()).toBe(idOf(101));
+    await h.settle('limit', { messages: [...range(1181, 1200), msg(9000, C2)] });
+    expect(dividerBefore()).toBe(idOf(1181));
     expect(divider()?.textContent).toBe(CONVERSATION_DESIGN_COPY.newMessagesMore);
     expect(divider()?.getAttribute('aria-label')).toBe(CONVERSATION_DESIGN_COPY.newMessagesMore);
   });
