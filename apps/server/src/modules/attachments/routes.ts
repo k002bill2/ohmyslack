@@ -1,4 +1,11 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookHandler, preHandlerAsyncHookHandler, RouteHandlerMethod } from 'fastify';
+import type {
+  FastifyInstance,
+  FastifyReply,
+  FastifyRequest,
+  onRequestAsyncHookHandler,
+  preHandlerAsyncHookHandler,
+  RouteHandlerMethod,
+} from 'fastify';
 import { z } from 'zod';
 import { markAccountGuard, markConversationGuard } from '../../http/access.js';
 import { HttpError } from '../../http/errors.js';
@@ -15,11 +22,12 @@ import {
 import { accountGuard, requireAuth } from '../auth/guards.js';
 import type { AuthService } from '../auth/service.js';
 import type { ConversationsService } from '../conversations/service.js';
-import { conversationRefGuard } from '../sync/routes.js';
+import { conversationRefGuard, conversationRefOf } from '../sync/routes.js';
 import type { AttachmentMeta, InTxCheck } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
 import { attachmentDisposition } from './filename.js';
 import { declaredType } from './sniff.js';
+import { createHumanUploadLimiter, type HumanUploadLimiter, type UploadDecision } from './upload-limits.js';
 
 /** 첨부 라우트(정본: TRD §3 attachments 행, §6-1, DEV_DESIGN 2-4 `attachment` 행). 사람·봇 라우트가 아래 처리 본문을 공유한다. */
 export interface AttachmentRouteDeps {
@@ -215,6 +223,53 @@ export function concurrentUploadGuard(auth: AuthService, max: number = ATTACHMEN
   };
 }
 
+/**
+ * 사람 업로드의 대화 write 판정을 body 수신 **전**(onRequest)에 한다(SR-D2-01, 봇 `admit`과 같은 순서: 인증 → 대화 접근).
+ * 비참여·삭제 대화는 25 MiB body를 기다리지 않고 404. preHandler의 같은 판정은 body를 받는 사이의 권한 회수를 잡으려고 유지한다.
+ */
+export function earlyConversationWriteGuard(conversations: ConversationsService): onRequestAsyncHookHandler {
+  return async (request) => {
+    await conversations.assertAccess(requireAuth(request).user.id, conversationRefOf(request, 'query'), 'write');
+  };
+}
+
+/** 사람 업로드 선언 길이(10진 숫자만). 없거나(chunked) 형식이 틀리면 'missing' — 본문을 받지 않고 411로 거절한다. */
+function declaredUploadLength(request: FastifyRequest): number | 'missing' {
+  if (request.headers['transfer-encoding'] !== undefined) return 'missing';
+  const raw = request.headers['content-length'];
+  if (raw === undefined || !/^\d+$/.test(raw)) return 'missing';
+  return Number(raw);
+}
+
+/** 본문을 읽지 않고 거절하는 응답: 클라이언트가 보내는 중인 본문을 받지 않도록 연결을 닫는다. */
+function refuseBody(reply: FastifyReply, status: 411 | 413, code: string): never {
+  reply.header('connection', 'close');
+  throw new HttpError(status, code);
+}
+
+function rejectUpload(reply: FastifyReply, decision: UploadDecision): void {
+  if (decision.ok) return;
+  reply.header('retry-after', String(decision.retryAfterSeconds));
+  throw new HttpError(429, 'rate_limited');
+}
+
+/**
+ * 사람 업로드 사용자별 상한(SR-D-02). 모든 판정·기록은 본문 전(onRequest, 대화 판정 뒤)에 선언 길이로 한다:
+ * Content-Length가 없으면 411(RFC 9110 §15.5.12), 25 MiB 초과 413, 미결속 상한 선판정, 건수(분)·바이트(일) 초과 429(기록 없음).
+ * 허용되면 선언 바이트를 그 자리에서 기록하고, 뒤의 415·400·중단으로 끝나도 되돌리지 않는다(이미 수신을 허용했으므로).
+ */
+export function humanUploadGuards(attachments: AttachmentsService, limiter: HumanUploadLimiter): { admit: onRequestAsyncHookHandler } {
+  const admit: onRequestAsyncHookHandler = async (request, reply) => {
+    const bytes = declaredUploadLength(request);
+    if (bytes === 'missing') refuseBody(reply, 411, 'length_required');
+    if (bytes > ATTACHMENT_DOC_MAX_BYTES) refuseBody(reply, 413, 'payload_too_large');
+    const userId = requireAuth(request).user.id;
+    await attachments.assertUnboundRoom(userId, bytes);
+    rejectUpload(reply, limiter.take(userId, bytes));
+  };
+  return { admit };
+}
+
 /** `attachment` 메타 가드: 첨부 ID → 대화 해석 → assertAccess(read) 하나(B2). 표식이 없으면 레지스트리가 등록을 거부한다. */
 export function attachmentGuard(service: AttachmentsService): preHandlerAsyncHookHandler {
   return markConversationGuard(async (request: FastifyRequest): Promise<void> => {
@@ -233,10 +288,15 @@ function guarded(request: FastifyRequest): AttachmentMeta {
  */
 export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentRouteDeps): void {
   const account = markAccountGuard(accountGuard(deps.auth));
+  const limits = humanUploadGuards(deps.attachments, createHumanUploadLimiter(deps.clock));
   registerUploadRoute(
     app,
     '/api/attachments',
-    { access: 'account', onRequest: [concurrentUploadGuard(deps.auth)], preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write')] },
+    {
+      access: 'account',
+      onRequest: [concurrentUploadGuard(deps.auth), earlyConversationWriteGuard(deps.conversations), limits.admit],
+      preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write')],
+    },
     (request, reply) => uploadAs(deps.attachments, requireAuth(request).user.id, request, reply, deps.clock),
   );
   app.get(

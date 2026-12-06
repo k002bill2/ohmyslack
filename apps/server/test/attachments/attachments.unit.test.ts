@@ -148,6 +148,7 @@ function fakeStore(over: Partial<AttachmentsStore> = {}): AttachmentsStore & { i
     get: async () => meta(),
     bytes: async () => png(),
     retain: async () => ({ unboundDeleted: 1, blobsDeleted: 2 }),
+    unboundUsage: async () => ({ count: 0, bytes: 0 }),
     ...over,
   };
 }

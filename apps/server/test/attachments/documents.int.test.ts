@@ -101,7 +101,8 @@ const REJECTED: readonly Rejected[] = [
 
 describe('문서 첨부(FR-OPS-09)', () => {
   it('FR-OPS-09 허용 문서 9종은 내용으로 판정해 저장하고 허용목록 밖·다중 형식 일치·암호화·확장자 불일치는 415로 저장되지 않는다', async () => {
-    ctx = await setupConvInt();
+    let now = Date.now();
+    ctx = await setupConvInt({ clock: () => now });
     const c = ctx;
     const a = await as(c.app, 'a');
     const channel = await createChannel(c.app, a, 'docs');
@@ -115,6 +116,9 @@ describe('문서 첨부(FR-OPS-09)', () => {
     }
     expect(await counts(c.schema)).toEqual(before);
     expect(before).toEqual({ meta: 0, blobs: 0 });
+
+    // 두 단계를 합치면 사람 업로드 분당 건수 상한(SR-D-02)을 넘으므로 1분 창을 넘긴 뒤 허용 단계를 올린다.
+    now += 60_000;
 
     // 2) 허용 9종 + 매크로 OOXML + 텍스트 3종: 201, 판정 MIME·정규 파일명·has_macros, 바이트 저장.
     for (const ok of ACCEPTED) {
