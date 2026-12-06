@@ -242,6 +242,7 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
       <textarea
         ref={area}
         className="field composer-input"
+        rows={1}
         aria-label={label}
         placeholder={placeholder}
         {...(showHint ? { 'aria-describedby': hintId } : {})}

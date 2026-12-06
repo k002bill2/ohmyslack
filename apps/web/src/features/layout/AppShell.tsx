@@ -457,7 +457,7 @@ function ConversationPane(props: {
           <Composer
             key={space.id}
             label={messageComposerLabel(spaceTitle(space))}
-            placeholder={messagePlaceholder(space)}
+            placeholder={breakpoint === 'compact' ? COMPOSER_COPY.compactPlaceholder : messagePlaceholder(space)}
             showHint={breakpoint !== 'compact'}
             mentionScope={space.kind}
             onSend={props.onSend}

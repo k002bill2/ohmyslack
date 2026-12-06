@@ -110,6 +110,11 @@ export const COMPOSER_COPY = {
   mentionButton: '멘션 추가',
   /** G-52: 상대가 비활성화된 DM — 본문·답글 작성기 자리 안내(서버는 이 DM 쓰기를 403으로 거절). */
   inactivePeer: '비활성화된 멤버라 메시지를 보낼 수 없습니다',
+  /**
+   * 결정 3의 compact 예외(2026-12-06): compact 본문 작성기 placeholder. 「#이름에 남기기」는 compact 입력 폭보다 길어 여러 줄로 꺾인다 —
+   * 채널·DM 이름은 compact 머리 제목과 접근 이름(G-29)이 담는다.
+   */
+  compactPlaceholder: '메시지 남기기',
 } as const;
 
 /** 본문 작성기 placeholder(결정 3): 채널 「#이름에 남기기」, DM 「상대 이름에게 남기기」. `name`에는 `#`이 없다. */

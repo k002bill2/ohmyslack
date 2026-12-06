@@ -566,6 +566,7 @@
 .app-shell[data-layout='compact'] [data-composer='main'] > .composer {
   flex-wrap: wrap;
   align-items: flex-end;
+  gap: var(--space-1);
   margin-inline: var(--space-3);
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-1);
   border-radius: var(--radius-xl);
@@ -577,6 +578,11 @@
   order: 0;
   min-height: 44px;
   padding-block: var(--space-2);
+}
+/* 결정 3의 compact 예외(2026-12-06): 빈 입력란은 placeholder 한 줄(44px). Chromium textarea는 text-overflow를 그리지 않아 넣지 않는다. */
+.app-shell[data-layout='compact'] [data-composer='main'] > .composer .composer-input:placeholder-shown {
+  white-space: nowrap;
+  overflow: hidden;
 }
 .app-shell[data-layout='compact'] [data-composer='main'] > .composer .composer-tool {
   order: -1;
