@@ -5,7 +5,7 @@ import type { OpsLogger } from '../ops/logger.js';
 import type { MetricsRecorder } from '../ops/metrics.js';
 import type { PushConfig } from './config.js';
 import { isDecisionRequest, shouldPushBotReply } from './decision.js';
-import type { PushContext, PushStore, PushTarget } from './repo.js';
+import { PushAccountInactiveError, type PushContext, type PushStore, type PushTarget } from './repo.js';
 import { topicOf, vapidDetailsOf, webPushSend, type PushSend } from './sender.js';
 
 /** push 서비스(정본: TRD §6-2). 등록·해제와 메시지 생성 뒤 비동기 전송을 맡는다. */
@@ -167,7 +167,12 @@ export function createPushService(deps: PushServiceDeps): PushService {
     async subscribe(userId, sessionId, input) {
       if (config === undefined) throw new HttpError(404, 'not_found');
       if (!isAllowedPushEndpoint(input.endpoint)) throw new HttpError(400, 'invalid_request');
-      return store.upsert({ userId, sessionId, endpoint: input.endpoint, p256dh: input.keys.p256dh, auth: input.keys.auth, keyId: config.keyId, at: new Date(clock()) });
+      try {
+        return await store.upsert({ userId, sessionId, endpoint: input.endpoint, p256dh: input.keys.p256dh, auth: input.keys.auth, keyId: config.keyId, at: new Date(clock()) });
+      } catch (error) {
+        if (error instanceof PushAccountInactiveError) throw new HttpError(401, 'unauthenticated');
+        throw error;
+      }
     },
     async unsubscribe(userId, id) {
       if (!(await store.deleteOwn(id, userId))) throw new HttpError(404, 'not_found');

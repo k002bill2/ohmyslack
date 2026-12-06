@@ -12,6 +12,26 @@ export const PUSH_SUBSCRIPTIONS_PER_USER = 5;
  */
 const PUSH_REGISTER_LOCK_KEY = 0x6f6d7370;
 
+/**
+ * 전역 잠금 순서(교착 방지): 사용자 행 → 구독 행. 계정 비활성화(members/repo)·비밀번호 재설정(bin/lib/reset-password)은 사용자 행을
+ * FOR UPDATE로 잡은 뒤 구독을 지운다. 등록도 구독을 바꾸기 전에 영향받는 사용자 행(등록자 + endpoint의 기존 소유자)을
+ * UUID 오름차순으로 먼저 잠가 같은 순서를 따른다.
+ */
+
+/** 등록 트랜잭션 재시도: 교착(40P01)·직렬화 실패(40001)면 전체를 다시 한다. 순서 통일 뒤에는 거의 없지만 남는 경쟁의 마지막 방어선이다. */
+const REGISTER_MAX_ATTEMPTS = 3;
+/** 재시도 전 지터 상한(ms). 같은 쌍의 재충돌을 흩기에 충분히 짧고 요청 시간 상한(20초)에 비해 무시할 만하다. */
+const REGISTER_RETRY_JITTER_MS = 40;
+const RETRYABLE_SQLSTATES: ReadonlySet<string> = new Set(['40P01', '40001']);
+
+/** 잠금 대기 중 등록자 계정이 비활성화·세션 폐기된 경우: 등록하지 않는다. 서비스가 401로 변환한다. */
+export class PushAccountInactiveError extends Error {
+  constructor() {
+    super('push 구독 등록 거부: 계정 또는 세션이 더 이상 유효하지 않음');
+    this.name = 'PushAccountInactiveError';
+  }
+}
+
 /** push 구독 저장소(정본: TRD §2 `push_subscriptions`, §6-2). 운영은 pg, 단위 테스트는 가짜 구현을 쓴다. */
 export interface NewPushSubscription {
   readonly userId: string;
@@ -116,8 +136,23 @@ const LIVE_SQL = `
     JOIN conversation_members cm ON cm.conversation_id = msg.conversation_id AND cm.user_id = ps.user_id AND cm.left_at IS NULL
    WHERE msg.id = $1 AND msg.deleted_at IS NULL`;
 
+/** 구독을 바꾸기 전에 영향받는 사용자 행을 UUID 오름차순으로 잠그고, 등록자가 아직 유효한지 확인한다. */
+async function lockAffectedUsers(client: pg.PoolClient, sub: NewPushSubscription): Promise<void> {
+  const owners = await client.query<{ user_id: string }>('SELECT user_id FROM push_subscriptions WHERE endpoint = $1', [sub.endpoint]);
+  const ids = [...new Set([sub.userId, ...owners.rows.map((r) => r.user_id)])].sort();
+  for (const id of ids) await client.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [id]);
+  const self = await client.query<{ status: string; revoked: boolean | null }>(
+    `SELECT u.status, (s.id IS NULL OR s.revoked_at IS NOT NULL) AS revoked
+       FROM users u LEFT JOIN sessions s ON s.id = $2 AND s.user_id = u.id WHERE u.id = $1`,
+    [sub.userId, sub.sessionId],
+  );
+  const row = self.rows[0];
+  if (row === undefined || row.status !== 'active' || row.revoked !== false) throw new PushAccountInactiveError();
+}
+
 async function upsertIn(client: pg.PoolClient, sub: NewPushSubscription): Promise<string> {
   await client.query('SELECT pg_advisory_xact_lock($1)', [PUSH_REGISTER_LOCK_KEY]);
+  await lockAffectedUsers(client, sub);
   // 다른 사용자 소유 endpoint: 같은 브라우저에서 다른 계정으로 로그인한 경우다. 이전 소유자의 행(ID·성공 기록)을 넘기지 않고 지운다.
   await client.query('DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id <> $2', [sub.endpoint, sub.userId]);
   await client.query('DELETE FROM push_subscriptions WHERE session_id = $1 AND endpoint <> $2', [sub.sessionId, sub.endpoint]);
@@ -147,10 +182,22 @@ async function upsertIn(client: pg.PoolClient, sub: NewPushSubscription): Promis
   return id;
 }
 
+async function upsertWithRetry(pool: pg.Pool, sub: NewPushSubscription): Promise<string> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await withTransaction(pool, async (client) => ({ commit: true, value: await upsertIn(client, sub) }));
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (attempt >= REGISTER_MAX_ATTEMPTS || typeof code !== 'string' || !RETRYABLE_SQLSTATES.has(code)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, Math.random() * REGISTER_RETRY_JITTER_MS));
+    }
+  }
+}
+
 export function createPgPushStore(pool: pg.Pool): PushStore {
   return {
     upsert(sub) {
-      return withTransaction(pool, async (client) => ({ commit: true, value: await upsertIn(client, sub) }));
+      return upsertWithRetry(pool, sub);
     },
     async deleteOwn(id, userId) {
       const res = await pool.query('DELETE FROM push_subscriptions WHERE id = $1 AND user_id = $2', [id, userId]);
