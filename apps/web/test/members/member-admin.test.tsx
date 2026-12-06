@@ -52,11 +52,11 @@ function adminServer(role: 'owner' | 'member' = 'owner') {
   return server;
 }
 
-function mount(server: FakeServer, path = '/settings/members') {
+function mount(server: FakeServer, path = '/settings/members', fetch: FakeServer['fetch'] = server.fetch) {
   const history = createMemoryHistory(path);
   render(
     <LiveApp
-      fetch={server.fetch}
+      fetch={fetch}
       history={history}
       replacePath={() => undefined}
       readHash={() => ''}
@@ -380,10 +380,43 @@ describe('보조 함수', () => {
   it('inviteLink: 프래그먼트 `#t=`', () => {
     expect(inviteLink('https://h.test', 'a b')).toBe('https://h.test/invite#t=a%20b');
   });
-  it('MemberAdmin 단독: account 없음 → 권한 없음', () => {
+  // QA12 P3: account 없음 = 부팅 중(아직 모름) → 로딩. 「권한 없음」은 role이 member로 확정됐을 때만(이전 기대 「권한 없음」을 의도에 맞게 바꿈).
+  it('MemberAdmin 단독: account 없음(부팅 중) → 로딩, 「권한이 없습니다」 없음, 요청 없음', () => {
     const load = vi.fn();
     render(<MemberAdmin account={undefined} load={load} createInvite={vi.fn()} deactivate={vi.fn()} />);
+    expect(screen.queryByText('권한이 없습니다')).toBeNull();
+    expect(page().getAttribute('aria-busy') === 'true' || page().querySelector('[aria-busy="true"]') !== null).toBe(true);
+    expect(load).not.toHaveBeenCalled();
+  });
+  it('MemberAdmin 단독: account 도착 — undefined → member면 권한 없음, undefined → owner면 목록 요청 1회', async () => {
+    const load = vi.fn(async () => ({ ok: true as const, value: [{ id: ME, displayName: 'A', role: 'owner' as const }] }));
+    const view = render(<MemberAdmin account={undefined} load={load} createInvite={vi.fn()} deactivate={vi.fn()} />);
+    view.rerender(<MemberAdmin account={{ id: ME, role: 'member' }} load={load} createInvite={vi.fn()} deactivate={vi.fn()} />);
     expect(screen.getByText('권한이 없습니다')).toBeTruthy();
     expect(load).not.toHaveBeenCalled();
+    cleanup();
+    const v2 = render(<MemberAdmin account={undefined} load={load} createInvite={vi.fn()} deactivate={vi.fn()} />);
+    v2.rerender(<MemberAdmin account={{ id: ME, role: 'owner' }} load={load} createInvite={vi.fn()} deactivate={vi.fn()} />);
+    await settle();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('권한이 없습니다')).toBeNull();
+    expect(within(page()).getAllByRole('listitem')).toHaveLength(1);
+  });
+  it('직접 진입(owner, 부팅 중 /api/members 지연): 「권한이 없습니다」 없이 로딩 → 응답 후 목록', async () => {
+    installViewport(1280);
+    const server = adminServer();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    const fetch: FakeServer['fetch'] = (input, init) =>
+      String(input).includes('/api/members') ? gate.then(() => server.fetch(input, init)) : server.fetch(input, init);
+    mount(server, '/settings/members', fetch);
+    await settle();
+    expect(within(page()).queryByText('권한이 없습니다')).toBeNull();
+    expect(page().querySelector('[aria-busy="true"]')).not.toBeNull();
+    release();
+    await settle();
+    expect(within(page()).queryByText('권한이 없습니다')).toBeNull();
+    expect(page().querySelector('[aria-busy="true"]')).toBeNull();
+    expect(within(page()).getAllByRole('listitem')).toHaveLength(3);
   });
 });
