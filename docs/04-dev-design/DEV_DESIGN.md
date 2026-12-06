@@ -117,7 +117,7 @@ ohmyslack/
 | `admin` | — | `POST /api/invites`, `POST /api/admin/members/{user_id}/deactivate`, `POST /api/conversations` | 일반 멤버 403, DB 변화 0 |
 | `conversation` | 경로 `{id}`, 쿼리 `conversation_id`, 본문 `conversation_id` 중 선언한 위치 | `POST /api/conversations/{id}/join`·`DELETE …/membership`·`POST …/bots`·`DELETE …/bots/{bot_user_id}`(action `manage_bots`, P1 FR FR-BOT-08)·`DELETE /api/conversations/{id}`(action `delete`, owner만·DM 400, P1 FR FR-CONV-06)·`GET …/members`·`GET …/messages`·`POST …/messages`, `GET /api/sync/snapshot`, `PUT /api/read-state`, WS `conversation.subscribe` | 비참여자·나간 사용자 404·이벤트 0·데이터 변화 0, 비활성 401. `join`은 공개 채널 비참여자가 허용 대상(DM은 404) |
 | `message` | 메시지 ID·원문 ID → `messages.service`가 대화 해석 | `GET /api/messages/{root_id}/replies`, `PATCH /api/messages/{id}`, `DELETE /api/messages/{id}` | 비참여자 404, 참여 비작성자의 수정·삭제 403, 비활성 401 |
-| `attachment` (R3.3) | 첨부 ID → `attachments` 서비스가 첨부의 대화 해석 → `assertAccess` | `GET /api/attachments/{id}`(Range 지원, 정본: TRD §6-1). 업로드 `POST /api/attachments?conversation_id=`는 `conversation` 메타 | 비참여자 404, 비활성 401 |
+| `attachment` (R3.3) | 첨부 ID → `attachments` 서비스가 첨부의 대화 해석 → `assertAccess` | `GET /api/attachments/{id}`(Range 지원, 정본: TRD §6-1). 업로드 `POST /api/attachments?conversation_id=`는 `conversation` 메타(onRequest 가드 순서: 세션·동시 2건 → `Content-Length` 411 → 25 MiB 413 → 대화 write 404 → 미결속·분·일 상한 429, 이어 preHandler가 인증·대화 write를 재판정. 정본 TRD §6-1-1 (2)) | 비참여자 404, 비활성 401 |
 | `bot` (R3.3) | 봇 리스너 전용. Bearer 토큰 → 봇 계정, 대화 단위 동작은 같은 `assertAccess` | `/api/bot/v1/**` 전체와 WS `/api/bot/v1/ws`(목록 정본: TRD §5-2) | 봇은 참여 대화만(그 밖은 404·이벤트 0), 폐기·회전된 토큰 401, 봇 토큰으로 사람 API·사람 쿠키로 봇 API 401(FR-BOT-02·03) |
 
 - 레지스트리 테스트는 위 표를 하드코딩하지 않습니다. 서버를 띄워 실제 등록된 라우트·WS 동작을 수집하고, ① 메타 누락 ② `conversation`·`message`·`attachment` 메타인데 `assertAccess` 호출 기록이 없는 처리기 ③ 매트릭스 행위자(비참여자 C·나간 사용자·비활성 계정·참여 비작성자, R3.3 추가 봇(참여 대화만)·폐기 토큰 봇) 기대 결과 불일치 중 하나라도 있으면 실패합니다. R3.3 메타 2종은 `apps/server/src/http/access.ts`의 union과 레지스트리 테스트를 같은 PR(W-18)에서 함께 고칩니다.
@@ -542,6 +542,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | R3.7 (msg-next-spec, 제안) | 2026-12-06 | 3단계 후보 설계: WBS W-32·W-33(3a 스레드 알림 끄기)·W-34·W-35(3b 나중에 알림), 새 절 6-7(3단계 테스트 목록·마이그레이션 SQL 초안 — 6-6 행은 구현 레인이 테스트와 같은 PR에서). 6-2·6-6·P0 42개 불변 |
 | R3.8 (stage3a-server) | 2026-12-06 | W-32 구현: 6-6에 FR-MSG-15 행 추가(지정 `thread-mute.int.test.ts`), 6-2 FR-CLIENT-05 보조 증거에 `thread-mute-push.int.test.ts`(끈 스레드 예외), 6-7-1 서버 항목 이관. 6-2 지정 테스트·P0 42개 불변. W-33(웹)·3b(W-34·W-35)는 제안 유지 |
 | R3.9 (g1-gate-order) | 2026-12-06 | 5-3에 `pnpm gate:g1` 행(G1 판정 순서 고정·perf 부하 가드 env). 6-2·P0 42개 불변 |
+| R3.10 (sec-low-docs) | 2026-12-06 | 보안 Low 수정 #139–#141 반영: 2-4 `attachment` 행에 사람 업로드 가드 순서(onRequest: 세션·동시 → `Content-Length`(411) → 25 MiB(413) → 대화 write → 미결속·분·일 상한(429), 정본 TRD §6-1-1 (2)) 기록. 코드 변경 없음(문서 정합) |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).
