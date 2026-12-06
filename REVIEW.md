@@ -35,7 +35,7 @@
 10. **서버는 `127.0.0.1`에만 바인드, 봇 리스너는 `/api/bot/v1/**`만.** 메인 리스너가 `Authorization` 헤더를 읽거나 봇 토큰으로 사람 API가 열리면 지적.
    - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B9·§8, `docs/03-trd/TRD.md` TR-SEC-07, 재현 `apps/server/test/bots/bot-listener-bind.int.test.ts`, `apps/server/test/ops/bind.int.test.ts`.
 11. **웹 기능 폴더 간 import는 `index.ts` 공개 API로만, 화면 데이터는 `apps/web/src/data/` 주입 경계로.** 다른 기능의 내부 파일을 직접 import하면 지적.
-   - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B8, `tools/test/eslint-boundaries.test.ts`. 검사: `eslint.config.js` B8 `no-restricted-imports`(대상 목록은 `apps/web/src/features/*` 폴더에서 파생).
+   - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B8, `tools/test/eslint-boundaries.test.ts`. 검사: `eslint.config.js` B8 `no-restricted-imports`(정적) + `no-restricted-syntax` `ImportExpression`(동적 `import('…')`, 같은 정규식) — 대상 목록은 `apps/web/src/features/*` 폴더에서 파생. 템플릿 문자열 경로의 동적 import는 검사 밖이라 리뷰에서 본다.
    - 반복 유형 `e0dbb95`.
 12. **CSP `style-src 'self'`·`img-src 'self' data:` 준수.** 인라인 style·외부 이미지 출처 도입을 지적.
    - 근거: `docs/03-trd/TRD.md` §5-1 S6, `apps/server/src/http/security.ts`.

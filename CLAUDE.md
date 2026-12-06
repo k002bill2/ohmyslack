@@ -46,10 +46,10 @@ pnpm 모노레포 3패키지:
 
 | 규칙 | 강제하는 검사 |
 |---|---|
-| B1 다른 모듈 repo import 금지 | `eslint.config.js` no-restricted-imports(모듈 목록 = `apps/server/src/modules/*` 폴더) · `tools/test/eslint-boundaries.test.ts` |
+| B1 다른 모듈 repo import 금지 | `eslint.config.js` no-restricted-imports(정적) + no-restricted-syntax `ImportExpression`(동적 `import('…')`, 같은 정규식; 모듈 목록 = `apps/server/src/modules/*` 폴더) · `tools/test/eslint-boundaries.test.ts` |
 | REVIEW 3.7 서버 응답은 shared 스키마로 검증(api 타입 인자·`as`/`<T>` 단언 금지, 반복 b243ca4·7afcb40) | 타입: `apps/web/src/data/api.ts` `Promise<NoInfer<T>>`(반환 문맥 추론 차단) · `apps/web/test/data/api-response-types.test.ts` · `eslint.config.js` no-restricted-syntax(`as`·`<T>`·`satisfies` 경유) · 기존분 래칫 `apps/web/eslint-suppressions.json` · `tools/test/eslint-api-response.test.ts` |
 | B7 브라우저 지속 저장소 금지 | `eslint.config.js` no-restricted-globals/properties · `check:no-persist-cache` |
-| B8 기능 폴더 간 index 공개 API만 | `eslint.config.js` no-restricted-imports(기능 목록 = `apps/web/src/features/*` 폴더) · `tools/test/eslint-boundaries.test.ts` |
+| B8 기능 폴더 간 index 공개 API만 | `eslint.config.js` no-restricted-imports(정적) + no-restricted-syntax `ImportExpression`(동적 `import('…')`, 같은 정규식; 기능 목록 = `apps/web/src/features/*` 폴더) · `tools/test/eslint-boundaries.test.ts` |
 
 메시지 전송 흐름·멱등성(같은 `client_message_id` 재시도=원결과, 다른 payload=409)·읽음 병합(`max`) 등 세부는 DEV_DESIGN §2-3.
 

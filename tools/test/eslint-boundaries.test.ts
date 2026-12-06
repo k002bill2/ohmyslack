@@ -29,6 +29,16 @@ describe('eslint boundary rules (DEV_DESIGN §2-2)', () => {
       .toContain('no-restricted-imports');
   });
 
+  it('B1: dynamic import() of another module repo is flagged too (QA P3-2)', async () => {
+    const file = 'apps/server/src/modules/messages/service.ts';
+    expect(await ruleIds(file, "export const f = () => import('../conversations/repo.js');\n")).toContain('no-restricted-syntax');
+    expect(await ruleIds(file, "export const f = () => import('./repo.js');\n")).toEqual([]);
+    expect(await ruleIds(file, "export const f = () => import('../conversations/service.js');\n")).toEqual([]);
+    expect(await ruleIds('apps/server/src/app.ts', "export const f = () => import('./modules/auth/repo.js');\n"))
+      .toContain('no-restricted-syntax');
+    expect(await ruleIds('apps/server/src/app.ts', "export const f = () => import('./modules/auth/index.js');\n")).toEqual([]);
+  });
+
   it('B1: every folder under apps/server/src/modules is covered (list comes from the folders)', async () => {
     const modules = subfolders('apps/server/src/modules');
     expect(modules.length).toBeGreaterThan(1);
@@ -69,6 +79,29 @@ describe('eslint boundary rules (DEV_DESIGN §2-2)', () => {
     expect(await ruleIds('apps/web/src/App.tsx', "import { a } from './features/auth';\nexport { a };\n")).toEqual([]);
   });
 
+  it('B8: dynamic import() of another feature internal file is flagged too (QA P3-2)', async () => {
+    const file = 'apps/web/src/features/layout/AppShell.tsx';
+    const b8 = async (rel: string, code: string) =>
+      (await eslint.lintText(code, { filePath: join(REPO, rel) }))[0]?.messages.map((m) => `${m.ruleId}: ${m.message}`) ?? [];
+    // 재현: correct-pilot QA 1-b8-probe-reexport-dynamic
+    const flagged = await b8(file, "export const lazy = () => import('../sidebar/icons.js');\n");
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]).toMatch(/^no-restricted-syntax: B8: .*index\.ts/);
+    for (const ok of ["import('../sidebar')", "import('../sidebar/index.js')", "import('./local.js')", "import('react')"]) {
+      expect(await ruleIds(file, `export const lazy = () => ${ok};\n`), ok).toEqual([]);
+    }
+    expect(await ruleIds('apps/web/src/App.tsx', "export const lazy = () => import('./features/auth/form.js');\n"))
+      .toContain('no-restricted-syntax');
+    expect(await ruleIds('apps/web/src/App.tsx', "export const lazy = () => import('./features/auth');\n")).toEqual([]);
+  });
+
+  it('B8: feature folders keep the REVIEW 3.7 response checks (same rule, merged options)', async () => {
+    const code = "type Api = Record<string, <T>(p: string) => Promise<T>>;\ndeclare const api: Api; type Me = unknown;\nexport const f = async () => (await api.get('/api/me')) as Me;\n";
+    expect(await ruleIds('apps/web/src/features/layout/AppShell.tsx', code)).toContain('no-restricted-syntax');
+    expect(await ruleIds('apps/web/src/features/loose.ts', code)).toContain('no-restricted-syntax');
+    expect(await ruleIds('apps/web/src/App.tsx', code)).toContain('no-restricted-syntax');
+  });
+
   it('B8: the folder index file itself is the public API', async () => {
     const file = 'apps/web/src/features/conversation/Composer.tsx';
     expect(await ruleIds(file, "import { a } from '../voice/index.js';\nexport { a };\n")).toEqual([]);
@@ -88,6 +121,8 @@ describe('eslint boundary rules (DEV_DESIGN §2-2)', () => {
       expect(await ruleIds(file, `import { a } from '../${other}/internal.js';\nexport { a };\n`), own)
         .toContain('no-restricted-imports');
       expect(await ruleIds(file, `import { a } from '../${other}';\nexport { a };\n`), own).toEqual([]);
+      expect(await ruleIds(file, `export const lazy = () => import('../${other}/internal.js');\n`), own)
+        .toContain('no-restricted-syntax');
     }
     // 3663656: layout(옛 손 목록 밖) → conversation 내부 파일
     expect(
