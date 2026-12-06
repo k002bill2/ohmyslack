@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -20,12 +20,12 @@ const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01])
 const SCRIPTS: Readonly<Record<string, string>> = {
   'ffmpeg-ok': 'for a in "$@"; do out="$a"; done\necho wav > "$out"\n',
   'ffmpeg-fail': 'exit 3\n',
-  'ffmpeg-hang': 'exec sleep 10\n',
   'whisper-ok': "echo '  안녕하세요.  '\n",
   'whisper-fail': 'echo detail >&2\nexit 1\n',
 };
 
 let binDir = '';
+let pidDir = '';
 let hash = '';
 let tmpRoot = '';
 let app: FastifyInstance | undefined;
@@ -42,13 +42,41 @@ beforeAll(async () => {
   await writeFile(join(binDir, 'whisper-noexec'), '#!/nonexistent/interpreter\n');
   await chmod(join(binDir, 'whisper-noexec'), 0o755);
   await writeFile(join(binDir, 'model.bin'), 'fake model');
+  // 자기 PID를 서버 임시 디렉터리와 별개인 테스트 소유 경로에 적고 exec로 sleep이 된다(PID 유지).
+  pidDir = await mkdtemp(join(tmpdir(), 'stt-unit-pid-'));
+  await writeFile(join(binDir, 'ffmpeg-hang'), `#!/bin/sh\necho $$ > '${join(pidDir, 'hang.pid')}'\nexec sleep 10\n`);
+  await chmod(join(binDir, 'ffmpeg-hang'), 0o755);
 });
 
 afterAll(async () => {
   await rm(binDir, { recursive: true, force: true });
+  await rm(pidDir, { recursive: true, force: true });
 });
 
+/** 기록된 fixture PID가 살아 있으면 SIGKILL(단언이 실패해도 sleep을 남기지 않는다). */
+async function reapFixture(): Promise<void> {
+  const pid = Number((await readFile(join(pidDir, 'hang.pid'), 'utf8').catch(() => '')).trim());
+  if (Number.isInteger(pid) && pid > 0) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      /* 이미 종료됨 */
+    }
+  }
+  await rm(join(pidDir, 'hang.pid'), { force: true });
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
 afterEach(async () => {
+  await reapFixture();
   await app?.close();
   app = undefined;
   if (tmpRoot !== '') await rm(tmpRoot, { recursive: true, force: true });
@@ -139,6 +167,12 @@ describe('stt 라우트 — 가용성·인증·오류 매핑', () => {
     expect([res.statusCode, code(res)]).toEqual([504, 'stt_timeout']);
     expect(results()).toEqual([[504, 'stt_timeout', WEBM.length]]);
     expect(await readdir(tmpRoot)).toEqual([]);
+    // 자식이 실제로 죽었는지: PID 기록 → 짧은 폴링 상한(2초) 안에 ESRCH.
+    const pid = Number((await readFile(join(pidDir, 'hang.pid'), 'utf8')).trim());
+    expect(pid).toBeGreaterThan(1);
+    const deadline = Date.now() + 2_000;
+    while (isAlive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    expect(isAlive(pid)).toBe(false);
   });
 
   it('본문 상한 초과는 413 stt_too_large, 허용 밖 형식은 415 — 엔진 미기동', async () => {
