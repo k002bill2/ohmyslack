@@ -1,6 +1,6 @@
 # ADR-004 「읽지 않음으로 표시」 — 지금은 도입하지 않는다 (★ C)
 
-- 상태: **제안** (msg-next-spec, 2026-12-06) — 영환님 결정 대기(DECISIONS D2). 채택 전에는 PRD·TRD를 바꾸지 않는다.
+- 상태: **채택 — ★C 미도입** (2026-12-06 영환님 「진행해」 = DECISIONS D2-1). 요청이 2회 이상 기록되면 B안 설계 레인을 연다. PRD·TRD 변경 없음.
 - 관련: PRD FR-SYNC-06(읽음 커서 단조), §7-7, FR-MSG-12(저장), FR-MSG-14(새 글), FR-MSG-16(나중에 알림, 제안) · TRD §2 읽음 문단·§3 `PUT /api/read-state`·§4 `read.updated`·NFR-06 · THREAT_MODEL TM-HTTP-13 · ADR-002 §3 「다음 후보」
 - 참고 출처: 일반 관념(읽은 대화를 다시 읽지 않은 상태로 표시하는 기능). 상용 메신저 코드·화면 참고 없음(`CLEANROOM.md`).
 
