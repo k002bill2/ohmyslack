@@ -83,7 +83,7 @@ describe('FR-MSG-15 푸시 대상 필터', () => {
     expect(who(c)).toEqual(['a', 'b']);
   });
 
-  it('사람이 쓴 ❓ 답글은 결정 요청 예외가 아니다(끈 원문 작성자에게 0)', async () => {
+  it('봇 결정 요청 답글은 끈 원문 작성자에게도 간다(사람 ❓ 경로는 thread-mute-query.unit 단위 테스트가 근거)', async () => {
     const c = (ctx = await setupPushInt());
     const f = await channelWithBot(c, 'human-root');
     // 사람 원문 + 봇 결정 요청 답글은 원문 작성자에게 간다(B 원문, B가 끔 → 예외로 1).
