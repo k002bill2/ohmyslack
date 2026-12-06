@@ -74,20 +74,22 @@ export function abortMessage(load1: number, maxLoad: number, waitS: number): str
   return `호스트 부하 ${load1.toFixed(2)}가 임계값 ${maxLoad}를 ${waitS}초 동안 넘어 측정하지 않았습니다. 다른 무거운 작업이 끝난 뒤 다시 실행하세요(PERF_MAX_LOAD·PERF_LOAD_WAIT_S로 조정, PERF_LOAD_GUARD=0이면 가드 끔).`;
 }
 
-/** 조용해질 때까지 intervalS 간격으로 확인한다. 대기 시간 안에 조용해지지 않으면 abort를 돌려준다(throw하지 않음). */
+/** 조용해질 때까지 intervalS 간격으로 확인한다(마지막 표본은 상한 waitS 시점). 대기 시간 안에 조용해지지 않으면 abort를 돌려준다(throw하지 않음). */
 export async function awaitQuietHost(config: LoadGuardConfig, deps: GuardDeps): Promise<GuardOutcome> {
   if (config.disabled) return { kind: 'proceed', waitedS: 0 };
   const start = deps.now();
   let state: GuardState = { quietStreak: 0, elapsedS: 0 };
   for (;;) {
     const load1 = deps.loadavg()[0] ?? 0;
-    const elapsedS = (deps.now() - start) / 1000;
+    // 시계 오차로 상한을 넘겨도 상한 시점의 마지막 표본으로 본다(상한 초과 상태에서 판정하지 않음).
+    const elapsedS = Math.min((deps.now() - start) / 1000, config.waitS);
     state = nextState(state, load1, config, elapsedS);
     const verdict = judge(state, config);
     deps.log?.(`부하 가드: load1=${load1.toFixed(2)} 임계값=${config.maxLoad} 연속 조용=${state.quietStreak}/${config.quietSamples} 경과=${Math.round(elapsedS)}s → ${verdict}`);
     if (verdict === 'proceed') return { kind: 'proceed', waitedS: Math.round(elapsedS) };
     if (verdict === 'abort') return { kind: 'abort', load1, waitedS: Math.round(elapsedS), message: abortMessage(load1, config.maxLoad, config.waitS) };
-    await deps.sleep(config.intervalS * 1000);
+    // 마지막 표본이 정확히 상한(waitS)에 오도록 남은 시간으로 sleep을 제한한다.
+    await deps.sleep(Math.min(config.intervalS, config.waitS - elapsedS) * 1000);
   }
 }
 

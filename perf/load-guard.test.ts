@@ -59,6 +59,39 @@ describe('perf load guard', () => {
     expect(deps.sleeps).toHaveLength(4);
   });
 
+  it('Codex 예시: waitS=20, 부하 계속 조용 → 마지막 표본이 상한(20초) 시점, sleep 합 ≤ 20', async () => {
+    const deps = fakeDeps([2]);
+    const out = await awaitQuietHost({ ...base, waitS: 20 }, deps);
+    expect(out).toEqual({ kind: 'proceed', waitedS: 20 });
+    expect(deps.sleeps).toEqual([15_000, 5_000]);
+    expect(deps.sleeps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(20_000);
+  });
+
+  it('상한 도달 시 조용 표본이 부족하면 abort, waitedS == waitS', async () => {
+    const deps = fakeDeps([2, 20]);
+    const out = await awaitQuietHost({ ...base, waitS: 20 }, deps);
+    expect(out).toMatchObject({ kind: 'abort', waitedS: 20 });
+    expect(deps.sleeps).toEqual([15_000, 5_000]);
+  });
+
+  it('시계 오차로 sleep 뒤 경과가 상한을 넘어도 상한 시점으로 결정적으로 처리한다', async () => {
+    let t = 0;
+    const sleeps: number[] = [];
+    const deps: GuardDeps = { loadavg: () => [2, 2, 2], now: () => t, sleep: async (ms) => { sleeps.push(ms); t += ms + 3_000; } };
+    const out = await awaitQuietHost({ ...base, waitS: 20 }, deps);
+    expect(out.waitedS).toBeLessThanOrEqual(20);
+    expect(sleeps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(20_000);
+  });
+
+  it('waitS=0이면 표본 1회로 판정한다', async () => {
+    const quiet = fakeDeps([2]);
+    expect((await awaitQuietHost({ ...base, waitS: 0, quietSamples: 1 }, quiet)).kind).toBe('proceed');
+    const busy = fakeDeps([20]);
+    await expect(awaitQuietHost({ ...base, waitS: 0 }, busy)).resolves.toMatchObject({ kind: 'abort', waitedS: 0 });
+    expect(busy.samples()).toBe(1);
+    expect(busy.sleeps).toEqual([]);
+  });
+
   it('PERF_LOAD_GUARD=0이면 loadavg를 보지 않고 즉시 진행한다', async () => {
     const deps = fakeDeps([99]);
     await expect(awaitQuietHost({ ...base, disabled: true }, deps)).resolves.toEqual({ kind: 'proceed', waitedS: 0 });
