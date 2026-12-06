@@ -39,5 +39,5 @@ export { useMessageRoving } from './message-keys.js';
 export { MessageMenu, type MessageMenuItem, type MessageMenuProps } from './MessageMenu.js';
 export { plainSegments, type PlainSegment } from './plain-text.js';
 export { saveFailureNote } from './use-save.js';
-export type { AttachmentDraftStore, UploadFn } from './attachments/composer-upload.js';
+export { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from './attachments/composer-upload.js';
 export { useFileDropGuard } from './attachments/drop-guard.js';
