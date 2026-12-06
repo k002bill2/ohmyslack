@@ -224,6 +224,17 @@ describe('CMP-30 실패 단계 분류 — 끄기(disable)', () => {
     await expectFailure('disable', 'server', [C.failedTitle.disable, ERROR_COPY.server]);
   });
 
+  it('끄기 중 DELETE 404(이미 해제됨)는 성공으로 보고 unsubscribe를 이어 가며 꺼짐 상태가 된다', async () => {
+    const existing = fakeSub();
+    const t = setup({ permission: 'granted', existing });
+    t.server.unregister.mockRejectedValueOnce(requestError({ status: 404 }));
+    t.view();
+    fireEvent.click(await screen.findByRole('button', { name: C.disable }));
+    expect(await screen.findByRole('button', { name: C.enable })).toBeTruthy();
+    expect(existing.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(section().getAttribute('data-state')).not.toBe('failed');
+  });
+
   it('끄기 중 unsubscribe AbortError → 미지원 브라우저 문구', async () => {
     const existing = fakeSub();
     existing.unsubscribe.mockRejectedValueOnce(domError('AbortError'));

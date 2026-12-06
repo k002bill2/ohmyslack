@@ -5,7 +5,7 @@ import type { OpsLogger } from '../ops/logger.js';
 import type { MetricsRecorder } from '../ops/metrics.js';
 import type { PushConfig } from './config.js';
 import { isDecisionRequest, shouldPushBotReply } from './decision.js';
-import type { PushContext, PushStore, PushTarget } from './repo.js';
+import { PushAccountInactiveError, type PushContext, type PushStore, type PushTarget } from './repo.js';
 import { topicOf, vapidDetailsOf, webPushSend, type PushSend } from './sender.js';
 
 /** push 서비스(정본: TRD §6-2). 등록·해제와 메시지 생성 뒤 비동기 전송을 맡는다. */
@@ -148,9 +148,9 @@ export function createPushService(deps: PushServiceDeps): PushService {
         return last !== undefined && now - last < PUSH_COALESCE_WINDOW_MS;
       };
       if (coalesced()) continue;
-      // 전송은 대상별 순차라 그 사이 삭제될 수 있다 — 매 전송 직전 재확인, 삭제됐으면 남은 대상 모두 중단.
+      // 전송은 대상별 순차라 조회 뒤 메시지·채널 삭제, 수신자 퇴장·세션 폐기·비활성화가 끼어들 수 있다 — 매 전송 직전 대상별 재확인.
       // 묶음 맵은 실제 전송할 때만 갱신한다(건너뛴 대상이 60초 동안 막히지 않게).
-      if (!(await store.isLive(message.id))) return;
+      if (!(await store.isLive(message.id, target.id, new Date(clock())))) continue;
       // 재확인 await 사이 같은 대화의 다른 작업이 먼저 보냈을 수 있다 — 검사와 갱신 사이에는 await를 두지 않는다.
       if (coalesced()) continue;
       lastSent.set(key, now);
@@ -167,7 +167,12 @@ export function createPushService(deps: PushServiceDeps): PushService {
     async subscribe(userId, sessionId, input) {
       if (config === undefined) throw new HttpError(404, 'not_found');
       if (!isAllowedPushEndpoint(input.endpoint)) throw new HttpError(400, 'invalid_request');
-      return store.upsert({ userId, sessionId, endpoint: input.endpoint, p256dh: input.keys.p256dh, auth: input.keys.auth, keyId: config.keyId, at: new Date(clock()) });
+      try {
+        return await store.upsert({ userId, sessionId, endpoint: input.endpoint, p256dh: input.keys.p256dh, auth: input.keys.auth, keyId: config.keyId, at: new Date(clock()) });
+      } catch (error) {
+        if (error instanceof PushAccountInactiveError) throw new HttpError(401, 'unauthenticated');
+        throw error;
+      }
     },
     async unsubscribe(userId, id) {
       if (!(await store.deleteOwn(id, userId))) throw new HttpError(404, 'not_found');
