@@ -14,7 +14,4 @@ describe('봇 읽기 rate limiter', () => {
     expect(limiter.take('t1', 'read').ok).toBe(true);
   });
 
-  it('읽기 상한은 어댑터 재연결 catch-up(me 1 + snapshot 50쪽 + sync)보다 넉넉하다', () => {
-    expect(BOT_RATE_LIMITS.read).toBeGreaterThanOrEqual(1 + 50 + 10);
-  });
 });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BOT_RATE_LIMITS, BOT_WS_MAX_CONNECTIONS, createBotRateLimiter, type BotRateLimiter } from '../../src/modules/bots/index.js';
+import { BOT_RATE_LIMITS, BOT_WS_BUSY_CLOSE, BOT_WS_MAX_CONNECTIONS, createBotRateLimiter, type BotRateLimiter } from '../../src/modules/bots/index.js';
 import type { WsClient } from '../realtime/ws-int-harness.js';
 import { bot, setupBotListener, teardownBotListener, type BotListenerContext } from './bot-listener-harness.js';
 import { connectBot, connectedBot, subscribeBot } from './bot-ws-harness.js';
@@ -84,7 +84,7 @@ async function tryConnect(ctx: BotListenerContext, token: string): Promise<{ cli
 }
 
 describe('봇 WS 동시 연결 상한', () => {
-  it('토큰당 상한+1번째 연결은 1013으로 닫히고 기존 연결은 유지된다', async () => {
+  it('토큰당 상한+1번째 연결은 재시도 권고 코드로 닫히고 기존 연결은 유지된다', async () => {
     lc = await setupBotListener();
     const open: WsClient[] = [];
     for (let i = 0; i < BOT_WS_MAX_CONNECTIONS; i += 1) {
@@ -93,7 +93,7 @@ describe('봇 WS 동시 연결 상한', () => {
       open.push(r.client);
     }
     const extra = await tryConnect(lc, lc.token);
-    expect(extra.outcome).toBe(1013);
+    expect(extra.outcome).toBe(BOT_WS_BUSY_CLOSE);
     for (const c of open) expect(c.socket.readyState).toBe(WebSocket.OPEN);
     const ack = await subscribeBot(open[0] as WsClient, lc.bot.dmConversationId);
     expect(ack.type).toBe('conversation.subscribed');
