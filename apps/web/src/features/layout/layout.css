@@ -94,6 +94,8 @@
  * 읽음 = 400·기본 글자색, 읽지 않음 = 700·기본 글자색. muted는 「나간 채널」 전용(UI_STATES §2-3 표 「나간 채널」 행).
  */
 .space-item {
+  /* 버튼 기본과 같은 상자 계산을 명시 — 로딩 자리(li.space-item, QA14)도 같은 폭·높이. */
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--space-2);

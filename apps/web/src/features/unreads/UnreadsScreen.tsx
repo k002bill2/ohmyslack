@@ -4,6 +4,7 @@ import type { UnreadLoader } from './loader.js';
 import { ERROR_COPY, UNREADS_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { loadFailureCause } from '../saved';
+import { Skeleton } from '../../ui/Skeleton.js';
 import { UnreadGroup } from './UnreadGroup.js';
 import { needsRoots, unreadOf, useUnreadGroups } from './use-unread-groups.js';
 import './unreads.css';
@@ -203,7 +204,7 @@ export function UnreadsScreen(props: UnreadsScreenProps) {
           </p>
         )}
         {view === 'loading' ? (
-          <div className="skeleton saved-skeleton" aria-hidden="true" />
+          <Skeleton variant="rows" count={2} heading busy={false} itemClassName="saved-skeleton" className="unreads-skeleton" />
         ) : view === 'list-error' ? (
           <ErrorState message={ERROR_COPY.network} {...(props.onRetryList === undefined ? {} : { onRetry: props.onRetryList })} />
         ) : view === 'empty' ? (

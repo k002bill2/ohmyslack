@@ -5,12 +5,13 @@ import { FORBIDDEN_TEXT, MEMBER_ADMIN_COPY, MEMBER_DEACTIVATE_COPY } from '../..
 import { ErrorState } from '../../ui/ErrorState.js';
 import { failureText, isRetryable } from '../spaces';
 import { BotBadge } from '../../ui/BotBadge.js';
+import { Skeleton } from '../../ui/Skeleton.js';
 import { DeactivateDialog } from './DeactivateDialog.js';
 import { InviteDialog, type InviteView } from './InviteDialog.js';
 import { inviteLink } from './format.js';
 
 export interface MemberAdminProps {
-  /** 내 계정 — owner가 아니면 요청 없이 「권한이 없습니다」(서버 403도 같은 화면). */
+  /** 내 계정 — 부팅 중(undefined)이면 로딩, member면 요청 없이 「권한이 없습니다」(서버 403도 같은 화면). */
   readonly account: { readonly id: string; readonly role: 'owner' | 'member' } | undefined;
   readonly load: () => Promise<ActionResult<readonly Member[]>>;
   readonly createInvite: () => Promise<ActionResult<Invite>>;
@@ -69,7 +70,9 @@ function MemberRow({ member, self, inactive, onDeactivate }: {
 export function MemberAdmin({ account, load, createInvite, deactivate, origin = location.origin }: MemberAdminProps) {
   const owner = account?.role === 'owner';
   const titleId = useId();
-  const [view, setView] = useState<View>(owner ? { kind: 'loading' } : { kind: 'forbidden' });
+  const [fetched, setView] = useState<View>({ kind: 'loading' });
+  // 표시 상태는 렌더마다 account에서 도출한다 — 부팅 중(account 미도착)은 로딩, role이 member로 확정되면 권한 없음(QA12 P3).
+  const view: View = account === undefined ? { kind: 'loading' } : owner ? fetched : { kind: 'forbidden' };
   const [invite, setInvite] = useState<InviteView | null>(null);
   const [inactive, setInactive] = useState<ReadonlySet<string>>(() => new Set());
   const [pending, setPending] = useState<Pending | null>(null);
@@ -124,7 +127,7 @@ export function MemberAdmin({ account, load, createInvite, deactivate, origin = 
   };
 
   const body = (() => {
-    if (view.kind === 'loading') return <div className="skeleton" aria-busy="true" />;
+    if (view.kind === 'loading') return <Skeleton variant="rows" as="ul" className="member-list" itemClassName="member-row" />;
     if (view.kind === 'forbidden') return <p className="empty-state">{FORBIDDEN_TEXT}</p>;
     if (view.kind === 'error') {
       return <ErrorState message={failureText(view.failure)} {...(isRetryable(view.failure) ? { onRetry: () => void fetchList() } : {})} />;

@@ -136,3 +136,31 @@ body {
     animation: none;
   }
 }
+/*
+ * 로딩 자리 모양(ui/Skeleton.tsx, QA12): 줄 = 본문 글자 높이, 행 = 기본 최소 높이 44px(터치 목표).
+ * 실제 목록 자리는 그 행 클래스를 itemClassName으로 받아 같은 규칙을 쓴다(사이드바 .space-item, 멤버·기기 .member-row — QA14).
+ * :where()로 명시도 0 — 기능 CSS(.saved-skeleton 88px 등)가 로드 순서와 무관하게 크기·여백을 덮어쓴다.
+ */
+:where(.skeleton-stack) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where(.skeleton-line) {
+  height: var(--text-md);
+}
+:where(.skeleton-stack-lines) {
+  padding-block: var(--space-2);
+}
+:where(.skeleton-stack-lines .skeleton-line:last-child) {
+  width: 60%;
+}
+:where(.skeleton-heading) {
+  width: 40%;
+}
+:where(.skeleton-row) {
+  min-height: 44px;
+}

@@ -63,3 +63,11 @@
 [data-layout='compact'] .unreads-mark-read {
   min-height: 44px;
 }
+/* 「새 글」 첫 로드 자리(QA12): 그룹 머리 줄 + 항목 행 2개 — 항목 높이·간격·여백은 저장 목록 스켈레톤(.saved-skeleton)과 같게. */
+.unreads-skeleton {
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.unreads-skeleton .saved-skeleton {
+  margin: 0;
+}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { ActionFailure, ActionResult, Member } from '../../data';
 import { DM_STARTER_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
+import { Skeleton } from '../../ui/Skeleton.js';
 import { failureText, isRetryable } from './failure.js';
 
 export interface DmStarterProps {
@@ -55,7 +56,7 @@ export function DmStarter({ labelledBy, selfId, load, start, onStarted }: DmStar
     else setFailure(res);
   };
 
-  if (view.kind === 'loading') return <div className="skeleton" aria-busy="true" />;
+  if (view.kind === 'loading') return <Skeleton variant="lines" />;
   if (view.kind === 'error') {
     return <ErrorState message={failureText(view.failure)} {...(isRetryable(view.failure) ? { onRetry: () => void fetchMembers() } : {})} />;
   }
