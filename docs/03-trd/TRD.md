@@ -126,10 +126,10 @@ UUID는 공개 개체 ID, `timestamptz`는 UTC 시각입니다. 아래는 구현
 | `POST /api/metrics` | PRD §10 2단계 클라이언트 계측 수집. `access: account`(쿠키 세션 + Origin·CSRF, 다른 상태 변경과 동일), 메인 리스너 전용(봇 리스너 미등록). 본문 `{records:[{event,dims,n}]}`(shared `clientMetricBatchSchema`, 본문 8KB·records 32개 상한, 넘으면 413·400). 8KB 초과 본문은 본문 파싱 단계라 인증(세션·CSRF) 전에 413이다(Host·Origin은 그보다 먼저 적용, 파싱 비용은 8KB로 유계). event는 클라이언트 3종(`sync_result`·`read_sync_result`·`client_state`)만, dims는 `toMetricRecord` allowlist(enum·구간값), `n`은 1..100 정수 — 위반 레코드는 개별로 버리고 202 `{"status":"accepted"}`(입력 반향 없음). 사용자별 분당 증분 합 300·창당 서로 다른 (event, dims) 키 64 초과분은 버림(고정 코드 `metric_client_limited` 창당 1회). 기록은 서버 기록기 메모리 합산 → 주기 flush(`metric_daily`). `Cache-Control: no-store` |
 | `GET /api/stt/status` | R3.15, P1 FR-MSG-13. `access: account`(사람 세션, 미인증 401), 메인 리스너 전용(봇 리스너 미등록). 200 `{available, max_seconds, max_bytes}`(shared `sttStatusResponseSchema`, `max_seconds`=`STT_MAX_SECONDS` 60, `max_bytes`=`STT_MAX_BYTES` 4,194,304). `available` = 설정 활성 && whisper-cli·ffmpeg 실행 가능 && 모델 파일 읽기 가능(서버 시작 시 1회 판정·캐시, §6-3) |
 | `POST /api/stt` | R3.15, P1 FR-MSG-13. `access: account`, 쿠키 세션 + Origin·CSRF(다른 상태 변경과 동일). 본문 = 원시 오디오 바이트 + `Content-Type`(§6-3 허용표). 200 `{text}`(shared `sttTranscriptResponseSchema`; 앞뒤 공백 제거, 무음·비발화 토큰만이면 `""`). 오류: 400 `invalid_request`(빈 본문) · 413 `stt_too_large` · 415 `stt_unsupported_media` · 429 `stt_rate_limited`(+`Retry-After`) · 503 `stt_unavailable`(비활성·파일 없음) · 503 `stt_busy`(대기열 초과) · 504 `stt_timeout` · 500 `stt_failed`. 검사 순서: 세션·CSRF(본문 수신 전) → 가용성 503 → 계정별 동시 1 초과 429 `stt_rate_limited`(본문 수신 전) → 크기 413 → 빈 본문 400·형식 415 → 계정 속도 429 → 대기열 503. 메인 리스너 전용 |
-| `POST /api/attachments?conversation_id=` | conversation write. 원시 바이트 body + `Content-Type`; 미결속 `attachment_id` 반환(§6-1). 문서·텍스트는 `X-Attachment-Filename` 필수(§6-1-1). 웹 클라이언트의 이 요청은 웹 요청 20초 상한(`REQUEST_TIMEOUT_MS`, `apps/web/src/data/api.ts:44`, PR #31 `55ac812`)에서 **면제**됩니다(원시 바이트 요청은 마감 없이 보냄 — `api.ts:89`). 업로드 취소는 사용자의 「첨부 제거」(요청 abort)뿐입니다(UI-D4, UI_STATES §2-13) |
+| `POST /api/attachments?conversation_id=` | conversation write. 원시 바이트 body + `Content-Type`; 미결속 `attachment_id` 반환(§6-1). 문서·텍스트는 `X-Attachment-Filename` 필수(§6-1-1). 웹 클라이언트의 이 요청은 웹 요청 20초 상한(`REQUEST_TIMEOUT_MS`, `apps/web/src/data/api.ts:44`, PR #31 `55ac812`)에서 **면제**됩니다(원시 바이트 요청은 마감 없이 보냄 — `api.ts:89`). 업로드 취소는 사용자의 「첨부 제거」(요청 abort)뿐입니다(UI-D4, UI_STATES §2-13). 본문 전(onRequest) 판정 순서와 사람 상한은 §6-1-1 (2): 411 `length_required`·413·404·429 `rate_limited`(분·일 `retry-after`) |
 | `GET /api/attachments/{id}` | `access: attachment`(첨부의 대화 read 검사). HTTP Range(206) 지원, 응답 헤더는 §6-1 |
 | `GET /api/push/vapid-public-key` | account. VAPID 공개키; push 비활성 시 404(§6-2) |
-| `POST /api/push/subscriptions`, `DELETE /api/push/subscriptions/{id}` | account. 현재 세션 기기의 구독 등록·해제(§6-2) |
+| `POST /api/push/subscriptions`, `DELETE /api/push/subscriptions/{id}` | account. 현재 세션 기기의 구독 등록·해제(§6-2). 구독 상한 세션당 1·사용자당 5, 다른 사용자 소유 endpoint 재등록은 새 구독 ID로 소유 이전 |
 
 `GET /api/conversations` 각 항목은 `last_seq`, `last_read_seq`, `unread_count`, `mention_count`, `unread_thread_count`, `unread_threads[{root_message_id,last_read_seq,last_reply_seq,unread_reply_count,mention_count}]`를 포함합니다. 본문 `unread_count`는 읽지 않은 top-level 원문만 셉니다. `unread_threads`는 PRD §7-7에서 정한 자격이 있는 스레드만 포함하고, 대상별 `unread_reply_count`는 자기 답글·삭제 답글을 제외합니다. `mention_count`는 본인이 작성하지 않은 접근 가능 미열람 원문/답글에서 본인을 대상으로 한 mention만 세며, 본문 수에 스레드 수를 더하지 않습니다. 이 목록 응답은 사이드바 badge와 복귀 후 read-state snapshot의 데이터원이며 N+1 unread 요청을 만들지 않습니다. 답글 화면은 replies 응답과 사용자 read state로 표시합니다.
 
@@ -137,7 +137,7 @@ UUID는 공개 개체 ID, `timestamptz`는 UTC 시각입니다. 아래는 구현
 
 새 기기에 저장된 sync checkpoint가 없으면 먼저 현재 conversation list와 read snapshot을 읽고, 활성 대화별 `GET /api/sync/snapshot?conversation_id=...`에서 최근 100개 메시지 단위의 현재 상태를 채웁니다. 오래된 이력은 일반 messages paging으로 요청합니다. 첫 snapshot 응답의 `snapshot_cursor` 이후 모든 대화 snapshot 완료까지 `/api/sync?after=snapshot_cursor`로 다시 catch-up하고, conversation list/read snapshot을 한 번 더 읽은 뒤 catch-up watermark를 기기 checkpoint로 저장합니다. cursor 만료(410)도 같은 절차를 사용합니다. 체크포인트는 기기별 숫자 metadata만 저장할 수 있고 메시지 본문·인증 응답은 지속 저장하지 않습니다. 이 절차가 끝날 때까지 UI는 최신으로 표시하지 않습니다.
 
-상태 코드는 400 입력/범위 오류, 401 인증 또는 비활성 계정, 403 참여자가 관리자 권한/타인 메시지 쓰기를 요청한 경우, 404 비멤버가 대화 단위 자원에 접근한 경우(존재 은폐), 409 멱등 충돌·반응 상한(`reaction_limit`, R3.13)·저장 상한(`saved_limit`, R3.14)·스레드 알림 끄기 상한(`thread_mute_limit`, R3.16)·나중에 알림 상한(`reminder_limit`, R3.17 제안), 410 만료 cursor, 413 첨부 상한 초과(§6-1), 415 허용목록 밖 첨부 형식(§6-1), 429 로그인 제한·봇 rate limit(§5-2)·사람 동시 업로드 상한(§6-1-1)·사람 반응 쓰기 상한(§5, R3.13)·사람 저장 쓰기 상한(§5, R3.14), 5xx 일반 오류입니다. 모든 route에 schema와 payload 상한 검증을 적용합니다.
+상태 코드는 400 입력/범위 오류, 401 인증 또는 비활성 계정, 403 참여자가 관리자 권한/타인 메시지 쓰기를 요청한 경우, 404 비멤버가 대화 단위 자원에 접근한 경우(존재 은폐), 409 멱등 충돌·반응 상한(`reaction_limit`, R3.13)·저장 상한(`saved_limit`, R3.14)·스레드 알림 끄기 상한(`thread_mute_limit`, R3.16)·나중에 알림 상한(`reminder_limit`, R3.17 제안), 410 만료 cursor, 411 `length_required`(사람 첨부 업로드에 `Content-Length` 없음·chunked, §6-1-1), 413 첨부 상한 초과(§6-1), 415 허용목록 밖 첨부 형식(§6-1), 429 로그인 제한·봇 rate limit(§5-2)·사람 동시 업로드 상한과 분·일·미결속 업로드 상한 `rate_limited`(분·일은 `retry-after` 포함, 미결속은 없음, §6-1-1)·사람 반응 쓰기 상한(§5, R3.13)·사람 저장 쓰기 상한(§5, R3.14), 5xx 일반 오류입니다. 모든 route에 schema와 payload 상한 검증을 적용합니다.
 
 415 하위 코드(R3.6): 첨부 업로드의 415는 `{error:{code,request_id}}`의 `code`로 아래 4개 중 하나를 냅니다(사람·봇 업로드 라우트 공통, 본문·파일명 미포함). 판정 순서는 §6-1-1 (4)를 따르고 한 요청에는 처음 걸린 사유 하나만 보냅니다.
 
@@ -237,13 +237,19 @@ TR-SEC 추가 행(R3.3, ADR-001): **TR-SEC-13** 봇 토큰 경계(§5-2) — 토
 봇 리스너와 봇 토큰 요청에 한해, 위 §3·§4·§5 본문·§5-1과 충돌하면 이 절이 우선합니다(사람 요청·메인 리스너 규칙은 바꾸지 않습니다). 수치는 단일 사용자 운영 **제안값**이며 미측정입니다. 구현 전 Security 리뷰에서 확인합니다.
 
 1. **봇 계정**: `users.kind='bot'`, `password_hash` NULL, workspace role `member`. 생성·비활성화·토큰 발급/회전/폐기는 로컬 명령 `apps/server/bin/bot-admin.ts`(비노출 출력, 원격 경로 없음)만 사용합니다. 로그인 서비스는 kind=bot을 일반 실패와 같은 오류로 거부하고 `sessions` 행을 만들지 않습니다.
-2. **토큰**: CSPRNG 32바이트 base64url에 접두사 `omsb_`(로그 마스킹·유출 스캔용). DB에는 SHA-256만 저장합니다. 원문은 발급 시 1회 출력합니다. 회전은 새 토큰 발급 → 어댑터 교체 → 옛 토큰 폐기 순서이며 봇당 미폐기 토큰은 2개까지입니다. 폐기·봇 비활성화 시 열린 봇 WS를 5초 안에 close합니다(TR-SEC-04와 같은 sweep). 만료 시각은 두지 않고(ADR-001 D-7 ★, 로컬 전용·회전 CLI로 관리) `last_used_at`을 기록합니다.
+2. **토큰**: CSPRNG 32바이트 base64url에 접두사 `omsb_`(로그 마스킹·유출 스캔용). DB에는 SHA-256만 저장합니다. 원문은 발급 시 1회 출력합니다. 회전은 새 토큰 발급 → 어댑터 교체 → 옛 토큰 폐기 순서이며 봇당 미폐기 토큰은 2개까지입니다. 폐기·봇 비활성화 시 열린 봇 WS를 5초 안에 close합니다(TR-SEC-04와 같은 sweep). 만료 시각은 두지 않고(ADR-001 D-7 ★, 로컬 전용·회전 CLI로 관리) `last_used_at`을 기록합니다. `last_used_at`은 **분 단위 해상도**로만 갱신합니다(`LAST_USED_RESOLUTION_MS` 60,000 — 직전 값이 1분 안이면 UPDATE 없음, 토큰 요청마다 UPDATE 0).
 3. **봇 리스너**: 별도 Fastify 인스턴스가 `127.0.0.1:<BOT_PORT>`에만 바인드합니다(bind 가드 재사용). Tailscale Serve 설정에 넣지 않습니다. 등록 라우트는 `/api/bot/v1/**`뿐이며 Host 허용목록은 `127.0.0.1:<BOT_PORT>`·`localhost:<BOT_PORT>`입니다. 메인 리스너는 `Authorization` 헤더를 인증에 쓰지 않습니다.
 4. **CSRF·Origin 예외 범위**: 봇 리스너에서만 CSRF 헤더·Origin 일치 검사를 적용하지 않습니다. 근거: 쿠키를 인증에 쓰지 않으므로 브라우저 자동 자격 증명 첨부가 없습니다. 대신 **`Origin` 또는 `Cookie` 헤더가 있는 요청은 400으로 거부**(브라우저발 요청 차단)합니다. 메인 리스너의 기존 규칙(security.ts 전역 훅, accountGuard CSRF)은 바꾸지 않습니다.
 5. **멤버십 상한**: 봇은 ① 봇 생성 시 CLI가 만드는 owner와의 DM ② owner가 웹에서 명시적으로 봇을 추가한 공개 채널(P1 FR FR-BOT-08)에만 참여합니다. 수치 상한은 두지 않습니다. 채널에서 봇이 읽는 메시지는 참여 시점 `joined_seq` 이후 메시지이며, 참여 전에 시작된 스레드는 통째로 제외합니다(P1 FR FR-BOT-09, 봇 행위자에만 적용). 봇 토큰용 `POST /api/dms`·채널 참여·멤버 추가·멤버 목록 조회 라우트는 등록하지 않습니다. 접근 검사는 기존 `assertAccess` 단일 경계를 그대로 씁니다.
 6. **봇 라우트(최소)**: `GET /api/bot/v1/me`(봇 id, owner_user_id, 참여 대화 id 목록; P1 FR FR-BOT-09에서 `conversations[{id,kind}]`·`display_name` 추가, `conversation_ids`는 호환 유지), `GET /api/bot/v1/conversations/{id}/messages`, `GET /api/bot/v1/messages/{root_id}/replies`, `POST /api/bot/v1/conversations/{id}/messages`, `PATCH /api/bot/v1/messages/{id}`, `GET /api/bot/v1/sync`, `GET /api/bot/v1/sync/snapshot`(사람 `GET /api/sync/snapshot`과 같은 계약·`assertAccess`), `POST /api/bot/v1/attachments`, `GET /api/bot/v1/attachments/{id}`, `PUT /api/bot/v1/read-state`, WS `/api/bot/v1/ws`. 요청·응답 스키마는 사람 라우트와 같은 shared zod 스키마입니다. **최초 연결·cursor 만료(410) 복구**는 사람 기기와 같은 절차(§3 snapshot·§4 복귀 순서)를 봇 라우트로 수행합니다: `GET /api/bot/v1/me`로 참여 대화 확인 → 대화별 `GET /api/bot/v1/sync/snapshot`으로 `snapshot_cursor` 확보 → 그 cursor부터 `GET /api/bot/v1/sync` 페이지 catch-up → WS 구독. 복구 중 받은 지시는 ADR-001 D-7의 밀린 메시지 처리 상한(15분)을 그대로 적용합니다.
-7. **rate limit(봇 토큰별, 메모리)**: 메시지 생성 30건/분, 수정 60건/분, 첨부 업로드 10건/분·100 MiB/일. 초과 시 429, 저장 0.
+7. **rate limit(봇 토큰별, 메모리)**: 메시지 생성 30건/분, 수정 60건/분, 첨부 업로드 10건/분·100 MiB/일. 초과 시 429, 저장 0. 읽기 경로(history·replies·sync·snapshot·read-state)에는 상한을 두지 않습니다(루프백·owner 토큰, 어댑터 429 처리 후 재도입은 후속 — SECURITY_REVIEW_P1).
 8. **작성자 종류 노출**: 모든 메시지 projection에 `author_kind`를 싣습니다. 어댑터의 owner 판정은 `GET /api/bot/v1/me`의 `owner_user_id`와 서버가 채운 `author_id` 비교로 합니다(본문 내용으로 판정 금지).
+9. **봇 WS 연결 상한·close 코드(SR-D-07)**: 봇 토큰당 동시 WS 연결 `BOT_WS_MAX_CONNECTIONS` 3(`apps/server/src/modules/bots/ws.ts`). 초과 연결은 업그레이드 뒤 즉시 close하고 열린 연결은 유지합니다.
+
+   | close 코드 | 사유 문구 | 뜻·어댑터 동작 |
+   |---|---|---|
+   | 1008 | `unauthenticated` 등 | 토큰 무효·폐기·비활성. 어댑터는 재연결을 멈춥니다 |
+   | 1013 | `too_many_connections` | 토큰당 연결 3 초과(RFC 6455 Try Again Later). 토큰은 유효하므로 어댑터가 토큰 무효로 보고 재연결을 멈추는 1008을 쓰지 않습니다 |
 
 ### 5-3. 기기 세션 라벨·원격 로그아웃 (R3.6, ADR-002 §3 1c, P1 FR-AUTH-04 — 계약 확정·구현 대기)
 
@@ -338,7 +344,9 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 | `DOC_SNIFF_DEADLINE_MS` | 1,000 | 위 단계 상한이 1차 통제(결정적·테스트 가능). 벽시계 상한은 보조 안전판이며 초과 시 415 + ops 로그 `reason=sniff_deadline`(본문·파일명 미기록) |
 
 - 판정기는 업로드 body 버퍼(최대 25 MiB) 위에서 동기로 돌고 추가 할당은 중앙 디렉터리·디렉터리 섹터 크기 이하입니다.
-- ★ 사람 계정 동시 업로드 2건(메모리, 초과 429): 25 MiB 버퍼가 동시에 쌓이는 것을 막습니다. 봇은 §5-2 (7) rate limit을 그대로 씁니다.
+- ★ 사람 계정 동시 업로드 2건(`ATTACHMENT_HUMAN_CONCURRENT_UPLOADS`, 메모리, 초과 429): 25 MiB 버퍼가 동시에 쌓이는 것을 막습니다. 봇은 §5-2 (7) rate limit을 그대로 씁니다.
+- **사람 업로드 사용자별 상한(SR-D-02, 상수 정본 `apps/server/src/modules/attachments/upload-limits.ts`, 메모리·단일 프로세스라 서버 재시작 시 초기화):** 분당 `HUMAN_UPLOADS_PER_MINUTE` 30건, 24시간 이동 창 `HUMAN_UPLOAD_BYTES_PER_DAY` 500 MiB(=524,288,000바이트), 미결속 `HUMAN_UNBOUND_MAX_COUNT` 20건·`HUMAN_UNBOUND_MAX_BYTES` 200 MiB. 초과는 429 `rate_limited`, 저장 0. 분·일 상한은 `retry-after`(초)를 싣고 미결속 상한 429에는 `retry-after`가 없습니다. **`Content-Length`가 필수**이며 없거나 chunked면 411 `length_required`(저장 0, `connection: close`), 선언이 25 MiB(26,214,400)를 넘으면 본문 전 413 `payload_too_large`. 분·일 사용량은 **선언 길이로 본문 수신 전에 기록**하고 뒤의 415·400·연결 중단으로 끝나도 환불하지 않습니다(거부된 업로드도 건수 1을 소비). 봇 업로드(§5-2 (7))는 이 규칙의 대상이 아닙니다.
+- **사람 업로드 판정 순서(본문 전, onRequest):** 세션 확인·동시 자리 → `Content-Length`(411) → 25 MiB(413) → 대화 `write`(비참여·삭제 404) → 미결속 상한(429) → 분·일 상한(429). 이후 preHandler가 인증·대화 write를 다시 판정하고(본문 수신 중 권한 회수 대비) 본문 수신 뒤 §6-1-1 (4) 순서를 따릅니다.
 
 **(3) 매크로 감지 → `has_macros`**
 
@@ -358,6 +366,7 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 | 업로드 라우트 body 상한 | 26,214,400 | 사람 `POST /api/attachments`, 봇 `POST /api/bot/v1/attachments` 모두 같은 상수. 전역 64 KiB는 유지 |
 | 봇 리스너 | 업로드 라우트만 26,214,400, 그 밖 64 KiB 유지 | 어댑터 업로드·다운로드 상한도 같은 값 |
 | 봇 업로드 rate | 10건/분·100 MiB/일 유지(§5-2 (7)) | 최대 크기 문서 하루 4개. 실사용 후 조정은 확인 필요 |
+| 사람 업로드 rate | 30건/분·500 MiB/24h, 미결속 20건·200 MiB, 동시 2건, `Content-Length` 필수(없으면 411) | 선언 길이·본문 전 기록. 25 MiB 문서 하루 20개분. 정본 `attachments/upload-limits.ts` |
 
 - 순서: body 상한(413, 저장 0) → 0바이트(400) → 판정(415 `unsupported_media_type`·`encrypted_document`; 이진 판정기 0개 일치면 텍스트 판정 — 확장자로 MIME 확정) → 종류별 상한(미디어 10 MiB 초과 413) → 확장자 일치(415 `macro_extension_mismatch`·`extension_mismatch`) → 저장.
 
@@ -409,6 +418,8 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 - payload: `{v:1, kind:"message", conversation_id, message_id, thread_root_id?, from_bot:boolean}`만 보냅니다(식별자만, 본문 없음). 알림 탭 시 SW는 `message_id`(답글이면 `thread_root_id`의 스레드 안 `message_id`) 위치로 대화를 엽니다 — 알림 뒤 메시지가 더 쌓여도 해당 브리핑을 찾을 수 있게 하기 위함입니다(PRD S8). **본문·대화 이름·작성자 이름 미포함.** 알림 제목은 SW 고정(「ohmyslack」, 봇 발신이면 「Jarvis」)입니다. 알림 본문은 SW가 수신 뒤 로그인 세션(같은 출처 쿠키)으로 `GET /api/messages/{message_id}/preview`(§3)를 3초 타임아웃으로 가져온 평문 미리보기(최대 100 code point)이고, 실패(타임아웃·401/403/404·네트워크 오류·`null`·형식 이상)하면 고정 문구 「새 메시지가 있습니다」입니다(R3.9). 앱 안 미리보기 토글은 두지 않고 잠금 화면 노출은 OS 설정(iOS 「미리보기 표시」, Android 「민감한 알림 내용 숨기기」)으로 통제합니다. iOS는 silent push 금지이므로 SW는 `event.waitUntil(showNotification())`를 반드시 호출합니다.
 - **나중에 알림 payload(R3.17 제안, FR-MSG-16):** `kind`를 `"message" | "reminder"`로 넓힌다(shared `pushPayloadSchema`·SW `toPushPayload` 동시 변경, 키 집합 그대로). 리마인더는 `{v:1, kind:"reminder", conversation_id, message_id, thread_root_id?, from_bot}`(`from_bot` = 대상 메시지 작성자가 봇인지, 표시용). 대상 = 그 사용자 본인의 살아 있는 세션·현재 VAPID 키 구독 전부(읽음 조건 없음, §6-4가 대화·메시지·멤버 재확인). `Topic` 헤더 없음, 대화별 60초 묶음 맵을 쓰지도 갱신하지도 않음(일반 메시지 알림을 교체하거나 그것에 먹히지 않게). SW: 제목 G-159 고정, 본문은 같은 `GET /api/messages/{id}/preview`(실패 시 G-160), `tag` = `reminder:<message_id>`(대화 `tag`와 분리), 탭 URL은 메시지 알림과 같은 규칙. 배포 순서: 웹(SW) 먼저 — 옛 SW는 `kind:"reminder"`를 null로 보고 고정 문구·`/`로 열린다(유실 아님, 표시만 일반).
 - VAPID: P-256 키쌍을 로컬 명령 `apps/server/bin/vapid-keygen.ts`로 생성합니다. 개인키는 서버 비밀 파일(600, 저장소 밖)·환경 변수 경로로만 주입하고, 미설정 시 push 기능만 비활성(기동은 계속)하며 `/api/push/vapid-public-key`는 404입니다. `sub`는 `mailto:` 실제 주소(공백·꺾쇠 금지)입니다. 키 회전 = 전 구독 재등록(`vapid_key_id`로 구분).
+- **구독 상한·소유(SR-D-05, 정본 `apps/server/src/modules/push/repo.ts` `PUSH_SUBSCRIPTIONS_PER_USER`):** 세션당 1행(같은 세션의 다른 endpoint는 지움), 사용자당 5행(초과분은 오래전에 등록한 순으로 지움). 같은 사용자의 같은 endpoint 재등록은 세션·키·`created_at`을 갱신하고 같은 ID를 돌려줍니다. **다른 사용자 소유 endpoint는 기존 행을 지우고 새 소유자의 새 구독 ID로 만듭니다**(소유 이전, ID 비승계). 로그아웃·원격 로그아웃·비밀번호 재설정·멤버 비활성화는 그 세션·사용자의 구독을 같은 트랜잭션에서 지웁니다(SR-D-06). 등록은 전역 직렬화하며 잠금 순서는 사용자 행 → 구독 행, 교착(40P01)·직렬화 실패(40001)는 최대 3회 재시도, 무효 계정·세션이면 401입니다.
+- 전송 직전 대상별 재확인(SR-D2-02): 메시지·대화 삭제 여부, 수신자 활성 계정·대화 활성 멤버십, 구독 세션 폐기·만료(`isLive`) 중 하나라도 어긋나면 그 대상은 보내지 않습니다.
 - 전송: 서버 → push service outbound HTTPS. `TTL` 헤더 필수(제안 86400). 404·410 응답 시 구독을 삭제합니다. endpoint는 https + 호스트 허용목록(`*.push.apple.com`, `fcm.googleapis.com`, `updates.push.services.mozilla.com`, 그리고 Chromium 계열 FCM 대체 호스트 `jmt<숫자>.google.com` — 경로 `/fcm/send/<token>`일 때만, 2026-11-16 운영 실측)만 등록합니다.
 - 근거 URL: https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/ , https://webkit.org/blog/12945/meet-web-push/ , RFC 8030·8291·8292.
 - **확인 필요:** tailnet 전용 origin(`*.ts.net`)에서의 iOS 홈 화면 PWA 구독·수신은 공식 근거가 없습니다. 개발설계서 W-23(Web Push)의 선행 조건으로 실기 시험(QA-FR-CLIENT-05)을 먼저 수행합니다(ADR-001 D-3).
