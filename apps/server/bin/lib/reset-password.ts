@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { hashPassword, normalizeEmail } from '../../src/modules/auth/password.js';
 import { CliRefusal, inTransaction, parseOptions, readPolicyPassword, runCommand, type CliIo } from './cli.js';
 
-/** 로컬 자격 증명 복구(정본: TRD §5-1 S4). 같은 트랜잭션에서 해시 교체 + 그 계정 세션 전부 revoke. */
+/** 로컬 자격 증명 복구(정본: TRD §5-1 S4). 같은 트랜잭션에서 해시 교체 + 그 계정 세션 전부 revoke + push 구독 삭제. */
 export interface ResetPasswordHooks {
   /**
    * COMMIT 뒤 호출되는 선택 훅(같은 프로세스 안에서 쓸 때). 실행 중인 서버의 열린 WS는 이 훅 없이도
@@ -34,6 +34,8 @@ export async function resetPassword(
       'UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
       [userId],
     );
+    // 세션 폐기 시 구독도 함께 지운다(TRD §6-2, 원격 로그아웃 auth/repo와 같은 규칙). CLI는 서버 이벤트가 닿지 않는 별도 프로세스다.
+    await client.query('DELETE FROM push_subscriptions WHERE user_id = $1', [userId]);
     return { userId, revokedCount: revoked.rowCount ?? 0 };
   });
   await hooks.onSessionsRevoked?.(result.userId, result.revokedCount);

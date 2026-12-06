@@ -16,12 +16,27 @@ let schema: TestSchema;
 let ownerId: string;
 let otherId: string;
 
-async function insertSession(userId: string, revokedAt: string | null = null): Promise<void> {
+async function insertSession(userId: string, revokedAt: string | null = null): Promise<string> {
+  const id = randomUUID();
   await schema.pool.query(
     `INSERT INTO sessions (id, user_id, token_hash, created_at, last_seen_at, expires_at, revoked_at)
      VALUES ($1, $2, $3, now(), now(), now() + interval '30 days', $4)`,
-    [randomUUID(), userId, randomUUID(), revokedAt],
+    [id, userId, randomUUID(), revokedAt],
   );
+  return id;
+}
+
+async function insertSubscription(userId: string, sessionId: string): Promise<void> {
+  await schema.pool.query(
+    `INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth, vapid_key_id, created_at)
+     VALUES ($1, $2, $3, $4, 'p', 'a', 'k', now())`,
+    [randomUUID(), userId, sessionId, `https://web.push.apple.com/${randomUUID()}`],
+  );
+}
+
+async function subscriptionsOf(userId: string): Promise<number> {
+  const res = await schema.pool.query<{ n: number }>('SELECT count(*)::int AS n FROM push_subscriptions WHERE user_id = $1', [userId]);
+  return res.rows[0]?.n ?? -1;
 }
 
 beforeEach(async () => {
@@ -81,6 +96,21 @@ describe('reset-password (TRD §5-1 S4)', () => {
     for (const text of [io.out(), io.err()]) {
       for (const canary of Object.values(LOG_CANARIES)) expect(text.includes(canary)).toBe(false);
     }
+  });
+
+  it('성공하면 그 계정의 push 구독이 0행이 되고 다른 계정 구독은 그대로다', async () => {
+    await insertSubscription(ownerId, await insertSession(ownerId));
+    await insertSubscription(ownerId, await insertSession(ownerId));
+    await insertSubscription(otherId, await insertSession(otherId));
+    expect(await runResetPassword(['--email', OWNER_EMAIL], pipedIo(`${NEW}\n`), schema.pool)).toBe(0);
+    expect(await subscriptionsOf(ownerId)).toBe(0);
+    expect(await subscriptionsOf(otherId)).toBe(1);
+  });
+
+  it('실패하면(정책 위반) push 구독을 지우지 않는다', async () => {
+    await insertSubscription(ownerId, await insertSession(ownerId));
+    expect(await runResetPassword(['--email', OWNER_EMAIL], pipedIo('a'.repeat(129)), schema.pool)).toBe(1);
+    expect(await subscriptionsOf(ownerId)).toBe(1);
   });
 
   it('없는 이메일은 실패하고 해시·세션을 바꾸지 않으며 훅을 부르지 않는다', async () => {

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { generateRequestDetails, generateVAPIDKeys } from 'web-push';
 import type pg from 'pg';
 import { LOG_CANARIES } from '../../../../tools/log-canaries.js';
-import { createPgPushStore, parsePushConfig, type PushConfig, type PushSend } from '../../src/modules/push/index.js';
+import { createPgPushStore, parsePushConfig, type PushConfig, type PushSend, type PushStore } from '../../src/modules/push/index.js';
 import { createBotEvents, createBotService } from '../../src/modules/bots/index.js';
 import { as, req, setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
 import type { Session } from '../auth/members-int-harness.js';
@@ -32,6 +32,8 @@ export interface PushIntContext {
   now: number;
   /** 각 전송 응답 직후 호출(테스트가 전송 사이 상태 변경을 끼워 넣는다). */
   afterSend?: () => Promise<void>;
+  /** 대상 조회(targets) 직후·첫 전송 전에 호출(조회 뒤 상태 변경을 끼워 넣는다). */
+  afterTargets?: () => Promise<void>;
 }
 
 /** 경로에 `status-404`·`status-410`이 있으면 그 상태로, 아니면 201로 응답한다. */
@@ -84,13 +86,25 @@ export async function setupPushInt(options: { readonly enabled?: boolean } = {})
   const config = testVapidConfig();
   // 저장소는 실행 스키마 풀이 생긴 뒤에 붙는다(질의는 setup 이후 요청에서만 일어난다).
   const lazy: { pool?: pg.Pool } = {};
-  const lazyPool = { query: (...args: unknown[]) => (lazy.pool as unknown as { query: (...a: unknown[]) => unknown }).query(...args) } as unknown as pg.Pool;
+  const lazyPool = {
+    query: (...args: unknown[]) => (lazy.pool as unknown as { query: (...a: unknown[]) => unknown }).query(...args),
+    connect: () => (lazy.pool as pg.Pool).connect(),
+  } as unknown as pg.Pool;
   const ctx = { now: Date.parse('2026-11-09T00:00:00Z') } as PushIntContext;
+  const pgStore = createPgPushStore(lazyPool);
+  const pushStore: PushStore = {
+    ...pgStore,
+    targets: async (query) => {
+      const found = await pgStore.targets(query);
+      await ctx.afterTargets?.();
+      return found;
+    },
+  };
   const local = localSend(() => (server.address() as AddressInfo).port);
   const conv = await setupConvInt({
     clock: () => ctx.now,
     logger: { log: (fields) => logs.push(JSON.stringify(fields)) },
-    pushStore: createPgPushStore(lazyPool),
+    pushStore,
     push: {
       ...(options.enabled === false ? {} : { config }),
       send: async (target, payload, opts) => {

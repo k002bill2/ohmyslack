@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
+import { withTransaction } from '../../db/pool.js';
+
+/** 사용자당 push 구독 상한 — 한 사람의 기기 수(휴대폰·태블릿·노트북·데스크톱·예비)이며 구독마다 직렬 전송 1건이 늘기 때문(SR-D-05). */
+export const PUSH_SUBSCRIPTIONS_PER_USER = 5;
 
 /** push 구독 저장소(정본: TRD §2 `push_subscriptions`, §6-2). 운영은 pg, 단위 테스트는 가짜 구현을 쓴다. */
 export interface NewPushSubscription {
@@ -55,7 +59,11 @@ export interface PushTargetQuery {
 }
 
 export interface PushStore {
-  /** endpoint가 같으면 소유자·세션·키를 교체한다(재등록). 구독 ID를 돌려준다. */
+  /**
+   * 같은 사용자의 같은 endpoint면 세션·키를 교체한다(재등록). 다른 사용자 소유 endpoint면 기존 행을 지우고 새 소유자의 새 행으로 만든다.
+   * 세션당 1행(같은 세션의 다른 endpoint는 지운다), 사용자당 PUSH_SUBSCRIPTIONS_PER_USER행(초과분은 오래 전에 등록한 순으로 지운다).
+   * 구독 ID를 돌려준다.
+   */
   upsert(sub: NewPushSubscription): Promise<string>;
   /** 본인 구독만 지운다. 지웠으면 true. */
   deleteOwn(id: string, userId: string): Promise<boolean>;
@@ -63,8 +71,11 @@ export interface PushStore {
   deleteBySessions(sessionIds: readonly string[]): Promise<void>;
   markSuccess(id: string, at: Date): Promise<void>;
   context(conversationId: string, threadRootId: string | null): Promise<PushContext>;
-  /** 메시지가 아직 삭제되지 않았으면 true(전송 직전 재확인용 단건 질의). */
-  isLive(messageId: string): Promise<boolean>;
+  /**
+   * 전송 직전 대상별 재확인(단건 질의): 메시지·대화가 삭제되지 않았고, 구독 소유자가 활성 사람 계정·대화 활성 멤버이며
+   * 구독 세션이 폐기·만료되지 않았으면 true.
+   */
+  isLive(messageId: string, subscriptionId: string, now: Date): Promise<boolean>;
   /**
    * 대상 사용자 중 살아 있는 사람 계정·살아 있는 세션·현재 VAPID 키·대화 멤버이고 아직 이 메시지를 읽지 않은 구독.
    * 읽음 위치는 원문이면 대화 읽음, 답글이면 스레드 읽음이다.
@@ -88,25 +99,52 @@ const TARGETS_SQL = `
           OR NOT EXISTS (SELECT 1 FROM thread_mutes tm WHERE tm.root_message_id = $2::uuid AND tm.user_id = ps.user_id))
    ORDER BY ps.id`;
 
-export function createPgPushStore(pool: pg.Pool): PushStore {
-  return {
-    async upsert(sub) {
-      const res = await pool.query<{ id: string }>(
+const LIVE_SQL = `
+  SELECT 1
+    FROM messages msg
+    JOIN conversations cv ON cv.id = msg.conversation_id AND cv.deleted_at IS NULL
+    JOIN push_subscriptions ps ON ps.id = $2
+    JOIN users u ON u.id = ps.user_id AND u.kind = 'human' AND u.status = 'active'
+    JOIN sessions s ON s.id = ps.session_id AND s.revoked_at IS NULL AND s.expires_at > $3
+    JOIN conversation_members cm ON cm.conversation_id = msg.conversation_id AND cm.user_id = ps.user_id AND cm.left_at IS NULL
+   WHERE msg.id = $1 AND msg.deleted_at IS NULL`;
+
+async function upsertIn(client: pg.PoolClient, sub: NewPushSubscription): Promise<string> {
+  // 같은 사용자의 동시 등록을 직렬화한다(상한 판정과 삭제 사이 경쟁 방지). FK 참조(KEY SHARE)와는 충돌하지 않는 잠금.
+  await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [sub.userId]);
+  // 다른 사용자 소유 endpoint: 같은 브라우저에서 다른 계정으로 로그인한 경우다. 이전 소유자의 행(ID·성공 기록)을 넘기지 않고 지운다.
+  await client.query('DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id <> $2', [sub.endpoint, sub.userId]);
+  await client.query('DELETE FROM push_subscriptions WHERE session_id = $1 AND endpoint <> $2', [sub.sessionId, sub.endpoint]);
+  const res = await client.query<{ id: string }>(
         `INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth, vapid_key_id, created_at, last_success_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL)
-         ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id,
+         ON CONFLICT (endpoint) DO UPDATE SET session_id = EXCLUDED.session_id,
            p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, vapid_key_id = EXCLUDED.vapid_key_id,
+           -- 재등록(앱 실행마다)이 등록 시각을 갱신해 상한 초과 시 오래 쓰지 않은 기기부터 빠진다.
+           created_at = EXCLUDED.created_at,
            -- 같은 기기 재등록(앱 재실행마다 upsert)은 성공 기록을 지우지 않는다. 키·p256dh·auth가 바뀐 경우만 초기화.
            last_success_at = CASE
              WHEN push_subscriptions.p256dh = EXCLUDED.p256dh AND push_subscriptions.auth = EXCLUDED.auth
               AND push_subscriptions.vapid_key_id = EXCLUDED.vapid_key_id THEN push_subscriptions.last_success_at
              ELSE NULL END
+         WHERE push_subscriptions.user_id = EXCLUDED.user_id
          RETURNING id`,
-        [randomUUID(), sub.userId, sub.sessionId, sub.endpoint, sub.p256dh, sub.auth, sub.keyId, sub.at],
-      );
-      const id = res.rows[0]?.id;
-      if (id === undefined) throw new Error('push 구독 저장 실패');
-      return id;
+    [randomUUID(), sub.userId, sub.sessionId, sub.endpoint, sub.p256dh, sub.auth, sub.keyId, sub.at],
+  );
+  const id = res.rows[0]?.id;
+  if (id === undefined) throw new Error('push 구독 저장 실패');
+  await client.query(
+    `DELETE FROM push_subscriptions WHERE id IN (
+       SELECT id FROM push_subscriptions WHERE user_id = $1 ORDER BY (id = $2) DESC, created_at DESC, id DESC OFFSET $3)`,
+    [sub.userId, id, PUSH_SUBSCRIPTIONS_PER_USER],
+  );
+  return id;
+}
+
+export function createPgPushStore(pool: pg.Pool): PushStore {
+  return {
+    upsert(sub) {
+      return withTransaction(pool, async (client) => ({ commit: true, value: await upsertIn(client, sub) }));
     },
     async deleteOwn(id, userId) {
       const res = await pool.query('DELETE FROM push_subscriptions WHERE id = $1 AND user_id = $2', [id, userId]);
@@ -145,8 +183,8 @@ export function createPgPushStore(pool: pg.Pool): PushStore {
         rootAuthorKind: row?.root_author_kind ?? null,
       };
     },
-    async isLive(messageId) {
-      const res = await pool.query('SELECT 1 FROM messages WHERE id = $1 AND deleted_at IS NULL', [messageId]);
+    async isLive(messageId, subscriptionId, now) {
+      const res = await pool.query(LIVE_SQL, [messageId, subscriptionId, now]);
       return (res.rowCount ?? 0) > 0;
     },
     async targets(q) {

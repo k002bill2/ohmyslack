@@ -41,9 +41,10 @@ describe('FR-CLIENT-05 Web Push', () => {
     const ok = device('ok');
     const gone = device('status-410');
     const missing = device('status-404');
+    // 구독은 세션당 1행이라 기기마다 세션을 따로 연다.
     await subscribe(c, a, ok);
-    await subscribe(c, a, gone);
-    await subscribe(c, a, missing);
+    await subscribe(c, await as(c.conv.app, 'a'), gone);
+    await subscribe(c, await as(c.conv.app, 'a'), missing);
     expect(await subscriptionCount(c)).toBe(3);
 
     // 허용목록 밖·비 https endpoint는 400이고 저장 0.
@@ -114,20 +115,20 @@ describe('FR-CLIENT-05 Web Push', () => {
     expect((await req(c.conv.app, 'GET', '/api/push/vapid-public-key')).statusCode).toBe(401);
   });
 
-  it('같은 endpoint 재등록은 행을 교체하고, 남의 구독 DELETE는 404(행 유지), 자기 구독 DELETE는 204다', async () => {
+  it('다른 사용자의 같은 endpoint 등록은 새 구독으로 소유를 옮기고, 남의 구독 DELETE는 404(행 유지), 자기 구독 DELETE는 204다', async () => {
     const c = (ctx = await setupPushInt());
     const a = await as(c.conv.app, 'a');
     const b = await as(c.conv.app, 'b');
     const d = device();
     const first = await subscribe(c, a, d);
     const again = await subscribe(c, b, d);
-    expect(again).toBe(first);
+    expect(again).not.toBe(first);
     const owner = await c.conv.schema.pool.query<{ user_id: string }>('SELECT user_id FROM push_subscriptions');
     expect(owner.rows).toEqual([{ user_id: c.conv.ids.b }]);
-    expect((await req(c.conv.app, 'DELETE', `/api/push/subscriptions/${first}`, a)).statusCode).toBe(404);
+    expect((await req(c.conv.app, 'DELETE', `/api/push/subscriptions/${again}`, a)).statusCode).toBe(404);
     expect((await req(c.conv.app, 'DELETE', '/api/push/subscriptions/not-a-uuid', a)).statusCode).toBe(404);
     expect(await subscriptionCount(c)).toBe(1);
-    expect((await req(c.conv.app, 'DELETE', `/api/push/subscriptions/${first}`, b)).statusCode).toBe(204);
+    expect((await req(c.conv.app, 'DELETE', `/api/push/subscriptions/${again}`, b)).statusCode).toBe(204);
     expect(await subscriptionCount(c)).toBe(0);
   });
 

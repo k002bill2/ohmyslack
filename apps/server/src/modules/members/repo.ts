@@ -53,6 +53,8 @@ async function deactivateIn(client: pg.PoolClient, actorId: string, targetId: st
     'UPDATE sessions SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL RETURNING id',
     [targetId, at],
   );
+  // 세션 폐기와 같은 트랜잭션에서 push 구독도 지운다(TRD §6-2, 원격 로그아웃 auth/repo와 같은 규칙).
+  await client.query('DELETE FROM push_subscriptions WHERE user_id = $1', [targetId]);
   return { ok: true, revokedSessionIds: revoked.rows.map((r) => r.id) };
 }
 
