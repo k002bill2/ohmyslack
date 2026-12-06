@@ -249,6 +249,7 @@ pnpm audit --prod --audit-level=high
 |---|---|---|
 | `pnpm check:fr-coverage --mode=gate` | G1 ① | 수동 증거·실기기 결과까지 요구 |
 | `pnpm perf:latency` (10분) + 같은 시계 표시 지연 수집 | SYNC-01 | 시간이 길고 환경 의존 |
+| `pnpm gate:g1` (`.env.test` 로드 후) | G1 ①·SYNC-01 | `verify` → `perf:latency` → `check:fr-coverage --mode=gate` 순서 고정·첫 실패에서 중단. `verify`가 시작 때 `reports/vitest-perf.json`을 지우므로 perf를 먼저 돌리면 판정이 FR-SYNC-01 결과 없음으로 실패합니다. perf 부하 가드 env: `PERF_MAX_LOAD`(1분 load 임계값, 기본 floor(코어×0.8)) · `PERF_LOAD_WAIT_S`(조용해지기를 기다리는 최대 초, 기본 600, 15초 간격 연속 3회 미만이면 진행) · `PERF_LOAD_GUARD=0`(가드 끔). 결과 JSON `environment`에 `loadavg_start`·`loadavg_end`·`load_guard` 기록 |
 | `pnpm e2e:realgap` (실제 60초 단절 1회) | SYNC-02 | PR 게이트에서는 시간을 압축한 버전만 돌립니다 |
 | `tools/restore-drill.sh` | OPS-02 | 임시 DB 생성이 shared-infra 작업이라 승인 필요 |
 | `qa/manual/QA-*.md` | 6-2 "수동" 열, BOOT-01 | 실기기·실네트워크 필요 |
@@ -540,6 +541,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | R3.6 (p2s1-attach-order) | 2026-11-14 | TRD R3.7 첨부 표시 순서: WBS W-31(마이그레이션 `0007`), 6-2 FR-OPS-05 보조 증거에 `attachment-order.int.test.ts`. 6-2 지정 테스트·P0 42개 불변 |
 | R3.7 (msg-next-spec, 제안) | 2026-12-06 | 3단계 후보 설계: WBS W-32·W-33(3a 스레드 알림 끄기)·W-34·W-35(3b 나중에 알림), 새 절 6-7(3단계 테스트 목록·마이그레이션 SQL 초안 — 6-6 행은 구현 레인이 테스트와 같은 PR에서). 6-2·6-6·P0 42개 불변 |
 | R3.8 (stage3a-server) | 2026-12-06 | W-32 구현: 6-6에 FR-MSG-15 행 추가(지정 `thread-mute.int.test.ts`), 6-2 FR-CLIENT-05 보조 증거에 `thread-mute-push.int.test.ts`(끈 스레드 예외), 6-7-1 서버 항목 이관. 6-2 지정 테스트·P0 42개 불변. W-33(웹)·3b(W-34·W-35)는 제안 유지 |
+| R3.9 (g1-gate-order) | 2026-12-06 | 5-3에 `pnpm gate:g1` 행(G1 판정 순서 고정·perf 부하 가드 env). 6-2·P0 42개 불변 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).
