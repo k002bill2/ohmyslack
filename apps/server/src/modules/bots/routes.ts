@@ -322,16 +322,10 @@ export function registerBotRoutes(app: FastifyInstance, deps: BotRouteDeps): voi
   const token = botTokenGuard(deps.bots);
   const config = { access: 'bot' as const };
   const guarded = (target: Target, action: AccessAction) => [token, accessGuard(deps, target, action)];
-  // 읽기 상한(SR-D-07)은 토큰 판정 바로 뒤, 접근·조회 쿼리 전에 건다 — 초과 요청이 DB 읽기를 더 일으키지 않는다.
-  const reading = rateGuard(deps.limiter, 'read');
-  const readGuarded = (target: Target) => [token, reading, accessGuard(deps, target, 'read')];
-  // snapshot은 분당 읽기 상한에서 제외한다: 만료 cursor(410) 복구는 대화 수 × 최대 50쪽을 한 번에 끝내야 cursor가 저장되고 읽기 429는 재시도되지 않아,
-  // 상한을 걸면 재연결해도 같은 지점에서 반복 실패한다. 남용 영향은 루프백·owner 발급 토큰 한정의 자기 서버 부하로 기존과 같다.
-  const snapshotGuarded = [token, accessGuard(deps, 'query', 'read')];
 
-  app.get(`${p}me`, { config, preHandler: [token, reading] }, (request) => me(deps, request));
-  app.get(`${p}conversations/:id/messages`, { config, preHandler: readGuarded('conversation') }, (request) => botHistory(deps, request));
-  app.get(`${p}messages/:id/replies`, { config, preHandler: readGuarded('message') }, (request) => botReplies(deps, request));
+  app.get(`${p}me`, { config, preHandler: token }, (request) => me(deps, request));
+  app.get(`${p}conversations/:id/messages`, { config, preHandler: guarded('conversation', 'read') }, (request) => botHistory(deps, request));
+  app.get(`${p}messages/:id/replies`, { config, preHandler: guarded('message', 'read') }, (request) => botReplies(deps, request));
   app.post(
     `${p}conversations/:id/messages`,
     { config, preHandler: [...guarded('conversation', 'write'), threadRootGuard(deps), rateGuard(deps.limiter, 'create')] },
@@ -340,9 +334,9 @@ export function registerBotRoutes(app: FastifyInstance, deps: BotRouteDeps): voi
   app.patch(`${p}messages/:id`, { config, preHandler: [...guarded('message', 'write'), visibleTargetGuard(deps), rateGuard(deps.limiter, 'edit')] }, (request) =>
     editAs(deps.messages, requireBot(request).botUserId, pathId(request), request.body, BOT_VIEW),
   );
-  app.get(`${p}sync`, { config, preHandler: [token, reading] }, (request) => botSync(deps, request));
-  app.get(`${p}sync/snapshot`, { config, preHandler: snapshotGuarded }, (request) => botSnapshot(deps, request));
-  app.put(`${p}read-state`, { config, preHandler: [...readGuarded('body'), readStateRootGuard(deps)] }, (request) =>
+  app.get(`${p}sync`, { config, preHandler: token }, (request) => botSync(deps, request));
+  app.get(`${p}sync/snapshot`, { config, preHandler: guarded('query', 'read') }, (request) => botSnapshot(deps, request));
+  app.put(`${p}read-state`, { config, preHandler: [...guarded('body', 'read'), readStateRootGuard(deps)] }, (request) =>
     markReadAs(deps.sync, requireBot(request).botUserId, request.body),
   );
   if (deps.attachments !== undefined) registerBotAttachmentRoutes(app, deps, deps.attachments);

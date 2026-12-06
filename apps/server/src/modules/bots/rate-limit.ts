@@ -1,12 +1,9 @@
 /**
- * 봇 토큰별 메모리 rate limit(정본: TRD §5-2 7항). 메시지 생성 30건/분, 수정 60건/분, 첨부 업로드 10건/분·100 MiB/일, 읽기(snapshot 제외) 600건/분.
+ * 봇 토큰별 메모리 rate limit(정본: TRD §5-2 7항). 메시지 생성 30건/분, 수정 60건/분, 첨부 업로드 10건/분·100 MiB/일.
  * 초과는 429 + Retry-After, 저장 0.
  * 검사와 기록은 같은 동기 구간에서 한다(await 없음) — 동시 요청에서도 check-then-act 경쟁이 없다.
  */
-/**
- * read(me·history·replies·sync·read-state, SR-D-07)는 느슨한 남용 상한이다. snapshot은 제외한다(410 복구가 대화 수 × 최대 50쪽을 끝내야 cursor가 저장되므로, routes.ts snapshotGuarded). 평시는 수신 메시지당 sync 1 + 루트 조회 1.
- */
-export const BOT_RATE_LIMITS = Object.freeze({ create: 30, edit: 60, upload: 10, read: 600 } as const);
+export const BOT_RATE_LIMITS = Object.freeze({ create: 30, edit: 60, upload: 10 } as const);
 export const BOT_RATE_WINDOW_MS = 60_000;
 /** 첨부 업로드 바이트 상한(토큰별, 24시간 이동 창). */
 export const BOT_UPLOAD_BYTES_PER_DAY = 100 * 1024 * 1024;
