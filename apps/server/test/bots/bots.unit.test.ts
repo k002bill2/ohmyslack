@@ -69,6 +69,10 @@ function fakePool(): { pool: pg.Pool; params: unknown[][] } {
       if (t !== undefined) t.last_used_at = p[1] as Date;
       return res(t === undefined ? [] : [{ id: t.id, bot_user_id: t.bot_user_id }]);
     }
+    if (sql.startsWith('SELECT t.id, t.bot_user_id FROM bot_tokens t')) {
+      const t = tokens.find((x) => x.token_hash === p[0] && x.revoked_at === null && bots.get(x.bot_user_id)?.status === 'active');
+      return res(t === undefined ? [] : [{ id: t.id, bot_user_id: t.bot_user_id }]);
+    }
     throw new Error(`fake pool: 처리하지 않는 SQL ${sql.slice(0, 40)}`);
   };
   const insertToken = async (sql: string, p: unknown[] = []): Promise<{ rows: unknown[]; rowCount: number }> => {
