@@ -5,6 +5,13 @@ import { withTransaction } from '../../db/pool.js';
 /** 사용자당 push 구독 상한 — 한 사람의 기기 수(휴대폰·태블릿·노트북·데스크톱·예비)이며 구독마다 직렬 전송 1건이 늘기 때문(SR-D-05). */
 export const PUSH_SUBSCRIPTIONS_PER_USER = 5;
 
+/**
+ * 구독 등록 트랜잭션 전체를 직렬화하는 전역 advisory lock 키(트랜잭션 종료 시 자동 해제).
+ * 등록은 기기 시작·설정 변경 때만 일어나는 드문 쓰기라 전역 직렬화 비용이 무시할 만하고, 그 대가로
+ * 소유 이전 삭제와 세션별 정리의 교차 잠금 교착, 같은 신규 endpoint 동시 삽입 경쟁, 사용자별 상한 판정 경쟁이 모두 사라진다.
+ */
+const PUSH_REGISTER_LOCK_KEY = 0x6f6d7370;
+
 /** push 구독 저장소(정본: TRD §2 `push_subscriptions`, §6-2). 운영은 pg, 단위 테스트는 가짜 구현을 쓴다. */
 export interface NewPushSubscription {
   readonly userId: string;
@@ -110,8 +117,7 @@ const LIVE_SQL = `
    WHERE msg.id = $1 AND msg.deleted_at IS NULL`;
 
 async function upsertIn(client: pg.PoolClient, sub: NewPushSubscription): Promise<string> {
-  // 같은 사용자의 동시 등록을 직렬화한다(상한 판정과 삭제 사이 경쟁 방지). FK 참조(KEY SHARE)와는 충돌하지 않는 잠금.
-  await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [sub.userId]);
+  await client.query('SELECT pg_advisory_xact_lock($1)', [PUSH_REGISTER_LOCK_KEY]);
   // 다른 사용자 소유 endpoint: 같은 브라우저에서 다른 계정으로 로그인한 경우다. 이전 소유자의 행(ID·성공 기록)을 넘기지 않고 지운다.
   await client.query('DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id <> $2', [sub.endpoint, sub.userId]);
   await client.query('DELETE FROM push_subscriptions WHERE session_id = $1 AND endpoint <> $2', [sub.sessionId, sub.endpoint]);
@@ -132,7 +138,7 @@ async function upsertIn(client: pg.PoolClient, sub: NewPushSubscription): Promis
     [randomUUID(), sub.userId, sub.sessionId, sub.endpoint, sub.p256dh, sub.auth, sub.keyId, sub.at],
   );
   const id = res.rows[0]?.id;
-  if (id === undefined) throw new Error('push 구독 저장 실패');
+  if (id === undefined) throw new Error('push 구독 저장 실패: 등록 직렬화 불변식 위반(도달 불가)');
   await client.query(
     `DELETE FROM push_subscriptions WHERE id IN (
        SELECT id FROM push_subscriptions WHERE user_id = $1 ORDER BY (id = $2) DESC, created_at DESC, id DESC OFFSET $3)`,

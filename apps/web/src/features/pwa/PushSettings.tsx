@@ -364,7 +364,12 @@ function usePushState(env: PushEnv, server: PushServerApi) {
         const sub = await step('push-service', () => manager.getSubscription());
         if (knownSubscription !== null) {
           const id = knownSubscription.id;
-          await step('server', () => server.unregister(id));
+          try {
+            await step('server', () => server.unregister(id));
+          } catch (e) {
+            // 404 = 서버에 이미 없음(상한 퇴출 등). 해제된 것과 같으므로 로컬 정리를 계속한다.
+            if (!(e instanceof PushStepError && e.failure?.status === 404)) throw e;
+          }
         }
         knownSubscription = null;
         if (sub !== null) await step('push-service', () => sub.unsubscribe());
