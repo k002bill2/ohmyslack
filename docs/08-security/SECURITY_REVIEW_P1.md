@@ -415,3 +415,90 @@ PASS 판정이라 차단 요소는 아닙니다. G1 전에 아래 레인으로 �
 Critical·High 발견 없음. Medium 1건(SR-D-01)은 가정(tailnet 전용·루프백)에 기댄 가용성 문제라 G1 차단 요소가 아니며, 수정 레인을 권고합니다. 위 가정이 바뀌면(공개 노출) SR-D-01을 다시 판정해야 합니다.
 
 델타 결론: Critical 0 · High 0
+
+
+## 부록 — 델타 리뷰 2 — ca5a45a (5eda7e7 이후)
+
+> 기준 커밋: `main ca5a45a`(worktree `g1-secreview-d2`). 작성일 2026-12-06. 읽기 전용 리뷰라 코드는 바꾸지 않았습니다. 위 본문(기준 `3e83e47`)과 이전 부록(기준 `5eda7e7`)은 수정하지 않았습니다.
+> 목적: G1 조건 ④(DEV_DESIGN 5절 P1 MVP 행 「Security 리뷰 미해결 Critical·High 0건」)를 현재 main 기준으로 다시 닫습니다. 이전 부록 뒤 `git log --no-merges 5eda7e7..ca5a45a -- apps/server/src apps/web/src`의 실행 코드 변경(서버·shared 80파일, 웹 포함 198파일)을 다룹니다.
+> 참고 출처: 일반 관념, OWASP ASVS(공개 표준).
+
+### D2-1. 범위
+
+| 영역 | 대상 |
+|---|---|
+| A. 대화·메시지 | 채널 소프트 삭제(FR-CONV-06, 0008), 리액션(FR-MSG-11, 0011), 저장(FR-MSG-12, 0012), 스레드 알림 끄기(FR-MSG-15, 0013, `PUT/DELETE /api/threads/:root/mute`), 메시지 미리보기 라우트와 평문화(`messages/preview.ts`), sync 변경, realtime hub 수신자 |
+| B. 첨부 | 문서 첨부(W-26: ZIP/OLE 판정기, 매크로 표지, 파일명 정규화·`Content-Disposition`, 25 MiB body, 사람 동시 업로드 자리), 텍스트 계열(0010), 사람 다운로드 `application/octet-stream`, 표시 순서(0007), 봇 업로드 인증 순서(SR-D-01 수정분), 미결속 읽기(SR-D-04 수정분) |
+| C. 푸시·메트릭·세션 | 푸시 수신자 확대(봇 답글·채널 최상위 봇 게시·결정 요청·스레드 뮤트 필터), payload(TR-SEC-15), 삭제 경쟁, FCM 대체 호스트 허용, `POST /api/metrics`와 서버 기록기·풀 상한, 기기 세션 라벨·원격 로그아웃(W-29, FR-AUTH-04) |
+| D. 음성 입력 | `POST /api/stt`(FR-MSG-13) → ffmpeg·whisper.cpp 하위 프로세스: 인자 주입, 임시 파일, 크기·시간 상한, 동시 실행, 기능별 리뷰 지적의 해소와 #123·#125 회귀 |
+| 웹 | 위 기능의 렌더 경로(리액션 이모지·미리보기·파일명·저장 링크), SW 캐시 경계, 브라우저 저장소(B7) |
+| 범위 밖 | `integrations/hermes-plugin/**`(별도 레인), 운영 배포 설정(Serve·OS 알림 설정), 델타 이전부터 있던 코드의 개선(아래 D2-6 별건 메모만) |
+
+### D2-2. 방법
+
+- 소스 정적 분석이 기본입니다. 읽기 전용 서브에이전트 4개(A / B / C / D)가 병렬로 조사했고, 메인이 채택한 모든 발견과 아래 통제 표의 file:line을 `ca5a45a`에서 직접 다시 출력해 확인했습니다.
+- 웹 렌더 경로는 메인이 직접 확인했습니다: `apps/web/src`의 `dangerouslySetInnerHTML`·`innerHTML`·`insertAdjacentHTML`·`eval` 0건(주석 1건 제외), 브라우저 저장소 사용은 B7 예외 3파일뿐, `sw.ts` 델타는 미리보기 조회기 주입 5줄뿐입니다.
+- 기존 통합 테스트만 테스트 DB(`.env.test`, 임의 포트)에서 개별 파일로 실행했습니다: 18 파일·72 테스트 PASS, EXIT 0 — `attachments/{unbound-read,document-limits,opaque-download,document-headers,bot-upload-early,media-range}`, `conversations/{channel-delete,access-matrix}`, `messages/{preview,reactions-isolation,saved-isolation,saved-security,thread-mute-isolation}`, `auth/sessions-remote-logout`, `ops/client-metrics`, `push/{push-channel-root,thread-mute-push}`, `stt/stt`(모두 `*.int.test.ts`).
+- 새 공격 코드·독립 실행형 PoC는 만들지 않았습니다. 재현이 필요한 가설은 `needs_validation`으로 남겼습니다. 운영 서버·운영 DB·운영 `.env`에는 접근하지 않았습니다.
+- 심각도 기준은 위 본문·이전 부록과 같습니다. 노출 가정: 메인 리스너는 tailnet 전용 Serve, 사용자는 owner 1인과 초대 멤버, 봇 리스너는 `127.0.0.1` 루프백. 이 가정에 기대는 판정은 표의 「영향」 열에 적었습니다.
+
+### D2-3. 발견 표
+
+| ID | 심각도 | 위치 | 근거 | 영향 | 권고 | 검증 방법 |
+|---|---|---|---|---|---|---|
+| SR-D2-01 | Low | `apps/server/src/modules/attachments/routes.ts:239`, 대조 `apps/server/src/modules/bots/routes.ts:142-146` | 사람 업로드는 인증·동시 자리를 onRequest(`concurrentUploadGuard`, `routes.ts:197-215`)에서 본문 전에 판정하지만, 대화 `write` 판정(`conversationRefGuard(..., 'query', 'write')`)은 preHandler라 본문(최대 25 MiB) 수신 **뒤**에 돕니다. 봇 경로는 `admit`(onRequest)에서 토큰 → 대화 접근 → 상한을 본문 전에 판정합니다 | 인증된 사용자가 접근권 없는 `conversation_id`로 업로드하면 25 MiB를 버퍼링시킨 뒤 404를 받습니다. 사용자당 동시 2건(`routes.ts:211-213`)이라 순간 메모리는 사용자당 약 50 MiB로 묶입니다. 기밀성·무결성 영향 없음. 가정: 인증 주체는 tailnet 기기의 초대 멤버 | 사람 업로드도 onRequest에서 `assertAccess(write)`를 먼저 판정합니다(쿼리 `conversation_id` 해석 후 봇 `admit`과 같은 순서). preHandler 재판정은 유지합니다 | 확인됨(소스). 통합 테스트 추가: 비참여 대화로 `Content-Length: 26214400` 헤더만 보내면 본문 전 404. 현재 사람 경로 early 판정 테스트 없음(봇은 `bot-upload-early.int.test.ts` PASS) |
+| SR-D2-02 | Low | `apps/server/src/modules/push/repo.ts:148-150`(`isLive`), `apps/server/src/modules/push/service.ts:151-157`, 대상 조회 `push/repo.ts:75-89` | 수신 대상은 `targets()` 한 번의 조회 시점에 활성 사용자·살아 있는 세션·활성 멤버십·삭제 안 된 대화를 요구합니다. 그 뒤 대상별 순차 전송 직전 재확인(`isLive`)은 `messages.deleted_at`만 봅니다 | 조회와 전송 사이(직렬 전송이라 대상 수·상대 응답 시간만큼)에 수신자가 나가거나, 채널이 삭제되거나, 세션이 폐기되면 그 기기로 알림이 1건 더 갈 수 있습니다. payload는 UUID 식별자와 `from_bot`뿐(`packages/shared/src/push.ts:63-76` strict)이고, 본문 미리보기는 SW가 `/api/messages/{id}/preview`(`messages/routes.ts:284`, `assertAccess`)로 다시 받아 실패 시 고정 문구라 본문은 새지 않습니다 | `isLive`를 대화 `deleted_at IS NULL`과 수신자 활성 멤버십·세션까지 확인하는 대상별 재확인으로 넓히거나, 현재 동작을 TM-PUSH 행에 수용으로 적습니다 | 확인됨(소스). 단위 테스트: `coalesce-race.unit.test.ts`와 같은 지연 주입으로 targets 뒤 멤버 퇴장 시 전송 0 |
+| SR-D2-03 | Info | `apps/server/src/modules/stt/runner.ts:43`, `:83-85` | `spawn(bin, [...args], { shell: false, ... })`에 `detached`가 없고, 기한 초과 시 `child.kill('SIGKILL')`로 직계 자식만 죽입니다 | ffmpeg·whisper-cli가 손자 프로세스를 만들면 기한 뒤에도 남을 수 있습니다. 두 바이너리는 현재 fork하지 않아 전제는 바이너리 결함·변조뿐입니다. 응답은 기한에 끝납니다(`runner.ts:88-96`) | `detached: true`로 띄우고 `process.kill(-pid, 'SIGKILL')`로 그룹을 종료합니다 | 확인됨(소스). 단위 테스트: 손자를 만드는 가짜 바이너리로 기한 뒤 그룹 0 |
+| SR-D2-04 | Info | `apps/server/src/modules/bots/routes.ts:142-154`, `apps/server/src/app.ts`·`apps/server/src/modules/bots/listener.ts`(`requestTimeout` 지정 없음) | 봇 업로드는 건수 10/분·바이트 100 MiB/일 상한은 있으나 동시 진행 상한이 없습니다. 길이 미상(chunked)은 `settle`에서 수신 뒤 바이트를 정산합니다 | 느린 본문으로 요청을 오래 열어 두면 분당 10건 × 요청 수명 × 최대 25 MiB까지 버퍼가 쌓일 수 있습니다. 토큰은 owner 소유이고 리스너는 루프백이라 영향은 자기 서버 부하로 한정됩니다 | 봇 토큰별 동시 업로드 자리(사람 `concurrentUploadGuard` 구조 재사용) 또는 업로드 라우트 요청 수명 상한을 둡니다 | needs_validation(Node·Fastify 기본 요청 타임아웃 값과 느린 본문 동작은 실행하지 않음) |
+| SR-D2-05 | Info | `apps/server/src/modules/attachments/doc-sniff.ts:74-76`, `:86` | OOXML 매크로 표지(`has_macros`)는 중앙 디렉터리 파트 이름이 `vbaproject.bin`으로 끝나거나 `xl/macrosheets/`로 시작하는지로만 정합니다. 관계(`_rels`)는 읽지 않습니다(서버 XML 파싱 0 불변식) | 파트 이름을 바꾼 매크로 문서가 `has_macros=false`로 저장될 수 있습니다. 표지는 UI 경고용 보조이고 다운로드는 `attachment`·octet-stream이라 서버 실행 경로는 없습니다. TM-ATT-07이 목록 기반 감지와 기기 설정 의존을 수용으로 기록했습니다 | 현행 유지. 「표지는 보조이며 부재 증명이 아님」을 TM-ATT-07 잔여에 명시합니다(THREAT_MODEL 담당 레인) | needs_validation(이름을 바꾼 매크로 파트를 Office가 로드하는지는 기기 확인 필요) |
+| SR-D2-06 | Info | `apps/server/src/modules/messages/service.ts:111-114`, 대조 `apps/server/src/modules/messages/saved-service.ts:47-49` | 리액션 쓰기 상한(`takeReaction`)은 저장소의 삭제 메시지 판정(`lockReactable`, `messages/repo.ts:325-335`) 전에 버킷을 소비합니다. 저장·뮤트는 같은 비대칭(CWE-203)을 막으려고 404에서 소비하지 않습니다 | 활성 멤버가 삭제 메시지와 없는 UUID를 버킷 소비로 구별할 수 있으나, 멤버는 이력에서 삭제 표시를 이미 봅니다. 새 정보 노출 없음(일관성 문제) | 상한 검사를 저장소 판정 뒤로 옮기거나 `not_found`이면 소비를 되돌립니다 | 확인됨(소스). 통합 테스트: `saved-security.int.test.ts`의 존재 은폐 순서 케이스를 리액션에도 추가 |
+| SR-D2-07 | Info | `apps/server/src/modules/realtime/hub.ts:276-281`, `:341-350`, 대조 `:284-293` | `conversation.deleted`·`membership.changed` 프레임은 `sessionAlive` 재확인 없이 보냅니다. `saved.changed`는 재확인합니다 | 세션 폐기 뒤 sweep이 연결을 닫기 전 짧은 구간에 대화 ID만 든 프레임이 갈 수 있습니다. 본문 없음 | 두 경로도 `enqueue` 안에서 `sessionAlive(conn)`을 확인합니다(선택) | 확인됨(소스) |
+| SR-D2-08 | Info | `apps/server/src/modules/attachments/filename.ts:20` | 제거 대상은 C0·DEL·C1·양방향 제어 문자입니다. U+200B(제로폭)·U+FEFF·U+2028/2029는 남습니다 | 표시 혼동 수준입니다. 응답 헤더는 ASCII 대체 + RFC 5987 인코딩이라 헤더 주입은 없고(`document-headers.int.test.ts` PASS), 웹은 React 텍스트 노드로 렌더합니다 | 필요하면 제로폭·줄/문단 구분자를 제거 집합에 추가합니다 | 확인됨(소스). 단위 테스트: `filename-normalize.unit.test.ts`에 해당 문자 케이스 |
+| SR-D2-09 | Info | `apps/server/src/modules/attachments/routes.ts:138`, `apps/server/src/modules/attachments/repo.ts:217` | 다운로드는 Range 요청이어도 첨부 바이트 전체를 메모리로 읽은 뒤 자릅니다. 다운로드 동시성 상한은 없습니다. 이번 델타로 단건 최대가 10 → 25 MiB가 됐습니다 | 인증된 멤버가 큰 문서를 병렬로 받으면 메모리 압박(가용성). 가정: 초대 멤버 소수 | 필요해지면 다운로드 동시성 상한이나 범위 읽기(`substring`)를 둡니다 | 확인됨(소스) |
+| SR-D2-10 | Info | `apps/server/src/modules/messages/routes.ts:284`, `apps/server/src/modules/messages/service.ts:160-163` | 미리보기 라우트는 `message` 메타·`read`(`assertAccess`)·`no-store`이고 사용자별 호출 상한은 없습니다. 삭제 메시지는 404가 아니라 `{text:null}`입니다 | 삭제 메시지 `null`은 TRD §3(`docs/03-trd/TRD.md:109`)이 정한 의도된 동작이고 대상은 현재 활성 멤버뿐입니다. 호출마다 DB 조회 1건과 최대 2000 code point 평문화라 부하 영향은 낮습니다 | 현행 유지. 부하가 문제되면 사용자별 상한을 둡니다 | 확인됨(소스), `preview.int.test.ts` PASS |
+
+### D2-4. 이전 부록 SR-D-01–SR-D-11 현재 상태
+
+| ID | 이전 심각도 | 현재 상태 | 근거(ca5a45a) | 비고 |
+|---|---|---|---|---|
+| SR-D-01 | Medium | 해소 | 사람: `attachments/routes.ts:197-215`(onRequest 세션 확인·자리), `:239`. 봇: `bots/routes.ts:142-154`(onRequest `admit`: 토큰 → 접근 → 상한), `:194` | `bot-upload-early.int.test.ts` PASS(25 MiB 헤더만으로 401·429 선행). 사람 경로는 인증은 본문 전, 대화 접근은 본문 뒤(SR-D2-01) |
+| SR-D-02 | Low | 잔여(부분 해소) | 사람 동시 업로드 2건 `attachments/routes.ts:189-216` 도입. 일 총량·미결속 쿼터는 없음 | 단건 25 MiB·90일 보존으로 누적 폭이 커졌습니다. TM-ATT-03 「사람 계정 일 총량은 현재 통제 없음」 그대로(`docs/08-security/THREAT_MODEL.md:229`) |
+| SR-D-03 | Low | 해소 | `attachments/service.ts:84-86`(`fitsColumn`), `:119`(범위 밖 415) | `media-range.int.test.ts` PASS |
+| SR-D-04 | Low | 해소 | `attachments/service.ts:162-168`(미결속은 업로더만, 그 외 404) | `unbound-read.int.test.ts` PASS |
+| SR-D-05 | Low | 잔여 | `push/service.ts:167-171`, `push/repo.ts:93-105`(구독 수 상한 없음) | FCM 대체 호스트 허용(`packages/shared/src/push.ts:21`)과 수신자 확대(채널 최상위 봇 게시)로 증폭 계수가 커졌지만 SSRF는 아닙니다(허용목록) |
+| SR-D-06 | Low | 잔여 | `apps/server/bin/lib/reset-password.ts:33-36`, `members/repo.ts:52-55`(세션 폐기만, 구독 삭제 없음) | 전송 조회가 `u.status='active'`·`s.revoked_at IS NULL`을 요구해(`push/repo.ts:78-79`) fail-closed. 원격 로그아웃은 구독을 함께 삭제(`auth/repo.ts:100-106`) |
+| SR-D-07 | Low | 잔여 | `bots/repo.ts:183-192`(토큰 요청마다 `last_used_at` UPDATE), 상한은 `bots/routes.ts:331`·`:334`(생성·수정)과 업로드뿐 | 루프백·owner 토큰이라 영향은 자기 서버 부하 |
+| SR-D-08 | Info | 유지 | 토큰 해시 동등 비교 | 조치 불필요 |
+| SR-D-09 | Info | 유지(범위 축소) | 미디어는 기존 판정·`inline`. 문서·텍스트는 사람 경로 `application/octet-stream`+`attachment`(`attachments/routes.ts:140-146`) | `opaque-download.int.test.ts`·`document-headers.int.test.ts` PASS |
+| SR-D-10 | Info | 잔여 | `push/sender.ts` 델타 변경 없음 | 수신자 확대로 직렬 전송 대상이 늘었습니다 |
+| SR-D-11 | Info | 부분 해소 | `apps/server/test/attachments/document-limits.int.test.ts` 신설. `attachment-limits.int.test.ts`·`push-endpoint-allowlist.int.test.ts`는 여전히 없음(`THREAT_MODEL.md:229`, `:241`) | TM-PUSH-03 허용목록 문구에 FCM 대체 호스트(`jmt<n>.google.com`, `shared/push.ts:21`)가 없습니다. THREAT_MODEL 담당 레인에서 맞춥니다 |
+
+### D2-5. 확인한 통제 (위반 없음)
+
+| 영역 | 통제 | 근거(file:line) |
+|---|---|---|
+| 새 라우트 접근 메타 | 리액션 PUT/DELETE·미리보기·저장 쓰기·뮤트 쓰기는 `message` 메타 + `assertAccess` 경유 가드, 목록(`/api/saved`·`/api/saved/ids`·`/api/threads/muted`)은 `account`로 본인만, 채널 삭제는 `conversation` 메타 `guarded('delete')`, STT·메트릭·세션 폐기는 `account` | `messages/routes.ts:284`, `:289-290`, `messages/saved-routes.ts:55-62`, `messages/thread-mute-routes.ts:31-37`, `conversations/routes.ts:154`, `stt/routes.ts:55`, `:129`, `ops/client-metrics.ts:104-106`, `auth/routes.ts:75`; `access-matrix.int.test.ts` PASS |
+| 삭제 채널 = 없는 대화 | 접근 판정 SQL이 `c.deleted_at IS NULL`, 리액션·저장·뮤트 저장 트랜잭션이 메시지 `FOR NO KEY UPDATE` → 대화 `deleted_at IS NULL FOR SHARE` → 활성 멤버를 다시 확인(그 밖 404) | `conversations/repo.ts:45-55`, `messages/repo.ts:325-335`; `channel-delete.int.test.ts`·`thread-mute-isolation.int.test.ts` PASS |
+| 존재 은폐 | 저장 쓰기는 404에서 상한 버킷을 소비하지 않음(소비 비대칭 오라클 0), 세션 폐기는 남의 세션·없는 세션이 같은 404 | `messages/saved-service.ts:47-50`, `auth/repo.ts:116-119`; `saved-security.int.test.ts`·`sessions-remote-logout.int.test.ts` PASS |
+| 실시간 수신자 | `saved.changed`는 본인 연결에만 `sessionAlive` 확인 뒤, `conversation.deleted`는 삭제 시점 멤버에게 ID만, 삭제 뒤 구독 종료 | `realtime/hub.ts:284-293`, `:341-350` |
+| 푸시 수신자 | 활성 사람·살아 있는 세션·활성 멤버십·삭제 안 된 대화·삭제 안 된 메시지·현재 VAPID 키·미읽음·스레드 뮤트(멘션·결정 요청 예외)를 한 조회에서 요구. 봇 게시 확대도 같은 조회 | `push/repo.ts:75-89`; `push-channel-root.int.test.ts`·`thread-mute-push.int.test.ts` PASS |
+| TR-SEC-15 | payload는 strict 스키마(UUID 식별자·`from_bot`). 잠금 화면 본문은 SW가 같은 출처 세션으로 미리보기 라우트에서 받아 실패 시 고정 문구(TM-PUSH-01 수용, TRD §6-2) | `packages/shared/src/push.ts:63-76`, `apps/web/src/features/pwa/push-notify.ts:140-158`(`credentials: 'same-origin'`, `cache: 'no-store'`, 타임아웃), `docs/08-security/THREAT_MODEL.md:239` |
+| 메트릭 | 인증 필수, 사용자별 분당 300·창당 새 키 64·추적 사용자 256, 서버 버퍼 클라이언트 키 256, 쓰기 5초 상한. 위조·카나리아 레코드 0행 | `ops/client-metrics.ts:21-30`, `:104-106`, `ops/metrics.ts`(`METRIC_MAX_CLIENT_KEYS`·`METRIC_WRITE_TIMEOUT_MS`); `client-metrics.int.test.ts` PASS |
+| 세션 폐기 | 소유자 조회(`id`+`user_id`), 폐기와 같은 SQL에서 그 세션의 push 구독 삭제 | `auth/repo.ts:100-106`, `:116-119` |
+| 첨부 판정 | 미디어 판정값 int4 범위 밖 415, 미결속은 업로더만, 문서·텍스트는 사람 경로 octet-stream·`attachment`·`nosniff`·`no-store` | `attachments/service.ts:84-86`, `:119`, `:162-168`, `attachments/routes.ts:140-146`; `media-range`·`unbound-read`·`opaque-download`·`document-headers`·`document-limits` int PASS |
+| STT 하위 프로세스 | 셸 없는 `spawn`·인자 배열(사용자 값 없음, 경로는 `mkdtemp` 고정 이름), ffmpeg `-protocol_whitelist file`·`-codec_whitelist`·mov `-enable_drefs 0`·`-f` 고정·`-t` 상한, stdout 64 KiB 상한·stderr 폐기, 형식은 Content-Type과 매직 바이트 둘 다 일치, 게이트는 대기 중 abort 시 release 없음 | `stt/runner.ts:43-53`, `stt/args.ts:16-44`, `stt/sniff.ts:59-68`, `stt/gate.ts:35-44`; `stt.int.test.ts` PASS |
+| 웹 렌더·저장소 | 메시지 본문은 React 요소·텍스트 노드만(`dangerouslySetInnerHTML` 0), 저장 링크는 `encodeURIComponent`·`URLSearchParams`로 조립, 문서 「받기」는 `<a download>`(파일명은 서버 헤더), 브라우저 저장소는 B7 예외 3파일뿐, SW 캐시 경계 델타 없음 | `apps/web/src/features/conversation/MessageBody.tsx:9`, `apps/web/src/features/saved/SavedItem.tsx:7-11`, `apps/web/src/features/conversation/attachments/DocumentAttachment.tsx:93-96`, `apps/web/src/features/pwa/sw.ts:51-54` |
+
+### D2-6. needs_validation·별건 메모
+
+1. SR-D2-04: 봇 업로드 느린 본문의 실제 요청 수명(Node·Fastify 기본 타임아웃).
+2. SR-D2-05: 이름을 바꾼 OOXML 매크로 파트를 기기 Office가 로드하는지.
+3. 실제 ffmpeg 바이너리에서 `-protocol_whitelist file`·`-codec_whitelist` 효과는 재실측하지 않았습니다(인자 구성만 확인).
+4. 음성 입력·텍스트 계열 기능별 보안 리뷰의 원 보고서(`SEC-REPORT.md`)는 작업 worktree가 정리돼 남아 있지 않습니다. 음성 입력은 수정 지시 브리프(`voice-input-fix4`)의 F1·F3·F4·F5·F7과 현재 코드를 대조해 모두 반영을 확인했고(F6 바이너리 무결성은 운영 메모), 텍스트 계열은 브리프 질문을 코드로 직접 확인했습니다(TM-ATT-12 통제 일치).
+5. 별건 메모(델타 이전 코드, 지적 수 제외): push 구독 upsert가 `ON CONFLICT (endpoint)`에서 `user_id`·`session_id`를 덮어씁니다(`push/repo.ts:97`, `5eda7e7`에도 존재). endpoint URL을 아는 다른 멤버가 구독을 가져갈 수 있으나 URL은 사실상 추측 불가입니다.
+
+### D2-7. 델타 2 결론
+
+Critical·High 발견 없음. 새 발견은 Low 2건(SR-D2-01 사람 업로드 대화 판정이 본문 뒤, SR-D2-02 푸시 전송 직전 재확인 범위)과 Info 8건이며, 모두 가정(tailnet 전용·초대 멤버·루프백 봇)에 기댄 가용성 또는 일관성 문제라 G1 차단 요소가 아닙니다. 이전 부록의 Medium SR-D-01은 해소됐고, SR-D-03·SR-D-04도 해소됐습니다. 잔여 Low(SR-D-02·05·06·07)는 수정 레인 권고를 유지합니다. 노출 가정이 바뀌면(공개 노출) SR-D2-01·SR-D-02·SR-D-05를 다시 판정해야 합니다.
+
+델타 2 결론: Critical 0 · High 0
