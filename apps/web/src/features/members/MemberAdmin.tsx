@@ -127,7 +127,7 @@ export function MemberAdmin({ account, load, createInvite, deactivate, origin = 
   };
 
   const body = (() => {
-    if (view.kind === 'loading') return <Skeleton variant="rows" />;
+    if (view.kind === 'loading') return <Skeleton variant="rows" as="ul" className="member-list" itemClassName="member-row" />;
     if (view.kind === 'forbidden') return <p className="empty-state">{FORBIDDEN_TEXT}</p>;
     if (view.kind === 'error') {
       return <ErrorState message={failureText(view.failure)} {...(isRetryable(view.failure) ? { onRetry: () => void fetchList() } : {})} />;

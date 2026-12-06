@@ -142,7 +142,7 @@ export function SessionList({ load, revoke, logoutThisDevice, now = () => new Da
   const body = (() => {
     if (view.kind === 'loading') {
       return (
-        <Skeleton variant="rows" as="ul" className="member-list session-list" label={SESSION_LIST_COPY.title} />
+        <Skeleton variant="rows" as="ul" className="member-list session-list" itemClassName="member-row" label={SESSION_LIST_COPY.title} />
       );
     }
     if (view.kind === 'error') {

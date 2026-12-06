@@ -32,9 +32,26 @@ describe('스켈레톤 모양(CMP-17)', () => {
     expectShape(container, 'skeleton-row', 3);
   });
 
+  // QA14 P1·P3: 추정 여백·44px 대신 실제 행과 같은 컨테이너·클래스 구조(.space-sections > ul.space-list > .space-item) — 위치·폭·높이 규칙을 공유.
+  it('사이드바 목록 로딩: 행은 실제 대화 행과 같은 목록 구조·클래스', () => {
+    const { container } = render(<Sidebar spaces={[]} selectedId={null} collapsed={false} onSelect={vi.fn()} listState="loading" />);
+    const rows = container.querySelectorAll('.sidebar > .space-sections > ul.space-list > li.skeleton-row.space-item');
+    expect(rows).toHaveLength(3);
+  });
+
   it('멤버 관리 로딩: 행 3개', () => {
     const { container } = render(<MemberAdmin account={{ id: 'u1', role: 'owner' }} load={never} createInvite={vi.fn()} deactivate={vi.fn()} origin="https://h.test" />);
     expectShape(container, 'skeleton-row', 3);
+  });
+
+  // QA14 P3: 멤버 관리·로그인한 기기 행 높이 = .member-row 규칙(73px)과 공유.
+  it('멤버 관리·로그인한 기기 로딩: 행은 ul.member-list 안 li.member-row', () => {
+    const { container } = render(<MemberAdmin account={{ id: 'u1', role: 'owner' }} load={never} createInvite={vi.fn()} deactivate={vi.fn()} origin="https://h.test" />);
+    expect(container.querySelectorAll('ul.member-list > li.skeleton-row.member-row')).toHaveLength(3);
+    cleanup();
+    render(<SessionList load={never} revoke={vi.fn()} logoutThisDevice={vi.fn()} />);
+    const list = screen.getByRole('list', { name: SESSION_LIST_COPY.title });
+    expect(list.querySelectorAll(':scope > li.skeleton-row.member-row')).toHaveLength(3);
   });
 
   it('멤버 관리 부팅 중(account 없음): 행 3개', () => {
