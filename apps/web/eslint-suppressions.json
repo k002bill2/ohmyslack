@@ -1,7 +1,7 @@
 {
   "src/data/http-source.ts": {
     "no-restricted-syntax": {
-      "count": 24
+      "count": 23
     }
   },
   "src/data/user-names.ts": {

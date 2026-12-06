@@ -19,8 +19,36 @@ const WEB_FEATURES = subfolders('apps/web/src/features');
 const FEATURE_INTERNAL = '/(?!index(?:\\.[jt]sx?)?$).+';
 /** REVIEW 3.7(B5 계약 단일 정의): 서버 응답을 api 호출 타입 인자·`as`로 단언하지 않는다 — shared zod 스키마로 검증한다(반복: b243ca4, 7afcb40). */
 const API_CALL = "CallExpression[callee.type='MemberExpression'][callee.object.name='api'][callee.property.name=/^(get|post|put|patch|del|upload)$/]";
+/** 응답을 단언하는 문법: `as`·`<T>x`. 사이에 `await`·`satisfies`가 끼어도 같은 단언이다(QA P3-1 c·d). */
+const ASSERTION = ':matches(TSAsExpression, TSTypeAssertion)';
 const API_RESPONSE_MESSAGE =
   'REVIEW 3.7: 서버 응답을 타입 인자·as로 단언하지 않습니다 — api.get<unknown>(…)로 받고 @ohmyslack/shared 응답 스키마로 safeParse하세요(예: apps/web/src/data/http-source.ts의 parseWriteResponse·historyResponseSchema).';
+const B1_OUTSIDE_REGEX = '(?:^|/)modules/[^/]+/repo[^/]*$';
+const B8_OUTSIDE_REGEX = `(?:^|/)features/[^/]+${FEATURE_INTERNAL}`;
+const B1_MODULE_MESSAGE = 'B1: 다른 모듈의 repo 대신 그 모듈의 service를 호출합니다.';
+const B1_OUTSIDE_MESSAGE = 'B1: 모듈 밖에서는 repo를 직접 import하지 않습니다.';
+const B8_FEATURE_MESSAGE =
+  'B8: 다른 기능 폴더는 index.ts 공개 API(폴더 경로)로만 import합니다 — 필요한 이름을 그 기능의 index.ts에서 export하고 `../<기능>`에서 import하세요.';
+const B8_OUTSIDE_MESSAGE =
+  'B8: 기능 폴더는 index.ts 공개 API(폴더 경로)로만 import합니다 — 필요한 이름을 그 기능의 index.ts에서 export하고 `./features/<기능>`에서 import하세요.';
+/** REVIEW 3.7 셀렉터. `no-restricted-syntax`는 블록 사이에서 덮어써지므로 이 규칙을 다시 정하는 블록은 이 목록을 함께 넣는다. */
+const API_RESPONSE_SELECTORS = [
+  { selector: `${API_CALL} > TSTypeParameterInstantiation > :not(TSUnknownKeyword, TSUndefinedKeyword)`, message: API_RESPONSE_MESSAGE },
+  ...['', 'AwaitExpression > ', 'TSSatisfiesExpression > ', 'TSSatisfiesExpression > AwaitExpression > '].map((between) => ({
+    selector: `${ASSERTION} > ${between}${API_CALL}`,
+    message: API_RESPONSE_MESSAGE,
+  })),
+];
+
+/**
+ * 정적 import 경로 정규식을 동적 `import('…')`에도 적용한다(no-restricted-imports는 정적 import만 본다, QA P3-2).
+ * esquery 정규식 리터럴은 `/`를 담을 수 없어 `\x2F`로 바꾼다.
+ * @param {string} regex @param {string} message
+ */
+function dynamicImport(regex, message) {
+  return { selector: `ImportExpression > Literal.source[value=/${regex.replaceAll('/', '\\x2F')}/]`, message };
+}
+
 /** B7: 지속 저장소 전역. 예외 파일은 자기 전역 하나만 허용한다. */
 const PERSIST_GLOBALS = ['localStorage', 'sessionStorage', 'indexedDB', 'caches'];
 const PERSIST_EXCEPTIONS = {
@@ -45,20 +73,12 @@ function persistRules(names) {
 
 /** @param {string} own */
 function serverModuleBlock(own) {
+  const regex = `(?:^|/)(?!${own}/)(?!\\.\\.?/)[^/.][^/]*/repo[^/]*$`;
   return {
     files: [`apps/server/src/modules/${own}/**/*.ts`],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: `(?:^|/)(?!${own}/)(?!\\.\\.?/)[^/.][^/]*/repo[^/]*$`,
-              message: 'B1: 다른 모듈의 repo 대신 그 모듈의 service를 호출합니다.',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [{ regex, message: B1_MODULE_MESSAGE }] }],
+      'no-restricted-syntax': ['error', dynamicImport(regex, B1_MODULE_MESSAGE)],
     },
   };
 }
@@ -66,21 +86,12 @@ function serverModuleBlock(own) {
 /** @param {string} own */
 function webFeatureBlock(own) {
   const others = WEB_FEATURES.filter((f) => f !== own).join('|');
+  const regex = `(?:^|/)(?:${others})${FEATURE_INTERNAL}`;
   return {
     files: [`apps/web/src/features/${own}/**/*.{ts,tsx}`],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: `(?:^|/)(?:${others})${FEATURE_INTERNAL}`,
-              message:
-                'B8: 다른 기능 폴더는 index.ts 공개 API(폴더 경로)로만 import합니다 — 필요한 이름을 그 기능의 index.ts에서 export하고 `../<기능>`에서 import하세요.',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [{ regex, message: B8_FEATURE_MESSAGE }] }],
+      'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, dynamicImport(regex, B8_FEATURE_MESSAGE)],
     },
   };
 }
@@ -99,53 +110,24 @@ export default tseslint.config(
     files: ['apps/server/src/**/*.ts'],
     ignores: ['apps/server/src/modules/**'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: '(?:^|/)modules/[^/]+/repo[^/]*$',
-              message: 'B1: 모듈 밖에서는 repo를 직접 import하지 않습니다.',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [{ regex: B1_OUTSIDE_REGEX, message: B1_OUTSIDE_MESSAGE }] }],
+      'no-restricted-syntax': ['error', dynamicImport(B1_OUTSIDE_REGEX, B1_OUTSIDE_MESSAGE)],
     },
   },
   ...SERVER_MODULES.map(serverModuleBlock),
   {
     files: ['apps/web/src/**/*.{ts,tsx}'],
+    rules: { 'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS] },
+  },
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
     ignores: ['apps/web/src/features/**'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: `(?:^|/)features/[^/]+${FEATURE_INTERNAL}`,
-              message:
-                'B8: 기능 폴더는 index.ts 공개 API(폴더 경로)로만 import합니다 — 필요한 이름을 그 기능의 index.ts에서 export하고 `./features/<기능>`에서 import하세요.',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [{ regex: B8_OUTSIDE_REGEX, message: B8_OUTSIDE_MESSAGE }] }],
+      'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, dynamicImport(B8_OUTSIDE_REGEX, B8_OUTSIDE_MESSAGE)],
     },
   },
   ...WEB_FEATURES.map(webFeatureBlock),
-  {
-    files: ['apps/web/src/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: `${API_CALL} > TSTypeParameterInstantiation > :not(TSUnknownKeyword, TSUndefinedKeyword)`,
-          message: API_RESPONSE_MESSAGE,
-        },
-        { selector: `TSAsExpression > ${API_CALL}`, message: API_RESPONSE_MESSAGE },
-        { selector: `TSAsExpression > AwaitExpression > ${API_CALL}`, message: API_RESPONSE_MESSAGE },
-      ],
-    },
-  },
   {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     ignores: Object.keys(PERSIST_EXCEPTIONS),

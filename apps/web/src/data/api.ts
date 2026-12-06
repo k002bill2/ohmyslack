@@ -179,18 +179,26 @@ export function createApi(deps: ApiDeps) {
     }
   };
 
+  // REVIEW 3.7(B5): T는 명시 타입 인자로만 정한다. 반환 문맥(`const x: Foo = await api.get(…)`)에서 추론되지 않게
+  // 반환을 NoInfer로 감싼다 — 타입 인자가 없으면 unknown이고, shared 응답 스키마로 safeParse해서 쓴다.
   return {
-    get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, undefined, undefined, options),
-    post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
+    get: <T = unknown>(path: string, options?: RequestOptions): Promise<NoInfer<T>> =>
+      request<T>('GET', path, undefined, undefined, options),
+    post: <T = unknown>(path: string, body?: unknown): Promise<NoInfer<T>> => request<T>('POST', path, body ?? {}),
     /** 원시 바이트 `POST`(첨부 업로드, W-22). 바이트는 그대로 보내고 어디에도 저장하지 않는다(B7). */
-    upload: <T>(path: string, bytes: Blob, type: string, extra: Pick<RawBody, 'headers' | 'signal' | 'timeoutMs'> = {}) =>
+    upload: <T = unknown>(
+      path: string,
+      bytes: Blob,
+      type: string,
+      extra: Pick<RawBody, 'headers' | 'signal' | 'timeoutMs'> = {},
+    ): Promise<NoInfer<T>> =>
       request<T>('POST', path, undefined, { bytes, type, ...extra }),
     /** `PATCH`(메시지 수정, W-10i). */
-    patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
+    patch: <T = unknown>(path: string, body: unknown): Promise<NoInfer<T>> => request<T>('PATCH', path, body),
     /** `PUT`(읽음 위치 저장, TRD §3 `PUT /api/read-state`). */
-    put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
+    put: <T = unknown>(path: string, body: unknown): Promise<NoInfer<T>> => request<T>('PUT', path, body),
     /** `DELETE`(메시지 삭제, W-10i). 본문 없이 보낸다. */
-    del: <T>(path: string) => request<T>('DELETE', path),
+    del: <T = unknown>(path: string): Promise<NoInfer<T>> => request<T>('DELETE', path),
     setCsrf(token: string | null): void {
       csrf = token;
     },

@@ -219,7 +219,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let pending: readonly PendingMessage[] = [];
   let connection: ConnectionState = 'catching-up';
   /** FR-MSG-12 저장 ID 집합(개인 상태, 버전 없음 — saved.ts). */
-  const saved = createSavedState({ get: <T,>(path: string) => api.get<T>(path) }, () => emit());
+  const saved = createSavedState({ get: (path: string) => api.get(path) }, () => emit());
   let account: Account | undefined;
   /** 목록이 한 번이라도 2xx로 왔는가 — 이후 실패는 목록을 유지하고 배너(연결 상태)로만 알린다. */
   let listState: ListState = 'loading';
