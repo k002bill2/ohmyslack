@@ -1,5 +1,6 @@
 -- 0013 스레드 알림 끄기(FR-MSG-15). 정본: docs/03-trd/TRD.md §2·§3·§5·§6-2 R3.16, 상수 packages/shared/src/thread-mute.ts.
 -- 추가형: 새 테이블 1개만(기존 테이블 변경·백필 0). 롤백은 이전 서버 코드로만(DB 유지 — 이전 코드는 이 테이블을 읽지 않는다).
+-- 배포 순서: 새 서버를 올리기 전에 이 마이그레이션을 먼저 적용한다(목록·푸시 SQL이 thread_mutes를 항상 참조한다).
 -- 스키마 중립: 이름을 스키마로 한정하지 않는다(실행기가 search_path의 스키마에 적용). 트랜잭션은 실행기가 연다. 단방향(롤백 없음).
 -- 끄기는 사용자 개인 상태다: conversation_changes·sync change log에 기록하지 않는다. thread_unread_targets(대상 자격)와 독립.
 
