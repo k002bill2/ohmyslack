@@ -4,22 +4,25 @@ import { abortMessage, awaitQuietHost, judge, loadGuardConfig, roundLoad, type G
 const base: LoadGuardConfig = { maxLoad: 8, waitS: 600, intervalS: 15, quietSamples: 3, disabled: false };
 
 /** 가짜 시계: sleep이 시계만 앞당긴다(실제 대기 없음). loads를 차례로 돌려주고 끝나면 마지막 값을 반복한다. */
-function fakeDeps(loads: readonly number[]): GuardDeps & { sleeps: number[]; samples: () => number } {
+function fakeDeps(loads: readonly number[], lateMs = 0): GuardDeps & { sleeps: number[]; sampleTimesS: number[]; samples: () => number } {
   let t = 0;
   let i = 0;
   const sleeps: number[] = [];
+  const sampleTimesS: number[] = [];
   return {
     sleeps,
+    sampleTimesS,
     samples: () => i,
     loadavg: () => {
       const v = loads[Math.min(i, loads.length - 1)] ?? 0;
       i += 1;
+      sampleTimesS.push(t / 1000);
       return [v, v, v];
     },
     now: () => t,
     sleep: async (ms) => {
       sleeps.push(ms);
-      t += ms;
+      t += ms + lateMs; // lateMs: sleep이 요청보다 늦게 끝나는 지연
     },
   };
 }
@@ -37,6 +40,9 @@ describe('perf load guard', () => {
     expect(judge({ quietStreak: 2, elapsedS: 30 }, base)).toBe('wait');
     expect(judge({ quietStreak: 0, elapsedS: 600 }, base)).toBe('abort');
     expect(judge({ quietStreak: 0, elapsedS: 9999 }, { ...base, disabled: true })).toBe('proceed');
+    // 상한 안의 표본만 근거: 상한 이후 표본은 조용해도 abort
+    expect(judge({ quietStreak: 3, elapsedS: 600 }, base)).toBe('proceed');
+    expect(judge({ quietStreak: 3, elapsedS: 601 }, base)).toBe('abort');
   });
 
   it('조용한 호스트는 15초 간격 3회 확인 후 진행한다', async () => {
@@ -74,13 +80,29 @@ describe('perf load guard', () => {
     expect(deps.sleeps).toEqual([15_000, 5_000]);
   });
 
-  it('시계 오차로 sleep 뒤 경과가 상한을 넘어도 상한 시점으로 결정적으로 처리한다', async () => {
-    let t = 0;
-    const sleeps: number[] = [];
-    const deps: GuardDeps = { loadavg: () => [2, 2, 2], now: () => t, sleep: async (ms) => { sleeps.push(ms); t += ms + 3_000; } };
+  it('Codex 지연 예시: waitS=20, sleep이 3초 늦음, 계속 조용 → 표본 [0,18,23], 상한 밖 표본은 근거 아님 → abort(실측 waitedS)', async () => {
+    const deps = fakeDeps([2], 3_000);
     const out = await awaitQuietHost({ ...base, waitS: 20 }, deps);
-    expect(out.waitedS).toBeLessThanOrEqual(20);
-    expect(sleeps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(20_000);
+    expect(deps.sampleTimesS).toEqual([0, 18, 23]);
+    expect(out.kind).toBe('abort');
+    expect(out.waitedS).toBe(23);
+  });
+
+  it('지연 0·계속 조용 → 상한 전에 proceed, 상한 안에서 마지막 표본이 정확히 waitS면 proceed(waitedS == waitS)', async () => {
+    const early = fakeDeps([2]);
+    await expect(awaitQuietHost(base, early)).resolves.toEqual({ kind: 'proceed', waitedS: 30 });
+    const exact = fakeDeps([20, 20, 2, 2, 2]);
+    const out = await awaitQuietHost({ ...base, waitS: 60, intervalS: 15 }, exact);
+    expect(exact.sampleTimesS).toEqual([0, 15, 30, 45, 60]);
+    expect(out).toEqual({ kind: 'proceed', waitedS: 60 });
+  });
+
+  it('지연이 커도 0ms sleep으로 반복하지 않고 표본 수가 유한하다', async () => {
+    const deps = fakeDeps([20], 40_000);
+    const out = await awaitQuietHost({ ...base, waitS: 20 }, deps);
+    expect(out.kind).toBe('abort');
+    expect(deps.samples()).toBeLessThanOrEqual(3);
+    expect(deps.sleeps.every((ms) => ms > 0)).toBe(true);
   });
 
   it('waitS=0이면 표본 1회로 판정한다', async () => {

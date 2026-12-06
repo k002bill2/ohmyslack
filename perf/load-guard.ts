@@ -50,9 +50,14 @@ export function nextState(state: GuardState, load1: number, config: LoadGuardCon
   return { quietStreak: load1 < config.maxLoad ? state.quietStreak + 1 : 0, elapsedS };
 }
 
-/** 진행: 연속 조용 표본이 충분 · 중단: 대기 시간을 다 씀 · 그 외 대기. 끄면 항상 진행. */
+/**
+ * 진행: 상한(waitS) 안의 표본으로 연속 조용 충족 · 중단: 상한을 넘긴 표본(조용해도 근거로 쓰지 않음)이거나 대기 시간을 다 씀 · 그 외 대기.
+ * elapsedS는 실측 경과(클램프 없음). 끄면 항상 진행.
+ */
 export function judge(state: GuardState, config: LoadGuardConfig): Verdict {
-  if (config.disabled || state.quietStreak >= config.quietSamples) return 'proceed';
+  if (config.disabled) return 'proceed';
+  if (state.elapsedS > config.waitS) return 'abort';
+  if (state.quietStreak >= config.quietSamples) return 'proceed';
   if (state.elapsedS >= config.waitS) return 'abort';
   return 'wait';
 }
@@ -74,21 +79,21 @@ export function abortMessage(load1: number, maxLoad: number, waitS: number): str
   return `호스트 부하 ${load1.toFixed(2)}가 임계값 ${maxLoad}를 ${waitS}초 동안 넘어 측정하지 않았습니다. 다른 무거운 작업이 끝난 뒤 다시 실행하세요(PERF_MAX_LOAD·PERF_LOAD_WAIT_S로 조정, PERF_LOAD_GUARD=0이면 가드 끔).`;
 }
 
-/** 조용해질 때까지 intervalS 간격으로 확인한다(마지막 표본은 상한 waitS 시점). 대기 시간 안에 조용해지지 않으면 abort를 돌려준다(throw하지 않음). */
+/** 조용해질 때까지 intervalS 간격으로 확인한다(상한 waitS 안의 표본만 측정 시작 근거). 대기 시간 안에 조용해지지 않으면 abort를 돌려준다(throw하지 않음). */
 export async function awaitQuietHost(config: LoadGuardConfig, deps: GuardDeps): Promise<GuardOutcome> {
   if (config.disabled) return { kind: 'proceed', waitedS: 0 };
   const start = deps.now();
   let state: GuardState = { quietStreak: 0, elapsedS: 0 };
   for (;;) {
     const load1 = deps.loadavg()[0] ?? 0;
-    // 시계 오차로 상한을 넘겨도 상한 시점의 마지막 표본으로 본다(상한 초과 상태에서 판정하지 않음).
-    const elapsedS = Math.min((deps.now() - start) / 1000, config.waitS);
+    // 실측 경과를 그대로 쓴다(숨기지 않음). 상한을 넘긴 표본은 judge가 abort로 처리한다.
+    const elapsedS = (deps.now() - start) / 1000;
     state = nextState(state, load1, config, elapsedS);
     const verdict = judge(state, config);
     deps.log?.(`부하 가드: load1=${load1.toFixed(2)} 임계값=${config.maxLoad} 연속 조용=${state.quietStreak}/${config.quietSamples} 경과=${Math.round(elapsedS)}s → ${verdict}`);
     if (verdict === 'proceed') return { kind: 'proceed', waitedS: Math.round(elapsedS) };
     if (verdict === 'abort') return { kind: 'abort', load1, waitedS: Math.round(elapsedS), message: abortMessage(load1, config.maxLoad, config.waitS) };
-    // 마지막 표본이 정확히 상한(waitS)에 오도록 남은 시간으로 sleep을 제한한다.
+    // wait 판정이면 elapsedS < waitS라 남은 시간은 항상 양수 → 0ms 반복 없음. 마지막 표본이 상한에 오도록 제한.
     await deps.sleep(Math.min(config.intervalS, config.waitS - elapsedS) * 1000);
   }
 }

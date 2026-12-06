@@ -249,7 +249,7 @@ pnpm audit --prod --audit-level=high
 |---|---|---|
 | `pnpm check:fr-coverage --mode=gate` | G1 ① | 수동 증거·실기기 결과까지 요구 |
 | `pnpm perf:latency` (10분) + 같은 시계 표시 지연 수집 | SYNC-01 | 시간이 길고 환경 의존 |
-| `pnpm gate:g1` (`.env.test` 로드 후) | G1 ①·SYNC-01 | `verify` → `perf:latency` → `check:fr-coverage --mode=gate` 순서 고정·첫 실패에서 중단. `verify`가 시작 때 `reports/vitest-perf.json`을 지우므로 perf를 먼저 돌리면 판정이 FR-SYNC-01 결과 없음으로 실패합니다. perf 부하 가드 env: `PERF_MAX_LOAD`(1분 load 임계값, 기본 floor(코어×0.8)) · `PERF_LOAD_WAIT_S`(조용해지기를 기다리는 최대 초, 기본 600, 15초 간격 연속 3회 미만이면 진행) · `PERF_LOAD_GUARD=0`(가드 끔). 결과 JSON `environment`에 `loadavg_start`·`loadavg_end`·`load_guard` 기록 |
+| `pnpm gate:g1` (`.env.test` 로드 후) | G1 ①·SYNC-01 | `verify` → `perf:latency` → `check:fr-coverage --mode=gate` 순서 고정·첫 실패에서 중단. `verify`가 시작 때 `reports/vitest-perf.json`을 지우므로 perf를 먼저 돌리면 판정이 FR-SYNC-01 결과 없음으로 실패합니다. perf 부하 가드 env: `PERF_MAX_LOAD`(1분 load 임계값, 기본 floor(코어×0.8)) · `PERF_LOAD_WAIT_S`(조용해지기를 기다리는 최대 초, 기본 600, 15초 간격 연속 3회 미만이면 진행) · `PERF_LOAD_GUARD=0`(가드 끔). 상한 이후 표본은 조용해도 측정 근거로 쓰지 않고 중단. 결과 JSON `environment`에 `loadavg_start`·`loadavg_end`·`load_guard` 기록 |
 | `pnpm e2e:realgap` (실제 60초 단절 1회) | SYNC-02 | PR 게이트에서는 시간을 압축한 버전만 돌립니다 |
 | `tools/restore-drill.sh` | OPS-02 | 임시 DB 생성이 shared-infra 작업이라 승인 필요 |
 | `qa/manual/QA-*.md` | 6-2 "수동" 열, BOOT-01 | 실기기·실네트워크 필요 |
