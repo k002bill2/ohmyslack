@@ -22,6 +22,8 @@ export interface HumanUploadLimiter {
   take(userId: string, bytes: number): UploadDecision;
   /** 바이트(일)만 검사·기록한다. 길이를 미리 모르는(chunked) 업로드가 body를 받은 뒤 쓴다. */
   takeBytes(userId: string, bytes: number): UploadDecision;
+  /** 이미 수신한 바이트(일)를 판정 없이 기록한다. 본문 도중 거부·중단으로 끝난 chunked 업로드의 정산에 쓴다. */
+  recordBytes(userId: string, bytes: number): void;
   /** 바이트(일)에 `bytes`만큼 잔여가 있는지 판정만 한다(기록 없음). */
   checkBytes(userId: string, bytes: number): UploadDecision;
 }
@@ -74,6 +76,11 @@ export function createHumanUploadLimiter(clock: () => number = Date.now): HumanU
       const sized = byteDecision(used, bytes, now);
       if (sized.ok) byteWindows.set(userId, [...used, { at: now, bytes }]);
       return sized;
+    },
+    recordBytes(userId, bytes) {
+      if (bytes <= 0) return;
+      const now = clock();
+      byteWindows.set(userId, [...recentBytes(userId, now), { at: now, bytes }]);
     },
     checkBytes(userId, bytes) {
       const now = clock();

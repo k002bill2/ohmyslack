@@ -3,7 +3,7 @@ import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SESSION_COOKIE } from '../../src/modules/auth/routes.js';
-import { HUMAN_UNBOUND_MAX_BYTES, HUMAN_UNBOUND_MAX_COUNT, HUMAN_UPLOADS_PER_MINUTE } from '../../src/modules/attachments/upload-limits.js';
+import { HUMAN_UNBOUND_MAX_BYTES, HUMAN_UPLOAD_BYTES_PER_DAY, HUMAN_UNBOUND_MAX_COUNT, HUMAN_UPLOADS_PER_MINUTE } from '../../src/modules/attachments/upload-limits.js';
 import { ATTACHMENT_DOC_MAX_BYTES, ATTACHMENTS_PER_MESSAGE_MAX } from '../../src/shared.js';
 import type { Session } from '../auth/members-int-harness.js';
 import { as, createChannel, req, setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
@@ -82,6 +82,11 @@ function chunkedUpload(port: number, session: Session, conversationId: string, b
   });
 }
 
+/** Content-Length 없이(chunked) `bytes`만큼 보내는 사용자별 일 바이트 정산 검증용: 상태 코드만 돌려준다(413이면 서버가 끊으므로 소켓 오류는 무시). */
+function chunkedStatus(port: number, session: Session, conversationId: string, bytes: Buffer): Promise<number> {
+  return chunkedUpload(port, session, conversationId, bytes).catch(() => 0);
+}
+
 async function shared(): Promise<{ c: ConvIntContext; a: Session; b: Session; channel: string }> {
   ctx = await setupConvInt();
   const c = ctx;
@@ -129,6 +134,18 @@ describe('사람 업로드 사용자별 상한(SR-D-02)', () => {
     expect(await chunkedUpload(port, a, channel, png())).toBe(429);
     expect(await stored(c, c.ids.a)).toBe(HUMAN_UNBOUND_MAX_BYTES / ATTACHMENT_DOC_MAX_BYTES);
   });
+
+  it('25 MiB를 넘는 chunked 본문이 413으로 끝나도 받은 바이트가 일 상한에 정산되어 반복하면 다음 업로드가 429다', async () => {
+    const { c, a, channel } = await shared();
+    await c.app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (c.app.server.address() as AddressInfo).port;
+    const big = Buffer.alloc(ATTACHMENT_DOC_MAX_BYTES + 1024, 0x41);
+    const rounds = Math.ceil(HUMAN_UPLOAD_BYTES_PER_DAY / ATTACHMENT_DOC_MAX_BYTES);
+    for (let i = 0; i < rounds; i += 1) expect(await chunkedStatus(port, a, channel, big)).toBe(413);
+    // 분당 건수(30)는 남아 있다: 거절 사유는 일 바이트 정산뿐이다.
+    expect(await chunkedUpload(port, a, channel, png())).toBe(429);
+    expect(await stored(c, c.ids.a)).toBe(0);
+  }, 60_000);
 
   it('미결속 바이트 상한을 채운 사용자의 다음 업로드는 429·저장 0이고 다른 사용자는 201이다', async () => {
     const { c, a, b, channel } = await shared();

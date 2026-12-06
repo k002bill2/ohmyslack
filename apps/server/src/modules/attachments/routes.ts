@@ -1,4 +1,13 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookHandler, preHandlerAsyncHookHandler, RouteHandlerMethod } from 'fastify';
+import { Transform } from 'node:stream';
+import type {
+  FastifyInstance,
+  FastifyReply,
+  FastifyRequest,
+  onRequestAsyncHookHandler,
+  preHandlerAsyncHookHandler,
+  preParsingAsyncHookHandler,
+  RouteHandlerMethod,
+} from 'fastify';
 import { z } from 'zod';
 import { markAccountGuard, markConversationGuard } from '../../http/access.js';
 import { HttpError } from '../../http/errors.js';
@@ -168,7 +177,7 @@ export async function attachmentCspOnSend(_request: FastifyRequest, reply: Fasti
 export function registerUploadRoute(
   app: FastifyInstance,
   url: string,
-  options: { readonly access: 'account' | 'bot'; readonly preHandler: preHandlerAsyncHookHandler[]; readonly onRequest?: onRequestAsyncHookHandler[] },
+  options: { readonly access: 'account' | 'bot'; readonly preHandler: preHandlerAsyncHookHandler[]; readonly onRequest?: onRequestAsyncHookHandler[]; readonly preParsing?: preParsingAsyncHookHandler[] },
   handler: RouteHandlerMethod,
 ): void {
   app.register(async (scope) => {
@@ -176,7 +185,7 @@ export function registerUploadRoute(
     scope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: ATTACHMENT_DOC_MAX_BYTES }, (_request, body, done) => done(null, body));
     scope.post(
       url,
-      { config: { access: options.access }, bodyLimit: ATTACHMENT_DOC_MAX_BYTES, onRequest: options.onRequest ?? [], preHandler: options.preHandler },
+      { config: { access: options.access }, bodyLimit: ATTACHMENT_DOC_MAX_BYTES, onRequest: options.onRequest ?? [], preParsing: options.preParsing ?? [], preHandler: options.preHandler },
       handler,
     );
   });
@@ -248,24 +257,45 @@ function rejectUpload(reply: FastifyReply, decision: UploadDecision): void {
 export function humanUploadGuards(
   attachments: AttachmentsService,
   limiter: HumanUploadLimiter,
-): { admit: onRequestAsyncHookHandler; settle: preHandlerAsyncHookHandler } {
-  const unsized = new WeakSet<FastifyRequest>();
+): { admit: onRequestAsyncHookHandler; count: preParsingAsyncHookHandler; settle: preHandlerAsyncHookHandler } {
+  const unsized = new WeakMap<FastifyRequest, { received: number; settled: boolean }>();
   const admit: onRequestAsyncHookHandler = async (request, reply) => {
     const bytes = declaredUploadBytes(request);
     if (bytes === 'invalid') return;
     const userId = requireAuth(request).user.id;
     await attachments.assertUnboundRoom(userId, bytes ?? 0);
     if (bytes === undefined) {
-      unsized.add(request);
+      const state = { received: 0, settled: false };
+      unsized.set(request, state);
+      // 본문 파서가 413·400으로 끝내거나 클라이언트가 끊어 settle(preHandler)에 못 닿아도, 응답 소켓이 닫힐 때 실제 받은 바이트를 한 번 기록한다.
+      reply.raw.once('close', () => {
+        if (state.settled) return;
+        state.settled = true;
+        limiter.recordBytes(userId, state.received);
+      });
       rejectUpload(reply, limiter.checkBytes(userId, 1));
     }
     rejectUpload(reply, limiter.take(userId, bytes ?? 0));
   };
+  const count: preParsingAsyncHookHandler = async (request, _reply, payload) => {
+    const state = unsized.get(request);
+    if (state === undefined) return payload;
+    const counter = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        state.received += chunk.length;
+        done(null, chunk);
+      },
+    });
+    payload.once('error', (error) => counter.destroy(error));
+    return payload.pipe(counter);
+  };
   const settle: preHandlerAsyncHookHandler = async (request, reply) => {
-    if (!unsized.has(request)) return;
+    const state = unsized.get(request);
+    if (state === undefined || state.settled) return;
+    state.settled = true;
     rejectUpload(reply, limiter.takeBytes(requireAuth(request).user.id, Buffer.isBuffer(request.body) ? request.body.length : 0));
   };
-  return { admit, settle };
+  return { admit, count, settle };
 }
 
 /** `attachment` 메타 가드: 첨부 ID → 대화 해석 → assertAccess(read) 하나(B2). 표식이 없으면 레지스트리가 등록을 거부한다. */
@@ -293,6 +323,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     {
       access: 'account',
       onRequest: [concurrentUploadGuard(deps.auth), earlyConversationWriteGuard(deps.conversations), limits.admit],
+      preParsing: [limits.count],
       preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write'), limits.settle],
     },
     (request, reply) => uploadAs(deps.attachments, requireAuth(request).user.id, request, reply, deps.clock),
