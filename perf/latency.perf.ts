@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { arch, cpus, release, type } from 'node:os';
+import { arch, cpus, loadavg, release, type } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import type { MessageView } from '../apps/server/src/shared.js';
 import { addUser, signIn, type Session } from '../apps/server/test/auth/members-int-harness.js';
 import { http, setupE2e, teardownE2e, type E2eContext, type E2eOptions } from '../e2e/support/harness.js';
 import { WsClient } from '../e2e/support/ws-client.js';
+import { awaitQuietHost, loadGuardConfig, roundLoad } from './load-guard.ts';
 import { summarize, tallyDelivery, type Receipt } from './stats.ts';
 
 /**
@@ -27,6 +28,8 @@ const DRAIN_MS = 3000;
 const OBSERVER_WAIT_S = Number(process.env['PERF_OBSERVER_WAIT_S'] ?? '0');
 /** (b) 관측 모드에서 같은 출처로 서빙할 웹 측정 빌드(`pnpm --filter @ohmyslack/web build:measure`). */
 const MEASURE_DIST = fileURLToPath(new URL('../apps/web/dist-measure', import.meta.url));
+/** 측정 전 호스트 부하 가드(perf/load-guard.ts). env PERF_MAX_LOAD · PERF_LOAD_WAIT_S · PERF_LOAD_GUARD=0. */
+const LOAD_GUARD = loadGuardConfig(process.env, cpus().length);
 const VERDICT_NOTE = 'FR-SYNC-01 판정은 (b) 표시 지연 p95 ≤ 1000ms다. 이 (a) 프로토콜 지연은 보조 증거이며 (a)만으로 통과를 주장하지 않는다.';
 
 interface Conn {
@@ -215,12 +218,19 @@ function observerOptions(): E2eOptions {
   return { webDistDir: MEASURE_DIST };
 }
 
+/** 부하 전에 호스트가 조용해질 때까지 기다린다. 대기 시간 안에 조용해지지 않으면 측정하지 않고 실패한다. */
+async function guardHostLoad(): Promise<void> {
+  const outcome = await awaitQuietHost(LOAD_GUARD, { loadavg, now: () => performance.now(), sleep, log: (line) => console.info(line) });
+  if (outcome.kind === 'abort') throw new Error(outcome.message);
+}
+
 beforeAll(async () => {
+  await guardHostLoad();
   ctx = await setupE2e(observerOptions());
-  env = await environment(ctx);
+  env = { ...(await environment(ctx)), loadavg_start: roundLoad(loadavg()), load_guard: { max_load: LOAD_GUARD.maxLoad, wait_s: LOAD_GUARD.waitS, disabled: LOAD_GUARD.disabled } };
   await connect(ctx);
   await awaitObserver(ctx);
-}, 120_000 + OBSERVER_WAIT_S * 1000);
+}, 120_000 + (OBSERVER_WAIT_S + LOAD_GUARD.waitS + LOAD_GUARD.intervalS * LOAD_GUARD.quietSamples) * 1000);
 
 afterAll(async () => {
   for (const c of conns) await c.ws.close();
@@ -246,7 +256,7 @@ describe('FR-SYNC-01 (a) 프로토콜 지연', () => {
       latency_ms: latency ?? null,
       commit_roundtrip_ms: summarize(load.commitMs) ?? null,
       r08_pg_lock_waits_max: load.lockWaitsMax,
-      environment: env,
+      environment: { ...env, loadavg_end: roundLoad(loadavg()) },
     };
     const path = writeReport(report);
     console.info(`FR-SYNC-01 (a) 결과: ${path}\n${JSON.stringify({ sends: report.sends, delivery, latency_ms: latency, commit_roundtrip_ms: report.commit_roundtrip_ms, r08_pg_lock_waits_max: load.lockWaitsMax })}`);

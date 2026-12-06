@@ -8,6 +8,7 @@
   },
   "scripts": {
     "verify": "tsx tools/bin/verify.ts",
+    "gate:g1": "tsx tools/bin/gate-g1.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p e2e/tsconfig.json --noEmit",
     "lint": "eslint tools e2e eslint.config.js vitest.config.ts vitest.int.config.ts",
     "test": "vitest run --config vitest.config.ts",
