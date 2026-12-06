@@ -15,7 +15,7 @@ import {
 import { accountGuard, requireAuth } from '../auth/guards.js';
 import type { AuthService } from '../auth/service.js';
 import type { ConversationsService } from '../conversations/service.js';
-import { conversationRefGuard } from '../sync/routes.js';
+import { conversationRefGuard, conversationRefOf } from '../sync/routes.js';
 import type { AttachmentMeta, InTxCheck } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
 import { attachmentDisposition } from './filename.js';
@@ -215,6 +215,16 @@ export function concurrentUploadGuard(auth: AuthService, max: number = ATTACHMEN
   };
 }
 
+/**
+ * 사람 업로드의 대화 write 판정을 body 수신 **전**(onRequest)에 한다(SR-D2-01, 봇 `admit`과 같은 순서: 인증 → 대화 접근).
+ * 비참여·삭제 대화는 25 MiB body를 기다리지 않고 404. preHandler의 같은 판정은 body를 받는 사이의 권한 회수를 잡으려고 유지한다.
+ */
+export function earlyConversationWriteGuard(conversations: ConversationsService): onRequestAsyncHookHandler {
+  return async (request) => {
+    await conversations.assertAccess(requireAuth(request).user.id, conversationRefOf(request, 'query'), 'write');
+  };
+}
+
 /** `attachment` 메타 가드: 첨부 ID → 대화 해석 → assertAccess(read) 하나(B2). 표식이 없으면 레지스트리가 등록을 거부한다. */
 export function attachmentGuard(service: AttachmentsService): preHandlerAsyncHookHandler {
   return markConversationGuard(async (request: FastifyRequest): Promise<void> => {
@@ -236,7 +246,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
   registerUploadRoute(
     app,
     '/api/attachments',
-    { access: 'account', onRequest: [concurrentUploadGuard(deps.auth)], preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write')] },
+    { access: 'account', onRequest: [concurrentUploadGuard(deps.auth), earlyConversationWriteGuard(deps.conversations)], preHandler: [account, conversationRefGuard(deps.conversations, 'query', 'write')] },
     (request, reply) => uploadAs(deps.attachments, requireAuth(request).user.id, request, reply, deps.clock),
   );
   app.get(
