@@ -1,11 +1,10 @@
 /**
- * 봇 토큰별 메모리 rate limit(정본: TRD §5-2 7항). 메시지 생성 30건/분, 수정 60건/분, 첨부 업로드 10건/분·100 MiB/일, 읽기 600건/분.
+ * 봇 토큰별 메모리 rate limit(정본: TRD §5-2 7항). 메시지 생성 30건/분, 수정 60건/분, 첨부 업로드 10건/분·100 MiB/일, 읽기(snapshot 제외) 600건/분.
  * 초과는 429 + Retry-After, 저장 0.
  * 검사와 기록은 같은 동기 구간에서 한다(await 없음) — 동시 요청에서도 check-then-act 경쟁이 없다.
  */
 /**
- * read(me·history·replies·sync·snapshot·read-state, SR-D-07)는 느슨한 남용 상한이다. 어댑터(integrations/hermes-plugin) 재연결 1회 =
- * me 1 + 대화마다 snapshot 최대 50쪽(SNAPSHOT_MAX_PAGES) + sync 쪽들, 평시는 수신 메시지당 sync 1 + 루트 조회 1 — 대화 10개 첫 동기화도 넘지 않게 600.
+ * read(me·history·replies·sync·read-state, SR-D-07)는 느슨한 남용 상한이다. snapshot은 제외한다(410 복구가 대화 수 × 최대 50쪽을 끝내야 cursor가 저장되므로, routes.ts snapshotGuarded). 평시는 수신 메시지당 sync 1 + 루트 조회 1.
  */
 export const BOT_RATE_LIMITS = Object.freeze({ create: 30, edit: 60, upload: 10, read: 600 } as const);
 export const BOT_RATE_WINDOW_MS = 60_000;

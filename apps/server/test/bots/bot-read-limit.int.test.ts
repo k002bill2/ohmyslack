@@ -46,16 +46,28 @@ describe('봇 읽기 경로 rate limit', () => {
     expect(Number(over.headers['retry-after'])).toBeLessThanOrEqual(60);
   });
 
-  it('상한을 넘으면 me·history·replies·sync·snapshot·read-state 모두 429이고 다른 토큰은 그대로 200', async () => {
+  it('snapshot은 분당 읽기 상한에서 제외된다(410 복구 계약): 601회 연속 호출이 429 없이 성공', async () => {
+    const limiter = createBotRateLimiter();
+    lc = await setupBotListener({ limiter });
+    const url = `sync/snapshot?conversation_id=${lc.bot.dmConversationId}`;
+    for (let i = 0; i <= BOT_RATE_LIMITS.read; i += 1) expect((await bot(lc, 'GET', url)).status).toBe(200);
+  });
+
+  it('상한을 넘으면 me·history·replies·sync·read-state는 429이고 snapshot은 계속 200, 다른 토큰은 그대로 200', async () => {
     const limiter = createBotRateLimiter();
     lc = await setupBotListener({ limiter });
     const created = await bot(lc, 'POST', `conversations/${lc.bot.dmConversationId}/messages`, { client_message_id: randomUUID(), body: 'root' });
     expect(created.status).toBe(201);
     const routes = readRoutes(lc, created.json.message.id as string);
+    const snapshotCall = routes[4];
     const other = await lc.service.issueToken(lc.bot.botUserId, 'second');
     fill(limiter, lc.tokenId, BOT_RATE_LIMITS.read);
     for (const call of routes) {
       const res = await call();
+      if (call === snapshotCall) {
+        expect(res.status).toBe(200);
+        continue;
+      }
       expect(res.status).toBe(429);
       expect(Number(res.headers['retry-after'])).toBeGreaterThanOrEqual(1);
     }

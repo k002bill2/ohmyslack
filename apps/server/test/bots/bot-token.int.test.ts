@@ -97,6 +97,23 @@ describe('봇 토큰 검증', () => {
     expect(await fx.service.verifyToken(issued.token)).toBeUndefined();
   });
 
+  it('폐기 트랜잭션이 행 잠금을 쥔 동안 시작된 갱신 필요 검증은 폐기 커밋 뒤 거부된다(TR-SEC-13)', async () => {
+    const issued = await fx.service.issueToken(botId, 'adapter');
+    fx.now = Date.parse('2026-11-08T04:00:00Z');
+    const revoker = await fx.schema.pool.connect();
+    try {
+      await revoker.query('BEGIN');
+      await revoker.query('UPDATE bot_tokens SET revoked_at = now() WHERE id = $1', [issued.tokenId]);
+      const pending = fx.service.verifyToken(issued.token);
+      const settledEarly = await Promise.race([pending.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 300))]);
+      expect(settledEarly).toBe(false);
+      await revoker.query('COMMIT');
+      expect(await pending).toBeUndefined();
+    } finally {
+      revoker.release();
+    }
+  });
+
   it('접두사 없는 값·형식만 맞는 미등록 값·짧은 값은 undefined', async () => {
     const issued = await fx.service.issueToken(botId, 'adapter');
     const fixtureUnknown = `omsb_${'A'.repeat(43)}`;
