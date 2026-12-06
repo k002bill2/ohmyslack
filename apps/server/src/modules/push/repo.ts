@@ -45,6 +45,13 @@ export interface PushTargetQuery {
   readonly authorId: string;
   readonly keyId: string;
   readonly now: Date;
+  /**
+   * 스레드 알림 끄기 예외(FR-MSG-15, TRD §6-2 R3.16): 답글이면 그 원문을 끈 사용자는 빼되, 봇 결정 요청 답글이면 빼지 않는다.
+   * 최상위 원문(threadRootId null)에는 쓰이지 않는다.
+   */
+  readonly decisionRequest: boolean;
+  /** 이 답글의 멘션 대상 — 원문을 껐어도 남긴다(FR-CLIENT-05 ② P0 유지). */
+  readonly mentionUserIds: readonly string[];
 }
 
 export interface PushStore {
@@ -77,6 +84,8 @@ const TARGETS_SQL = `
     LEFT JOIN thread_read_state trs ON $2::uuid IS NOT NULL AND trs.root_message_id = $2::uuid AND trs.user_id = ps.user_id
    WHERE ($7::boolean OR ps.user_id = ANY($4::uuid[])) AND ps.user_id <> $8 AND ps.vapid_key_id = $6
      AND (CASE WHEN $2::uuid IS NULL THEN COALESCE(crs.last_read_seq, 0) ELSE COALESCE(trs.last_read_seq, 0) END) < $3
+     AND ($2::uuid IS NULL OR $10::boolean OR ps.user_id = ANY($11::uuid[])
+          OR NOT EXISTS (SELECT 1 FROM thread_mutes tm WHERE tm.root_message_id = $2::uuid AND tm.user_id = ps.user_id))
    ORDER BY ps.id`;
 
 export function createPgPushStore(pool: pg.Pool): PushStore {
@@ -151,6 +160,8 @@ export function createPgPushStore(pool: pg.Pool): PushStore {
         q.everyone,
         q.authorId,
         q.messageId,
+        q.decisionRequest,
+        q.mentionUserIds,
       ]);
       return res.rows.map((r) => ({ id: r.id, userId: r.user_id, endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth }));
     },

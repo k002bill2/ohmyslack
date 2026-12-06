@@ -116,7 +116,7 @@ const UPSERT_READ_STATE_SQL = `INSERT INTO conversation_read_state (conversation
  * 목록 + 집계를 **한 문장**으로(대화 수에 비례한 추가 쿼리 금지, TRD §3:99). 자기 메시지·삭제 tombstone은 unread·mention에서 뺀다.
  * - unread_count: 본문 cursor 뒤의 top-level 원문만.
  * - 스레드 cursor: thread_read_state가 없으면 joined_seq(TRD §2). 이전 멤버십의 낮은 값도 joined_seq 아래로 내려가지 않는다.
- * - unread_threads: thread_unread_targets 대상 중 읽지 않은 답글이 있는 root만.
+ * - unread_threads: thread_unread_targets 대상 중 읽지 않은 답글이 있는 root만. 본인이 끈(thread_mutes) root는 읽지 않은 본인 대상 멘션이 없으면 뺀다(FR-MSG-15).
  * - mention_count: 미열람 원문(본문 cursor)·답글(스레드 cursor)의 본인 대상 mention.
  */
 const LIST_FOR_USER_SQL = `SELECT c.id, c.kind, c.name, c.last_seq::text AS last_seq, rd.seq::text AS last_read_seq,
@@ -150,7 +150,10 @@ const LIST_FOR_USER_SQL = `SELECT c.id, c.kind, c.name, c.last_seq::text AS last
         LEFT JOIN thread_read_state trs ON trs.root_message_id = q.root_message_id AND trs.user_id = $1
         CROSS JOIN LATERAL (SELECT GREATEST(m.joined_seq, COALESCE(trs.last_read_seq, 0)) AS read_seq) tr
         WHERE q.user_id = $1
-      ) s WHERE s.unread_reply_count > 0) AS unread_threads
+      ) s WHERE s.unread_reply_count > 0
+        -- FR-MSG-15(TRD R3.16): 끈 스레드는 빼되 읽지 않은 본인 대상 멘션이 있으면 넣는다. 대화 단위 집계는 무관.
+        AND (s.mention_count > 0 OR NOT EXISTS (
+          SELECT 1 FROM thread_mutes tm WHERE tm.user_id = $1 AND tm.root_message_id = s.root_message_id))) AS unread_threads
   FROM conversation_members m
   JOIN conversations c ON c.id = m.conversation_id
   LEFT JOIN conversation_read_state r ON r.conversation_id = c.id AND r.user_id = m.user_id

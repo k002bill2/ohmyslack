@@ -114,7 +114,7 @@ describe('FR-CLIENT-05 Web Push — 전송 전 삭제', () => {
     const store = createPgPushStore(c.conv.schema.pool);
     const query = {
       conversationId: channel, messageId: post, threadRootId: null, seq: await seqOf(c, post), everyone: true,
-      userIds: [], authorId: c.botUserId, keyId: c.config.keyId, now: new Date(c.now),
+      userIds: [], authorId: c.botUserId, keyId: c.config.keyId, now: new Date(c.now), decisionRequest: false, mentionUserIds: [],
     };
     expect(await store.targets(query)).toHaveLength(2);
     await removeAsBot(c, post);
