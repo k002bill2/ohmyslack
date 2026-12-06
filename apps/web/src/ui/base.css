@@ -136,3 +136,27 @@ body {
     animation: none;
   }
 }
+/* 로딩 자리 모양(ui/Skeleton.tsx, QA12): 줄 = 본문 글자 높이, 행 = 목록 행 최소 높이(.space-item·.member-row 44px)와 같게 — 내용으로 바뀔 때 점프 최소. */
+.skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.skeleton-line {
+  height: var(--text-md);
+}
+.skeleton-stack-lines {
+  padding-block: var(--space-2);
+}
+.skeleton-stack-lines .skeleton-line:last-child {
+  width: 60%;
+}
+.skeleton-heading {
+  width: 40%;
+}
+.skeleton-row {
+  min-height: 44px;
+}

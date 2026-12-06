@@ -3,6 +3,7 @@ import type { ActionFailure } from '../../data';
 import { DIALOG_TITLES, MEMBER_ADMIN_COPY } from '../../ui/copy.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { ErrorState } from '../../ui/ErrorState.js';
+import { Skeleton } from '../../ui/Skeleton.js';
 import { failureText, isRetryable } from '../spaces';
 import { formatExpiry } from './format.js';
 
@@ -36,7 +37,7 @@ export function InviteDialog({ view, onRetry, onClose }: InviteDialogProps) {
   return (
     <Dialog title={DIALOG_TITLES.createInvite} onClose={onClose}>
       {({ titleId }) => {
-        if (view.kind === 'loading') return <div className="skeleton" aria-busy="true" />;
+        if (view.kind === 'loading') return <Skeleton variant="lines" />;
         if (view.kind === 'error') {
           return <ErrorState message={failureText(view.failure)} {...(isRetryable(view.failure) ? { onRetry } : {})} />;
         }

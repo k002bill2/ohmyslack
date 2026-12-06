@@ -9,6 +9,7 @@ import { SIDEBAR_SHELL_COPY } from './copy.js';
 import { AppMark, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon, UsersIcon } from './icons.js';
 import { BADGE_CAP, UnreadBadge, mentionLabel, threadDotLabel } from './UnreadBadge.js';
 import { SmartphoneIcon } from '../sessions';
+import { Skeleton } from '../../ui/Skeleton.js';
 
 export interface SidebarProps {
   readonly spaces: readonly Space[];
@@ -119,7 +120,7 @@ export function pinBotDms(dms: readonly Space[]): readonly Space[] {
 /** 목록 본문: 로딩·오류·빈(관리자/비관리자)·기본(UI_STATES §2-3). */
 function SpaceListBody(props: SidebarProps) {
   const { spaces, listState = 'ready', account } = props;
-  if (listState === 'loading' && spaces.length === 0) return <div className="skeleton" aria-busy="true" />;
+  if (listState === 'loading' && spaces.length === 0) return <Skeleton variant="rows" />;
   if (listState === 'error' && spaces.length === 0) {
     return <ErrorState message={ERROR_COPY.network} {...(props.onRetryList ? { onRetry: props.onRetryList } : {})} />;
   }

@@ -4,6 +4,7 @@ import { settleAction, type ActionFailure, type ActionResult, type DeviceSession
 import { SESSION_LIST_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { failureText, isRetryable } from '../spaces';
+import { Skeleton } from '../../ui/Skeleton.js';
 import { deviceIconKind, deviceLabel, lastUsedWhen, logoutName, sortSessions } from './format.js';
 import { LaptopIcon, SmartphoneIcon } from './icons.js';
 import { SessionLogoutDialog } from './SessionLogoutDialog.js';
@@ -141,9 +142,7 @@ export function SessionList({ load, revoke, logoutThisDevice, now = () => new Da
   const body = (() => {
     if (view.kind === 'loading') {
       return (
-        <ul className="member-list session-list" aria-label={SESSION_LIST_COPY.title} aria-busy="true">
-          <li className="skeleton" />
-        </ul>
+        <Skeleton variant="rows" as="ul" className="member-list session-list" label={SESSION_LIST_COPY.title} />
       );
     }
     if (view.kind === 'error') {

@@ -28,4 +28,9 @@ describe('FR-MSG-14 공용 Skeleton 스타일(CMP-17)', () => {
     const blocks = [...base.matchAll(reduced)].map((m) => m[1] ?? '');
     expect(blocks.some((b) => /\.skeleton\s*\{[^}]*animation:\s*none/.test(b))).toBe(true);
   });
+  // QA12 확인 필요 1: 크기 규칙이 없으면 높이 0으로 안 보인다 — 줄·행 모양 클래스는 높이를 갖는다.
+  it.each(['skeleton-line', 'skeleton-row'])('.%s는 높이를 갖는다(0 아님)', (cls) => {
+    const m = new RegExp(`(?:^|\\})\\s*\\.${cls}\\s*\\{([^}]*)\\}`).exec(base);
+    expect(m?.[1] ?? '').toMatch(/(?:^|;|\s)(?:min-)?height:\s*(?!0\b)[^;]+/);
+  });
 });

@@ -5,6 +5,7 @@ import { FORBIDDEN_TEXT, MEMBER_ADMIN_COPY, MEMBER_DEACTIVATE_COPY } from '../..
 import { ErrorState } from '../../ui/ErrorState.js';
 import { failureText, isRetryable } from '../spaces';
 import { BotBadge } from '../../ui/BotBadge.js';
+import { Skeleton } from '../../ui/Skeleton.js';
 import { DeactivateDialog } from './DeactivateDialog.js';
 import { InviteDialog, type InviteView } from './InviteDialog.js';
 import { inviteLink } from './format.js';
@@ -126,7 +127,7 @@ export function MemberAdmin({ account, load, createInvite, deactivate, origin = 
   };
 
   const body = (() => {
-    if (view.kind === 'loading') return <div className="skeleton" aria-busy="true" />;
+    if (view.kind === 'loading') return <Skeleton variant="rows" />;
     if (view.kind === 'forbidden') return <p className="empty-state">{FORBIDDEN_TEXT}</p>;
     if (view.kind === 'error') {
       return <ErrorState message={failureText(view.failure)} {...(isRetryable(view.failure) ? { onRetry: () => void fetchList() } : {})} />;
