@@ -42,6 +42,8 @@ export interface ComposerProps {
   readonly showHint?: boolean;
   /** 멘션 팝오버 머리말 대상(채널 「이 채널의 멤버」 / DM 「이 대화의 멤버」). */
   readonly mentionScope?: 'channel' | 'dm';
+  /** textarea 기본 행 수. 있을 때만 `rows`를 렌더한다(compact 본문 작성기 1행 — 결정 3의 compact 예외). 없으면 브라우저 기본(2행). */
+  readonly rows?: number;
 }
 
 const LIMIT_MESSAGE = COMPOSER_COPY.limit;
@@ -63,7 +65,7 @@ export function counterAnnouncement(length: number, max: number): string {
 }
 
 /** CMP-11 Composer — IME 안전 Enter(디자인 §7-4). 키 판정은 `ime.ts`의 순수 함수가 한다. */
-export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = false, onMentionKey, draft, attachmentDraft, mentions, showHint = false, mentionScope = 'channel' }: ComposerProps) {
+export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = false, onMentionKey, draft, attachmentDraft, mentions, showHint = false, mentionScope = 'channel', rows }: ComposerProps) {
   const [text, setText] = useState(() => draft?.store.get(draft.key) ?? '');
   const files = useComposerAttachments(onUpload, attachmentDraft);
   const [picker, setPicker] = useState<MentionQuery | null>(null);
@@ -242,6 +244,7 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
       <textarea
         ref={area}
         className="field composer-input"
+        {...(rows === undefined ? {} : { rows })}
         aria-label={label}
         placeholder={placeholder}
         {...(showHint ? { 'aria-describedby': hintId } : {})}
