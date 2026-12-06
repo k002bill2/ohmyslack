@@ -26,7 +26,7 @@
 6. **웹은 대화 본문·인증 응답을 브라우저 저장소에 넣지 않는다**(예외는 DEV_DESIGN §2-2 B7에 적힌 파일뿐).
    - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B7, `docs/03-trd/TRD.md` TR-SEC-08, `tools/check-no-persist-cache.ts`.
 7. **API·WS 계약은 `packages/shared` zod 스키마가 단일 정의.** 서버·웹에 같은 필드를 손으로 중복 정의하거나 경계 밖에서 snake/camel 변환하면 지적.
-   - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B5, `docs/03-trd/TRD.md` §3–4. 검사: `eslint.config.js` `no-restricted-syntax`(api 타입 인자·`as` 단언 금지, 기존분은 `apps/web/eslint-suppressions.json` 래칫), `tools/test/eslint-api-response.test.ts`.
+   - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B5, `docs/03-trd/TRD.md` §3–4. 검사: 타입 — `apps/web/src/data/api.ts` 반환이 `Promise<NoInfer<T>>`(T 기본 `unknown`)라 반환 문맥(변수 주석·함수 반환 타입)에서 응답 타입이 추론되지 않음(`apps/web/test/data/api-response-types.test.ts`), 린트 — `eslint.config.js` `no-restricted-syntax`(api 타입 인자·`as`/`<T>` 단언 금지, `await`·`satisfies`를 거쳐도 같음, 기존분은 `apps/web/eslint-suppressions.json` 래칫), `tools/test/eslint-api-response.test.ts`.
 8. **첨부·업로드 경로의 권한·상한은 본문 수신 전에, 저장 트랜잭션 안에서 재확인.** 인증 전 대용량 수신, 업로드 중 권한 상실 미반영, 미결속 첨부의 업로더 외 읽기를 지적.
    - 근거: `docs/08-security/SECURITY_REVIEW_P1.md` 부록 SR-D-01·SR-D-04, `docs/03-trd/TRD.md` §6-1, 재현 `apps/server/test/attachments/bot-upload-early.int.test.ts`, `apps/server/test/attachments/bot-upload-recheck.int.test.ts`.
    - 반복 유형 `e90ccbf` `fe82c2d` `59e9c4a` `c53425a`.

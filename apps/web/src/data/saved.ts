@@ -4,7 +4,6 @@
  * 받은 순서대로 덮어쓴다(마지막이 이김). 응답과 프레임이 엇갈려 틀어진 표시는 다음 복귀의 재조회가 수렴시킨다.
  */
 import { savedIdsResponseSchema, type SavedItem } from '../../../../packages/shared/src/saved.js';
-import type { Api } from './api.js';
 import type { SavedEntry } from './index.js';
 
 export interface SavedState {
@@ -17,7 +16,8 @@ export interface SavedState {
   clear(): void;
 }
 
-export function createSavedState(api: Pick<Api, 'get'>, onChange: () => void): SavedState {
+/** `api.get`: 응답은 unknown으로 받아 shared 스키마로 검증한다(REVIEW 3.7). */
+export function createSavedState(api: { readonly get: (path: string) => Promise<unknown> }, onChange: () => void): SavedState {
   let ids: ReadonlySet<string> = new Set();
   let seq = 0;
   return {
@@ -34,7 +34,7 @@ export function createSavedState(api: Pick<Api, 'get'>, onChange: () => void): S
       seq += 1;
       const mine = seq;
       try {
-        const parsed = savedIdsResponseSchema.safeParse(await api.get<unknown>('/api/saved/ids'));
+        const parsed = savedIdsResponseSchema.safeParse(await api.get('/api/saved/ids'));
         if (!parsed.success || mine !== seq) return;
         ids = new Set(parsed.data.message_ids);
         onChange();

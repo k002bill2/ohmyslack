@@ -19,6 +19,8 @@ const WEB_FEATURES = subfolders('apps/web/src/features');
 const FEATURE_INTERNAL = '/(?!index(?:\\.[jt]sx?)?$).+';
 /** REVIEW 3.7(B5 계약 단일 정의): 서버 응답을 api 호출 타입 인자·`as`로 단언하지 않는다 — shared zod 스키마로 검증한다(반복: b243ca4, 7afcb40). */
 const API_CALL = "CallExpression[callee.type='MemberExpression'][callee.object.name='api'][callee.property.name=/^(get|post|put|patch|del|upload)$/]";
+/** 응답을 단언하는 문법: `as`·`<T>x`. 사이에 `await`·`satisfies`가 끼어도 같은 단언이다(QA P3-1 c·d). */
+const ASSERTION = ':matches(TSAsExpression, TSTypeAssertion)';
 const API_RESPONSE_MESSAGE =
   'REVIEW 3.7: 서버 응답을 타입 인자·as로 단언하지 않습니다 — api.get<unknown>(…)로 받고 @ohmyslack/shared 응답 스키마로 safeParse하세요(예: apps/web/src/data/http-source.ts의 parseWriteResponse·historyResponseSchema).';
 /** B7: 지속 저장소 전역. 예외 파일은 자기 전역 하나만 허용한다. */
@@ -141,8 +143,10 @@ export default tseslint.config(
           selector: `${API_CALL} > TSTypeParameterInstantiation > :not(TSUnknownKeyword, TSUndefinedKeyword)`,
           message: API_RESPONSE_MESSAGE,
         },
-        { selector: `TSAsExpression > ${API_CALL}`, message: API_RESPONSE_MESSAGE },
-        { selector: `TSAsExpression > AwaitExpression > ${API_CALL}`, message: API_RESPONSE_MESSAGE },
+        ...['', 'AwaitExpression > ', 'TSSatisfiesExpression > ', 'TSSatisfiesExpression > AwaitExpression > '].map((between) => ({
+          selector: `${ASSERTION} > ${between}${API_CALL}`,
+          message: API_RESPONSE_MESSAGE,
+        })),
       ],
     },
   },

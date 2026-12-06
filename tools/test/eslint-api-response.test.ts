@@ -33,6 +33,17 @@ describe('eslint: web reads server responses through shared zod schemas (B5, REV
     expect(await ruleIds(FILE, code)).toContain('no-restricted-syntax');
   });
 
+  it('flags angle-bracket assertions and as-casts that go through satisfies (QA P3-1 c·d)', async () => {
+    for (const code of [
+      "export const f = async () => <Me>(await api.get('/api/me'));\n",
+      "export const f = () => <Promise<Me>>api.get('/api/me');\n",
+      "export const f = async () => (await api.get('/api/me')) satisfies unknown as Me;\n",
+      "export const f = () => api.get('/api/me') satisfies unknown as Promise<Me>;\n",
+    ]) {
+      expect(await ruleIds(FILE, `${API}declare const api: Api; type Me = unknown;\n${code}`), code).toContain('no-restricted-syntax');
+    }
+  });
+
   it('allows unknown/undefined type arguments and schema parsing', async () => {
     const code = API + [
       'declare const api: Api; declare const historyResponseSchema: { safeParse(v: unknown): unknown };',
