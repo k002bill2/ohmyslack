@@ -28,9 +28,14 @@ describe('FR-MSG-14 공용 Skeleton 스타일(CMP-17)', () => {
     const blocks = [...base.matchAll(reduced)].map((m) => m[1] ?? '');
     expect(blocks.some((b) => /\.skeleton\s*\{[^}]*animation:\s*none/.test(b))).toBe(true);
   });
+  // 같은 명시도면 로드 순서가 뒤인 base.css가 기능 CSS(.saved-skeleton 88px·여백)를 덮어썼다(브라우저 실측) — 크기 규칙은 명시도 0.
+  it('줄·행 크기 규칙은 :where()로 명시도 0(기능 CSS가 덮어쓸 수 있다)', () => {
+    for (const cls of ['skeleton-stack', 'skeleton-line', 'skeleton-row']) expect(base).toMatch(new RegExp(`:where\\(\\.${cls}\\)`));
+    expect(base).not.toMatch(/(?:^|\})\s*\.skeleton-(?:stack|line|row)\s*\{/);
+  });
   // QA12 확인 필요 1: 크기 규칙이 없으면 높이 0으로 안 보인다 — 줄·행 모양 클래스는 높이를 갖는다.
   it.each(['skeleton-line', 'skeleton-row'])('.%s는 높이를 갖는다(0 아님)', (cls) => {
-    const m = new RegExp(`(?:^|\\})\\s*\\.${cls}\\s*\\{([^}]*)\\}`).exec(base);
+    const m = new RegExp(`(?:^|\\})\\s*(?::where\\()?\\.${cls}\\)?\\s*\\{([^}]*)\\}`).exec(base);
     expect(m?.[1] ?? '').toMatch(/(?:^|;|\s)(?:min-)?height:\s*(?!0\b)[^;]+/);
   });
 });

@@ -120,7 +120,7 @@ export function pinBotDms(dms: readonly Space[]): readonly Space[] {
 /** 목록 본문: 로딩·오류·빈(관리자/비관리자)·기본(UI_STATES §2-3). */
 function SpaceListBody(props: SidebarProps) {
   const { spaces, listState = 'ready', account } = props;
-  if (listState === 'loading' && spaces.length === 0) return <Skeleton variant="rows" />;
+  if (listState === 'loading' && spaces.length === 0) return <Skeleton variant="rows" className="sidebar-skeleton" />;
   if (listState === 'error' && spaces.length === 0) {
     return <ErrorState message={ERROR_COPY.network} {...(props.onRetryList ? { onRetry: props.onRetryList } : {})} />;
   }

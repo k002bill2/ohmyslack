@@ -1027,3 +1027,7 @@ body {
   top: 0;
   z-index: 1;
 }
+/* 사이드바 목록 로딩 자리(QA12): 대화 행(.space-item)과 같은 좌우 안쪽 여백. */
+.sidebar-skeleton {
+  padding-inline: var(--space-3);
+}
