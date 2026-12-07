@@ -641,6 +641,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     // 끊김이면 복구 재시도를 예약하고(이미 예약됐으면 그대로), 끊김을 벗어나면 해제한다(net-recover N1).
     if (next === 'offline') scheduleRecover();
     else clearRecover();
+    // 끊김·재연결 중에는 끈 스레드 표시를 「확인 전」으로 — 복귀 성공 뒤 재조회가 다시 채운다(UI_STATES §2-19-4, TMUTE-AC-06).
+    if ((next === 'offline' || next === 'reconnecting') && connection !== next) mutes.clear();
     if (next === 'connected') {
       recoverAttempt = 0;
       immediateRecoverUsed = false;

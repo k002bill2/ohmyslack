@@ -45,6 +45,39 @@ describe('muted ids 재조회 (TMUTE-AC-06)', () => {
     expect(mutedOf(h.ds)).toEqual([R2]);
   });
 
+  it('끊김(재연결 중) → 확인 전(undefined), 재연결 복귀 뒤 GET 1회로 다시 채운다', async () => {
+    const timers: Array<() => void> = [];
+    const h = setup({ setTimer: (fn: () => void) => (timers.push(fn), timers.length) });
+    h.server.on('GET /api/threads/muted', () => ({ status: 200, body: { root_message_ids: [R1] } }));
+    h.ds.open?.(CONV);
+    expect(await h.ds.resume()).toBe(true);
+    await settle();
+    expect(mutedOf(h.ds)).toEqual([R1]);
+    h.server.socket.serverClose(1006);
+    await settle();
+    expect(['reconnecting', 'offline']).toContain(h.ds.getSnapshot().connection);
+    expect(mutedOf(h.ds)).toBeUndefined();
+    for (const fn of timers.splice(0)) fn();
+    await settle(16);
+    expect(h.ds.getSnapshot().connection).toBe('connected');
+    expect(mutedCalls(h.server.log)).toBe(2);
+    expect(mutedOf(h.ds)).toEqual([R1]);
+  });
+
+  it('전경 복귀(연결 유지 중 resume)는 확인 전으로 돌아가지 않는다', async () => {
+    const h = withMuted([R1]);
+    h.ds.open?.(CONV);
+    await h.ds.resume();
+    await settle();
+    const seen: (readonly string[] | undefined)[] = [];
+    const off = h.ds.subscribe(() => seen.push(mutedOf(h.ds)));
+    await h.ds.resume();
+    await settle();
+    off();
+    expect(seen.every((s) => s !== undefined)).toBe(true);
+    expect(mutedOf(h.ds)).toEqual([R1]);
+  });
+
   it('스레드 패널을 열 때마다 1회 조회하고, 닫을 때(null)는 조회하지 않는다', async () => {
     const h = withMuted([]);
     h.ds.open?.(CONV);
