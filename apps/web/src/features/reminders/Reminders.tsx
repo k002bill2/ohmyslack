@@ -12,6 +12,8 @@ import './reminders.css';
 export interface RemindersProps {
   /** 목록(데이터 소스 스냅샷, `remind_at` 오름차순). undefined = 아직 목록 없음(첫 조회 전·끊김으로 확인 전). */
   readonly entries: readonly ReminderEntry[] | undefined;
+  /** 접근 상실 대화 ID — 확인 전·조회 실패에도 보관 목록에서 제거한다. */
+  readonly droppedConversations?: ReadonlySet<string>;
   /** `GET /api/reminders` 1회(진행 중 요청 공유) — 화면 열기·「다시 시도」·404·미확인. */
   readonly refresh: () => Promise<ActionResult<null>>;
   readonly onSet: ReminderSet;
@@ -61,6 +63,7 @@ export function Reminders(props: RemindersProps) {
   /** 끊김으로 목록이 「확인 전」이 돼도 화면은 마지막 목록을 보여 준다(버튼은 aria-disabled). */
   const lastEntries = useRef(entries);
   if (entries !== undefined) lastEntries.current = entries;
+  if (lastEntries.current !== undefined) lastEntries.current = lastEntries.current.filter((e) => !props.droppedConversations?.has(e.conversationId));
   const list = entries ?? lastEntries.current;
   const offline = connection === 'offline';
 
@@ -85,7 +88,11 @@ export function Reminders(props: RemindersProps) {
 
   const now = new Date();
   const spaceOf = (id: string) => props.spaces?.find((s) => s.id === id);
-  const visible = (list ?? []).filter((e) => spaceOf(e.conversationId)?.left !== true && props.messages?.find((m) => m.id === e.messageId)?.deleted !== true);
+  const visible = (list ?? []).filter((e) =>
+    !props.droppedConversations?.has(e.conversationId) &&
+    (props.spaces === undefined || (spaceOf(e.conversationId) !== undefined && spaceOf(e.conversationId)?.left !== true)) &&
+    props.messages?.find((m) => m.id === e.messageId)?.deleted !== true,
+  );
   const groups: Groups = {
     past: visible.filter((e) => isPastReminder(e, now)),
     upcoming: visible.filter((e) => !isPastReminder(e, now)),
@@ -97,8 +104,10 @@ export function Reminders(props: RemindersProps) {
 
   useLayoutEffect(() => {
     if (restored.current || props.restoreFocusId == null || view !== 'sections') return;
-    restored.current = true;
-    root.current?.querySelector<HTMLElement>(`[data-reminder-id="${CSS.escape(props.restoreFocusId)}"] .saved-link`)?.focus();
+    const target = root.current?.querySelector<HTMLElement>(`[data-reminder-id="${CSS.escape(props.restoreFocusId)}"] .saved-link`);
+    if (target === undefined || target === null) return;
+    target.focus();
+    restored.current = document.activeElement === target;
   });
 
   // 포커스가 있던 항목이 사라지면(완료·지우기 2xx·404·다른 기기) 같은 섹션 다음 → 이전 항목 → 남은 섹션 h2 → 빈 상태 h2. body 금지.

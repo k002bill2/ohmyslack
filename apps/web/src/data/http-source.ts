@@ -650,6 +650,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       muteInFlight,
       ...(reminderMarks === undefined ? {} : { reminders: reminderMarks }),
       ...(reminderEntries === undefined ? {} : { reminderEntries }),
+      reminderDroppedConversations: reminders.droppedConversations(),
       reminderInFlight,
       ...(account === undefined ? {} : { account }),
     });

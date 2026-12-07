@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageItem, type MessageItemData, type MessageItemProps } from '../../src/features/conversation/index.js';
 import { Reminders, reminderFailureNote, type RemindersProps } from '../../src/features/reminders/index.js';
+import { createReminderState, toReminderEntry } from '../../src/data/reminders.js';
+import { U } from '../sync/fake-server.js';
 import { Sidebar } from '../../src/features/sidebar/index.js';
 import type { ActionResult, ReminderEntry, ReminderMark } from '../../src/data/index.js';
 import { ERROR_COPY, REMINDER_COPY, SAVED_COPY, THREAD_MUTE_COPY } from '../../src/ui/copy.js';
@@ -596,4 +598,44 @@ describe('W-35 fix1 — 뒤로 돌아온 포커스(Codex P2-3)', () => {
     await settle();
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
+});
+
+
+describe('W-35 fix2 — 복귀 대상 삭제·공간 목록 확인', () => {
+  it('캐시 복귀 대상이 다른 기기에서 지워졌으면 GET 대기 중에도 h1 포커스', async () => {
+    renderScreen({ entries: [entry('u1', '2026-12-08T00:00:00Z')], restoreFocusId: 'gone', refresh: () => new Promise(() => undefined) });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('공간 목록 확인 전에는 유지하고 확인 후 없는 대화의 본문·이름은 숨긴다', () => {
+    const h = renderScreen({ entries: [entry('u1', '2026-12-08T00:00:00Z')] });
+    expect(screen.getByText('본문 u1')).toBeTruthy();
+    h.rerender({ spaces: [] });
+    expect(screen.queryByText('본문 u1')).toBeNull();
+    expect(screen.queryByText('general')).toBeNull();
+  });
+});
+
+
+it('공간 목록 확인 전에도 데이터 계층의 삭제 ID가 보관 목록을 지우며 clear·GET 실패 뒤 되살리지 않는다', async () => {
+  let fail = false;
+  const state = createReminderState({ get: async () => {
+    if (fail) throw new TypeError('offline');
+    return { items: [{ message_id: U(201), conversation_id: U(10), conversation: { kind: 'channel', name: '삭제 전 대화' }, root_id: null, author_id: U(2), body: '삭제 전 본문', created_at: '2026-12-07T00:00:00Z', edited_at: null, attachment_count: 0, remind_at: '2026-12-08T00:00:00Z', fired_at: null }] };
+  } }, () => undefined, (i) => toReminderEntry(i, () => 'B'));
+  await state.refresh();
+  const h = renderScreen({ entries: state.entries(), droppedConversations: state.droppedConversations(), refresh: () => new Promise(() => undefined) });
+  expect(screen.getByText('삭제 전 본문')).toBeTruthy();
+  state.clear();
+  state.dropConversation(U(10));
+  h.rerender({ entries: state.entries(), droppedConversations: state.droppedConversations() });
+  expect(screen.queryByText('삭제 전 본문')).toBeNull();
+  expect(screen.queryByText(/삭제 전 대화/)).toBeNull();
+  fail = true;
+  expect((await state.refresh()).ok).toBe(false);
+  state.clear();
+  h.rerender({ entries: state.entries(), droppedConversations: state.droppedConversations() });
+  expect(screen.queryByText('삭제 전 본문')).toBeNull();
+  h.rerender({ entries: undefined, droppedConversations: new Set() });
+  expect(screen.queryByText('삭제 전 본문')).toBeNull();
 });

@@ -1093,6 +1093,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     <main className="conversation-pane saved-pane">
       <Reminders
         entries={snap.reminderEntries}
+        {...(snap.reminderDroppedConversations === undefined ? {} : { droppedConversations: snap.reminderDroppedConversations })}
         refresh={remindersApi.refresh}
         onSet={remindersApi.set}
         onClear={remindersApi.clear}
@@ -1100,7 +1101,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         connection={snap.connection}
         announce={setAnnouncement}
         restoreFocusId={remindersOpened.current}
-        spaces={snap.spaces}
+        {...((snap.listState ?? 'ready') === 'ready' ? { spaces: snap.spaces } : {})}
         messages={snap.messages}
         onOpen={(href, messageId) => {
           remindersOpened.current = messageId;

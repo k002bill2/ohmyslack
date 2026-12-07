@@ -130,6 +130,8 @@ export interface Snapshot {
   readonly reminders?: ReadonlyMap<string, ReminderMark>;
   /** 「나중에 알림」 목록 항목(같은 조회 결과, `remind_at` 오름차순). undefined = 아직 목록 없음. */
   readonly reminderEntries?: readonly ReminderEntry[];
+  /** 접근 상실 대화 ID. 알림 목록 확인 전에도 화면 보관 목록에서 제거한다. 없으면 빈 집합. */
+  readonly reminderDroppedConversations?: ReadonlySet<string>;
   /** 알림 쓰기가 비행 중인 메시지 id — 메뉴·화면 버튼이 함께 aria-disabled. 없으면 빈 집합. */
   readonly reminderInFlight?: ReadonlySet<string>;
   /**

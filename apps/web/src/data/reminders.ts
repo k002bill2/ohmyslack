@@ -12,6 +12,8 @@ export interface ReminderState {
   marks(): ReadonlyMap<string, ReminderMark> | undefined;
   /** 목록 화면 항목(`remind_at` 오름차순, 동률 message_id 오름차순). 첫 조회 성공 전이면 undefined. */
   entries(): readonly ReminderEntry[] | undefined;
+  /** 접근 상실 대화. 확인 전에도 유지하며, 다음 성공 조회는 조회 중 새로 빠진 대화만 남긴다. */
+  droppedConversations(): ReadonlySet<string>;
   /** 쓰기 2xx(null = 지움). 진행 중 조회의 오버레이에 기록하고, 확인된 상태면 바로 반영한다. 바뀌었으면 onChange. */
   apply(messageId: string, mark: ReminderMark | null): void;
   /** `GET /api/reminders` — 진행 중이면 그 요청을 공유한다. 결과 = 서버 목록 + 조회 중 반영된 쓰기(메시지별 마지막). */
@@ -52,6 +54,7 @@ export function createReminderState(
 ): ReminderState {
   let entries: readonly ReminderEntry[] | undefined;
   let marks: ReadonlyMap<string, ReminderMark> | undefined;
+  let droppedConversations: ReadonlySet<string> = new Set();
   let seq = 0;
   let flight: Promise<ActionResult<null>> | null = null;
   /** 진행 중 조회마다 하나: 조회 시작 뒤 반영된 쓰기(메시지 id → 알림, null = 지움)와 빠진 대화. */
@@ -77,6 +80,7 @@ export function createReminderState(
       if (mark === null) next.delete(id);
       else next.set(id, mark);
     }
+    droppedConversations = new Set(overlay.dropped);
     entries = list;
     marks = next;
     onChange();
@@ -86,6 +90,7 @@ export function createReminderState(
   return {
     marks: () => marks,
     entries: () => entries,
+    droppedConversations: () => droppedConversations,
     apply(messageId, mark) {
       for (const overlay of overlays) overlay.writes.set(messageId, mark);
       if (marks === undefined || entries === undefined) return;
@@ -116,7 +121,11 @@ export function createReminderState(
     },
     dropConversation(conversationId) {
       for (const overlay of overlays) overlay.dropped.add(conversationId);
-      if (marks === undefined || entries === undefined || !entries.some((e) => e.conversationId === conversationId)) return;
+      droppedConversations = new Set([...droppedConversations, conversationId]);
+      if (marks === undefined || entries === undefined || !entries.some((e) => e.conversationId === conversationId)) {
+        onChange();
+        return;
+      }
       const gone = new Set(entries.filter((e) => e.conversationId === conversationId).map((e) => e.messageId));
       entries = entries.filter((e) => !gone.has(e.messageId));
       marks = new Map([...marks].filter(([id]) => !gone.has(id)));

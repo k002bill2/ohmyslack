@@ -48,6 +48,26 @@ describe('FR-MSG-16 dropConversation — 조회별 오버레이', () => {
     return { state, resolvers };
   }
 
+  it('확인 전에도 삭제를 발행하고 clear·실패 뒤 유지한다 — 다음 성공 조회가 누락을 확정하면 해제', async () => {
+    const changed = { count: 0 };
+    let fail = true;
+    const state = createReminderState({ get: async () => {
+      if (fail) throw new TypeError('offline');
+      return { items: [] };
+    } }, () => { changed.count += 1; }, toEntry);
+    const before = state.droppedConversations();
+    state.dropConversation(CONV);
+    expect(changed.count).toBe(1);
+    expect(before.has(CONV)).toBe(false);
+    expect(state.droppedConversations().has(CONV)).toBe(true);
+    state.clear();
+    expect((await state.refresh()).ok).toBe(false);
+    expect(state.droppedConversations().has(CONV)).toBe(true);
+    fail = false;
+    expect((await state.refresh()).ok).toBe(true);
+    expect(state.droppedConversations().size).toBe(0);
+  });
+
   it('확인된 목록에서 그 대화 항목·표지를 바로 뺀다', async () => {
     const { state, resolvers } = pendingState();
     const first = state.refresh();
@@ -72,6 +92,7 @@ describe('FR-MSG-16 dropConversation — 조회별 오버레이', () => {
     await shared;
     expect(state.entries()?.map((e) => e.messageId)).toEqual([M2]);
     expect([...(state.marks()?.keys() ?? [])]).toEqual([M2]);
+    expect(state.droppedConversations().has(CONV)).toBe(true);
   });
 
   it('첫 조회 전(확인 전)에 시작된 조회도 그 대화를 빼고 반영한다', async () => {
@@ -90,5 +111,6 @@ describe('FR-MSG-16 dropConversation — 조회별 오버레이', () => {
     resolvers[0]?.({ items: [item(M1)] });
     await later;
     expect(state.entries()?.map((e) => e.messageId)).toEqual([M1]);
+    expect(state.droppedConversations().size).toBe(0);
   });
 });
