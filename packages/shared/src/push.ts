@@ -66,11 +66,11 @@ export type PushSubscriptionCreated = z.infer<typeof pushSubscriptionCreatedSche
 
 /**
  * push payload(TR-SEC-15): 식별자만, 본문·대화 이름·작성자 이름 없음. strict — 허용 키 밖 필드는 파싱 실패.
- * `thread_root_id`는 스레드 답글일 때만 있다.
+ * `thread_root_id`는 스레드 답글일 때만 있다. `kind`: 'message' = 새 메시지 알림, 'reminder' = 나중에 알림(TRD §6-2 R3.17, 키 집합 같음).
  */
 export const pushPayloadSchema = z.strictObject({
   v: z.literal(1),
-  kind: z.literal('message'),
+  kind: z.enum(['message', 'reminder']),
   conversation_id: z.uuid(),
   message_id: z.uuid(),
   thread_root_id: z.uuid().optional(),

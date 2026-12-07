@@ -7,6 +7,7 @@ import { createTestSchema, withClient, type TestSchema } from '../support/test-d
 
 // 0003_attachments(W-21)로 attachment_blobs·attachments 2개 추가(이름 정렬 순). 0004_push(W-23)로 push_subscriptions 추가.
 // 0009_metric_daily(PRD §10 계측)로 metric_daily 추가. 0013_thread_mutes(FR-MSG-15)로 thread_mutes 추가.
+// 0014_message_reminders(FR-MSG-16)로 message_reminders 추가.
 const TRD_TABLES = [
   'attachment_blobs',
   'attachments',
@@ -18,6 +19,7 @@ const TRD_TABLES = [
   'invites',
   'message_mentions',
   'message_reactions',
+  'message_reminders',
   'messages',
   'metric_daily',
   'push_subscriptions',
