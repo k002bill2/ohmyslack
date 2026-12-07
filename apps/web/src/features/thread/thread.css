@@ -22,12 +22,21 @@
   color: var(--text);
 }
 .thread-subtitle {
+  display: flex;
+  min-width: 0;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-xs);
   color: var(--text-muted);
+}
+/* 「채널 · 답글 n」만 말줄임 — 「· 알림 꺼짐」 표지는 줄지 않고 늘 보인다(QA W-33 P2). */
+.thread-subtitle-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thread-mute-mark {
+  flex: none;
 }
 /* 원문 = 둥근 상자(시안 bg3 → --bg-active). */
 .thread-panel .thread-root {

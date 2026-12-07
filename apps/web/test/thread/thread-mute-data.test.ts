@@ -199,3 +199,49 @@ describe('쓰기 (PUT/DELETE /api/threads/{root_id}/mute)', () => {
     expect(mutedCalls(h.server.log)).toBe(1);
   });
 });
+
+describe('r1 리뷰 반영 (W-33 r1)', () => {
+  it('[P1] 쓰기 반영은 진행 중 조회를 무효화한다 — 늦게 온 옛 목록이 성공한 끄기 해제를 되돌리지 않는다', async () => {
+    const resolvers: ((v: unknown) => void)[] = [];
+    const state = createThreadMuteState({ get: () => new Promise((r) => resolvers.push(r)) }, () => undefined);
+    const first = state.refresh();
+    resolvers[0]?.({ root_message_ids: [R1] });
+    await first;
+    expect([...(state.ids() ?? [])]).toEqual([R1]);
+    const late = state.refresh();
+    state.apply(R1, false);
+    resolvers[1]?.({ root_message_ids: [R1] });
+    await late;
+    expect([...(state.ids() ?? [])]).toEqual([]);
+  });
+
+  it('[P2] 같은 스레드에 쓰기가 비행 중이면 두 번째 요청을 보내지 않고, 비행 중 id를 스냅샷 muteInFlight로 알린다', async () => {
+    const h = withMuted([]);
+    await h.ds.resume();
+    await settle();
+    h.server.on(`PUT /api/threads/${R1}/mute`, () => write(R1, true));
+    const a = h.ds.muteThread?.(R1);
+    const b = h.ds.muteThread?.(R1);
+    expect([...(h.ds.getSnapshot().muteInFlight ?? [])]).toEqual([R1]);
+    expect(await a).toEqual({ ok: true, value: null });
+    expect(await b).toEqual({ ok: true, value: null });
+    expect(h.server.log.filter((l) => l === `PUT /api/threads/${R1}/mute`)).toHaveLength(1);
+    expect(h.ds.getSnapshot().muteInFlight?.has(R1) ?? false).toBe(false);
+  });
+
+  it('[P2] 토글 성공 뒤 서버 미읽음 집계(GET /api/conversations)를 1회 다시 받고, 실패면 다시 받지 않는다', async () => {
+    const h = withMuted([]);
+    await h.ds.resume();
+    await settle();
+    const lists = () => h.server.log.filter((l) => l === 'GET /api/conversations').length;
+    h.server.on(`PUT /api/threads/${R1}/mute`, () => write(R1, true));
+    h.server.on(`PUT /api/threads/${R2}/mute`, () => ({ status: 409, body: { error: { code: 'thread_mute_limit', message: 'x' } } }));
+    const before = lists();
+    expect(await h.ds.muteThread?.(R1)).toEqual({ ok: true, value: null });
+    await settle();
+    expect(lists()).toBe(before + 1);
+    expect(await h.ds.muteThread?.(R2)).toMatchObject({ ok: false, status: 409 });
+    await settle();
+    expect(lists()).toBe(before + 1);
+  });
+});

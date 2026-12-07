@@ -272,3 +272,31 @@ describe('TMUTE-AC-09 포커스', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 });
+
+describe('r1 리뷰 반영 (W-33 r1)', () => {
+  it('[P2] 헤더 요청이 비행 중이면 메뉴 항목도 aria-disabled — 골라도 토글 요청 1회', async () => {
+    let finish: (r: ActionResult<null>) => void = () => undefined;
+    const onThreadMute = vi.fn<Toggle>(() => new Promise((r) => (finish = r)));
+    const h = renderPanel({ onThreadMute });
+    await act(async () => void fireEvent.click(headerButton()));
+    // 데이터 계층이 비행 중 id를 스냅샷(muteInFlight → threadMutePending)으로 알린다.
+    h.rerender({ threadMutePending: new Set(['r1']) });
+    expect(headerButton().getAttribute('aria-disabled')).toBe('true');
+    const item = within(openMessageMenu(screen.getAllByRole('listitem')[0]!)).getByRole('menuitem', { name: THREAD_MUTE_COPY.mute });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => void fireEvent.click(item));
+    expect(onThreadMute).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true, value: null }));
+  });
+
+  it('[P2] 부제: 「채널 · 답글 n」만 말줄임 요소 안, 「· 알림 꺼짐」 표지는 그 밖(DOM 구조)', () => {
+    renderPanel({ mutedThreadIds: new Set(['r1']) });
+    const subtitle = document.querySelector('.thread-subtitle')!;
+    const text = subtitle.querySelector('.thread-subtitle-text')!;
+    const mark = subtitle.querySelector('.thread-mute-mark')!;
+    expect(text.textContent).toBe('general · 답글 1');
+    expect(text.contains(mark)).toBe(false);
+    expect(mark.parentElement).toBe(subtitle);
+    // CSS 규칙(flex·말줄임·flex: none)은 jsdom이 적용하지 않는다 — thread-subtitle-css.test.ts가 규칙으로 본다.
+  });
+});

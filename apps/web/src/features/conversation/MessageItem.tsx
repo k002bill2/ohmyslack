@@ -103,6 +103,8 @@ export interface MessageItemProps {
   readonly onThreadMute?: ThreadMuteToggle;
   /** 연결 끊김 — 끄기 항목 `aria-disabled` + G-149. */
   readonly threadMuteDisabled?: boolean;
+  /** 쓰기가 비행 중인 스레드 원문 id(헤더·메뉴 공유). 호출자는 안정 참조를 넘긴다(memo). */
+  readonly threadMutePending?: ReadonlySet<string>;
 }
 
 const TIME = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
@@ -224,6 +226,7 @@ function MessageItemView(props: MessageItemProps) {
     mutedIds: props.mutedThreadIds,
     onToggle: props.onThreadMute,
     disabled: props.threadMuteDisabled === true,
+    inFlight: props.threadMutePending?.has(message.id) === true,
     announce: props.announce,
     note: (text) => setMuteNote((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 })),
   });

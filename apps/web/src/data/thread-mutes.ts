@@ -8,7 +8,7 @@ import { threadMutedResponseSchema } from '../../../../packages/shared/src/threa
 export interface ThreadMuteState {
   /** 끈 스레드 원문 id. 첫 조회 성공 전이면 undefined(확인 전). */
   ids(): ReadonlySet<string> | undefined;
-  /** 한 스레드의 꺼짐 여부를 바꾼다. 확인 전이면 무시(다음 조회가 맞춘다). 바뀌었으면 onChange. */
+  /** 한 스레드의 꺼짐 여부를 바꾼다(쓰기 2xx). 확인 전이면 무시(다음 조회가 맞춘다). 진행 중 조회는 쓰기 전 목록일 수 있어 버린다. 바뀌었으면 onChange. */
   apply(rootId: string, muted: boolean): void;
   /** `GET /api/threads/muted` — 늦게 온 이전 조회는 버린다. 실패는 조용히(마지막 값 유지, 다음 복귀·패널 열기가 다시 맞춘다). */
   refresh(): Promise<void>;
@@ -23,7 +23,9 @@ export function createThreadMuteState(api: { readonly get: (path: string) => Pro
   return {
     ids: () => ids,
     apply(rootId, muted) {
-      if (ids === undefined || ids.has(rootId) === muted) return;
+      if (ids === undefined) return;
+      seq += 1;
+      if (ids.has(rootId) === muted) return;
       const next = new Set(ids);
       if (muted) next.add(rootId);
       else next.delete(rootId);

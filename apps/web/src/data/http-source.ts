@@ -224,6 +224,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const saved = createSavedState({ get: (path: string) => api.get(path) }, () => emit());
   /** FR-MSG-15 끈 스레드 ID 집합(개인 상태, 버전·WS 프레임 없음 — thread-mutes.ts). */
   const mutes = createThreadMuteState({ get: (path: string) => api.get(path) }, () => emit());
+  const muteFlights = new Map<string, Promise<ActionResult<null>>>();
+  let muteInFlight: ReadonlySet<string> = new Set();
   let account: Account | undefined;
   /** 목록이 한 번이라도 2xx로 왔는가 — 이후 실패는 목록을 유지하고 배너(연결 상태)로만 알린다. */
   let listState: ListState = 'loading';
@@ -632,6 +634,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       pendingIds: [...unlisted.keys()],
       savedIds: saved.ids(),
       ...(mutedIds === undefined ? {} : { mutedThreadIds: mutedIds }),
+      muteInFlight,
       ...(account === undefined ? {} : { account }),
     });
     listeners.forEach((l) => l());
@@ -1727,7 +1730,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     return result;
   };
   /** 스레드 알림 끄기 쓰기: 2xx 응답대로 반영(낙관적 표시 없음). 404·미확인은 ids 재조회로 맞춘다(G-150·G-153). */
-  const attemptMute = async (rootId: string, on: boolean): Promise<ActionResult<null>> => {
+  const sendMute = async (rootId: string, on: boolean): Promise<ActionResult<null>> => {
     const result = await attempt(async () => {
       const path = `/api/threads/${encodeURIComponent(rootId)}/mute`;
       const parsed = threadMuteWriteResponseSchema.safeParse(on ? await api.put<unknown>(path, {}) : await api.del<unknown>(path));
@@ -1736,7 +1739,30 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       return null;
     });
     if (!result.ok && !ended && (result.status === 404 || (result.status === 'network' && result.timedOut === true))) void mutes.refresh();
+    // 끄기·켜기는 서버 unread_threads 집계를 바로 바꾸지만 이벤트가 없다 — 목록(서버 집계)을 다시 읽는다. 멘션 예외도 서버가 판단한다.
+    if (result.ok && !ended) {
+      void loadList().then(
+        () => {
+          if (!ended) emit();
+        },
+        () => undefined,
+      );
+    }
     return result;
+  };
+  /** 같은 스레드 쓰기는 하나만 비행: 헤더·메뉴가 겹쳐 눌러도 요청 1개, 비행 중 id는 스냅샷 `muteInFlight`로 알린다. */
+  const attemptMute = (rootId: string, on: boolean): Promise<ActionResult<null>> => {
+    const flying = muteFlights.get(rootId);
+    if (flying !== undefined) return flying;
+    const run = sendMute(rootId, on).finally(() => {
+      muteFlights.delete(rootId);
+      muteInFlight = new Set(muteFlights.keys());
+      if (!ended) emit();
+    });
+    muteFlights.set(rootId, run);
+    muteInFlight = new Set(muteFlights.keys());
+    if (!ended) emit();
+    return run;
   };
   const attempt = async <T>(run: () => Promise<T>): Promise<ActionResult<T>> => {
     try {

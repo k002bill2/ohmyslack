@@ -21,6 +21,8 @@ export interface ThreadMuteDeps {
   readonly onToggle: ThreadMuteToggle | undefined;
   /** 연결 끊김 — aria-disabled + 누르면 G-149. */
   readonly disabled: boolean;
+  /** 이 스레드 쓰기가 다른 토글(헤더·메뉴)에서 비행 중 — aria-disabled, 눌러도 요청 0. */
+  readonly inFlight?: boolean;
   readonly announce: ((text: string) => void) | undefined;
   /** 실패·끊김 항목 안내(`role="alert"`). */
   readonly note: (text: string) => void;
@@ -30,7 +32,7 @@ export interface ThreadMuteDeps {
  * 스레드 알림 토글(UI_STATES §2-19-4): 낙관적 표시 없음 — 서버 2xx 뒤 `mutedThreadIds`가 바뀌어 라벨·표지가 갱신된다.
  * 스레드당 요청 1개만 비행(그동안 aria-disabled), 끊김이면 요청 없이 G-149, 성공만 live 영역 낭독(G-148).
  */
-export function useThreadMuteToggle({ rootId, mutedIds, onToggle, disabled, announce, note }: ThreadMuteDeps) {
+export function useThreadMuteToggle({ rootId, mutedIds, onToggle, disabled, inFlight = false, announce, note }: ThreadMuteDeps) {
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(
@@ -41,7 +43,7 @@ export function useThreadMuteToggle({ rootId, mutedIds, onToggle, disabled, anno
   );
   const muted = mutedIds?.has(rootId) === true;
   const toggle = () => {
-    if (onToggle === undefined || busy) return;
+    if (onToggle === undefined || busy || inFlight) return;
     if (disabled) {
       note(THREAD_MUTE_COPY.offline);
       return;
@@ -56,5 +58,5 @@ export function useThreadMuteToggle({ rootId, mutedIds, onToggle, disabled, anno
       else note(threadMuteFailureNote(result));
     });
   };
-  return { muted, busy, toggle, label: muted ? THREAD_MUTE_COPY.unmute : THREAD_MUTE_COPY.mute, inert: busy || disabled || mutedIds === undefined };
+  return { muted, busy, toggle, label: muted ? THREAD_MUTE_COPY.unmute : THREAD_MUTE_COPY.mute, inert: busy || inFlight || disabled || mutedIds === undefined };
 }

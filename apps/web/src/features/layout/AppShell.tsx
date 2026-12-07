@@ -79,7 +79,7 @@ function threadFrom(history: RouteHistory | undefined): string | null {
 }
 
 /** 메시지 항목 공통 props(W-10i): 본인 액션·스레드 요약. */
-type ItemActions = Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'onOpenThread' | 'threadHolding' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce' | 'savedIds' | 'onSave' | 'saveDisabled' | 'mutedThreadIds' | 'onThreadMute' | 'threadMuteDisabled'>;
+type ItemActions = Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'onOpenThread' | 'threadHolding' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce' | 'savedIds' | 'onSave' | 'saveDisabled' | 'mutedThreadIds' | 'onThreadMute' | 'threadMuteDisabled' | 'threadMutePending'>;
 
 /** R4 메뉴 「메시지 링크 복사」 주소: `/c/:id(?thread=:root)#message-:id`(알림 탭 앵커와 같은 형식, message-anchor.ts). */
 function messageLinkIn(conversationId: string, rootId: string | null): (id: string) => string {
@@ -766,6 +766,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     saveDisabled: snap.connection === 'offline',
     ...(threadMute === undefined ? {} : { onThreadMute: threadMute, ...(snap.mutedThreadIds === undefined ? {} : { mutedThreadIds: snap.mutedThreadIds }) }),
     threadMuteDisabled: snap.connection === 'offline',
+    ...(snap.muteInFlight === undefined ? {} : { threadMutePending: snap.muteInFlight }),
   };
   // 전송 FSM 재사용(W-10a): 다시 시도는 같은 client_message_id로 1회 재전송, 삭제는 대기 항목 제거.
   const retry = (clientMessageId: string) => dataSource.retry?.(clientMessageId);

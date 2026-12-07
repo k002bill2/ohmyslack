@@ -121,6 +121,8 @@ export interface Snapshot {
    * undefined = 첫 조회 전(확인 전 — 토글 aria-disabled). 메모리 구현은 생략.
    */
   readonly mutedThreadIds?: ReadonlySet<string>;
+  /** 스레드 알림 쓰기가 비행 중인 원문 id — 헤더·메뉴 토글이 함께 aria-disabled. 없으면 빈 집합(메모리 구현). */
+  readonly muteInFlight?: ReadonlySet<string>;
   /**
    * 「새 글」(FR-MSG-14) 캐시 세대 신호: 대화별 메시지 변경(남의 생성·수정, 삭제 — 현재·배경 대화)·늦게 확인된 작성자 이름마다
    * 그 대화 값이 오른다. 대화 목록 수(unread)가 그대로인 변경(수정 등)도 화면이 다시 조회하게 한다. 없으면 0으로 본다(메모리 구현).
