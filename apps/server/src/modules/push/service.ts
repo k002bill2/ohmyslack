@@ -32,9 +32,23 @@ export interface PushService {
   unsubscribe(userId: string, id: string): Promise<void>;
   /** 메시지 생성(커밋 후) 이벤트 → 예약만 하고 즉시 돌아온다. */
   onMessageCreated(event: MessageChange): void;
+  /**
+   * 나중에 알림 발송(TRD §6-2·§6-4 R3.17, 스케줄러가 선점·판정 커밋 뒤 호출) → 예약만 하고 즉시 돌아온다.
+   * 대상 = 그 사용자 본인의 살아 있는 세션·현재 VAPID 키 구독 전부. Topic 없음, 대화별 60초 묶음 맵을 읽지도 쓰지도 않는다. 재시도 0.
+   */
+  notifyReminder(userId: string, message: ReminderPushMessage): void;
   onSessionsRevoked(sessionIds: readonly string[]): void;
   /** 예약된 전송이 모두 끝날 때까지 기다린다(테스트·종료용). */
   idle(): Promise<void>;
+}
+
+/** 나중에 알림 대상 메시지 식별자(payload에 식별자만 싣는다 — 본문 없음). */
+export interface ReminderPushMessage {
+  readonly id: string;
+  readonly conversationId: string;
+  readonly threadRootId: string | null;
+  /** 대상 메시지 작성자가 봇인지(표시용). */
+  readonly fromBot: boolean;
 }
 
 type Outcome = 'sent' | 'expired' | 'failed';
@@ -85,13 +99,14 @@ export function createPushService(deps: PushServiceDeps): PushService {
     chain = chain.then(() => done);
   };
 
-  const deliver = async (target: PushTarget, payload: string, conversationId: string, active: PushConfig): Promise<void> => {
+  /** topic이 없으면 Topic 헤더 없이 보낸다(나중에 알림). */
+  const deliver = async (target: PushTarget, payload: string, topic: string | undefined, active: PushConfig): Promise<void> => {
     let outcome: Outcome = 'failed';
     let status = 0;
     try {
       status = await send({ endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } }, payload, {
         TTL: PUSH_TTL_SECONDS,
-        topic: topicOf(conversationId),
+        ...(topic === undefined ? {} : { topic }),
         vapidDetails: vapidDetailsOf(active),
       });
       if (status >= 200 && status < 300) {
@@ -154,7 +169,25 @@ export function createPushService(deps: PushServiceDeps): PushService {
       // 재확인 await 사이 같은 대화의 다른 작업이 먼저 보냈을 수 있다 — 검사와 갱신 사이에는 await를 두지 않는다.
       if (coalesced()) continue;
       lastSent.set(key, now);
-      await deliver(target, body, message.conversationId, active);
+      await deliver(target, body, topicOf(message.conversationId), active);
+    }
+  };
+
+  const remind = async (userId: string, message: ReminderPushMessage, active: PushConfig): Promise<void> => {
+    const payload: PushPayload = pushPayloadSchema.parse({
+      v: 1,
+      kind: 'reminder',
+      conversation_id: message.conversationId,
+      message_id: message.id,
+      ...(message.threadRootId === null ? {} : { thread_root_id: message.threadRootId }),
+      from_bot: message.fromBot,
+    });
+    const body = JSON.stringify(payload);
+    const targets = await store.reminderTargets(userId, active.keyId, new Date(clock()));
+    for (const target of targets) {
+      // 스케줄러 판정 뒤 전송까지 메시지·대화 삭제, 퇴장, 세션 폐기·비활성화가 끼어들 수 있다 — 매 전송 직전 대상별 재확인(메시지 알림과 같음).
+      if (!(await store.isLive(message.id, target.id, new Date(clock())))) continue;
+      await deliver(target, body, undefined, active);
     }
   };
 
@@ -181,6 +214,11 @@ export function createPushService(deps: PushServiceDeps): PushService {
       const active = config;
       if (active === undefined) return;
       enqueue(() => notify(event, active));
+    },
+    notifyReminder(userId, message) {
+      const active = config;
+      if (active === undefined) return;
+      enqueue(() => remind(userId, message, active));
     },
     onSessionsRevoked(sessionIds) {
       enqueue(() => store.deleteBySessions(sessionIds));

@@ -3,6 +3,7 @@ import { withTransaction as inTransaction, type TxOutcome } from '../../db/pool.
 import { ATTACHMENT_UNBOUND_TTL_MS, REACTION_DISTINCT_MAX } from '../../shared.js';
 import { createPgSavedStore } from './saved-repo.js';
 import { createPgThreadMuteStore } from './thread-mute-repo.js';
+import { createPgReminderStore } from './reminder-repo.js';
 import { ATTACHMENTS_PROJECTION_SQL, bindInTx, boundIdsOf, purgeMessageBlobsInTx, type AttachmentProjectionRow } from '../attachments/index.js';
 import type {
   MessageEdit,
@@ -409,6 +410,7 @@ export function createPgMessagesStore(pool: pg.Pool): MessagesStore {
     reactions: createPgReactionsStore(pool),
     saved: createPgSavedStore(pool, lockReactable),
     threadMutes: createPgThreadMuteStore(pool, lockReactable),
+    reminders: createPgReminderStore(pool, lockReactable),
     async locate(messageId) {
       const res = await pool.query<{ conversation_id: string; author_id: string; thread_root_id: string | null }>(
         'SELECT conversation_id, author_id, thread_root_id FROM messages WHERE id = $1',

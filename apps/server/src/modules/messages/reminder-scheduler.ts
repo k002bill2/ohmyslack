@@ -1,0 +1,64 @@
+import { REMINDER_CLAIM_BATCH, REMINDER_LATE_PUSH_MAX_MS } from '../../shared.js';
+import type { ReminderStore } from './store.js';
+
+/** 발송할 메시지 식별자(push payload에 그대로 실린다 — 본문 없음). */
+export interface ReminderDelivery {
+  readonly id: string;
+  readonly conversationId: string;
+  readonly threadRootId: string | null;
+  readonly fromBot: boolean;
+}
+
+export interface ReminderSchedulerDeps {
+  readonly store: ReminderStore;
+  /** 서버 서비스 시계(UTC ms). 테스트는 가짜 시계를 준다. */
+  readonly clock: () => number;
+  /** 발송(커밋 후). 운영은 push 서비스 notifyReminder — 예약만 하고 즉시 돌아온다. push 비활성이어도 선점·fired_at 기록은 한다. */
+  readonly notify: (userId: string, message: ReminderDelivery) => void;
+}
+
+export interface ReminderScheduler {
+  /** 스캔 1회: 기한 도래 행을 선점(커밋)하고, 행마다 발송 판정 ①–⑤를 다시 확인해 통과한 것만 notify한다. 선점한 행 수를 돌려준다. */
+  runOnce(): Promise<number>;
+}
+
+/**
+ * 나중에 알림 스케줄러(TRD §6-4). DB가 정본 — 메모리 타이머는 스캔 주기일 뿐 알림마다 타이머를 두지 않는다.
+ * 선점 뒤 프로세스가 죽거나 전송이 실패하면 그 알림은 푸시 없이 「지난 알림」으로 남는다(최대 1회, 재시도 0).
+ */
+export function createReminderScheduler(deps: ReminderSchedulerDeps): ReminderScheduler {
+  const { store, clock, notify } = deps;
+  return {
+    async runOnce() {
+      const claimedAt = new Date(clock());
+      const claimed = await store.claimDue(claimedAt, REMINDER_CLAIM_BATCH);
+      for (const row of claimed) {
+        const target = await store.deliverable(row, claimedAt, new Date(clock()), REMINDER_LATE_PUSH_MAX_MS);
+        if (target !== undefined) notify(row.userId, { id: row.messageId, ...target });
+      }
+      return claimed.length;
+    },
+  };
+}
+
+/**
+ * 주기 스캔(첨부 보존 타이머와 같은 모양): 기동 즉시 1회 + intervalMs마다, running 플래그로 겹침 0, unref.
+ * 실행 중 예외(예: 마이그레이션 전 42P01)는 onError로만 넘기고 타이머는 유지한다. 반환한 함수로 멈춘다(shutdown).
+ */
+export function startReminderTimer(scheduler: ReminderScheduler, intervalMs: number, onError: (error: unknown) => void): () => void {
+  let running = false;
+  const tick = (): void => {
+    if (running) return;
+    running = true;
+    scheduler
+      .runOnce()
+      .catch(onError)
+      .finally(() => {
+        running = false;
+      });
+  };
+  const timer = setInterval(tick, intervalMs);
+  timer.unref();
+  tick();
+  return () => clearInterval(timer);
+}

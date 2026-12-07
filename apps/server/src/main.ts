@@ -6,7 +6,7 @@ import { createPgAuthStore } from './modules/auth/index.js';
 import { buildBotApp, createBotEvents, createBotService, listenBot, resolveBotPort } from './modules/bots/index.js';
 import { createPgConversationsStore } from './modules/conversations/index.js';
 import { createPgMembersStore } from './modules/members/index.js';
-import { createPgMessagesStore } from './modules/messages/index.js';
+import { createPgMessagesStore, createReminderScheduler, startReminderTimer } from './modules/messages/index.js';
 import { createOpsLogger } from './modules/ops/logger.js';
 import { createMetricsRecorder, startMetricRetention } from './modules/ops/metrics.js';
 import { createPgMetricsStore } from './modules/ops/metrics-store.js';
@@ -14,6 +14,7 @@ import { createPgPushStore, loadPushConfig } from './modules/push/index.js';
 import { loadSttConfig, sweepSttTempDirs } from './modules/stt/index.js';
 import { createPgSyncStore } from './modules/sync/index.js';
 import { resolveWebDistDir } from './static/index.js';
+import { REMINDER_SCAN_INTERVAL_MS } from './shared.js';
 
 /** 프로세스 진입점. 바인드 검사는 리스너를 열기 전에 수행한다(NC-05). */
 function required(name: string): string {
@@ -40,10 +41,11 @@ const metricsStore = createPgMetricsStore(pool);
 const metrics = createMetricsRecorder({ store: metricsStore, clock: Date.now, onError: (code) => logger.log({ event: 'metric_error', error_code: code }) });
 const stopMetricRetention = startMetricRetention(metricsStore, Date.now, () => logger.log({ event: 'metric_retention_error', error_code: 'metric_retention_failed' }));
 await sweepSttTempDirs();
+const messagesStore = createPgMessagesStore(pool);
 const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: createPgAuthStore(pool),
   membersStore: createPgMembersStore(pool),
   conversationsStore: createPgConversationsStore(pool),
-  messagesStore: createPgMessagesStore(pool),
+  messagesStore,
   syncStore,
   attachmentsStore: createPgAttachmentsStore(pool),
   pushStore: createPgPushStore(pool),
@@ -84,11 +86,24 @@ const stopRetention =
     ? undefined
     : startRetentionTimer(attachmentsService, 5 * 60 * 1000, () => logger.log({ event: 'attachment_retention_error', error_code: 'retention_failed' }));
 
+// 나중에 알림 스케줄러(TRD §6-4): 기동 즉시 1회 + 30초 주기, DB가 정본. push가 꺼져 있어도 선점·fired_at 기록은 한다(목록의 「지난 알림」).
+const reminderStore = messagesStore.reminders;
+const pushService = app.pushService;
+const stopReminders =
+  reminderStore === undefined
+    ? undefined
+    : startReminderTimer(
+        createReminderScheduler({ store: reminderStore, clock: Date.now, notify: (userId, message) => pushService?.notifyReminder(userId, message) }),
+        REMINDER_SCAN_INTERVAL_MS,
+        () => logger.log({ event: 'reminder_scan_error', error_code: 'reminder_scan_failed' }),
+      );
+
 let closing = false;
 async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
   stopRetention?.();
+  stopReminders?.();
   stopMetricRetention();
   await Promise.allSettled([app.close(), botApp?.close()]);
   // 남은 요청이 기록한 증분까지 마지막 flush(상한 METRIC_CLOSE_TIMEOUT_MS) — pool을 닫기 전에.

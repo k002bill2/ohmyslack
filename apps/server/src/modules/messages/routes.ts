@@ -25,6 +25,7 @@ import type { MetricsRecorder } from '../ops/metrics.js';
 import type { MessagesService, WriteOutcome } from './service.js';
 import { registerSavedRoutes } from './saved-routes.js';
 import { registerThreadMuteRoutes } from './thread-mute-routes.js';
+import { registerReminderRoutes } from './reminder-routes.js';
 import type { MessageReaction, MessageRecord, PageRequest } from './store.js';
 
 export interface MessageRouteDeps {
@@ -294,5 +295,9 @@ export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDe
   const threadMutes = deps.messages.threadMutes;
   if (threadMutes !== undefined) {
     registerThreadMuteRoutes(app, { threadMutes, account: markAccountGuard(accountGuard(deps.auth)), readableMessage: onMessage('read') });
+  }
+  const reminders = deps.messages.reminders;
+  if (reminders !== undefined) {
+    registerReminderRoutes(app, { reminders, account: markAccountGuard(accountGuard(deps.auth)), readableMessage: onMessage('read') });
   }
 }
