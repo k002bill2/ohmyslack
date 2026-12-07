@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { generateVAPIDKeys } from 'web-push';
 import { describe, expect, it } from 'vitest';
-import { PUSH_PAYLOAD_KEYS, pushPayloadSchema } from '../../src/shared.js';
+import { PUSH_PAYLOAD_KEYS, REMINDER_LATE_PUSH_MAX_MS, pushPayloadSchema } from '../../src/shared.js';
 import { createPushService, parsePushConfig, type PushConfig, type PushSend, type PushSendOptions, type PushStore } from '../../src/modules/push/index.js';
 import type { MessageChange } from '../../src/modules/messages/events.js';
 
@@ -21,7 +21,18 @@ interface Sent {
   readonly options: PushSendOptions;
 }
 
-function harness(opts: { readonly config?: PushConfig | undefined; readonly live?: (subscriptionId: string) => boolean } = {}) {
+const NOW = 1_000_000;
+
+/** 선점 식별(선점 시각)과 예정 시각 — 기본은 지금 예정·지금 선점. */
+const due = (fields: { readonly id: string; readonly conversationId: string; readonly threadRootId: string | null; readonly fromBot: boolean }, remindAt = NOW) => ({
+  ...fields,
+  remindAt: new Date(remindAt),
+  claimedAt: new Date(NOW),
+});
+
+function harness(
+  opts: { readonly config?: PushConfig | undefined; readonly live?: (subscriptionId: string) => boolean; readonly clock?: () => number; readonly schedule?: (task: () => void) => void } = {},
+) {
   const sub = target('dev');
   const queries: unknown[][] = [];
   const store = {
@@ -41,7 +52,7 @@ function harness(opts: { readonly config?: PushConfig | undefined; readonly live
     return Promise.resolve(201);
   };
   const config = 'config' in opts ? opts.config : vapid();
-  const service = createPushService({ store, logger: { log: () => undefined }, clock: () => 1_000_000, ...(config === undefined ? {} : { config }), send, schedule: (task) => task() });
+  const service = createPushService({ store, logger: { log: () => undefined }, clock: opts.clock ?? (() => NOW), ...(config === undefined ? {} : { config }), send, schedule: opts.schedule ?? ((task) => task()) });
   return { service, sent, sub, queries, config };
 }
 
@@ -59,8 +70,8 @@ describe('나중에 알림 push 경로', () => {
     const conversationId = randomUUID();
     const id = randomUUID();
     const root = randomUUID();
-    service.notifyReminder(userId, { id, conversationId, threadRootId: null, fromBot: false });
-    service.notifyReminder(userId, { id, conversationId, threadRootId: root, fromBot: true });
+    service.notifyReminder(userId, due({ id, conversationId, threadRootId: null, fromBot: false }));
+    service.notifyReminder(userId, due({ id, conversationId, threadRootId: root, fromBot: true }));
     await service.idle();
     expect(sent.map((s) => s.endpoint)).toEqual([sub.endpoint, sub.endpoint]);
     expect(sent.map((s) => s.payload)).toEqual([
@@ -78,7 +89,7 @@ describe('나중에 알림 push 경로', () => {
   it('같은 대화의 메시지 알림 60초 묶음과 서로 간섭하지 않는다(리마인더는 묶음 맵을 읽지도 쓰지도 않는다)', async () => {
     const { service, sent } = harness();
     const conversationId = randomUUID();
-    const reminder = { id: randomUUID(), conversationId, threadRootId: null, fromBot: false };
+    const reminder = due({ id: randomUUID(), conversationId, threadRootId: null, fromBot: false });
     // 리마인더 먼저 → 같은 대화 메시지 알림은 묶이지 않고 나간다(리마인더가 맵을 쓰지 않음).
     service.notifyReminder(randomUUID(), reminder);
     service.onMessageCreated(created(conversationId));
@@ -94,14 +105,31 @@ describe('나중에 알림 push 경로', () => {
 
   it('push 비활성이면 전송 0, 전송 직전 재확인이 false인 구독은 건너뛴다', async () => {
     const off = harness({ config: undefined });
-    off.service.notifyReminder(randomUUID(), { id: randomUUID(), conversationId: randomUUID(), threadRootId: null, fromBot: false });
+    off.service.notifyReminder(randomUUID(), due({ id: randomUUID(), conversationId: randomUUID(), threadRootId: null, fromBot: false }));
     await off.service.idle();
     expect(off.sent).toEqual([]);
     expect(off.queries).toEqual([]);
 
     const dead = harness({ live: () => false });
-    dead.service.notifyReminder(randomUUID(), { id: randomUUID(), conversationId: randomUUID(), threadRootId: null, fromBot: false });
+    dead.service.notifyReminder(randomUUID(), due({ id: randomUUID(), conversationId: randomUUID(), threadRootId: null, fromBot: false }));
     await dead.service.idle();
     expect(dead.sent).toEqual([]);
+  });
+
+  it('스케줄러 판정 뒤 전송 작업 실행 전에 시계가 12시간을 넘기면(잠자기) 보내지 않는다, 정확히 12시간은 보낸다(TRD §6-4 ⑤ 발송 직전 재판정)', async () => {
+    let now = NOW;
+    const tasks: (() => void)[] = [];
+    const { service, sent } = harness({ clock: () => now, schedule: (task) => tasks.push(task) });
+    const fields = { conversationId: randomUUID(), threadRootId: null, fromBot: false };
+    const stale = due({ id: randomUUID(), ...fields });
+    const edge = due({ id: randomUUID(), ...fields }, NOW + 60 * 60_000);
+    service.notifyReminder(randomUUID(), stale);
+    service.notifyReminder(randomUUID(), edge);
+    // 판정은 통과(예약됨) → 작업 실행 전 13시간 잠자기.
+    now = NOW + 13 * 60 * 60_000;
+    for (const task of tasks.splice(0)) task();
+    await service.idle();
+    expect(sent.map((s) => s.payload.message_id)).toEqual([edge.id]);
+    expect(now - edge.remindAt.getTime()).toBe(REMINDER_LATE_PUSH_MAX_MS);
   });
 });

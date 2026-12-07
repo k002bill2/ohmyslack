@@ -103,8 +103,9 @@ async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
   stopRetention?.();
-  stopReminders?.();
   stopMetricRetention();
+  // 순서(TRD §6-4): 스캔 정지·진행 중 스캔 완료 대기 → app.close()(push drain) → pool 종료. 스캔이 drain 뒤에 발송 작업을 더하지 않게.
+  await stopReminders?.();
   await Promise.allSettled([app.close(), botApp?.close()]);
   // 남은 요청이 기록한 증분까지 마지막 flush(상한 METRIC_CLOSE_TIMEOUT_MS) — pool을 닫기 전에.
   await metrics.close();

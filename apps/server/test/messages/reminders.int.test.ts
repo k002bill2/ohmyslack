@@ -109,8 +109,8 @@ describe('나중에 알림', () => {
       }
     }
     expect(await reminderRows(c, c.conv.ids.c)).toEqual([]);
-    // 삭제된 메시지·채널의 행은 남지만(tombstone) 목록에서 숨는다.
-    expect((await reminderRows(c, c.conv.ids.b)).map((r) => r.message_id).sort()).toEqual([gone, doomed].sort());
+    // 삭제된 메시지의 행은 삭제 트랜잭션이 지우고, 삭제된 채널의 행은 남지만 목록에서 숨는다.
+    expect((await reminderRows(c, c.conv.ids.b)).map((r) => r.message_id)).toEqual([doomed]);
     expect(await reminders(c, b)).toEqual([]);
   });
 
@@ -150,6 +150,31 @@ describe('나중에 알림', () => {
     expect((await remind(c, b, target, inMs(c, 20 * MIN))).statusCode).toBe(200);
     expect(await reminderRows(c, c.conv.ids.b)).toHaveLength(REMINDER_MAX_PER_USER);
     expect((await remind(c, a, target, inMs(c, 20 * MIN))).statusCode).toBe(200);
+  });
+
+  it('FR-MSG-16 메시지 삭제 → 그 메시지의 알림 행 0(모든 사용자), 이어 새 알림이 상한에 막히지 않는다', async () => {
+    const c = (ctx = await setupPushInt());
+    const { a, b, channel } = await channelWithBot(c, 'remind-del');
+    const doomed = await sendAs(c, c.conv.ids.a, channel, { body: '지울 글' });
+    const next = await sendAs(c, c.conv.ids.a, channel, { body: '다음 글' });
+    const seeded = await c.conv.schema.pool.query<{ id: string }>(
+      `INSERT INTO messages (id, conversation_id, seq, author_id, client_message_id, body, created_at)
+       SELECT gen_random_uuid(), $1, 100000 + g, $2, gen_random_uuid(), 'seed', now() FROM generate_series(1, $3::int) g RETURNING id`,
+      [channel, c.conv.ids.a, REMINDER_MAX_PER_USER - 1],
+    );
+    await c.conv.schema.pool.query(
+      'INSERT INTO message_reminders (user_id, message_id, remind_at, created_at, fired_at) SELECT $1, unnest($2::uuid[]), $3, $3, $3',
+      [c.conv.ids.b, seeded.rows.map((r) => r.id), new Date(c.now)],
+    );
+    expect((await remind(c, b, doomed, inMs(c, 20 * MIN))).statusCode).toBe(200);
+    expect((await remind(c, a, doomed, inMs(c, 20 * MIN))).statusCode).toBe(200);
+    expect(await reminderRows(c, c.conv.ids.b)).toHaveLength(REMINDER_MAX_PER_USER);
+
+    expect((await req(c.conv.app, 'DELETE', `/api/messages/${doomed}`, a)).statusCode).toBe(200);
+    const left = await c.conv.schema.pool.query('SELECT 1 FROM message_reminders WHERE message_id = $1', [doomed]);
+    expect(left.rowCount).toBe(0);
+    expect(await reminderRows(c, c.conv.ids.b)).toHaveLength(REMINDER_MAX_PER_USER - 1);
+    expect((await remind(c, b, next, inMs(c, 20 * MIN))).statusCode).toBe(200);
   });
 
   it('FR-MSG-16 목록 항목 투영·정렬(remind_at, 동률 message_id)·필터: 탈퇴하면 숨고 재가입하면 다시 보이며, 지난 알림도 남는다', async () => {

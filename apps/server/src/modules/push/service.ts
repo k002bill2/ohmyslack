@@ -1,5 +1,5 @@
 import { HttpError } from '../../http/errors.js';
-import { isAllowedPushEndpoint, PUSH_COALESCE_WINDOW_MS, PUSH_TTL_SECONDS, pushPayloadSchema, type PushPayload, type PushSubscriptionCreate } from '../../shared.js';
+import { isAllowedPushEndpoint, PUSH_COALESCE_WINDOW_MS, PUSH_TTL_SECONDS, pushPayloadSchema, REMINDER_LATE_PUSH_MAX_MS, type PushPayload, type PushSubscriptionCreate } from '../../shared.js';
 import type { MessageChange } from '../messages/events.js';
 import type { OpsLogger } from '../ops/logger.js';
 import type { MetricsRecorder } from '../ops/metrics.js';
@@ -49,6 +49,10 @@ export interface ReminderPushMessage {
   readonly threadRootId: string | null;
   /** 대상 메시지 작성자가 봇인지(표시용). */
   readonly fromBot: boolean;
+  /** 예정 시각 — 실제 전송 직전에 늦은 발송 상한(⑤)을 다시 판정한다(payload에는 싣지 않음). */
+  readonly remindAt: Date;
+  /** 선점 식별(선점 시각 = 그 행의 fired_at; payload에는 싣지 않음). */
+  readonly claimedAt: Date;
 }
 
 type Outcome = 'sent' | 'expired' | 'failed';
@@ -187,6 +191,8 @@ export function createPushService(deps: PushServiceDeps): PushService {
     for (const target of targets) {
       // 스케줄러 판정 뒤 전송까지 메시지·대화 삭제, 퇴장, 세션 폐기·비활성화가 끼어들 수 있다 — 매 전송 직전 대상별 재확인(메시지 알림과 같음).
       if (!(await store.isLive(message.id, target.id, new Date(clock())))) continue;
+      // ⑤ 발송 직전 재판정(TRD §6-4): 판정 뒤 작업 실행 전 잠자기·큐 지연으로 12시간을 넘겼으면 보내지 않는다(경계 포함 발송 — 스케줄러 SQL과 같음).
+      if (clock() - message.remindAt.getTime() > REMINDER_LATE_PUSH_MAX_MS) continue;
       await deliver(target, body, undefined, active);
     }
   };

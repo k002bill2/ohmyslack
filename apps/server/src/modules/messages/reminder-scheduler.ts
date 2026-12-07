@@ -7,6 +7,10 @@ export interface ReminderDelivery {
   readonly conversationId: string;
   readonly threadRootId: string | null;
   readonly fromBot: boolean;
+  /** 예정 시각(발송 직전 ⑤ 재판정용). */
+  readonly remindAt: Date;
+  /** 선점 시각(= 선점한 행의 fired_at). */
+  readonly claimedAt: Date;
 }
 
 export interface ReminderSchedulerDeps {
@@ -34,7 +38,7 @@ export function createReminderScheduler(deps: ReminderSchedulerDeps): ReminderSc
       const claimed = await store.claimDue(claimedAt, REMINDER_CLAIM_BATCH);
       for (const row of claimed) {
         const target = await store.deliverable(row, claimedAt, new Date(clock()), REMINDER_LATE_PUSH_MAX_MS);
-        if (target !== undefined) notify(row.userId, { id: row.messageId, ...target });
+        if (target !== undefined) notify(row.userId, { id: row.messageId, ...target, remindAt: row.remindAt, claimedAt });
       }
       return claimed.length;
     },
@@ -43,22 +47,28 @@ export function createReminderScheduler(deps: ReminderSchedulerDeps): ReminderSc
 
 /**
  * 주기 스캔(첨부 보존 타이머와 같은 모양): 기동 즉시 1회 + intervalMs마다, running 플래그로 겹침 0, unref.
- * 실행 중 예외(예: 마이그레이션 전 42P01)는 onError로만 넘기고 타이머는 유지한다. 반환한 함수로 멈춘다(shutdown).
+ * 실행 중 예외(예: 마이그레이션 전 42P01)는 onError로만 넘기고 타이머는 유지한다.
+ * 반환한 함수로 멈춘다(shutdown): 새 스캔을 막고, 진행 중 스캔(선점·판정·notify 예약)이 끝나면 resolve — 그 뒤에 push drain·pool 종료를 해야
+ * 선점한 알림의 발송 작업이 drain 밖에서 생기지 않는다.
  */
-export function startReminderTimer(scheduler: ReminderScheduler, intervalMs: number, onError: (error: unknown) => void): () => void {
-  let running = false;
+export function startReminderTimer(scheduler: ReminderScheduler, intervalMs: number, onError: (error: unknown) => void): () => Promise<void> {
+  let inFlight: Promise<void> | undefined;
+  let stopped = false;
   const tick = (): void => {
-    if (running) return;
-    running = true;
-    scheduler
+    if (stopped || inFlight !== undefined) return;
+    inFlight = scheduler
       .runOnce()
-      .catch(onError)
+      .then(() => undefined, onError)
       .finally(() => {
-        running = false;
+        inFlight = undefined;
       });
   };
   const timer = setInterval(tick, intervalMs);
   timer.unref();
   tick();
-  return () => clearInterval(timer);
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await inFlight;
+  };
 }

@@ -314,6 +314,8 @@ async function removeIn(client: pg.PoolClient, id: string, actorId: string, at: 
   await client.query('DELETE FROM message_reactions WHERE message_id = $1', [id]);
   // 삭제 메시지의 저장 행도 같은 트랜잭션에서 지운다(FR-MSG-12, 별도 이벤트 0 — 웹은 message.deleted로 정리).
   await client.query('DELETE FROM saved_messages WHERE message_id = $1', [id]);
+  // 삭제 메시지의 나중에 알림 행도 같은 트랜잭션에서 지운다(FR-MSG-16 — 숨은 행이 사용자 상한을 차지하지 않게). 채널 삭제·탈퇴는 행 유지.
+  await client.query('DELETE FROM message_reminders WHERE message_id = $1', [id]);
   // 메시지 삭제 시 첨부 바이트 즉시 삭제(TRD §6-1). SQL은 attachments 모듈 소유(B10).
   await purgeMessageBlobsInTx(client, id, at);
   const changeId = await recordChange(client, locked.conversationId, id, 'delete', at);

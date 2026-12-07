@@ -38,14 +38,14 @@ describe('나중에 알림 스케줄러', () => {
     c.now += MIN;
     const firedAt = new Date(c.now).toISOString();
     expect(await s.runOnce()).toBe(1);
-    expect(calls).toEqual([{ userId: c.conv.ids.b, message: { id: root, conversationId: channel, threadRootId: null, fromBot: false } }]);
+    expect(calls).toEqual([{ userId: c.conv.ids.b, message: { id: root, conversationId: channel, threadRootId: null, fromBot: false, remindAt: new Date(due), claimedAt: new Date(firedAt) } }]);
     expect((await reminderRows(c, c.conv.ids.b)).find((r) => r.message_id === root)).toEqual({ message_id: root, remind_at: due, fired_at: firedAt });
     expect(await s.runOnce()).toBe(0);
     expect(calls).toHaveLength(1);
 
     c.now += MIN;
     expect(await s.runOnce()).toBe(1);
-    expect(calls[1]).toEqual({ userId: c.conv.ids.b, message: { id: reply, conversationId: channel, threadRootId: root, fromBot: false } });
+    expect(calls[1]).toEqual({ userId: c.conv.ids.b, message: expect.objectContaining({ id: reply, conversationId: channel, threadRootId: root, fromBot: false, claimedAt: new Date(c.now) }) });
 
     // 다시 걸면 fired_at NULL → 그 시각에 다시 발송.
     expect((await remind(c, b, root, inMs(c, 2 * MIN))).statusCode).toBe(200);
@@ -116,10 +116,11 @@ describe('나중에 알림 스케줄러', () => {
 
     const { s, calls } = scheduler(c);
     c.now += 5 * MIN;
-    expect(await s.runOnce()).toBe(4);
+    // 삭제된 메시지의 행은 삭제 트랜잭션이 이미 지웠다 — 남은 3행(채널 삭제·탈퇴·비활성)만 선점.
+    expect(await s.runOnce()).toBe(3);
     expect(calls).toEqual([]);
     const fired = new Date(c.now).toISOString();
-    expect((await reminderRows(c, c.conv.ids.b)).map((r) => r.fired_at)).toEqual([fired, fired, fired]);
+    expect((await reminderRows(c, c.conv.ids.b)).map((r) => r.fired_at)).toEqual([fired, fired]);
     expect((await reminderRows(c, c.conv.ids.a)).map((r) => r.fired_at)).toEqual([fired]);
   });
 
@@ -150,8 +151,7 @@ describe('나중에 알림 스케줄러', () => {
     const { s, calls } = scheduler(c);
     const errors: unknown[] = [];
     const stop = startReminderTimer(s, 3_600_000, (error) => errors.push(error));
-    for (let i = 0; i < 100 && calls.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
-    stop();
+    await stop();
     expect(calls.map((x) => x.message.id)).toEqual([m]);
     expect(errors).toEqual([]);
   });
