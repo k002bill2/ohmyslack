@@ -455,6 +455,49 @@ describe('REMIND-AC-08 완료·지우기', () => {
   });
 });
 
+describe('REMIND-AC-04 화면 Dialog 닫힌 뒤 포커스(REVIEW 3.14)', () => {
+  it('REMIND-AC-04 지난 알림 「시간 바꾸기…」 → 예정 섹션으로 옮겨져도 포커스는 그 항목 「시간 바꾸기…」(body 금지)', async () => {
+    const past = entry('p1', '2026-12-07T04:00:00Z', '2026-12-07T04:00:01Z');
+    const other = entry('u1', '2026-12-08T00:00:00Z');
+    const box: { h?: ReturnType<typeof renderScreen> } = {};
+    const onSet = vi.fn<RemindersProps['onSet']>(async (_id, remindAt) => {
+      // 실제 데이터 소스처럼 2xx 반영(스냅샷 갱신)이 약속 해소보다 먼저 온다.
+      box.h?.rerender({ entries: [{ ...past, remindAt, firedAt: null }, other] });
+      return { ok: true, value: null };
+    });
+    box.h = renderScreen({ entries: [past, other], onSet });
+    const change = document.querySelector<HTMLElement>('[data-reminder-id="p1"] .reminder-change')!;
+    change.focus();
+    fireEvent.click(change);
+    fireEvent.click(screen.getByRole('radio', { name: '1시간 뒤' }));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: REMINDER_COPY.confirm })));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const moved = document.querySelector<HTMLElement>('[data-reminder-id="p1"] .reminder-change')!;
+    expect(moved.closest('section')?.querySelector('h2')?.textContent).toBe(REMINDER_COPY.sectionUpcoming);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(moved);
+  });
+
+  it('REMIND-AC-04 Dialog가 열린 동안 항목이 사라지면(404 재조회) 포커스는 이웃 항목·섹션 h2(body 금지)', async () => {
+    const a = entry('u1', '2026-12-07T07:20:00Z');
+    const b = entry('u2', '2026-12-08T00:00:00Z');
+    const box: { h?: ReturnType<typeof renderScreen> } = {};
+    const onSet = vi.fn<RemindersProps['onSet']>(async () => {
+      box.h?.rerender({ entries: [b] });
+      return { ok: false, status: 404 };
+    });
+    box.h = renderScreen({ entries: [a, b], onSet });
+    const change = document.querySelector<HTMLElement>('[data-reminder-id="u1"] .reminder-change')!;
+    change.focus();
+    fireEvent.click(change);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: REMINDER_COPY.confirm })));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-reminder-id="u2"] .reminder-change'));
+  });
+});
+
 describe('REMIND-AC-09 화면 열기 재조회·타이머 폴링 0', () => {
   it('REMIND-AC-09 화면을 열면 refresh 1회, 10분이 지나도 추가 요청 0(가짜 타이머)', async () => {
     vi.useFakeTimers();

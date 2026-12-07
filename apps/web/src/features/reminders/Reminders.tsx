@@ -89,6 +89,8 @@ export function Reminders(props: RemindersProps) {
     upcoming: visible.filter((e) => !isPastReminder(e, now)),
   };
   const view = list !== undefined ? (visible.length === 0 ? 'empty' : 'sections') : failure !== null ? 'list-error' : 'loading';
+  /** 「시간 바꾸기…」 Dialog 대상 — 목록에서 사라지면(404 재조회·다른 기기) Dialog도 닫힌다. */
+  const editing = dialogFor === null ? undefined : visible.find((e) => e.messageId === dialogFor);
 
   // 뒤로 돌아왔을 때 방금 연 항목 링크로(목록이 생긴 뒤 1회).
   const restored = useRef(false);
@@ -99,17 +101,29 @@ export function Reminders(props: RemindersProps) {
   });
 
   // 포커스가 있던 항목이 사라지면(완료·지우기 2xx·404·다른 기기) 같은 섹션 다음 → 이전 항목 → 남은 섹션 h2 → 빈 상태 h2. body 금지.
+  // 「시간 바꾸기…」 Dialog가 닫힐 때 그 항목이 다른 섹션으로 옮겨졌으면(지난 → 예정) 트리거 버튼이 다시 마운트돼 Dialog의 트리거 복귀가
+  // 닿지 않는다 — 닫힌 직후 그 항목의 「시간 바꾸기…」로, 항목이 사라졌으면 위 이웃 규칙으로 옮긴다(REVIEW 3.14).
   const prevGroups = useRef<Groups>(groups);
+  const prevDialog = useRef<string | null>(null);
   useLayoutEffect(() => {
     const prev = prevGroups.current;
     prevGroups.current = groups;
+    const openNow = editing?.messageId ?? null;
+    const closedFrom = prevDialog.current !== null && openNow === null ? prevDialog.current : null;
+    prevDialog.current = openNow;
+    if (closedFrom !== null) lastFocus.current = { id: closedFrom, kind: 'change' };
     const want = lastFocus.current;
     const el = root.current;
     if (want === null || el === null || view === 'loading') return;
     const active = document.activeElement;
     if (active !== null && active !== document.body) return;
     const remaining = new Set(visible.map((e) => e.messageId));
-    if (remaining.has(want.id)) return;
+    if (remaining.has(want.id)) {
+      if (closedFrom === null) return;
+      lastFocus.current = null;
+      el.querySelector<HTMLElement>(`[data-reminder-id="${CSS.escape(want.id)}"] ${FOCUS_SELECTOR.change}`)?.focus();
+      return;
+    }
     lastFocus.current = null;
     const section = prev.past.some((e) => e.messageId === want.id) ? prev.past : prev.upcoming;
     const at = section.findIndex((e) => e.messageId === want.id);
@@ -150,7 +164,6 @@ export function Reminders(props: RemindersProps) {
     if (!blockedBy(id)) setDialogFor(id);
   };
 
-  const editing = dialogFor === null ? undefined : visible.find((e) => e.messageId === dialogFor);
   const nameOf = (e: ReminderEntry) => e.conversation.name ?? spaceOf(e.conversationId)?.name ?? '';
 
   const renderItem = (e: ReminderEntry, past: boolean) => {
