@@ -883,6 +883,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     }
     if (openRoot?.conversationId === conversationId) openRoot = null;
     spaces = spaces.filter((sp) => sp.id !== conversationId);
+    // 알림 목록의 그 대화 본문을 바로 내린다 — 재조회가 실패·공유돼도 남지 않게(W-35 fix1 Codex P1).
+    reminders.dropConversation(conversationId);
     emit();
   };
 

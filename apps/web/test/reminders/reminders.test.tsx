@@ -515,3 +515,85 @@ describe('REMIND-AC-09 화면 열기 재조회·타이머 폴링 0', () => {
     expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('W-35 fix1 — Dialog 기준 시각 하나(Codex P2-1·QA P2-1)', () => {
+  it('REMIND-AC-03 15:00 열기·15:02 입력·15:01:30 제출 → G-161(aria-invalid·aria-disabled), 요청 0', async () => {
+    const h = renderItem();
+    pickMenu(REMINDER_COPY.menuSet);
+    fireEvent.click(screen.getByRole('radio', { name: REMINDER_COPY.choices.custom }));
+    const input = document.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    fireEvent.change(input, { target: { value: '2026-12-07T15:02' } });
+    const confirm = screen.getByRole('button', { name: REMINDER_COPY.confirm });
+    expect(confirm.hasAttribute('aria-disabled')).toBe(false);
+    vi.setSystemTime(new Date('2026-12-07T06:01:30Z'));
+    await act(async () => void fireEvent.click(confirm));
+    await settle();
+    expect(h.onSetReminder).not.toHaveBeenCalled();
+    expect(screen.getByText('1분 뒤부터 30일 안의 시각을 골라 주세요')).toBeTruthy();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(confirm.getAttribute('aria-disabled')).toBe('true');
+    expect(input.min).toBe('2026-12-07T15:03');
+  });
+
+  it('REMIND-AC-02 23:59 열기·00:00 제출 「내일 오전 9시」 → 표시와 전송이 같은 시각', async () => {
+    vi.setSystemTime(new Date('2026-12-07T14:59:00Z'));
+    let resolve: (r: ActionResult<null>) => void = () => undefined;
+    const onSetReminder = vi.fn<SetFn>(() => new Promise((r) => (resolve = r)));
+    renderItem({ onSetReminder });
+    pickMenu(REMINDER_COPY.menuSet);
+    const radio = screen.getByRole('radio', { name: REMINDER_COPY.choices.tomorrow9 });
+    const hint = () => document.getElementById(radio.getAttribute('aria-describedby')!)?.textContent;
+    expect(hint()).toBe('12월 8일 오전 9:00');
+    fireEvent.click(radio);
+    vi.setSystemTime(new Date('2026-12-07T15:00:30Z'));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: REMINDER_COPY.confirm })));
+    expect(onSetReminder).toHaveBeenCalledTimes(1);
+    expect(onSetReminder.mock.calls[0]?.[1]).toBe('2026-12-09T00:00:00.000Z');
+    expect(hint()).toBe('12월 9일 오전 9:00');
+    await act(async () => resolve({ ok: true, value: null }));
+  });
+});
+
+describe('W-35 fix1 — 목록 조회 실패는 캐시가 있어도 보인다(Codex P2-2)', () => {
+  const failing = () => vi.fn<RemindersProps['refresh']>(async () => ({ ok: false, status: 503 }));
+
+  it('REMIND-AC-07 빈 캐시(0건) + 조회 실패 → G-174 + 「다시 시도」(빈 상태 G-172 대신)', async () => {
+    const refresh = failing();
+    renderScreen({ entries: [], refresh });
+    await settle();
+    expect(screen.getByRole('alert').textContent).toContain('나중에 알림 목록을 불러오지 못했습니다.');
+    expect(screen.queryByText(REMINDER_COPY.empty)).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: '다시 시도' })));
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('REMIND-AC-07 항목 있는 캐시 + 조회 실패 → 목록 위 오류 줄 + 「다시 시도」, 항목은 그대로', async () => {
+    const refresh = failing();
+    renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z')], refresh });
+    await settle();
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('나중에 알림 목록을 불러오지 못했습니다.');
+    const section = screen.getByRole('region');
+    expect(alert.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('[data-reminder-id="u1"]')).not.toBeNull();
+    refresh.mockImplementation(ok);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: '다시 시도' })));
+    await settle();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('W-35 fix1 — 뒤로 돌아온 포커스(Codex P2-3)', () => {
+  it('REMIND-AC-07 캐시 있는 복귀 → 포커스 = 방금 연 항목 링크(h1이 덮어쓰지 않는다)', async () => {
+    renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z'), entry('u2', '2026-12-08T00:00:00Z')], restoreFocusId: 'u2' });
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector('[data-reminder-id="u2"] .saved-link'));
+  });
+
+  it('REMIND-AC-07 복귀 대상 없이 열면 포커스 = h1', async () => {
+    renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z')] });
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+});

@@ -70,10 +70,12 @@ export function Reminders(props: RemindersProps) {
     if (alive.current && !result.ok) setFailure(result);
   };
 
+  // 뒤로 돌아왔을 때 방금 연 항목 링크로(목록이 생긴 뒤 1회). 열 때 제목 포커스는 복원이 아직 안 됐을 때만 — 순서: 복원 → 제목.
+  const restored = useRef(false);
   useEffect(() => {
     alive.current = true;
     if (props.restoreFocusId != null) lastFocus.current = { id: props.restoreFocusId, kind: 'link' };
-    root.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+    if (!restored.current) root.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
     void load();
     return () => {
       alive.current = false;
@@ -88,12 +90,11 @@ export function Reminders(props: RemindersProps) {
     past: visible.filter((e) => isPastReminder(e, now)),
     upcoming: visible.filter((e) => !isPastReminder(e, now)),
   };
-  const view = list !== undefined ? (visible.length === 0 ? 'empty' : 'sections') : failure !== null ? 'list-error' : 'loading';
+  // 조회 실패는 캐시가 있어도 보인다: 항목이 있으면 목록 위 오류 줄(ErrorState), 없으면 목록 실패 상태(G-174) — 빈 상태로 숨기지 않는다.
+  const view = failure !== null && (list === undefined || visible.length === 0) ? 'list-error' : list === undefined ? 'loading' : visible.length === 0 ? 'empty' : 'sections';
   /** 「시간 바꾸기…」 Dialog 대상 — 목록에서 사라지면(404 재조회·다른 기기) Dialog도 닫힌다. */
   const editing = dialogFor === null ? undefined : visible.find((e) => e.messageId === dialogFor);
 
-  // 뒤로 돌아왔을 때 방금 연 항목 링크로(목록이 생긴 뒤 1회).
-  const restored = useRef(false);
   useLayoutEffect(() => {
     if (restored.current || props.restoreFocusId == null || view !== 'sections') return;
     restored.current = true;
@@ -276,7 +277,7 @@ export function Reminders(props: RemindersProps) {
             ))}
           </ul>
         )}
-        {view === 'list-error' && failure !== null && (
+        {failure !== null && view !== 'loading' && (
           <ErrorState
             message={REMINDER_COPY.loadFailed(loadFailureCause(failure))}
             onRetry={() => {

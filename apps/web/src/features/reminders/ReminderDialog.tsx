@@ -25,7 +25,9 @@ const CHOICES: readonly ReminderChoice[] = [...REMINDER_PRESETS, 'custom'];
  */
 export function ReminderDialog({ current, disabled, onSubmit, onClose }: ReminderDialogProps) {
   const base = useId();
-  const [opened] = useState(() => new Date());
+  /** 표시·범위 판정·전송의 기준 시각 하나. 연 순간으로 잡고, 「알림 설정」을 누른 순간 그 시각으로 다시 잡는다. */
+  const [clock, setClock] = useState(() => new Date());
+  const customRef = useRef<HTMLInputElement>(null);
   const [choice, setChoice] = useState<ReminderChoice>(current === undefined ? 'min20' : 'custom');
   const [custom, setCustom] = useState(() => (current === undefined ? '' : toLocalInput(new Date(current))));
   const [busy, setBusy] = useState(false);
@@ -37,9 +39,9 @@ export function ReminderDialog({ current, disabled, onSubmit, onClose }: Reminde
       alive.current = false;
     };
   }, []);
-  const range = reminderRange(opened);
+  const range = reminderRange(clock);
   const customAt = parseLocalInput(custom);
-  const customValid = customAt !== null && inReminderRange(customAt, opened);
+  const customValid = customAt !== null && inReminderRange(customAt, clock);
   const outOfRange = choice === 'custom' && custom !== '' && !customValid;
   const blocked = busy || (choice === 'custom' && !customValid);
   const showError = (text: string) => setError((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 }));
@@ -50,9 +52,16 @@ export function ReminderDialog({ current, disabled, onSubmit, onClose }: Reminde
       showError(REMINDER_COPY.offline);
       return;
     }
+    // 제출 순간을 기준 시각으로 다시 잡는다 — 선택지 시각 줄·범위 판정이 전송 값과 같아진다.
     const now = new Date();
+    setClock(now);
     const at = choice === 'custom' ? customAt : reminderTime(choice, now);
-    if (at === null || (choice === 'custom' && !inReminderRange(at, now))) return;
+    if (at === null) return;
+    if (choice === 'custom' && !inReminderRange(at, now)) {
+      // 연 뒤 시간이 흘러 범위 밖이 됐다 — 다시 그린 G-161·aria-invalid를 입력에서 읽게 한다(조용한 무반응 금지).
+      customRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     const result = await onSubmit(at.toISOString());
@@ -63,9 +72,9 @@ export function ReminderDialog({ current, disabled, onSubmit, onClose }: Reminde
 
   const hint = (c: ReminderChoice): string | null => {
     if (c === 'custom') return null;
-    const at = reminderTime(c, opened);
-    const time = formatReminderAt(at, opened);
-    return isToday(at, opened) ? REMINDER_COPY.today(time) : time;
+    const at = reminderTime(c, clock);
+    const time = formatReminderAt(at, clock);
+    return isToday(at, clock) ? REMINDER_COPY.today(time) : time;
   };
 
   return createPortal(
@@ -108,6 +117,7 @@ export function ReminderDialog({ current, disabled, onSubmit, onClose }: Reminde
         {choice === 'custom' && (
           <div className="reminder-custom">
             <input
+              ref={customRef}
               type="datetime-local"
               className="reminder-custom-input"
               aria-labelledby={`${base}-custom-label`}

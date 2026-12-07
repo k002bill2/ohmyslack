@@ -18,6 +18,14 @@ export interface ReminderState {
   refresh(): Promise<ActionResult<null>>;
   /** 끊김·세션 종료: 확인 전으로 되돌리고 진행 중 조회를 무효화한다. */
   clear(): void;
+  /** 대화 삭제·접근 상실: 그 대화 항목·표지를 바로 빼고, 지금 진행 중인 조회의 응답에서도 뺀다(뒤에 시작한 조회는 서버를 믿는다). */
+  dropConversation(conversationId: string): void;
+}
+
+interface Overlay {
+  readonly writes: Map<string, ReminderMark | null>;
+  /** 조회 시작 뒤 빠진 대화(삭제·접근 상실) — 응답에서 그 대화 항목을 뺀다. */
+  readonly dropped: Set<string>;
 }
 
 const byTime = (a: ReminderEntry, b: ReminderEntry) =>
@@ -46,10 +54,10 @@ export function createReminderState(
   let marks: ReadonlyMap<string, ReminderMark> | undefined;
   let seq = 0;
   let flight: Promise<ActionResult<null>> | null = null;
-  /** 진행 중 조회마다 하나: 조회 시작 뒤 반영된 쓰기(메시지 id → 알림, null = 지움). */
-  const overlays = new Set<Map<string, ReminderMark | null>>();
+  /** 진행 중 조회마다 하나: 조회 시작 뒤 반영된 쓰기(메시지 id → 알림, null = 지움)와 빠진 대화. */
+  const overlays = new Set<Overlay>();
 
-  const load = async (mine: number, overlay: Map<string, ReminderMark | null>): Promise<ActionResult<null>> => {
+  const load = async (mine: number, overlay: Overlay): Promise<ActionResult<null>> => {
     let raw: unknown;
     try {
       raw = await api.get('/api/reminders');
@@ -59,9 +67,12 @@ export function createReminderState(
     const parsed = reminderListResponseSchema.safeParse(raw);
     if (!parsed.success) return { ok: false, status: 'network', timedOut: true };
     if (mine !== seq) return { ok: false, status: 'network' };
-    let list: readonly ReminderEntry[] = parsed.data.items.map(toEntry).sort(byTime);
+    let list: readonly ReminderEntry[] = parsed.data.items
+      .map(toEntry)
+      .filter((e) => !overlay.dropped.has(e.conversationId))
+      .sort(byTime);
     const next = marksOf(list);
-    for (const [id, mark] of overlay) {
+    for (const [id, mark] of overlay.writes) {
       list = withWrite(list, id, mark);
       if (mark === null) next.delete(id);
       else next.set(id, mark);
@@ -76,7 +87,7 @@ export function createReminderState(
     marks: () => marks,
     entries: () => entries,
     apply(messageId, mark) {
-      for (const overlay of overlays) overlay.set(messageId, mark);
+      for (const overlay of overlays) overlay.writes.set(messageId, mark);
       if (marks === undefined || entries === undefined) return;
       const next = new Map(marks);
       if (mark === null) next.delete(messageId);
@@ -88,7 +99,7 @@ export function createReminderState(
     refresh() {
       if (flight !== null) return flight;
       const mine = seq;
-      const overlay = new Map<string, ReminderMark | null>();
+      const overlay: Overlay = { writes: new Map(), dropped: new Set() };
       overlays.add(overlay);
       const run = load(mine, overlay).finally(() => {
         overlays.delete(overlay);
@@ -102,6 +113,14 @@ export function createReminderState(
       flight = null;
       entries = undefined;
       marks = undefined;
+    },
+    dropConversation(conversationId) {
+      for (const overlay of overlays) overlay.dropped.add(conversationId);
+      if (marks === undefined || entries === undefined || !entries.some((e) => e.conversationId === conversationId)) return;
+      const gone = new Set(entries.filter((e) => e.conversationId === conversationId).map((e) => e.messageId));
+      entries = entries.filter((e) => !gone.has(e.messageId));
+      marks = new Map([...marks].filter(([id]) => !gone.has(id)));
+      onChange();
     },
   };
 }
