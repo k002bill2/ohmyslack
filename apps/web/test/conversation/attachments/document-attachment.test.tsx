@@ -372,7 +372,7 @@ describe('FR-OPS-09 메시지 안 문서 행', () => {
     const main = card.querySelector('.doc-main') as HTMLElement;
     expect([...main.children].map((c) => c.className)).toEqual(['doc-name', 'doc-meta']);
     const meta = main.querySelector('.doc-meta') as HTMLElement;
-    expect([...meta.children].map((c) => c.className)).toEqual(['doc-kind', 'doc-sep', 'doc-size']);
+    expect([...meta.children].map((c) => c.className)).toEqual(['doc-kind', 'doc-sep', 'doc-size', 'doc-share-status']);
     expect(meta.querySelector('.doc-sep')?.getAttribute('aria-hidden')).toBe('true');
     expect(meta.textContent).toBe(`${DOCUMENT_KIND_COPY.excel}·1.2MB`);
     const link = within(card).getByRole('link', { name: '예산.xlsx 받기, Excel, 1.2MB' });
@@ -392,7 +392,7 @@ describe('FR-OPS-09 메시지 안 문서 행', () => {
   it('매크로 카드: 보조줄 = 형식 · 크기 + 「매크로 포함」 표지, 타일은 매크로 확장자', () => {
     const { container } = render(<AttachmentList attachments={[doc({ mime: XLSM, filename: '예산.xlsm', byte_size: 1.2 * 1024 * 1024, has_macros: true })]} />);
     const meta = container.querySelector('.doc-meta') as HTMLElement;
-    expect([...meta.children].map((c) => c.className)).toEqual(['doc-kind', 'doc-sep', 'doc-size', 'doc-macros']);
+    expect([...meta.children].map((c) => c.className)).toEqual(['doc-kind', 'doc-sep', 'doc-size', 'doc-macros', 'doc-share-status']);
     expect(container.querySelector('.file-kind-tile')?.textContent).toBe('XLSM');
   });
 

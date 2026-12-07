@@ -2,7 +2,7 @@
  * 홈 화면 앱(standalone) 문서 「받기」 → iOS 공유 시트(UI_STATES §2-13 「받기 · 홈 화면 앱 공유」 행, COPY_GAPS G-176–G-178).
  * 참고 출처: 일반 관념(Web Share API Level 2 files), 저장소 내부 문서, Jarvis 실기 프로브 2026-12-07.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentView } from '../../../../../packages/shared/src/index.js';
 import { AttachmentList } from '../../../src/features/conversation/attachments/index.js';
@@ -230,5 +230,38 @@ describe('PDFSHARE 홈 화면 앱 「받기」 → 공유 시트', () => {
     expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('HEAD');
     expect(share).not.toHaveBeenCalled();
     expect(clicks.log).toEqual([true, false]);
+  });
+});
+
+describe('PDFSHARE-AC-10 상태 안내 live region은 미리 마운트(WAI-ARIA live region — 리뷰 P2)', () => {
+  const statusOf = (c: HTMLElement) => within(c).getByRole('status');
+
+  it.each([
+    ['네트워크 오류(받기 실패)', () => Promise.reject(new TypeError('Failed to fetch')), () => Promise.resolve(), ATTACHMENT_COPY.downloadFailed],
+    ['NotAllowedError(다시 눌러 열기)', ok, () => domError('NotAllowedError'), ATTACHMENT_COPY.downloadReady],
+  ])('%s: 클릭 전 빈 status가 있고, 같은 노드에 문구가 들어간다', async (_n, fetchImpl, shareImpl, text) => {
+    stubShareNavigator(shareImpl);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(fetchImpl);
+    const { container } = render(<AttachmentList attachments={[pdf()]} />);
+    const before = statusOf(container);
+    expect(before.textContent).toBe('');
+    fireEvent.click(link(container));
+    await flush();
+    expect(statusOf(container)).toBe(before);
+    expect(before.textContent).toBe(text);
+  });
+
+  it('받기 실패 상태 「받기」 접근 이름 끝에 「, 받지 못했습니다」', async () => {
+    stubShareNavigator(() => Promise.resolve());
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
+    const { container } = render(<AttachmentList attachments={[pdf()]} />);
+    fireEvent.click(link(container));
+    await flush();
+    expect(link(container).getAttribute('aria-label')).toBe(`견적서.pdf 받기, PDF, 1KB, ${ATTACHMENT_COPY.downloadFailed}`);
+  });
+
+  it('만료 카드에는 status가 없다', () => {
+    const { container } = render(<AttachmentList attachments={[pdf({ expired: true })]} />);
+    expect(within(container).queryByRole('status')).toBeNull();
   });
 });

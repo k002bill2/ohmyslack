@@ -61,18 +61,26 @@ function useExpiryCheckedClick(href: string, onGone: () => void) {
   };
 }
 
-/** 공유 경로 메타 줄 텍스트(G-177 다시 눌러 열기 · G-178 실패). 받는 중은 보이는 문구 없음(G-176). */
+/**
+ * 공유 경로 메타 줄 텍스트(G-177 다시 눌러 열기 · G-178 실패). 받는 중은 보이는 문구 없음(G-176).
+ * `role="status"` 요소는 항상 두고 텍스트만 바꾼다 — 문구와 함께 새로 마운트된 live region은 읽히지 않을 수 있다(WAI-ARIA live region).
+ */
 function ShareStatus({ state }: { readonly state: ShareDownloadState }) {
-  if (state === 'ready') return <span className="doc-share-status" role="status">{ATTACHMENT_COPY.downloadReady}</span>;
-  if (state === 'failed') return <span className="doc-share-status" role="status">{ATTACHMENT_COPY.downloadFailed}</span>;
-  return null;
+  const text = state === 'ready' ? ATTACHMENT_COPY.downloadReady : state === 'failed' ? ATTACHMENT_COPY.downloadFailed : '';
+  return (
+    <span className="doc-share-status" role="status">
+      {text}
+    </span>
+  );
 }
 
-/** 「받기」 접근 이름(G-62 + G-176 받는 중 · G-177 열기). */
+/** 「받기」 접근 이름(G-62 + G-176 받는 중 · G-177 열기 · G-178 실패). */
 function downloadLabel(state: ShareDownloadState, filename: string, kind: string, size: string, macros: boolean): string {
   if (state === 'ready') return documentOpenName(filename, kind, size, macros);
   const base = documentDownloadName(filename, kind, size, macros);
-  return state === 'fetching' ? `${base}, ${ATTACHMENT_COPY.downloading}` : base;
+  if (state === 'fetching') return `${base}, ${ATTACHMENT_COPY.downloading}`;
+  if (state === 'failed') return `${base}, ${ATTACHMENT_COPY.downloadFailed}`;
+  return base;
 }
 
 export function DocumentAttachment({ attachment }: { readonly attachment: AttachmentView }) {
