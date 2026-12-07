@@ -43,3 +43,55 @@
 .thread-panel .thread-replies {
   padding-inline: var(--space-1);
 }
+
+/* CMP-40 스레드 알림 토글(UI_STATES §2-19-2·6): 닫기 아이콘과 같은 크기 규칙, 제목이 줄고 버튼은 줄지 않는다. */
+.thread-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+.thread-panel .thread-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-panel .thread-mute-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.thread-panel .thread-mute-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.thread-panel .thread-mute-btn[aria-disabled='true'] {
+  cursor: default;
+}
+@media (pointer: fine) and (width > 640px) {
+  .thread-panel.thread-wide .thread-mute-btn,
+  .thread-panel.thread-medium .thread-mute-btn {
+    width: 32px;
+    height: 32px;
+  }
+}
+.thread-mute-note {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.thread-summary-muted {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+}

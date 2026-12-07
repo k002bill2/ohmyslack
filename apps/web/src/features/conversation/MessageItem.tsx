@@ -12,6 +12,7 @@ import { MessageItemReactions } from './MessageItemReactions.js';
 import { ReactionPicker } from './ReactionPicker.js';
 import { useReactions } from './use-reactions.js';
 import { useSaveToggle } from './use-save.js';
+import { useThreadMuteToggle, type ThreadMuteToggle } from '../thread-mute/index.js';
 import { useToolbarPin } from './use-toolbar-pin.js';
 import { useModeFlipCleanup } from './use-mode-flip.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
@@ -96,6 +97,12 @@ export interface MessageItemProps {
   readonly onSave?: (id: string, save: boolean) => Promise<ActionResult<null>>;
   /** 연결 끊김 — 저장 항목 `aria-disabled` + G-101(§2-16-1). */
   readonly saveDisabled?: boolean;
+  /** 내가 알림을 끈 스레드 원문 id(FR-MSG-15). 없으면 「확인 전」(토글 aria-disabled). 호출자는 안정 참조를 넘긴다(memo). */
+  readonly mutedThreadIds?: ReadonlySet<string>;
+  /** 스레드 알림 토글. 없으면 메뉴·시트 항목을 그리지 않는다 — 호출자는 원문(최상위)에만 넘긴다(§2-19-1). */
+  readonly onThreadMute?: ThreadMuteToggle;
+  /** 연결 끊김 — 끄기 항목 `aria-disabled` + G-149. */
+  readonly threadMuteDisabled?: boolean;
 }
 
 const TIME = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
@@ -173,7 +180,10 @@ function MessageItemView(props: MessageItemProps) {
   const savable = message.deleted !== true && pending === undefined && props.onSave !== undefined;
   const canSave = savable && !isEditing;
   const isSaved = message.deleted !== true && pending === undefined && props.savedIds?.has(message.id) === true;
-  const hasActions = showReply || (actionable && !isEditing) || copyable || canSave || (message.deleted !== true && pending === undefined && props.onReact !== undefined);
+  /** §2-19-1 canMuteThread && 답글 ≥ 1(답글에는 답글이 없어 항목이 생기지 않는다). 편집 중이면 메뉴·시트 항목만 숨긴다. */
+  const canMuteThread = message.deleted !== true && pending === undefined && props.onThreadMute !== undefined && (message.replyCount ?? 0) >= 1 && !isEditing;
+  const threadMuted = message.deleted !== true && props.mutedThreadIds?.has(message.id) === true;
+  const hasActions = canMuteThread || showReply || (actionable && !isEditing) || copyable || canSave || (message.deleted !== true && pending === undefined && props.onReact !== undefined);
   const menuEnabled = !sheetMode && copyable;
   const menu = useMessageMenu(item, menuEnabled);
   const [copyNote, setCopyNote] = useState<string | null>(null);
@@ -182,6 +192,13 @@ function MessageItemView(props: MessageItemProps) {
     const t = setTimeout(() => setCopyNote(null), COPY_NOTE_MS);
     return () => clearTimeout(t);
   }, [copyNote]);
+  /** 스레드 알림 실패·끊김 안내(§2-19-5 `role="alert"`). 같은 문구가 반복돼도 다시 읽히게 seq로 다시 만든다. */
+  const [muteNote, setMuteNote] = useState<{ readonly text: string; readonly seq: number } | null>(null);
+  useEffect(() => {
+    if (muteNote === null) return;
+    const t = setTimeout(() => setMuteNote(null), COPY_NOTE_MS);
+    return () => clearTimeout(t);
+  }, [muteNote]);
   /** §2-15-1 canReact. 편집 중이면 툴바 반응 버튼·칩 끝 「반응 추가」만 숨긴다. */
   const canReact = message.deleted !== true && pending === undefined && props.onReact !== undefined && selfId !== undefined;
   const reactDisabled = props.reactDisabled === true;
@@ -201,6 +218,14 @@ function MessageItemView(props: MessageItemProps) {
     disabled: props.saveDisabled === true,
     announce: props.announce,
     note: setCopyNote,
+  });
+  const tm = useThreadMuteToggle({
+    rootId: message.id,
+    mutedIds: props.mutedThreadIds,
+    onToggle: props.onThreadMute,
+    disabled: props.threadMuteDisabled === true,
+    announce: props.announce,
+    note: (text) => setMuteNote((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 })),
   });
   /** 열린 선택기(popover)와 연 요소. sheet 모드는 시트 안 화면 전환으로 연다. */
   const [picker, setPicker] = useState<{ readonly from: HTMLElement | null } | null>(null);
@@ -336,6 +361,7 @@ function MessageItemView(props: MessageItemProps) {
             unread={props.threadUnread === true}
             holding={props.threadHolding === true}
             active={props.threadActive === true}
+            muted={threadMuted}
             onOpen={onOpenThread}
           />
         </div>
@@ -374,6 +400,7 @@ function MessageItemView(props: MessageItemProps) {
           canCopyText={copyable}
           canCopyLink={canCopyLink}
           {...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert } } : {})}
+          {...(canMuteThread ? { threadMute: { label: tm.label, ariaDisabled: tm.inert } } : {})}
           {...(canReact
             ? {
                 reactions: {
@@ -394,6 +421,7 @@ function MessageItemView(props: MessageItemProps) {
             setSheetOpen(false);
             // 복사는 클립보드 사용자 동작(클릭) 안에서 바로 — 언마운트 뒤 effect로 미루면 일부 브라우저가 거부한다.
             if (action === 'save') sv.toggle();
+            else if (action === 'thread-mute') tm.toggle();
             else if (action === 'copy-text') copy(message.body, MESSAGE_MENU_COPY.copiedText);
             else if (action === 'copy-link') {
               if (messageLink !== undefined) copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink);
@@ -414,6 +442,7 @@ function MessageItemView(props: MessageItemProps) {
             onCopyText: () => copy(message.body, MESSAGE_MENU_COPY.copiedText),
             ...(messageLink === undefined ? {} : { onCopyLink: () => copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink) }),
             ...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert, onSelect: sv.toggle } } : {}),
+            ...(canMuteThread ? { threadMute: { label: tm.label, ariaDisabled: tm.inert, onSelect: tm.toggle } } : {}),
           }}
           menu={menu}
         />
@@ -436,6 +465,11 @@ function MessageItemView(props: MessageItemProps) {
       {copyNote !== null && (
         <span className="msg-copy-note" role="status">
           {copyNote}
+        </span>
+      )}
+      {muteNote !== null && (
+        <span key={muteNote.seq} className="msg-copy-note" role="alert">
+          {muteNote.text}
         </span>
       )}
       {confirming && onDelete !== undefined && (

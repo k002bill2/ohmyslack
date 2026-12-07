@@ -217,6 +217,7 @@ const ICON_NAMES = [
   'hash', 'message-square', 'user', 'lock', 'at-sign', 'send', 'reply', 'corner-up-left',
   'x', 'chevron-left', 'clock', 'check', 'refresh-cw', 'wifi-off', 'pencil', 'trash',
   'ellipsis', 'search', 'settings', 'log-out', 'plus', 'smartphone', 'copy', 'bookmark',
+  'bell', 'bell-off',
 ] as const;
 
 /** §3-2 그대로. */
