@@ -1162,9 +1162,10 @@
 | UNREAD-AC-12 | 1280·1024·390 각각 `scrollWidth ≤ innerWidth`. 390: 사이드바 → 새 글 → 대화 → 「뒤로」 = `/unreads`, 방금 연 링크에 포커스 복원, 사이드바 행·「읽음으로 표시」·「뒤로」 ≥ 44px | 컴포넌트 테스트 + ego-browser DOM 측정·스크린샷 |
 
 
-### 2-19. CMP-40 `ThreadMute` — 스레드 알림 끄기 (msg-next-spec 2026-12-06 제안, P FR-MSG-15, 문구 COPY_GAPS G-146–G-155)
+### 2-19. CMP-40 `ThreadMute` — 스레드 알림 끄기 (msg-next-spec 2026-12-06 설계, 웹 구현 W-33 2026-12-07, P FR-MSG-15, 문구 COPY_GAPS G-146–G-155)
 
-3단계 3a 후보. 스레드(원문 단위)마다 **본인만** 알림을 끄고 켠다. 웹 구현 레인은 이 절을 따른다. 서버 계약·상수는 TRD R3.16(제안)이 정본이다(이 절은 이름만 인용).
+3단계 3a. 스레드(원문 단위)마다 **본인만** 알림을 끄고 켠다. 웹 구현 레인은 이 절을 따른다.
+- **변경 이력:** 2026-12-07 thread-mute-web — W-33 웹 구현(`features/thread-mute/`, `data/thread-mutes.ts`, 글리프 `ui/icons.tsx` `bell`·`bell-off`, 테스트 `apps/web/test/thread/thread-mute.test.tsx` TMUTE-AC-01–09). 재연결·패널 열기 재조회는 마지막 값을 유지한 채 다시 맞춘다(「확인 전」 `aria-disabled`는 첫 조회 전과 첫 조회 실패 때만 — 전경 복귀마다 토글이 깜빡이지 않게). TMUTE-AC-10은 QA 측정. 서버 계약·상수는 TRD R3.16(제안)이 정본이다(이 절은 이름만 인용).
 - **서버 계약(이름만):** `PUT/DELETE /api/threads/{root_id}/mute`(멱등, 답글 ID 400, 비참여·삭제 원문 404, 상한 409 `thread_mute_limit`, 429 `rate_limited`) · `GET /api/threads/muted`(`root_message_ids`) · `GET /api/conversations`의 `unread_threads`가 끈 스레드를 뺌(멘션이 있으면 남김). **새 WS 프레임 0** — 다른 기기는 시작·재연결·스레드 패널 열기·목록 재조회 때 맞춘다.
 - **끄면 바뀌는 것(정본 P FR-MSG-15):** 그 스레드의 새 답글 → 푸시 0, 「새 답글」 표시(CMP-14) 0, 「새 글」(§2-18) 스레드 행 0. **바뀌지 않는 것:** 본인 대상 멘션 답글(멘션 수·스레드 행·푸시 그대로), 봇 결정 요청 답글 푸시, 원문(최상위) 알림·대화 안 읽은 수, 읽음 위치.
 - 참고 출처: 일반 관념(대화 묶음 단위로 알림을 끄는 기능). 상용 메신저 화면·문구·아이콘 모양 참고 없음(CLEANROOM §3). 재사용 패턴: 저장 토글(§2-16 — 동사 라벨이 상태, 2xx 뒤에만 표시 변경, 실패·끊김 안내 형식), 스레드 패널 헤더(§2-7), `icons.tsx` 직접 그린 글리프.
