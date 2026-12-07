@@ -1248,9 +1248,10 @@
 | TMUTE-AC-10 | 1280·1024·390 `scrollWidth ≤ innerWidth`, compact 헤더 버튼 ≥ 44px | ego-browser DOM 측정 |
 
 
-### 2-20. CMP-41 `Reminders` — 나중에 알림 (msg-next-spec 2026-12-06 제안, P FR-MSG-16, 문구 COPY_GAPS G-156–G-175)
+### 2-20. CMP-41 `Reminders` — 나중에 알림 (msg-next-spec 2026-12-06 설계, 웹 구현 W-35 2026-12-07, P FR-MSG-16, 문구 COPY_GAPS G-156–G-175)
 
-3단계 3b 후보. 메시지에 **본인만** 보는 알림 시각을 걸고, 그 시각에 푸시로 다시 받고, 「나중에 알림」 목록에서 예정·지난 알림을 정리한다. 서버 계약·상수는 TRD R3.17(제안)이 정본이다(이 절은 이름만 인용).
+3단계 3b. 메시지에 **본인만** 보는 알림 시각을 걸고, 그 시각에 푸시로 다시 받고, 「나중에 알림」 목록에서 예정·지난 알림을 정리한다. 서버 계약·상수는 TRD R3.17이 정본이다(이 절은 이름만 인용).
+- **변경 이력:** 2026-12-07 reminders-web — W-35 웹 구현(`features/reminders/` `Reminders.tsx`·`ReminderDialog.tsx`·`reminder-time.ts`·`use-reminders.ts`, `data/reminders.ts`, SW `features/pwa/push-notify.ts` `kind:"reminder"`, 글리프 `ui/icons.tsx` `clock`, 테스트 `apps/web/test/reminders/reminders.test.tsx`·`reminder-time.test.ts`·`reminders-data.test.ts`, `apps/web/test/pwa/push-notify-reminder.test.ts` — REMIND-AC-01–11). REMIND-AC-12는 QA 측정. 구현 메모: compact 시트 항목은 메뉴와 같은 순서(저장 → 스레드 알림 끄기 → 알림 항목), Dialog 선택지 줄은 오늘이면 「오늘 」 접두(§2-20-3 예시), 표지·목록 시각 줄은 접두 없음(§2-20-4).
 - **서버 계약(이름만):** `PUT/DELETE /api/messages/{id}/reminder`(멱등, 시각 범위 밖 400 `invalid_reminder_time`, 404, 409 `reminder_limit`, 429) · `GET /api/reminders`(전체 목록, `remind_at` 오름차순) · 푸시 `kind:"reminder"`. **새 WS 프레임 0** — 다른 기기는 시작·재연결·목록 열기·앱이 다시 보일 때 맞춘다.
 - **저장된 항목과의 관계:** 독립(§2-20-0 전제 검토). 목록 위치(사이드바 새 행 ★)는 대안 「저장된 항목 화면 안 섹션」보다 저장·새 글과 같은 동선이라 택했다. 저장하지 않은 메시지에도 걸 수 있고, 「저장 취소」가 알림을 지우지 않는다.
 - 참고 출처: 일반 관념(메시지를 정한 시각에 다시 알려 주는 기능). 상용 메신저 화면·문구·시각 선택지 배열 참고 없음(CLEANROOM §3 — 선택지는 브리프 지정값). 재사용 패턴: 저장 목록 화면(§2-16-5 — 항목 렌더 `MessageSummary`, 원래 위치로 이동), 사이드바 행(§2-16-4·§2-18-1), `Dialog`(CMP-18), 저장 표지(§2-16-3).
