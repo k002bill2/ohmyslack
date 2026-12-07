@@ -183,7 +183,7 @@ ohmyslack/
 | W-30 | **1c 웹 로그인한 기기:** CMP-22 `SessionList`(`/settings/sessions`, UI_STATES §2-14, COPY_GAPS G-63–G-72) | Developer | W-29 shared 스키마 | UI-AC-12–20 컴포넌트 테스트 통과, 두 기기 실기 확인(UI-AC-19)은 QA | AUTH-04 | S |
 | W-31 | **첨부 표시 순서(p2s1-attach-order, TRD R3.7):** 마이그레이션 `0007_attachment_bind_order.sql`(열 추가만 — 배포 순서: 새 서버를 올리기 전에 먼저 적용), 결속 때 요청 위치 기록, projection 정렬 `bind_order NULLS LAST, created_at, id`, 작성기 칩 순서 테스트 고정 | Developer | W-28 | 통합 `apps/server/test/attachments/attachment-order.int.test.ts`·컴포넌트 `apps/web/test/conversation/attachments/composer-upload.test.tsx`(칩 순서 ≠ 완료 순서) 통과, `migrate-cli.int.test.ts` 0007 포함 | OPS-05 | S |
 | W-32 | **3a 서버 스레드 알림 끄기(TRD R3.16, 구현 2026-12-06 stage3a-server):** 마이그레이션 `0013_thread_mutes.sql`(추가형 — 6-7 초안), shared `thread-mute.ts`(상수·스키마), `messages` 모듈 `thread-mute-{repo,service,routes}.ts`(saved 패턴: 사용자 advisory xact lock, 404→429→409), `conversations/repo.ts` `LIST_FOR_USER_SQL` `unread_threads` 필터, `push/repo.ts` `TARGETS_SQL` 조건 1개 + `PushTargetQuery`에 결정 요청·멘션 대상 전달 | Developer | 승인(DECISIONS D1) | 6-7 3a 테스트 통과, `migrate-cli.int.test.ts` 0013 포함, 6-6 FR-MSG-15 행을 같은 PR에서 추가. **운영 반영 순서: 백업 → `migrate --dry-run`(pending 1) → `migrate` → 그다음 서버 코드 반영·재시작. 0013 없이 새 서버가 기동하면 대화 목록·모든 푸시 대상 질의가 `42P01`로 실패(Postgres는 파싱 단계에서 관계를 해석 — 원문 푸시도 실패). 이전 서버는 테이블을 읽지 않으므로 migrate를 코드 반영보다 먼저 해도 안전.** | MSG-15 | M |
-| W-33 | **3a 웹 스레드 알림 끄기(제안):** CMP-40(UI_STATES §2-19, COPY_GAPS G-146–G-155) — 스레드 패널 헤더 토글, 원문 더보기·시트 항목, 스레드 요약 꺼짐 표지, `data/` `GET /api/threads/muted` 수렴(시작·재연결·패널 열기). 원문이 삭제된 스레드는 켜기가 404(TRD:118)이므로 토글 비활성·안내(s3a-qa P3) | Developer | W-32 shared 스키마 | TMUTE-AC-01–10 컴포넌트 테스트, 1280·1024·390 ego-browser 확인 | MSG-15 | S |
+| W-33 | **3a 웹 스레드 알림 끄기(구현 2026-12-07 thread-mute-web):** CMP-40(UI_STATES §2-19, COPY_GAPS G-146–G-155) — 스레드 패널 헤더 토글, 원문 더보기·시트 항목, 스레드 요약 꺼짐 표지, `data/` `GET /api/threads/muted` 수렴(시작·재연결·패널 열기). 원문이 삭제된 스레드는 켜기가 404(TRD:118)이므로 헤더 버튼을 렌더하지 않는다(s3a-qa P3, U §2-19-1). 구현: `features/thread-mute/`(`use-thread-mute.ts`·`ThreadMuteButton.tsx`), `data/thread-mutes.ts`, `ui/icons.tsx` | Developer | W-32 shared 스키마 | TMUTE-AC-01–10 컴포넌트 테스트, 1280·1024·390 ego-browser 확인 | MSG-15 | S |
 | W-34 | **3b 서버 나중에 알림(제안, TRD R3.17):** 마이그레이션 `0014_message_reminders.sql`(추가형 — 6-7 초안), shared `reminders.ts`(상수·스키마)·`push.ts` `kind` 확장, `messages` 모듈 `reminder-{repo,service,routes,scheduler}.ts`, `push` 서비스 `notifyReminder`(Topic 없음·묶음 맵 미사용), `main.ts` 타이머 시작·정지 | Developer | 승인(DECISIONS D1), W-32 병합 뒤(같은 `push` 모듈) | 6-7 3b 테스트 통과, `migrate-cli.int.test.ts` 0014 포함, 6-6 FR-MSG-16 행 같은 PR | MSG-16 | M |
 | W-35 | **3b 웹 나중에 알림(제안):** CMP-41(UI_STATES §2-20, COPY_GAPS G-156–G-175) — 메뉴·시트 항목, 시각 선택 Dialog, 메시지 표지, 사이드바 행·`/reminders` 화면, SW `toPushPayload`·`notificationFor` `kind:"reminder"`(제목·tag) | Developer | W-34 shared 스키마. **배포는 W-34보다 먼저**(옛 SW 대비) | REMIND-AC-01–12 컴포넌트·SW 단위 테스트, 1280·1024·390 ego-browser, `QA-FR-MSG-16`(iPhone 홈 화면 PWA 실기 수신·탭 이동) | MSG-16 | M |
 
@@ -432,7 +432,7 @@ CREATE INDEX thread_mutes_root_idx ON thread_mutes (root_message_id, user_id);
 | (보조) 푸시 필터 | 통합 `apps/server/test/push/thread-mute-push.int.test.ts` | 브리핑 스레드(봇 원문, `everyone`) 답글 → 끈 사람 0·안 끈 사람 1, 봇 결정 요청 답글 → 끈 사람도 1, 멘션 답글 → 1, 최상위 원문 영향 0 |
 | (보조) 격리 | 통합 `apps/server/test/messages/thread-mute-isolation.int.test.ts` | `conversation_changes`·읽음 위치·`thread_unread_targets` 행 수 불변, 다른 사용자 `unread_threads` 불변, 봇 리스너 라우트 404 |
 | (보조) 상한 | 통합 `apps/server/test/messages/thread-mute-ratelimit.int.test.ts` | 429, 저장·반응 버킷과 분리 |
-| 웹 | 컴포넌트 `apps/web/test/thread/thread-mute.test.tsx` | TMUTE-AC-01–10(UI_STATES §2-19-8) |
+| 웹(W-33 구현 2026-12-07) | 컴포넌트 `apps/web/test/thread/thread-mute.test.tsx` | TMUTE-AC-01–09(UI_STATES §2-19-8, 각 `it` 제목에 ID), 데이터 계층 `apps/web/test/thread/thread-mute-data.test.ts`(재조회 요청 수·늦은 응답 버림·실패 조용히·계약 위반 → 미확인). AC-10은 ego-browser QA |
 
 레인 분할(★): 서버 1(W-32) → 웹 1(W-33). 웹은 shared 스키마만 먼저 받으면 병렬 가능하나 같은 `ThreadPanel`·`MessageItem`을 건드리는 다른 레인과 겹치지 않게 순차 권장.
 
@@ -543,6 +543,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | R3.8 (stage3a-server) | 2026-12-06 | W-32 구현: 6-6에 FR-MSG-15 행 추가(지정 `thread-mute.int.test.ts`), 6-2 FR-CLIENT-05 보조 증거에 `thread-mute-push.int.test.ts`(끈 스레드 예외), 6-7-1 서버 항목 이관. 6-2 지정 테스트·P0 42개 불변. W-33(웹)·3b(W-34·W-35)는 제안 유지 |
 | R3.9 (g1-gate-order) | 2026-12-06 | 5-3에 `pnpm gate:g1` 행(G1 판정 순서 고정·perf 부하 가드 env). 6-2·P0 42개 불변 |
 | R3.10 (sec-low-docs) | 2026-12-06 | 보안 Low 수정 #139–#141 반영: 2-4 `attachment` 행에 사람 업로드 가드 순서(onRequest: 세션·동시 → `Content-Length`(411) → 25 MiB(413) → 대화 write → 미결속·분·일 상한(429), 정본 TRD §6-1-1 (2)) 기록. 코드 변경 없음(문서 정합) |
+| R3.11 (thread-mute-web) | 2026-12-07 | W-33 웹 구현: WBS W-33 상태 제안 → 구현, 6-7-1 웹 행에 지정 컴포넌트 테스트·데이터 계층 테스트 경로. 6-2·6-6·P0 42개 불변 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).

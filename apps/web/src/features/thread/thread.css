@@ -22,12 +22,23 @@
   color: var(--text);
 }
 .thread-subtitle {
+  display: flex;
+  min-width: 0;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-xs);
   color: var(--text-muted);
+}
+/* 「채널 · 답글 n」만 말줄임 — 「· 알림 꺼짐」 표지는 줄지 않고 늘 보인다(QA W-33 P2). */
+.thread-subtitle-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 표지는 독립 flex 항목이라 앞 공백(「 · 알림 꺼짐」)이 줄 첫머리로 접힌다 — pre로 보존. */
+.thread-mute-mark {
+  flex: none;
+  white-space: pre;
 }
 /* 원문 = 둥근 상자(시안 bg3 → --bg-active). */
 .thread-panel .thread-root {
@@ -42,4 +53,56 @@
 }
 .thread-panel .thread-replies {
   padding-inline: var(--space-1);
+}
+
+/* CMP-40 스레드 알림 토글(UI_STATES §2-19-2·6): 닫기 아이콘과 같은 크기 규칙, 제목이 줄고 버튼은 줄지 않는다. */
+.thread-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+.thread-panel .thread-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-panel .thread-mute-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.thread-panel .thread-mute-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.thread-panel .thread-mute-btn[aria-disabled='true'] {
+  cursor: default;
+}
+@media (pointer: fine) and (width > 640px) {
+  .thread-panel.thread-wide .thread-mute-btn,
+  .thread-panel.thread-medium .thread-mute-btn {
+    width: 32px;
+    height: 32px;
+  }
+}
+.thread-mute-note {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.thread-summary-muted {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
 }

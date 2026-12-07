@@ -1,5 +1,6 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
-import { COMPOSER_COPY, THREAD_EMPTY_TEXT, THREAD_SUMMARY_COPY } from '../../ui/copy.js';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { COMPOSER_COPY, THREAD_EMPTY_TEXT, THREAD_MUTE_COPY, THREAD_SUMMARY_COPY } from '../../ui/copy.js';
+import { ThreadMuteButton } from '../thread-mute/index.js';
 import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
 import { useTouchActions } from '../../ui/touch-actions.js';
 import { Composer, ComposerNotice, MessageItem, lastServerSeq, scrolledToBottom, useFocusOnLock, usePinBottom, withDiscardFocus, THREAD_DISCARD_FOCUS, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
@@ -24,7 +25,7 @@ export interface ThreadPanelProps {
   readonly onRetry?: (clientMessageId: string) => void;
   readonly onDiscard?: (clientMessageId: string) => void;
   /** 본인 메시지 수정·삭제(W-10i). 원문·답글 모두 같은 규칙. */
-  readonly messageActions?: Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce' | 'savedIds' | 'onSave' | 'saveDisabled'>;
+  readonly messageActions?: Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce' | 'savedIds' | 'onSave' | 'saveDisabled' | 'mutedThreadIds' | 'onThreadMute' | 'threadMuteDisabled' | 'threadMutePending'>;
   /** FR-SYNC-03: 패널이 맨 아래(마지막 답글이 보임)일 때 그 답글 seq를 알린다. 답글이 없으면 부르지 않는다(본문 열기 ≠ 답글 읽음). */
   readonly onSeen?: (seq: number) => void;
   /** 헤더 보조 줄 「채널 · 답글 n」의 채널 이름(시안 01·06). 없으면 「답글 n」만. */
@@ -95,7 +96,26 @@ export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload,
     ...(mentionNames === undefined ? {} : { mentionNames }),
     ...messageActions,
   };
+  // 끄기 항목은 원문(최상위)에만 — 답글에는 메뉴·시트 항목을 만들지 않는다(§2-19-1).
+  const { onThreadMute, ...replyActions } = actions;
   const selfMention = (m: MessageItemData) => mentionsSelf?.(m) === true;
+  /** 헤더 토글 실패·끊김 안내(§2-19-5 `role="alert"`). 같은 문구도 seq로 다시 만들어 매번 읽힌다. */
+  const [muteNote, setMuteNote] = useState<{ readonly text: string; readonly seq: number } | null>(null);
+  useEffect(() => setMuteNote(null), [root.id]);
+  // 원문이 삭제된 스레드는 버튼 없음(서버 404, §2-19-1).
+  const showMute = onThreadMute !== undefined && root.deleted !== true && root.pending === undefined;
+  const muted = messageActions?.mutedThreadIds?.has(root.id) === true;
+  const muteButton = showMute && (
+    <ThreadMuteButton
+      rootId={root.id}
+      mutedIds={messageActions?.mutedThreadIds}
+      onToggle={onThreadMute}
+      disabled={messageActions?.threadMuteDisabled === true}
+      inFlight={messageActions?.threadMutePending?.has(root.id) === true}
+      announce={announce}
+      note={(text) => setMuteNote((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 }))}
+    />
+  );
   const lastEsc = useRef(0);
   const lastReply = lastServerSeq(replies);
   const reportSeen = () => {
@@ -187,10 +207,25 @@ export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload,
           <h2 className="thread-title" tabIndex={-1}>
             스레드
           </h2>
-          <p className="thread-subtitle">{subtitle}</p>
+          <p className="thread-subtitle">
+            <span className="thread-subtitle-text">{subtitle}</span>
+            {showMute && muted && <span className="thread-mute-mark">{` · ${THREAD_MUTE_COPY.mutedMark}`}</span>}
+          </p>
         </div>
-        {variant !== 'compact' && closeButton}
+        {variant === 'compact' ? (
+          muteButton
+        ) : (
+          <div className="thread-header-actions">
+            {muteButton}
+            {closeButton}
+          </div>
+        )}
       </div>
+      {muteNote !== null && (
+        <p key={muteNote.seq} className="thread-mute-note" role="alert">
+          {muteNote.text}
+        </p>
+      )}
       {notice}
       <ul className="thread-root">
         {/* 원문이 바뀌면 다시 마운트 — 편집·삭제 확인 상태가 다른 메시지로 이어지지 않게(Codex r1 P1). */}
@@ -201,7 +236,7 @@ export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload,
       ) : (
         <ul className="thread-replies">
           {replies.map((r) => (
-            <MessageItem key={r.id} message={r} {...actions} mentionsSelf={selfMention(r)} />
+            <MessageItem key={r.id} message={r} {...replyActions} mentionsSelf={selfMention(r)} />
           ))}
         </ul>
       )}

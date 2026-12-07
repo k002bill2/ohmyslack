@@ -413,6 +413,20 @@ export const HEADER_MENU_COPY = {
  * CMP-14 ThreadSummary(UI_STATES §2-7, D §4-3 「답글 3」·「새 답글」). 「마지막 답글 n분 전」은 계약에 마지막 답글 시각이 없어
  * 렌더하지 않는다(W-10i REPORT).
  */
+/** 스레드 알림 끄기(CMP-40, COPY_GAPS §21 G-146–G-153). `{원인}`은 `ERROR_COPY`. */
+export const THREAD_MUTE_COPY = {
+  mute: '스레드 알림 끄기',
+  unmute: '스레드 알림 켜기',
+  mutedMark: '알림 꺼짐',
+  mutedDone: '스레드 알림을 껐습니다',
+  unmutedDone: '스레드 알림을 켰습니다',
+  offline: '연결되면 알림 설정을 바꿀 수 있습니다',
+  notFound: '스레드를 찾을 수 없습니다',
+  limit: '알림을 끈 스레드가 너무 많습니다. 다른 스레드의 알림을 켠 뒤 다시 시도해 주세요.',
+  failed: (cause: string): string => `알림 설정을 바꾸지 못했습니다. ${cause}`,
+  unconfirmed: '알림 설정 결과를 확인하지 못했습니다',
+} as const;
+
 export const THREAD_SUMMARY_COPY = {
   replies: (count: number): string => `답글 ${count}`,
   newReplies: '새 답글',

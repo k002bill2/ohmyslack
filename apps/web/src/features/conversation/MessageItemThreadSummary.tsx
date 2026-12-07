@@ -1,5 +1,6 @@
 import { useRef } from 'react';
-import { THREAD_SUMMARY_COPY } from '../../ui/copy.js';
+import { THREAD_MUTE_COPY, THREAD_SUMMARY_COPY } from '../../ui/copy.js';
+import { BellOffIcon } from '../../ui/icons.js';
 
 export interface ThreadSummaryProps {
   readonly rootId: string;
@@ -10,6 +11,8 @@ export interface ThreadSummaryProps {
   readonly holding: boolean;
   /** 이 스레드가 지금 열려 있나(시안 01: 열린 스레드의 루트 칩 강조). 「새 답글」 표시와 별개다. */
   readonly active?: boolean;
+  /** 내가 이 스레드 알림을 껐나(CMP-40, §2-19-3) — 꺼짐 글리프 + `visually-hidden` G-147. 「새 답글」은 `unread`가 따로 정한다. */
+  readonly muted?: boolean;
   readonly onOpen: (rootId: string) => void;
 }
 
@@ -17,7 +20,7 @@ export interface ThreadSummaryProps {
  * CMP-14 ThreadSummary(UI_STATES §2-7): 답글 0 → 숨김, ≥1 → 「답글 n」, 새 답글 → 점 + 「새 답글」.
  * 「마지막 답글 n분 전」은 계약에 마지막 답글 시각이 없어 숫자만 렌더한다(W-10i REPORT).
  */
-export function ThreadSummary({ rootId, count, unread, holding, active = false, onOpen }: ThreadSummaryProps) {
+export function ThreadSummary({ rootId, count, unread, holding, active = false, muted = false, onOpen }: ThreadSummaryProps) {
   const shown = useRef(unread);
   if (!holding) shown.current = unread;
   if (count < 1) return null;
@@ -34,6 +37,15 @@ export function ThreadSummary({ rootId, count, unread, holding, active = false, 
         ↳{' '}
       </span>
       {THREAD_SUMMARY_COPY.replies(count)}
+      {muted && (
+        <>
+          {' '}
+          <span className="thread-summary-muted">
+            <BellOffIcon size={12} />
+            <span className="visually-hidden">{THREAD_MUTE_COPY.mutedMark}</span>
+          </span>
+        </>
+      )}
       {shown.current && (
         <>
           {' '}
