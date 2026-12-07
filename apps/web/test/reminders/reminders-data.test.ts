@@ -63,6 +63,25 @@ describe('FR-MSG-16 REMIND-AC-09 목록 재조회', () => {
     expect(marksOf(h.ds)).toEqual({ [M2]: '2026-12-09T00:00:00Z' });
   });
 
+  it('REMIND-AC-09 앱이 다시 보일 때(visibilitychange) GET 1회, 숨김은 0', async () => {
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    const win = new EventTarget();
+    const h = setup({ lifecycle: { doc, win } });
+    h.server.on('GET /api/reminders', () => ({ status: 200, body: { items: [] } }));
+    await h.ds.start();
+    await settle();
+    expect(listCalls(h.server.log)).toBe(1);
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(listCalls(h.server.log)).toBe(1);
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await settle(16);
+    expect(listCalls(h.server.log)).toBe(2);
+    h.ds.stop();
+  });
+
   it('REMIND-AC-09 화면 열기(refreshReminders)는 진행 중 조회를 공유한다 — 겹쳐 불러도 GET 1회', async () => {
     const h = withReminders([]);
     await h.ds.resume();
