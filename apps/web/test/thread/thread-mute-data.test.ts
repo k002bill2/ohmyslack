@@ -245,3 +245,61 @@ describe('r1 리뷰 반영 (W-33 r1)', () => {
     expect(lists()).toBe(before + 1);
   });
 });
+
+
+describe('r2 리뷰 반영 (W-33 r2) — 다른 스레드 쓰기는 진행 중 조회를 버리지 않고 병합된다', () => {
+  const pendingState = () => {
+    const resolvers: ((v: unknown) => void)[] = [];
+    const state = createThreadMuteState({ get: () => new Promise((r) => resolvers.push(r)) }, () => undefined);
+    return { state, resolvers };
+  };
+  const sorted = (s: ReadonlySet<string> | undefined) => [...(s ?? [])].sort();
+
+  it('[P1] A 끄기 시간 초과 → 복구 조회 보류 중 B 끄기 성공 → 조회가 [A] 반환 → 최종 {A, B}', async () => {
+    const { state, resolvers } = pendingState();
+    const first = state.refresh();
+    resolvers[0]?.({ root_message_ids: [] });
+    await first;
+    expect(sorted(state.ids())).toEqual([]);
+    const recovery = state.refresh();
+    state.apply(R2, true);
+    expect(sorted(state.ids())).toEqual([R2]);
+    resolvers[1]?.({ root_message_ids: [R1] });
+    await recovery;
+    expect(sorted(state.ids())).toEqual([R1, R2].sort());
+  });
+
+  it('조회 시작 → A 켜기(unmute) 성공 → 옛 목록 [A] 도착 → A는 꺼짐이 아니다 (반대로 끄기 성공 뒤 옛 목록 []이면 꺼짐 유지)', async () => {
+    const off = pendingState();
+    const p0 = off.state.refresh();
+    off.resolvers[0]?.({ root_message_ids: [R1] });
+    await p0;
+    const p1 = off.state.refresh();
+    off.state.apply(R1, false);
+    off.resolvers[1]?.({ root_message_ids: [R1] });
+    await p1;
+    expect(off.state.ids()?.has(R1)).toBe(false);
+
+    const on = pendingState();
+    const q0 = on.state.refresh();
+    on.resolvers[0]?.({ root_message_ids: [] });
+    await q0;
+    const q1 = on.state.refresh();
+    on.state.apply(R1, true);
+    on.resolvers[1]?.({ root_message_ids: [] });
+    await q1;
+    expect(on.state.ids()?.has(R1)).toBe(true);
+  });
+
+  it('조회 끝난 뒤의 쓰기는 다음 조회에 섞이지 않는다(오버레이는 조회 단위)', async () => {
+    const { state, resolvers } = pendingState();
+    const p0 = state.refresh();
+    resolvers[0]?.({ root_message_ids: [] });
+    await p0;
+    state.apply(R1, true);
+    const p1 = state.refresh();
+    resolvers[1]?.({ root_message_ids: [] });
+    await p1;
+    expect(sorted(state.ids())).toEqual([]);
+  });
+});
