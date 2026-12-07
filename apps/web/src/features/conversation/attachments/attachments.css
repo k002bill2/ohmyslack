@@ -300,6 +300,18 @@
   background: var(--bg-hover-strong);
   color: var(--text);
 }
+/* 홈 화면 앱 공유 경로 받는 중(G-176): 아이콘만 작성기 칩 진행 표시와 같은 맥박(새 값 없음). 움직임 줄이기면 멈춤. */
+.doc-download[aria-busy='true'] {
+  cursor: progress;
+}
+.doc-download[aria-busy='true'] svg {
+  animation: composer-chip-pulse 1s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-download[aria-busy='true'] svg {
+    animation: none;
+  }
+}
 .doc-attachment-expired .doc-name {
   color: var(--text-muted);
   font-weight: 400;

@@ -140,7 +140,7 @@ describe('PDFSHARE 홈 화면 앱 「받기」 → 공유 시트', () => {
     fireEvent.click(link(container));
     await flush();
     expect(screen.getByText(ATTACHMENT_COPY.downloadReady)).toBeTruthy();
-    expect(link(container).getAttribute('aria-label')).toBe('견적서.pdf 열기, PDF, 190B');
+    expect(link(container).getAttribute('aria-label')).toBe('견적서.pdf 열기, PDF, 1KB');
     const clicks = recordClicks();
     fireEvent.click(link(container));
     await flush();
@@ -150,7 +150,7 @@ describe('PDFSHARE 홈 화면 앱 「받기」 → 공유 시트', () => {
     expect(share.mock.calls[1]?.[0].files[0]?.name).toBe('견적서.pdf');
     expect(clicks.log).toEqual([true]);
     expect(screen.queryByText(ATTACHMENT_COPY.downloadReady)).toBeNull();
-    expect(link(container).getAttribute('aria-label')).toBe('견적서.pdf 받기, PDF, 190B');
+    expect(link(container).getAttribute('aria-label')).toBe('견적서.pdf 받기, PDF, 1KB');
   });
 
   it.each([
@@ -190,7 +190,7 @@ describe('PDFSHARE 홈 화면 앱 「받기」 → 공유 시트', () => {
     fireEvent.click(link(container));
     await flush();
     expect(link(container).getAttribute('aria-busy')).toBe('true');
-    expect(link(container).getAttribute('aria-label')).toBe(`견적서.pdf 받기, PDF, 190B, ${ATTACHMENT_COPY.downloading}`);
+    expect(link(container).getAttribute('aria-label')).toBe(`견적서.pdf 받기, PDF, 1KB, ${ATTACHMENT_COPY.downloading}`);
     const clicks = recordClicks();
     fireEvent.click(link(container));
     clicks.stop();
