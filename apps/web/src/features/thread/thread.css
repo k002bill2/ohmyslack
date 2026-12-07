@@ -35,8 +35,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 표지는 독립 flex 항목이라 앞 공백(「 · 알림 꺼짐」)이 줄 첫머리로 접힌다 — pre로 보존. */
 .thread-mute-mark {
   flex: none;
+  white-space: pre;
 }
 /* 원문 = 둥근 상자(시안 bg3 → --bg-active). */
 .thread-panel .thread-root {

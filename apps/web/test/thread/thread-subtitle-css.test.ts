@@ -21,4 +21,7 @@ describe('스레드 헤더 부제 CSS (W-33 r1)', () => {
   it('「· 알림 꺼짐」 표지는 줄지 않는다(flex: none)', () => {
     expect(rule('.thread-mute-mark')).toMatch(/flex: none;/);
   });
+  it('표지 앞 공백(「 · 알림 꺼짐」)은 flex 항목 첫머리에서 접히지 않는다(white-space: pre)', () => {
+    expect(rule('.thread-mute-mark')).toMatch(/white-space: pre;/);
+  });
 });
