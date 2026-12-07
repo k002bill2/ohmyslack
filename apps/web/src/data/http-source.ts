@@ -30,6 +30,8 @@ import { historyResponseSchema, messageWriteResponseSchema } from '../../../../p
 import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
 import { createSavedState, toSavedEntry } from './saved.js';
+import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/thread-mute.js';
+import { createThreadMuteState } from './thread-mutes.js';
 import { parseSttStatus, parseTranscript } from './stt.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
@@ -220,6 +222,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let connection: ConnectionState = 'catching-up';
   /** FR-MSG-12 저장 ID 집합(개인 상태, 버전 없음 — saved.ts). */
   const saved = createSavedState({ get: (path: string) => api.get(path) }, () => emit());
+  /** FR-MSG-15 끈 스레드 ID 집합(개인 상태, 버전·WS 프레임 없음 — thread-mutes.ts). */
+  const mutes = createThreadMuteState({ get: (path: string) => api.get(path) }, () => emit());
   let account: Account | undefined;
   /** 목록이 한 번이라도 2xx로 왔는가 — 이후 실패는 목록을 유지하고 배너(연결 상태)로만 알린다. */
   let listState: ListState = 'loading';
@@ -613,6 +617,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
 
   const emit = () => {
     const shown = pending.filter((p) => p.status !== 'confirmed').map(pendingAsMessage);
+    const mutedIds = mutes.ids();
     snapshot = Object.freeze({
       spaces,
       messages: [...orderedMessages(fold), ...shown],
@@ -626,6 +631,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       activeRevision,
       pendingIds: [...unlisted.keys()],
       savedIds: saved.ids(),
+      ...(mutedIds === undefined ? {} : { mutedThreadIds: mutedIds }),
       ...(account === undefined ? {} : { account }),
     });
     listeners.forEach((l) => l());
@@ -658,6 +664,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     detach();
     fold = emptyFold;
     saved.clear();
+    mutes.clear();
     spaces = [];
     summaries = [];
     leftChannels = new Map();
@@ -1425,7 +1432,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     try {
       const ok = await runResume(gen, trigger);
       // 시작·재연결 복귀·410 재초기화 뒤 저장 표시를 서버 기준으로 맞춘다(저장은 sync에 없다, TRD R3.14).
-      if (ok && gen === generation && !ended) void saved.refresh();
+      // 끈 스레드도 sync에 없다 — 같은 시점에 다시 맞춘다(TMUTE-AC-06).
+      if (ok && gen === generation && !ended) {
+        void saved.refresh();
+        void mutes.refresh();
+      }
       return ok;
     } catch (e) {
       if (gen !== generation || ended) return false;
@@ -1713,6 +1724,18 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     }
     return result;
   };
+  /** 스레드 알림 끄기 쓰기: 2xx 응답대로 반영(낙관적 표시 없음). 404·미확인은 ids 재조회로 맞춘다(G-150·G-153). */
+  const attemptMute = async (rootId: string, on: boolean): Promise<ActionResult<null>> => {
+    const result = await attempt(async () => {
+      const path = `/api/threads/${encodeURIComponent(rootId)}/mute`;
+      const parsed = threadMuteWriteResponseSchema.safeParse(on ? await api.put<unknown>(path, {}) : await api.del<unknown>(path));
+      if (!parsed.success) throw new ResponseContractError();
+      if (!ended) mutes.apply(parsed.data.root_message_id, parsed.data.muted);
+      return null;
+    });
+    if (!result.ok && !ended && (result.status === 404 || (result.status === 'network' && result.timedOut === true))) void mutes.refresh();
+    return result;
+  };
   const attempt = async <T>(run: () => Promise<T>): Promise<ActionResult<T>> => {
     try {
       return { ok: true, value: await run() };
@@ -1976,6 +1999,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       openRoot = rootId === null ? null : { conversationId: current, rootId };
       if (rootId === null) return;
       void loadReplies(rootId);
+      // 다른 기기에서 바꾼 끄기는 프레임이 없다 — 패널을 열 때 다시 맞춘다(TMUTE-AC-06).
+      void mutes.refresh();
     },
     start() {
       stopped = false;
@@ -2051,6 +2076,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       }),
     save: (messageId) => attemptSaved(messageId, true),
     unsave: (messageId) => attemptSaved(messageId, false),
+    muteThread: (rootId) => attemptMute(rootId, true),
+    unmuteThread: (rootId) => attemptMute(rootId, false),
     listUnread: (conversationId, afterSeq) => {
       // 세션 종료·삭제·목록에 없는 대화(접근 상실)는 GET 0(Codex r1 P2-5).
       if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) return Promise.resolve({ ok: false, status: 'network' });
