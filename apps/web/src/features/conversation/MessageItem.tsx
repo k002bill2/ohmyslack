@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ActionResult } from '../../data/index.js';
 import { BotBadge, withBotLabel } from '../../ui/BotBadge.js';
 import { NameParts } from '../../ui/NameParts.js';
-import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
+import { MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY, REMINDER_COPY } from '../../ui/copy.js';
 import { CONVERSATION_DESIGN_COPY } from '../../ui/copy.js';
 import { MessageBody } from './MessageBody.js';
 import { COPY_NOTE_MS, writeClipboard } from './clipboard.js';
@@ -13,6 +13,8 @@ import { ReactionPicker } from './ReactionPicker.js';
 import { useReactions } from './use-reactions.js';
 import { useSaveToggle } from './use-save.js';
 import { useThreadMuteToggle, type ThreadMuteToggle } from '../thread-mute/index.js';
+import { ReminderDialog, formatReminderAt, isPastReminder, useReminderActions, type ReminderClear, type ReminderSet } from '../reminders/index.js';
+import type { ReminderMark } from '../../data/index.js';
 import { useToolbarPin } from './use-toolbar-pin.js';
 import { useModeFlipCleanup } from './use-mode-flip.js';
 import { MessageActionSheet, useLongPress, type MessageSheetAction } from './MessageActionSheet.js';
@@ -105,6 +107,24 @@ export interface MessageItemProps {
   readonly threadMuteDisabled?: boolean;
   /** 쓰기가 비행 중인 스레드 원문 id(헤더·메뉴 공유). 호출자는 안정 참조를 넘긴다(memo). */
   readonly threadMutePending?: ReadonlySet<string>;
+  /** 내 나중에 알림(FR-MSG-16): 메시지 id → 시각. 없으면 「확인 전」(항목 aria-disabled). 호출자는 안정 참조를 넘긴다(memo). */
+  readonly reminders?: ReadonlyMap<string, ReminderMark>;
+  /** 알림 걸기·바꾸기(PUT). 없으면 메뉴·시트 항목을 그리지 않는다. */
+  readonly onSetReminder?: ReminderSet;
+  /** 알림 지우기(DELETE). */
+  readonly onClearReminder?: ReminderClear;
+  /** 연결 끊김 — 알림 항목 `aria-disabled` + G-175. */
+  readonly reminderDisabled?: boolean;
+  /** 알림 쓰기가 비행 중인 메시지 id(메뉴·화면 공유). 호출자는 안정 참조를 넘긴다(memo). */
+  readonly reminderPending?: ReadonlySet<string>;
+}
+
+/** 표지(U §2-20-4): 지난 알림이면 G-167, 아니면 시각(오늘이면 시각만, 다른 날이면 날짜 포함) — 접근 이름 G-168. */
+function reminderMarkView(mark: ReminderMark): { readonly text: string; readonly label: string } {
+  const now = new Date();
+  if (isPastReminder(mark, now)) return { text: REMINDER_COPY.past, label: REMINDER_COPY.past };
+  const text = formatReminderAt(mark.remindAt, now);
+  return { text, label: REMINDER_COPY.markLabel(text) };
 }
 
 const TIME = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
@@ -185,7 +205,10 @@ function MessageItemView(props: MessageItemProps) {
   /** §2-19-1 canMuteThread && 답글 ≥ 1(답글에는 답글이 없어 항목이 생기지 않는다). 편집 중이면 메뉴·시트 항목만 숨긴다. */
   const canMuteThread = message.deleted !== true && pending === undefined && props.onThreadMute !== undefined && (message.replyCount ?? 0) >= 1 && !isEditing;
   const threadMuted = message.deleted !== true && props.mutedThreadIds?.has(message.id) === true;
-  const hasActions = canMuteThread || showReply || (actionable && !isEditing) || copyable || canSave || (message.deleted !== true && pending === undefined && props.onReact !== undefined);
+  /** §2-20-1 canRemind(저장과 같은 조건, 원문·답글 모두). 편집 중이면 메뉴·시트 항목만 숨기고 표지는 유지. */
+  const canRemind = message.deleted !== true && pending === undefined && props.onSetReminder !== undefined && !isEditing;
+  const reminderMark = message.deleted !== true && pending === undefined ? props.reminders?.get(message.id) : undefined;
+  const hasActions = canRemind || canMuteThread || showReply || (actionable && !isEditing) || copyable || canSave || (message.deleted !== true && pending === undefined && props.onReact !== undefined);
   const menuEnabled = !sheetMode && copyable;
   const menu = useMessageMenu(item, menuEnabled);
   const [copyNote, setCopyNote] = useState<string | null>(null);
@@ -227,6 +250,16 @@ function MessageItemView(props: MessageItemProps) {
     onToggle: props.onThreadMute,
     disabled: props.threadMuteDisabled === true,
     inFlight: props.threadMutePending?.has(message.id) === true,
+    announce: props.announce,
+    note: (text) => setMuteNote((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 })),
+  });
+  const rm = useReminderActions({
+    messageId: message.id,
+    marks: props.reminders,
+    onSet: props.onSetReminder,
+    onClear: props.onClearReminder,
+    disabled: props.reminderDisabled === true,
+    inFlight: props.reminderPending?.has(message.id) === true,
     announce: props.announce,
     note: (text) => setMuteNote((prev) => ({ text, seq: (prev?.seq ?? 0) + 1 })),
   });
@@ -273,7 +306,8 @@ function MessageItemView(props: MessageItemProps) {
     if (pendingAction === 'reply') onReply?.(message.id);
     else if (pendingAction === 'edit') setEditing(true);
     else if (pendingAction === 'delete') setConfirming(true);
-  }, [sheetOpen, pendingAction, onReply, message.id]);
+    else if (pendingAction === 'remind' || pendingAction === 'remindChange') rm.open();
+  }, [sheetOpen, pendingAction, onReply, message.id, rm]);
 
   const longPress = useLongPress(sheetMode && hasActions && !sheetOpen, () => {
     setSheetView('actions');
@@ -342,10 +376,11 @@ function MessageItemView(props: MessageItemProps) {
       )}
       {placement === 'below' && <MessageTime message={message} placement="below" />}
       {/* 반응 칩 줄 — 저장됨이면 맨 앞에 북마크 표시(§2-16-3, 반응 0개·반응 불가여도 줄을 만든다). */}
-      {((canReact && rx.shown.length > 0) || isSaved) && (
+      {((canReact && rx.shown.length > 0) || isSaved || reminderMark !== undefined) && (
         <MessageItemReactions
           reactions={canReact ? rx.shown : []}
           saved={isSaved}
+          {...(reminderMark === undefined ? {} : { reminder: reminderMarkView(reminderMark) })}
           selfId={selfId}
           nameOf={props.reactionNameOf}
           disabled={reactDisabled}
@@ -404,6 +439,7 @@ function MessageItemView(props: MessageItemProps) {
           canCopyLink={canCopyLink}
           {...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert } } : {})}
           {...(canMuteThread ? { threadMute: { label: tm.label, ariaDisabled: tm.inert } } : {})}
+          {...(canRemind ? { reminder: rm.items.map(({ key, label, ariaDisabled }) => ({ key, label, ariaDisabled })) } : {})}
           {...(canReact
             ? {
                 reactions: {
@@ -425,6 +461,7 @@ function MessageItemView(props: MessageItemProps) {
             // 복사는 클립보드 사용자 동작(클릭) 안에서 바로 — 언마운트 뒤 effect로 미루면 일부 브라우저가 거부한다.
             if (action === 'save') sv.toggle();
             else if (action === 'thread-mute') tm.toggle();
+            else if (action === 'remindClear') rm.clear();
             else if (action === 'copy-text') copy(message.body, MESSAGE_MENU_COPY.copiedText);
             else if (action === 'copy-link') {
               if (messageLink !== undefined) copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink);
@@ -446,6 +483,7 @@ function MessageItemView(props: MessageItemProps) {
             ...(messageLink === undefined ? {} : { onCopyLink: () => copy(messageLink(message.id), MESSAGE_MENU_COPY.copiedLink) }),
             ...(canSave ? { save: { label: sv.label, ariaDisabled: sv.inert, onSelect: sv.toggle } } : {}),
             ...(canMuteThread ? { threadMute: { label: tm.label, ariaDisabled: tm.inert, onSelect: tm.toggle } } : {}),
+            ...(canRemind ? { reminder: rm.items } : {}),
           }}
           menu={menu}
         />
@@ -474,6 +512,9 @@ function MessageItemView(props: MessageItemProps) {
         <span key={muteNote.seq} className="msg-copy-note" role="alert">
           {muteNote.text}
         </span>
+      )}
+      {rm.dialog && (
+        <ReminderDialog current={reminderMark?.remindAt} disabled={props.reminderDisabled === true} onSubmit={rm.submit} onClose={rm.closeDialog} />
       )}
       {confirming && onDelete !== undefined && (
         <DeleteMessageDialog

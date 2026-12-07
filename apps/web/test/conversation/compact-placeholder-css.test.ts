@@ -20,6 +20,7 @@ const CSS_ORDER = [
   'features/conversation/attachments/attachments.css', // features/conversation/attachments/ComposerAttachments.tsx:7
   'features/voice/voice.css', // features/voice/index.ts:2
   'features/conversation/composer-copy.css', // features/conversation/Composer.tsx:19
+  'features/reminders/reminders.css', // features/reminders/ReminderDialog.tsx:7(MessageItem 경유)
   'features/auth/auth.css', // features/auth/index.ts:5
   'features/layout/layout.css', // features/layout/index.ts:2
   'features/sessions/sessions.css', // features/sessions/index.ts:2

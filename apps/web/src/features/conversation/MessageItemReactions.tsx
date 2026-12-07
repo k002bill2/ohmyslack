@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
+import { ClockIcon } from '../../ui/icons.js';
 import { REACTION_COPY, SAVED_COPY } from '../../ui/copy.js';
 import { reactorNames, type Reactions } from './reactions.js';
 
@@ -15,6 +16,8 @@ export interface MessageItemReactionsProps {
   readonly addExpanded?: boolean;
   /** 저장됨(FR-MSG-12) — 칩 줄 맨 앞에 북마크 표시(버튼 아님·탭 순서 밖, UI_STATES §2-16-3). 반응 0개여도 줄을 그린다. */
   readonly saved?: boolean;
+  /** 나중에 알림(FR-MSG-16) — 저장 표시 바로 뒤 시계 + 시각(버튼 아님·탭 순서 밖, U §2-20-4). 반응 0개여도 줄을 그린다. */
+  readonly reminder?: { readonly text: string; readonly label: string };
   /** 포커스 보존의 마지막 대상(메시지 항목). */
   readonly itemRef: RefObject<HTMLElement | null>;
 }
@@ -40,7 +43,17 @@ function SavedMark() {
   );
 }
 
-export function MessageItemReactions({ reactions, selfId, nameOf, disabled, onToggle, onAdd, addExpanded = false, saved = false, itemRef }: MessageItemReactionsProps) {
+/** 「나중에 알림」 표지(G-167·G-168) — 상호작용 없음, 접근 이름은 `role="img"` + `aria-label`. */
+function ReminderMark({ text, label }: { readonly text: string; readonly label: string }) {
+  return (
+    <span className="msg-reminder-mark" role="img" aria-label={label} title={label}>
+      <ClockIcon size={15} />
+      <span className="msg-reminder-time">{text}</span>
+    </span>
+  );
+}
+
+export function MessageItemReactions({ reactions, selfId, nameOf, disabled, onToggle, onAdd, addExpanded = false, saved = false, reminder, itemRef }: MessageItemReactionsProps) {
   const group = useRef<HTMLDivElement>(null);
   /** 포커스가 있던 칩의 위치 — 그 칩이 사라지면 다음 → 이전 → 「반응 추가」 → 항목(§2-15-4). */
   const focused = useRef<{ readonly emoji: string; readonly index: number } | null>(null);
@@ -66,12 +79,13 @@ export function MessageItemReactions({ reactions, selfId, nameOf, disabled, onTo
     },
     [itemRef],
   );
-  if (reactions.length === 0 && !saved) return null;
+  if (reactions.length === 0 && !saved && reminder === undefined) return null;
   // 칩이 없고 저장 표시만 있는 줄은 「반응」 그룹이 아니다.
   const groupProps = reactions.length === 0 ? {} : { role: 'group', 'aria-label': REACTION_COPY.group };
   return (
     <div ref={group} className="msg-reactions" {...groupProps}>
       {saved && <SavedMark />}
+      {reminder !== undefined && <ReminderMark text={reminder.text} label={reminder.label} />}
       {reactions.map((r, index) => {
         const mine = selfId !== undefined && r.user_ids.includes(selfId);
         const names = r.user_ids.length === 0 ? null : reactorNames(r.user_ids, r.count, selfId, nameOf);

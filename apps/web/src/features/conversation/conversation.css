@@ -804,6 +804,26 @@
 .msg-saved-mark > svg {
   flex: none;
 }
+/* FR-MSG-16 나중에 알림 표지(U §2-20-4): 저장 표시 바로 뒤, 같은 높이 규칙, 시각은 --text-xs muted. */
+.msg-reminder-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: 2.75rem;
+  padding-inline-end: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+@media (pointer: fine) and (width > 640px) {
+  .msg-reminder-mark {
+    min-block-size: 2rem;
+  }
+}
+.msg-reminder-mark > svg {
+  flex: none;
+}
 .msg-reaction:hover,
 .msg-reaction-add:hover {
   background: var(--bg-hover-strong);
