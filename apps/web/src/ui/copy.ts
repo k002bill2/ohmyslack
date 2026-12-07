@@ -525,6 +525,14 @@ export const ATTACHMENT_COPY = {
   macros: '매크로 포함',
   /** 문서 행 받기 버튼 보이는 텍스트(G-62). 접근 이름은 `documentDownloadName`. */
   download: '받기',
+  /** 홈 화면 앱 공유 경로 받는 중 — 접근 이름 끝에만 붙는다(G-176, 보이는 문구 없음). */
+  downloading: '받는 중',
+  /** 탭 활성화 만료 뒤 다시 누르면 공유 시트를 여는 상태의 동사(G-177). 접근 이름은 `documentOpenName`. */
+  open: '열기',
+  /** 메타 줄 크기 뒤 「다시 눌러 열기」 안내(G-177). */
+  downloadReady: '준비됨 — 다시 누르세요',
+  /** 메타 줄 공유 경로 받기 실패(G-178) — 「받기」는 그대로 다시 시도. */
+  downloadFailed: '받지 못했습니다',
 } as const;
 
 /** 문서 형식 표지 텍스트(G-59). 키는 `file-kinds.ts`가 서버 판정 mime으로 고른다. */
@@ -549,6 +557,12 @@ export type DocumentKind = keyof typeof DOCUMENT_KIND_COPY;
 /** 「받기」 접근 이름(G-62): 「{전체 파일명} 받기, {형식}, {크기}」 + 매크로면 「, 매크로 포함」. */
 export function documentDownloadName(filename: string, kind: string, size: string, hasMacros: boolean): string {
   const base = `${filename} ${ATTACHMENT_COPY.download}, ${kind}, ${size}`;
+  return hasMacros ? `${base}, ${ATTACHMENT_COPY.macros}` : base;
+}
+
+/** 「다시 눌러 열기」 상태 접근 이름(G-177): 「{전체 파일명} 열기, {형식}, {크기}」 + 매크로면 「, 매크로 포함」. */
+export function documentOpenName(filename: string, kind: string, size: string, hasMacros: boolean): string {
+  const base = `${filename} ${ATTACHMENT_COPY.open}, ${kind}, ${size}`;
   return hasMacros ? `${base}, ${ATTACHMENT_COPY.macros}` : base;
 }
 
