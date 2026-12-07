@@ -222,7 +222,7 @@ export interface ReminderStore {
   clear(write: ReminderWrite): Promise<ReminderResult>;
   /** 현재 활성 멤버인 살아 있는 대화·살아 있는 메시지의 알림, remind_at 오름차순(동률 message_id 오름차순). */
   list(userId: string, limit: number): Promise<readonly ReminderEntry[]>;
-  /** 한 문장 선점(fired_at = now, FOR UPDATE SKIP LOCKED) — 문장이 곧 트랜잭션이라 돌아오면 커밋된 상태다. */
+  /** 한 문장 선점(fired_at = now, FOR UPDATE SKIP LOCKED) — 선점 문장 하나만 담은 짧은 트랜잭션(statement_timeout)이라 돌아오면 커밋된 상태다. */
   claimDue(now: Date, limit: number): Promise<readonly ClaimedReminder[]>;
   /**
    * 전송 직전 재확인(한 쿼리): 선점한 그 행이 그대로(fired_at = claimedAt)이고 ① 메시지 ② 대화 살아 있음 ③ 현재 참여자 ④ 활성 사람 계정

@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REMINDER_LATE_PUSH_MAX_MS, pushPayloadSchema } from '../../src/shared.js';
-import { startReminderTimer } from '../../src/modules/messages/index.js';
+import { createReminderScheduler, startReminderTimer } from '../../src/modules/messages/index.js';
+import { createPgReminderStore } from '../../src/modules/messages/reminder-repo.js';
 import { req } from '../conversations/conv-int-harness.js';
 import { markRead } from '../sync/sync-int-harness.js';
 import { decrypt, flush, sendAs, setupPushInt, teardownPushInt, type PushIntContext } from '../push/push-harness.js';
@@ -151,8 +152,11 @@ describe('나중에 알림 스케줄러', () => {
     const { s, calls } = scheduler(c);
     const errors: unknown[] = [];
     const stop = startReminderTimer(s, 3_600_000, (error) => errors.push(error));
+    // 주기(1시간)를 기다리지 않고 기동 즉시 스캔이 발송한다. 정지 신호는 진행 중 스캔의 남은 행 발송을 막으므로 발송을 본 뒤 정지한다.
+    await vi.waitFor(() => expect(calls.map((x) => x.message.id)).toEqual([m]));
     await stop();
-    expect(calls.map((x) => x.message.id)).toEqual([m]);
+    expect(await s.runOnce()).toBe(0);
+    expect(calls).toHaveLength(1);
     expect(errors).toEqual([]);
   });
 
@@ -178,5 +182,34 @@ describe('나중에 알림 스케줄러', () => {
     const payload = JSON.parse(decrypt(bDevice, sent.body)) as unknown;
     expect(pushPayloadSchema.parse(payload)).toEqual({ v: 1, kind: 'reminder', conversation_id: channel, message_id: botReply, thread_root_id: root, from_bot: true });
     expect(Object.keys(payload as object).sort()).toEqual(['conversation_id', 'from_bot', 'kind', 'message_id', 'thread_root_id', 'v']);
+  });
+
+  it('FR-MSG-16 스캔 쿼리에는 statement_timeout: 다른 연결이 테이블을 ACCESS EXCLUSIVE로 잠그면 상한 안에 57014로 끝나 onError·stop resolve·notify 0, 잠금 해제 뒤 다음 스캔 정상', async () => {
+    const c = (ctx = await setupPushInt());
+    const { b, channel } = await channelWithBot(c, 'sched-timeout');
+    const m = await sendAs(c, c.conv.ids.a, channel, { body: '원문' });
+    expect((await remind(c, b, m, inMs(c, 2 * MIN))).statusCode).toBe(200);
+    c.now += 3 * MIN;
+    // 상한을 짧게 주입(운영 기본 REMINDER_QUERY_TIMEOUT_MS). 선점·판정 쿼리만 쓰므로 lockLive는 호출되지 않는다.
+    const store = createPgReminderStore(c.conv.schema.pool, async () => undefined, { statementTimeoutMs: 200 });
+    const calls: string[] = [];
+    const s = createReminderScheduler({ store, clock: () => c.now, notify: (_userId, message) => calls.push(message.id) });
+    const errors: unknown[] = [];
+    const client = await c.conv.schema.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('LOCK TABLE message_reminders IN ACCESS EXCLUSIVE MODE');
+      const stop = startReminderTimer(s, 3_600_000, (error) => errors.push(error));
+      // 테스트측 상한으로 감싸 statement_timeout이 없어도 매달리지 않고 단언으로 실패하게 한다(finally 정리 보장).
+      const blocked = new Promise<'blocked'>((resolve) => setTimeout(() => resolve('blocked'), 3_000));
+      expect(await Promise.race([stop().then(() => 'stopped' as const), blocked])).toBe('stopped');
+      expect(errors.map((error) => (error as { code?: string }).code)).toEqual(['57014']);
+      expect(calls).toEqual([]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    expect(await s.runOnce()).toBe(1);
+    expect(calls).toEqual([m]);
   });
 });

@@ -125,7 +125,24 @@ const DELIVERABLE_SQL = `SELECT m.conversation_id, m.thread_root_id, (au.kind = 
  WHERE r.user_id = $1 AND r.message_id = $2 AND r.fired_at = $3
    AND $4::timestamptz - r.remind_at <= $5::bigint * interval '1 millisecond'`;
 
-export function createPgReminderStore(pool: pg.Pool, lockLive: LockLiveForMember): ReminderStore {
+/**
+ * 스캔 쿼리(선점·발송 판정)의 서버측 statement_timeout(트랜잭션 로컬, set_config — 계측 store와 같은 방식, pool 전역 설정 불변).
+ * 잠금에 막힌 스캔이 끝없이 기다리지 않게 해 shutdown의 스캔 완료 대기 상한을 쿼리 1개 분으로 묶는다(TRD §6-4).
+ */
+export const REMINDER_QUERY_TIMEOUT_MS = 5000;
+
+export interface PgReminderStoreOptions {
+  /** 기본 REMINDER_QUERY_TIMEOUT_MS(테스트 주입용). */
+  readonly statementTimeoutMs?: number;
+}
+
+export function createPgReminderStore(pool: pg.Pool, lockLive: LockLiveForMember, options: PgReminderStoreOptions = {}): ReminderStore {
+  const statementTimeout = String(options.statementTimeoutMs ?? REMINDER_QUERY_TIMEOUT_MS);
+  const bounded = <R extends pg.QueryResultRow>(sql: string, params: readonly unknown[]): Promise<pg.QueryResult<R>> =>
+    inTransaction(pool, async (client) => {
+      await client.query("SELECT set_config('statement_timeout', $1, true)", [statementTimeout]);
+      return { commit: true, value: await client.query<R>(sql, [...params]) };
+    });
   return {
     set: (w) => inTransaction(pool, (client) => setIn(lockLive, client, w)),
     clear: (w) => inTransaction(pool, (client) => clearIn(lockLive, client, w)),
@@ -134,13 +151,13 @@ export function createPgReminderStore(pool: pg.Pool, lockLive: LockLiveForMember
       return res.rows.map(toEntry);
     },
     async claimDue(now, limit): Promise<readonly ClaimedReminder[]> {
-      const res = await pool.query<{ user_id: string; message_id: string; remind_at: Date }>(CLAIM_SQL, [now, limit]);
+      const res = await bounded<{ user_id: string; message_id: string; remind_at: Date }>(CLAIM_SQL, [now, limit]);
       return res.rows
         .map((r) => ({ userId: r.user_id, messageId: r.message_id, remindAt: r.remind_at }))
         .sort((x, y) => x.remindAt.getTime() - y.remindAt.getTime() || (x.messageId < y.messageId ? -1 : x.messageId > y.messageId ? 1 : 0));
     },
     async deliverable(claimed, claimedAt, now, lateMaxMs): Promise<DeliverableReminder | undefined> {
-      const res = await pool.query<{ conversation_id: string; thread_root_id: string | null; from_bot: boolean }>(DELIVERABLE_SQL, [
+      const res = await bounded<{ conversation_id: string; thread_root_id: string | null; from_bot: boolean }>(DELIVERABLE_SQL, [
         claimed.userId,
         claimed.messageId,
         claimedAt,

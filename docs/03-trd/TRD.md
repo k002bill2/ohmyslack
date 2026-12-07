@@ -427,7 +427,7 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 
 ### 6-4. 나중에 알림 스케줄러 (R3.17, PRD FR-MSG-16)
 
-- **수단:** 서버 프로세스 안 주기 타이머 1개(`startReminderTimer`) — 첨부 보존 삭제(`attachments/service.ts` `startRetentionTimer`)와 같은 모양: 기동 즉시 1회 + `REMINDER_SCAN_INTERVAL_MS`(30초)마다, 진행 중 스캔 추적으로 겹침 0, `unref()`, `main.ts` `shutdown()`에서 정지 — 정지 함수는 진행 중 스캔이 끝날 때까지 기다리고, 종료 순서는 스캔 정지·완료 대기 → `app.close()`(push drain) → pool 종료(W-34 fix1). Redis·브로커·외부 cron·알림마다 `setTimeout` 0(메모리 타이머는 재시작·잠자기에 유실되므로 단독 정본이 아님 — DB가 정본).
+- **수단:** 서버 프로세스 안 주기 타이머 1개(`startReminderTimer`) — 첨부 보존 삭제(`attachments/service.ts` `startRetentionTimer`)와 같은 모양: 기동 즉시 1회 + `REMINDER_SCAN_INTERVAL_MS`(30초)마다, 진행 중 스캔 추적으로 겹침 0, `unref()`, `main.ts` `shutdown()`에서 정지 — 정지 함수는 진행 중 스캔이 끝날 때까지 기다리고, 종료 순서는 스캔 정지·완료 대기 → `app.close()`(push drain) → pool 종료(W-34 fix1). 정지 함수는 진행 중 스캔에 정지 신호를 보내 남은 행의 판정·notify를 하지 않게 하고(notify는 판정 뒤 신호 확인을 통과한 것만), 선점·판정 쿼리는 각자 짧은 트랜잭션 안에서 트랜잭션 로컬 `statement_timeout`(서버 상수 `REMINDER_QUERY_TIMEOUT_MS` 5초, pool 전역 설정 불변)을 걸어 잠금에 막혀도 DB가 취소한다 — 종료 대기 상한 ≈ 쿼리 1개 분(W-34 fix2). 잔여 위험: 선점했지만 정지로 판정·발송하지 못한 행은 `fired_at`이 남아 푸시 없이 「지난 알림」이 된다(재시도 0 원칙 유지). Redis·브로커·외부 cron·알림마다 `setTimeout` 0(메모리 타이머는 재시작·잠자기에 유실되므로 단독 정본이 아님 — DB가 정본).
 - **선점(at-most-once):** 한 문장으로 선점하고 커밋한 뒤 보낸다.
 
 ```sql
