@@ -191,7 +191,7 @@ describe('TMUTE-AC-06 확인 전·재조회', () => {
     await h.ds.resume();
     await drain();
     expect(count()).toBe(1);
-    await h.ds.resume('reconnect');
+    await h.ds.resume();
     await drain();
     expect(count()).toBe(2);
     h.ds.openThread?.(U(101));
