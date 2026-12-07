@@ -19,7 +19,9 @@ export type Route =
   /** `/saved` — CMP-37 저장된 항목(FR-MSG-12, UI_STATES §2-16-5). */
   | { readonly kind: 'saved' }
   /** `/unreads` — CMP-39 새 글(FR-MSG-14, UI_STATES §2-18). */
-  | { readonly kind: 'unreads' };
+  | { readonly kind: 'unreads' }
+  /** `/reminders` — CMP-41 나중에 알림(FR-MSG-16, UI_STATES §2-20-5). */
+  | { readonly kind: 'reminders' };
 
 const FIXED: Readonly<Record<string, Route>> = Object.freeze({
   '/': { kind: 'root' },
@@ -31,6 +33,7 @@ const FIXED: Readonly<Record<string, Route>> = Object.freeze({
   '/dm/new': { kind: 'dm-new' },
   '/saved': { kind: 'saved' },
   '/unreads': { kind: 'unreads' },
+  '/reminders': { kind: 'reminders' },
 });
 
 /** 경로 문자열(쿼리·해시 제외) → Route. 모르는 경로는 `root`. */
@@ -72,6 +75,8 @@ export function formatRoute(route: Route): string {
       return '/saved';
     case 'unreads':
       return '/unreads';
+    case 'reminders':
+      return '/reminders';
   }
 }
 

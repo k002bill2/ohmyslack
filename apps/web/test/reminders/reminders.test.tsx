@@ -2,8 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageItem, type MessageItemData, type MessageItemProps } from '../../src/features/conversation/index.js';
-import { reminderFailureNote } from '../../src/features/reminders/index.js';
-import type { ActionResult, ReminderMark } from '../../src/data/index.js';
+import { Reminders, reminderFailureNote, type RemindersProps } from '../../src/features/reminders/index.js';
+import { Sidebar } from '../../src/features/sidebar/index.js';
+import type { ActionResult, ReminderEntry, ReminderMark } from '../../src/data/index.js';
 import { ERROR_COPY, REMINDER_COPY, SAVED_COPY, THREAD_MUTE_COPY } from '../../src/ui/copy.js';
 import { openMessageMenu } from '../helpers/message-menu.js';
 
@@ -269,5 +270,205 @@ describe('REMIND-AC-10 끊김·오류 문구', () => {
   it('REMIND-AC-10 지우기 실패 문구는 「알림을 지우지 못했습니다」 접두', () => {
     expect(reminderFailureNote(false, { status: 429 })).toBe(`알림을 지우지 못했습니다. ${ERROR_COPY.rateLimited}`);
     expect(reminderFailureNote(false, { status: 'network', timedOut: true })).toBe(REMINDER_COPY.unconfirmed);
+  });
+});
+
+const entry = (id: string, remindAt: string, firedAt: string | null = null): ReminderEntry => ({
+  messageId: id,
+  conversationId: 'c1',
+  conversation: { kind: 'channel', name: 'general' },
+  rootId: id === 'r2' ? 'root' : null,
+  authorId: 'u2',
+  author: '홍길동',
+  body: `본문 ${id}`,
+  createdAt: '2026-12-07T05:00:00Z',
+  editedAt: null,
+  attachmentCount: 0,
+  remindAt,
+  firedAt,
+});
+
+function renderScreen(props: Partial<RemindersProps> = {}) {
+  const refresh = vi.fn<RemindersProps['refresh']>(ok);
+  const onSet = vi.fn<RemindersProps['onSet']>(ok);
+  const onClear = vi.fn<RemindersProps['onClear']>(ok);
+  const announce = vi.fn();
+  const onOpen = vi.fn();
+  const base: RemindersProps = { entries: [], refresh, onSet, onClear, connection: 'connected', announce, onOpen, ...props };
+  const view = render(<Reminders {...base} />);
+  const rerender = (next: Partial<RemindersProps>) => view.rerender(<Reminders {...base} {...next} />);
+  return { ...view, rerender, refresh: (props.refresh as typeof refresh | undefined) ?? refresh, onClear: (props.onClear as typeof onClear | undefined) ?? onClear, onSet, announce, onOpen };
+}
+
+describe('REMIND-AC-06 사이드바 행', () => {
+  const sidebar = (extra: Partial<Parameters<typeof Sidebar>[0]> = {}) =>
+    render(<Sidebar spaces={[]} selectedId={null} collapsed={false} onSelect={() => undefined} onOpenSaved={() => undefined} onOpenUnreads={() => undefined} onOpenReminders={() => undefined} {...extra} />);
+
+  it('REMIND-AC-06 「새 글」 바로 다음 「나중에 알림」 링크(/reminders, 시계 글리프, 배지 없음)', () => {
+    sidebar();
+    const links = screen.getAllByRole('link');
+    expect(links.map((a) => a.textContent)).toEqual(['저장된 항목', '새 글', REMINDER_COPY.screenTitle]);
+    const link = links[2]!;
+    expect(link.getAttribute('href')).toBe('/reminders');
+    expect(link.querySelector('svg[data-icon="clock"]')).not.toBeNull();
+    expect(link.querySelector('.unread-badge')).toBeNull();
+    expect(link.hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('REMIND-AC-06 현재 화면이면 aria-current=page, 누르면 onOpenReminders(같은 탭)', () => {
+    const onOpenReminders = vi.fn();
+    sidebar({ remindersCurrent: true, onOpenReminders });
+    const link = screen.getByRole('link', { name: REMINDER_COPY.screenTitle });
+    expect(link.getAttribute('aria-current')).toBe('page');
+    fireEvent.click(link);
+    expect(onOpenReminders).toHaveBeenCalledTimes(1);
+  });
+
+  it('REMIND-AC-06 접힘: 글자는 시각적으로 숨기고 title로', () => {
+    sidebar({ collapsed: true });
+    const link = screen.getByRole('link', { name: REMINDER_COPY.screenTitle });
+    expect(link.getAttribute('title')).toBe(REMINDER_COPY.screenTitle);
+    expect(link.querySelector('.visually-hidden')?.textContent).toBe(REMINDER_COPY.screenTitle);
+  });
+});
+
+describe('REMIND-AC-07 「나중에 알림」 화면', () => {
+  it('REMIND-AC-07 두 섹션: 지난 알림(위)·예정(아래), 섹션 안 remind_at 오름차순', () => {
+    renderScreen({
+      entries: [entry('p1', '2026-12-07T04:00:00Z'), entry('f1', '2026-12-09T00:00:00Z', '2026-12-07T05:00:00Z'), entry('u1', '2026-12-07T07:20:00Z'), entry('u2', '2026-12-08T00:00:00Z')],
+    });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(REMINDER_COPY.screenTitle);
+    const sections = screen.getAllByRole('region');
+    expect(sections.map((s) => within(s).getByRole('heading', { level: 2 }).textContent)).toEqual([REMINDER_COPY.sectionPast, REMINDER_COPY.sectionUpcoming]);
+    const ids = (s: HTMLElement) => [...s.querySelectorAll('[data-reminder-id]')].map((li) => li.getAttribute('data-reminder-id'));
+    expect(ids(sections[0]!)).toEqual(['p1', 'f1']);
+    expect(ids(sections[1]!)).toEqual(['u1', 'u2']);
+    expect(sections[0]!.querySelector('.reminder-when')?.textContent).toBe(REMINDER_COPY.past);
+    expect(sections[1]!.querySelector('.reminder-when')?.textContent).toBe('오후 4:20');
+    expect(within(sections[0]!).getAllByRole('button', { name: REMINDER_COPY.done })).toHaveLength(2);
+    expect(within(sections[1]!).getAllByRole('button', { name: REMINDER_COPY.menuClear })).toHaveLength(2);
+    expect(within(sections[1]!).getAllByRole('button', { name: REMINDER_COPY.change })).toHaveLength(2);
+  });
+
+  it('REMIND-AC-07 빈 섹션은 렌더하지 않는다', () => {
+    renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z')] });
+    expect(screen.getAllByRole('region')).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: REMINDER_COPY.sectionPast })).toBeNull();
+  });
+
+  it('REMIND-AC-07 0건 → 빈 상태 G-172만(섹션·오류 없음)', () => {
+    renderScreen({ entries: [] });
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(REMINDER_COPY.empty);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
+  });
+
+  it('REMIND-AC-07 목록 전(undefined) → Skeleton·aria-busy, 실패 → G-174 + 「다시 시도」만(빈 문구 동시 표시 0)', async () => {
+    const refresh = vi.fn<RemindersProps['refresh']>(async () => ({ ok: false, status: 'network' }));
+    renderScreen({ entries: undefined, refresh });
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await settle();
+    expect(screen.getByText(`나중에 알림 목록을 불러오지 못했습니다. ${ERROR_COPY.network}`)).toBeTruthy();
+    expect(screen.queryByText(REMINDER_COPY.empty)).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: '다시 시도' })));
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('REMIND-AC-07 항목 링크 = 원래 위치(답글이면 스레드)', () => {
+    const h = renderScreen({ entries: [entry('r2', '2026-12-07T07:20:00Z')] });
+    const link = document.querySelector<HTMLAnchorElement>('.saved-link')!;
+    expect(link.getAttribute('href')).toBe('/c/c1?thread=root#message-r2');
+    fireEvent.click(link);
+    expect(h.onOpen).toHaveBeenCalledWith('/c/c1?thread=root#message-r2', 'r2');
+  });
+});
+
+describe('REMIND-AC-08 완료·지우기', () => {
+  it('REMIND-AC-08 「완료」 → DELETE 1회, 항목 제거 뒤 포커스 다음 항목 → 이전 항목 → 빈 상태 h2(body 금지)', async () => {
+    const list = [entry('p1', '2026-12-07T04:00:00Z'), entry('p2', '2026-12-07T05:00:00Z')];
+    const h = renderScreen({ entries: list });
+    const first = screen.getAllByRole('button', { name: REMINDER_COPY.done })[0]!;
+    first.focus();
+    await act(async () => void fireEvent.click(first));
+    await settle();
+    expect(h.onClear).toHaveBeenCalledTimes(1);
+    expect(h.onClear).toHaveBeenCalledWith('p1');
+    expect(h.announce).toHaveBeenCalledWith(REMINDER_COPY.cleared);
+    h.rerender({ entries: [list[1]!] });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: REMINDER_COPY.done }));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: REMINDER_COPY.done })));
+    await settle();
+    h.rerender({ entries: [] });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent).toBe(REMINDER_COPY.empty);
+  });
+
+  it('REMIND-AC-08 섹션 마지막 항목을 지우면 이전 항목 → 없으면 남은 섹션 h2', async () => {
+    const list = [entry('p1', '2026-12-07T04:00:00Z'), entry('u1', '2026-12-07T07:20:00Z')];
+    const h = renderScreen({ entries: list });
+    const clear = screen.getByRole('button', { name: REMINDER_COPY.menuClear });
+    clear.focus();
+    await act(async () => void fireEvent.click(clear));
+    await settle();
+    h.rerender({ entries: [list[0]!] });
+    expect(document.activeElement?.textContent).toBe(REMINDER_COPY.sectionPast);
+  });
+
+  it('REMIND-AC-08 404 → G-163 + 목록 재조회', async () => {
+    const onClear = vi.fn<RemindersProps['onClear']>(async () => ({ ok: false, status: 404 }));
+    const h = renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z')], onClear });
+    await settle();
+    const before = h.refresh.mock.calls.length;
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: REMINDER_COPY.menuClear })));
+    await settle();
+    expect(screen.getByText(REMINDER_COPY.notFound)).toBeTruthy();
+    expect(h.refresh.mock.calls.length - before).toBe(1);
+  });
+
+  it('REMIND-AC-10 화면: 끊김 → 버튼 aria-disabled, 눌러도 요청 0 + G-175', async () => {
+    const h = renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z')], connection: 'offline' });
+    const clear = screen.getByRole('button', { name: REMINDER_COPY.menuClear });
+    expect(clear.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: REMINDER_COPY.change }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(clear);
+    expect(h.onClear).not.toHaveBeenCalled();
+    expect(screen.getByText(REMINDER_COPY.offline)).toBeTruthy();
+  });
+
+  it('REMIND-AC-10 화면: 비행 중(inFlight) 항목 버튼 aria-disabled', () => {
+    renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z')], inFlight: new Set(['u1']) });
+    expect(screen.getByRole('button', { name: REMINDER_COPY.menuClear }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('REMIND-AC-04 화면 「시간 바꾸기…」 → Dialog(현재 값) → setReminder 1회, 포커스 버튼 복귀', async () => {
+    const h = renderScreen({ entries: [entry('u1', '2026-12-08T00:00:00Z')] });
+    const change = screen.getByRole('button', { name: REMINDER_COPY.change });
+    change.focus();
+    fireEvent.click(change);
+    expect(document.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.value).toBe('2026-12-08T09:00');
+    fireEvent.click(screen.getByRole('radio', { name: '3시간 뒤' }));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: REMINDER_COPY.confirm })));
+    await settle();
+    expect(h.onSet).toHaveBeenCalledWith('u1', '2026-12-07T09:00:00.000Z');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(change);
+  });
+});
+
+describe('REMIND-AC-09 화면 열기 재조회·타이머 폴링 0', () => {
+  it('REMIND-AC-09 화면을 열면 refresh 1회, 10분이 지나도 추가 요청 0(가짜 타이머)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const h = renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z')] });
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    await act(async () => void vi.advanceTimersByTime(10 * 60_000));
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('REMIND-AC-09 연결 복귀(끊김 → 연결됨)는 데이터 소스 복귀가 재조회한다 — 화면은 추가 요청하지 않는다', async () => {
+    const h = renderScreen({ entries: [entry('u1', '2026-12-07T07:20:00Z')], connection: 'offline' });
+    h.rerender({ connection: 'connected' });
+    await settle();
+    expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 });

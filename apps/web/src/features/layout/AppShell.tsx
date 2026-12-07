@@ -12,6 +12,7 @@ import { SessionList } from '../sessions';
 import { prefixedFailureText } from '../spaces';
 import { SavedItems } from '../saved';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
+import { Reminders } from '../reminders';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -59,12 +60,12 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
 }
 
 /** 설정 라우트 화면(`/settings/members`·`/settings/sessions`). */
-type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads';
+type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders';
 
 /** 주소의 설정 화면(새로고침 복원·뒤로가기). 아니면 null. */
 function settingsFrom(history: RouteHistory | undefined): SettingsKind | null {
   const kind = history === undefined ? null : parseRoute(history.pathname()).kind;
-  return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' ? kind : null;
+  return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' || kind === 'reminders' ? kind : null;
 }
 
 /** 첫 상태: 주소가 `/c/:id`면 그 대화(새로고침 복원). */
@@ -79,7 +80,7 @@ function threadFrom(history: RouteHistory | undefined): string | null {
 }
 
 /** 메시지 항목 공통 props(W-10i): 본인 액션·스레드 요약. */
-type ItemActions = Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'onOpenThread' | 'threadHolding' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce' | 'savedIds' | 'onSave' | 'saveDisabled' | 'mutedThreadIds' | 'onThreadMute' | 'threadMuteDisabled' | 'threadMutePending'>;
+type ItemActions = Pick<MessageItemProps, 'selfId' | 'onEdit' | 'onDelete' | 'onOpenThread' | 'threadHolding' | 'messageLink' | 'onReact' | 'reactionNameOf' | 'reactDisabled' | 'announce' | 'savedIds' | 'onSave' | 'saveDisabled' | 'mutedThreadIds' | 'onThreadMute' | 'threadMuteDisabled' | 'threadMutePending' | 'reminders' | 'onSetReminder' | 'onClearReminder' | 'reminderDisabled' | 'reminderPending'>;
 
 /** R4 메뉴 「메시지 링크 복사」 주소: `/c/:id(?thread=:root)#message-:id`(알림 탭 앵커와 같은 형식, message-anchor.ts). */
 function messageLinkIn(conversationId: string, rootId: string | null): (id: string) => string {
@@ -528,6 +529,20 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     if (mute === undefined || unmute === undefined) return undefined;
     return (id: string, on: boolean) => (on ? mute(id) : unmute(id));
   }, [dataSource]);
+  /** 나중에 알림 요청 함수(FR-MSG-16, 안정 참조 — memo된 MessageItem이 렌더마다 다시 그리지 않게). */
+  const remindersApi = useMemo(() => {
+    const setReminder = dataSource.setReminder;
+    const clearReminder = dataSource.clearReminder;
+    const refreshReminders = dataSource.refreshReminders;
+    if (setReminder === undefined || clearReminder === undefined || refreshReminders === undefined) return undefined;
+    return {
+      set: (id: string, remindAt: string) => setReminder(id, remindAt),
+      clear: (id: string) => clearReminder(id),
+      refresh: () => refreshReminders(),
+    };
+  }, [dataSource]);
+  /** 나중에 알림 목록에서 방금 연 메시지(뒤로 돌아오면 그 링크로). 메모리만. */
+  const remindersOpened = useRef<string | null>(null);
   /** 새 글 요청 함수(FR-MSG-14, 안정 참조 — 그룹 큐가 렌더마다 새로 생기지 않게). */
   const unreadsApi = useMemo(() => {
     const listUnread = dataSource.listUnread;
@@ -540,7 +555,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const unreadsOpened = useRef<string | null>(null);
   const unreadsOpenedGroup = useRef<{ readonly id: string; readonly order: readonly string[] } | null>(null);
   /** `openedFromSaved`가 가리키는 목록 화면(저장 목록 또는 새 글) — 그 대화의 「뒤로」가 돌아갈 곳. */
-  const openedFromScreen = useRef<'saved' | 'unreads'>('saved');
+  const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders'>('saved');
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
@@ -767,6 +782,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     ...(threadMute === undefined ? {} : { onThreadMute: threadMute, ...(snap.mutedThreadIds === undefined ? {} : { mutedThreadIds: snap.mutedThreadIds }) }),
     threadMuteDisabled: snap.connection === 'offline',
     ...(snap.muteInFlight === undefined ? {} : { threadMutePending: snap.muteInFlight }),
+    ...(remindersApi === undefined
+      ? {}
+      : { onSetReminder: remindersApi.set, onClearReminder: remindersApi.clear, ...(snap.reminders === undefined ? {} : { reminders: snap.reminders }) }),
+    reminderDisabled: snap.connection === 'offline',
+    ...(snap.reminderInFlight === undefined ? {} : { reminderPending: snap.reminderInFlight }),
   };
   // 전송 FSM 재사용(W-10a): 다시 시도는 같은 client_message_id로 1회 재전송, 삭제는 대기 항목 제거.
   const retry = (clientMessageId: string) => dataSource.retry?.(clientMessageId);
@@ -907,7 +927,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const sidebar = (
     <Sidebar
       spaces={snap.spaces}
-      selectedId={settings === 'saved' || settings === 'unreads' ? null : state.conversationId}
+      selectedId={settings === 'saved' || settings === 'unreads' || settings === 'reminders' ? null : state.conversationId}
       collapsed={collapsed}
       {...(savedApi === undefined
         ? {}
@@ -932,6 +952,16 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
               dispatch({ type: 'route', conversationId: null });
             },
             unreadsCurrent: settings === 'unreads',
+          })}
+      {...(remindersApi === undefined
+        ? {}
+        : {
+            onOpenReminders: () => {
+              openedFromSaved.current = null;
+              remindersOpened.current = null;
+              setSettings('reminders');
+            },
+            remindersCurrent: settings === 'reminders',
           })}
       compact={bp === 'compact'}
       onSelect={(id) => {
@@ -1059,7 +1089,48 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       />
     </main>
   );
-  const memberAdmin = settings !== null && settings !== 'saved' && settings !== 'unreads' && (
+  const remindersScreen = settings === 'reminders' && remindersApi !== undefined && (
+    <main className="conversation-pane saved-pane">
+      <Reminders
+        entries={snap.reminderEntries}
+        refresh={remindersApi.refresh}
+        onSet={remindersApi.set}
+        onClear={remindersApi.clear}
+        {...(snap.reminderInFlight === undefined ? {} : { inFlight: snap.reminderInFlight })}
+        connection={snap.connection}
+        announce={setAnnouncement}
+        restoreFocusId={remindersOpened.current}
+        spaces={snap.spaces}
+        messages={snap.messages}
+        onOpen={(href, messageId) => {
+          remindersOpened.current = messageId;
+          const url = new URL(href, 'https://app.invalid');
+          const route = parseRoute(url.pathname);
+          openedFromSaved.current = route.kind === 'conversation' ? route.conversationId : null;
+          openedFromScreen.current = 'reminders';
+          if (history?.navigate !== undefined) {
+            history.navigate(href);
+            return;
+          }
+          if (route.kind !== 'conversation') return;
+          setSettings(null);
+          dispatch({ type: 'select-space', conversationId: route.conversationId });
+          const thread = parseThreadParam(url.search);
+          if (thread !== null) dispatch({ type: 'open-thread', rootId: thread });
+        }}
+        {...(bp === 'compact'
+          ? {
+              onBack: () => {
+                sidebarFocus.current = { conversationId: null };
+                setSettings(null);
+                dispatch({ type: 'route', conversationId: null });
+              },
+            }
+          : {})}
+      />
+    </main>
+  );
+  const memberAdmin = settings !== null && settings !== 'saved' && settings !== 'unreads' && settings !== 'reminders' && (
     <div className="member-admin-screen">
       {bp === 'compact' && (
         <button type="button" className="btn btn-secondary" onClick={() => setSettings(null)}>
@@ -1168,7 +1239,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     />
   );
   // 시안 04: compact 공간 목록 위 설치 안내 카드(standalone·미지원이면 InstallCard가 렌더하지 않음).
-  const compactScreen = (bp === 'compact' && spacePanel) || savedScreen || unreadsScreen || memberAdmin || thread || pane || missing || (
+  const compactScreen = (bp === 'compact' && spacePanel) || savedScreen || unreadsScreen || remindersScreen || memberAdmin || thread || pane || missing || (
     <>
       <InstallCard mode={installPrompt.mode} onInstall={() => void installPrompt.install()} />
       {sidebar}
@@ -1191,7 +1262,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         <>
           {sidebar}
           {split.navSplitter}
-          {savedScreen || unreadsScreen || memberAdmin || pane || missing}
+          {savedScreen || unreadsScreen || remindersScreen || memberAdmin || pane || missing}
           {!members && thread && split.threadSplitter}
           {!members && thread}
           {spacePanel}
