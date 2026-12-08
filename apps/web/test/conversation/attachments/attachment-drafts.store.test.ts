@@ -118,3 +118,17 @@ describe('첨부 초안 저장소 — 늦은 응답·재시도', () => {
     expect(store.chips('c1').map((c) => c.status)).toEqual(['uploading', 'uploading']);
   });
 });
+
+describe('첨부 초안 저장소 — 늦게 도착한 이전 업로드 응답(REVIEW 3.13, 반복 4b56584)', () => {
+  it('업로드 중 재시도를 눌러도 칩은 마지막에 시작된 업로드의 첨부 ID를 보인다', async () => {
+    const { calls, upload, store } = harness();
+    store.add('c1', [file('a.png')], upload);
+    store.retry('c1', 1, upload);
+    // 업로드 함수는 signal을 무시한다(이미 보낸 요청의 응답은 abort 뒤에도 올 수 있다). 나중에 시작된 것부터 응답한다.
+    for (const [i, call] of [...calls.entries()].reverse()) {
+      call.resolve(okResult(`att-${i}`));
+      await flush();
+    }
+    expect(store.chips('c1')[0]?.attachmentId).toBe(`att-${calls.length - 1}`);
+  });
+});
