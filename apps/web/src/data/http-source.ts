@@ -905,7 +905,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       saved.apply(frame.message_id, frame.saved);
       return;
     }
-    if (frame.type === 'message.deleted') saved.apply(frame.message_id, false);
+    if (frame.type === 'message.deleted') {
+      saved.apply(frame.message_id, false);
+      reminders.apply(frame.message_id, null);
+    }
     // 「새 글」 세대: 남의 생성·수정과 삭제(현재·배경 대화 공통). 배경은 목록 재조회 emit이, 현재 대화는 아래 emit이 싣는다(Codex r1 P2-4).
     if (frame.type === 'message.deleted' || ((frame.type === 'message.created' || frame.type === 'message.updated') && frame.message.author_id !== userId)) {
       bumpUnreads(frame.conversation_id);
