@@ -41,9 +41,16 @@ const API_RESPONSE_SELECTORS = [
 ];
 
 /** REVIEW 3.13 헬퍼: 키별 「현재 요청」만 응답을 반영한다. 컨트롤러는 여기서만 만든다(반복: 4b56584 — 손 비교 가드 누락). */
+/** 웹 소스 전체. `.mts`·`.cts`도 같은 규칙을 받는다(QA P3-1). */
+const WEB_SRC = 'apps/web/src/**/*.{ts,tsx,mts,cts}';
 const LATEST_REQUEST_FILE = 'apps/web/src/data/latest-request.ts';
+/**
+ * 값 위치의 `AbortController` 참조 자체를 막는다 — `new`만 보면 단언·별칭·구조분해·`globalThis.`·`extends`·`Reflect.construct`로 우회된다(QA P3-1).
+ * 타입 위치(`Map<K, AbortController>`, `typeof AbortController` 타입)는 허용한다. 식별자 하나에 한 번만 걸려 래칫 개수가 바뀌지 않는다.
+ */
+const TYPE_POSITION = ':matches(TSTypeReference, TSTypeQuery, TSQualifiedName, TSClassImplements, TSInterfaceHeritage) *';
 const LATEST_REQUEST_SELECTOR = {
-  selector: "NewExpression[callee.name='AbortController']",
+  selector: `:matches(Identifier[name='AbortController']:not(${TYPE_POSITION}), MemberExpression[computed=true] > Literal.property[value='AbortController'])`,
   message:
     'REVIEW 3.13: AbortController를 직접 만들지 않습니다 — 응답 반영 전 최신 요청인지 확인하도록 apps/web/src/data의 createLatestRequests()로 start(key)하고 상태 갱신은 request.settle(() => …) 안에서 하세요. 시간 제한만 필요하면 AbortSignal.timeout(ms)을 쓰세요.',
 };
@@ -96,7 +103,7 @@ function webFeatureBlock(own) {
   const others = WEB_FEATURES.filter((f) => f !== own).join('|');
   const regex = `(?:^|/)(?:${others})${FEATURE_INTERNAL}`;
   return {
-    files: [`apps/web/src/features/${own}/**/*.{ts,tsx}`],
+    files: [`apps/web/src/features/${own}/**/*.{ts,tsx,mts,cts}`],
     rules: {
       'no-restricted-imports': ['error', { patterns: [{ regex, message: B8_FEATURE_MESSAGE }] }],
       'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, LATEST_REQUEST_SELECTOR, dynamicImport(regex, B8_FEATURE_MESSAGE)],
@@ -124,11 +131,11 @@ export default tseslint.config(
   },
   ...SERVER_MODULES.map(serverModuleBlock),
   {
-    files: ['apps/web/src/**/*.{ts,tsx}'],
+    files: [WEB_SRC],
     rules: { 'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, LATEST_REQUEST_SELECTOR] },
   },
   {
-    files: ['apps/web/src/**/*.{ts,tsx}'],
+    files: [WEB_SRC],
     ignores: ['apps/web/src/features/**'],
     rules: {
       'no-restricted-imports': ['error', { patterns: [{ regex: B8_OUTSIDE_REGEX, message: B8_OUTSIDE_MESSAGE }] }],
@@ -141,7 +148,7 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, dynamicImport(B8_OUTSIDE_REGEX, B8_OUTSIDE_MESSAGE)] },
   },
   {
-    files: ['apps/web/src/**/*.{ts,tsx}'],
+    files: [WEB_SRC],
     ignores: Object.keys(PERSIST_EXCEPTIONS),
     rules: persistRules(PERSIST_GLOBALS),
   },

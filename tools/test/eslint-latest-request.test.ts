@@ -52,3 +52,53 @@ describe('eslint: web async responses go through createLatestRequests (REVIEW 3.
     expect(await messages('apps/web/src/features/saved/new-loader.ts', code)).toEqual([]);
   });
 });
+
+const BYPASSES: readonly (readonly [string, string])[] = [
+  ['as 단언', 'export const c = new (AbortController as typeof AbortController)();'],
+  ['non-null 단언', 'export const c = new AbortController!();'],
+  ['satisfies', 'export const c = new (AbortController satisfies typeof AbortController)();'],
+  ['Reflect.construct', 'export const c = Reflect.construct(AbortController, []);'],
+  ['구조분해 별칭', 'const { AbortController: AC } = globalThis;\nexport const c = new AC();'],
+  ['구조분해 단축', 'const { AbortController } = globalThis;\nexport const c = AbortController;'],
+  ['self.', 'export const c = new self.AbortController();'],
+  ['globalThis.', 'export const c = new globalThis.AbortController();'],
+  ['window.', 'export const c = new window.AbortController();'],
+  ['globalThis[문자열]', "export const c = new globalThis['AbortController']();"],
+  ['extends', 'export class Ctl extends AbortController {}'],
+  ['별칭 변수', 'const AC = AbortController;\nexport const c = new AC();'],
+];
+
+describe('eslint: REVIEW 3.13 cannot be bypassed by referencing AbortController another way (QA P3-1)', () => {
+  for (const [name, code] of BYPASSES) {
+    it(`flags ${name}`, async () => {
+      const found = await messages('apps/web/src/features/saved/new-loader.ts', code);
+      expect(found.some((m) => MESSAGE.test(m)), found.join('\n')).toBe(true);
+    });
+  }
+
+  it('flags .mts and .cts web sources too', async () => {
+    for (const rel of ['apps/web/src/data/new-source.mts', 'apps/web/src/features/saved/new-loader.cts']) {
+      expect((await messages(rel, 'export const c = new AbortController();\n')).some((m) => MESSAGE.test(m)), rel).toBe(true);
+    }
+  });
+
+  it('reports a hand-made controller once, so ratchet counts stay stable', async () => {
+    const found = await messages('apps/web/src/new-root.ts', 'export const c = new AbortController();\n');
+    expect(found.filter((m) => MESSAGE.test(m))).toHaveLength(1);
+  });
+
+  it('allows AbortController and AbortSignal in type positions and AbortSignal factories', async () => {
+    const code = [
+      'const controllers = new Map<number, AbortController>();',
+      'let s: AbortSignal = AbortSignal.timeout(1);',
+      'export type Ctor = typeof AbortController;',
+      'export function track(key: number, c: AbortController): AbortSignal {',
+      '  controllers.set(key, c);',
+      '  s = AbortSignal.any([s, c.signal]);',
+      '  return s;',
+      '}',
+      '',
+    ].join('\n');
+    expect(await messages('apps/web/src/features/saved/new-loader.ts', code)).toEqual([]);
+  });
+});
