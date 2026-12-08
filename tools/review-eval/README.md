@@ -5,6 +5,7 @@
 ## 형식 (`cases.jsonl`, 한 줄 = 케이스 하나)
 - `id` `ohs-NNN` · `kind` `fix|revert|negative` · `bad_sha`/`fix_sha` 전체 SHA(`fix_sha`는 negative면 `null`) · `layer` `review|qa|security|ci`.
 - `expected[]`: `file`(bad_sha 시점 경로), `lines`[시작,끝](bad_sha 시점 줄 번호, bad_sha diff가 바꾼 줄 ±2 안), `severity` `P1|P2`, `reason`, `review_rule`(`REVIEW.md` 3절 번호 `3.N` 또는 `null`).
+- `expected[].alt`(선택): 실제 fix와 다른 곳이지만 같은 근본 원인을 **완전히** 닫는 동등 수정 위치. `file`·`lines`(bad_sha 시점, bad_sha diff가 바꾼 파일)·`why` 필수. 채점기는 alt 적중도 hit으로 세되 `recall_strict`(실제 fix 위치만 인정)를 함께 보고한다. 증상 위치(일부 경로만 막는 수정)는 alt가 아니다.
 - `negative`: 이후 fix·revert가 그 줄을 고치지 않은 작은 커밋. `expected: []` — P1/P2 지적은 오탐.
 - `source`: `<근거 SHA 7자>: <커밋 제목 인용 30자 이내>`.
 
