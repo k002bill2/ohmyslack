@@ -40,6 +40,14 @@ const API_RESPONSE_SELECTORS = [
   })),
 ];
 
+/** REVIEW 3.13 헬퍼: 키별 「현재 요청」만 응답을 반영한다. 컨트롤러는 여기서만 만든다(반복: 4b56584 — 손 비교 가드 누락). */
+const LATEST_REQUEST_FILE = 'apps/web/src/data/latest-request.ts';
+const LATEST_REQUEST_SELECTOR = {
+  selector: "NewExpression[callee.name='AbortController']",
+  message:
+    'REVIEW 3.13: AbortController를 직접 만들지 않습니다 — 응답 반영 전 최신 요청인지 확인하도록 apps/web/src/data의 createLatestRequests()로 start(key)하고 상태 갱신은 request.settle(() => …) 안에서 하세요. 시간 제한만 필요하면 AbortSignal.timeout(ms)을 쓰세요.',
+};
+
 /**
  * 정적 import 경로 정규식을 동적 `import('…')`에도 적용한다(no-restricted-imports는 정적 import만 본다, QA P3-2).
  * esquery 정규식 리터럴은 `/`를 담을 수 없어 `\x2F`로 바꾼다.
@@ -91,7 +99,7 @@ function webFeatureBlock(own) {
     files: [`apps/web/src/features/${own}/**/*.{ts,tsx}`],
     rules: {
       'no-restricted-imports': ['error', { patterns: [{ regex, message: B8_FEATURE_MESSAGE }] }],
-      'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, dynamicImport(regex, B8_FEATURE_MESSAGE)],
+      'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, LATEST_REQUEST_SELECTOR, dynamicImport(regex, B8_FEATURE_MESSAGE)],
     },
   };
 }
@@ -117,17 +125,21 @@ export default tseslint.config(
   ...SERVER_MODULES.map(serverModuleBlock),
   {
     files: ['apps/web/src/**/*.{ts,tsx}'],
-    rules: { 'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS] },
+    rules: { 'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, LATEST_REQUEST_SELECTOR] },
   },
   {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     ignores: ['apps/web/src/features/**'],
     rules: {
       'no-restricted-imports': ['error', { patterns: [{ regex: B8_OUTSIDE_REGEX, message: B8_OUTSIDE_MESSAGE }] }],
-      'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, dynamicImport(B8_OUTSIDE_REGEX, B8_OUTSIDE_MESSAGE)],
+      'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, LATEST_REQUEST_SELECTOR, dynamicImport(B8_OUTSIDE_REGEX, B8_OUTSIDE_MESSAGE)],
     },
   },
   ...WEB_FEATURES.map(webFeatureBlock),
+  {
+    files: [LATEST_REQUEST_FILE],
+    rules: { 'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, dynamicImport(B8_OUTSIDE_REGEX, B8_OUTSIDE_MESSAGE)] },
+  },
   {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     ignores: Object.keys(PERSIST_EXCEPTIONS),
