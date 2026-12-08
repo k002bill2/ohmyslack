@@ -3,7 +3,8 @@ import type { Account, ListState, Space } from '../../data';
 import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
 import { BotBadge, withBotLabel } from '../../ui/BotBadge.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
-import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, SAVED_COPY, UNREADS_COPY, LEFT_CHANNEL_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
+import { ClockIcon } from '../../ui/icons.js';
+import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, REMINDER_COPY, SAVED_COPY, UNREADS_COPY, LEFT_CHANNEL_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SIDEBAR_SHELL_COPY } from './copy.js';
 import { AppMark, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon, UsersIcon } from './icons.js';
@@ -21,6 +22,10 @@ export interface SidebarProps {
   readonly onOpenUnreads?: () => void;
   /** 지금 「새 글」 화면이면 true(`aria-current="page"`). */
   readonly unreadsCurrent?: boolean;
+  /** 「나중에 알림」 행(FR-MSG-16, U §2-20-5 — 「새 글」 바로 아래, 배지 없음). 없으면 렌더하지 않는다. */
+  readonly onOpenReminders?: () => void;
+  /** 지금 「나중에 알림」 화면이면 true(`aria-current="page"`). */
+  readonly remindersCurrent?: boolean;
   readonly selectedId: string | null;
   /** §5-2 접힘(72px): 이름은 `aria-label`·툴팁으로만. */
   readonly collapsed: boolean;
@@ -283,6 +288,22 @@ export function Sidebar(props: SidebarProps) {
           </a>
         )}
         {props.onOpenUnreads && <UnreadsLink {...props} />}
+        {props.onOpenReminders && (
+          <a
+            href="/reminders"
+            className="sidebar-saved sidebar-reminders"
+            {...(props.remindersCurrent === true ? { 'aria-current': 'page' as const } : {})}
+            {...(collapsed ? { title: REMINDER_COPY.screenTitle } : {})}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              props.onOpenReminders?.();
+            }}
+          >
+            <ClockIcon />
+            <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{REMINDER_COPY.screenTitle}</span>
+          </a>
+        )}
         {props.onBrowseChannels && (
           <IconAction label={SIDEBAR_COPY.browseChannels} onClick={props.onBrowseChannels}>
             <HashIcon />

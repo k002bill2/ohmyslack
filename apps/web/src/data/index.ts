@@ -124,6 +124,17 @@ export interface Snapshot {
   /** 스레드 알림 쓰기가 비행 중인 원문 id — 헤더·메뉴 토글이 함께 aria-disabled. 없으면 빈 집합(메모리 구현). */
   readonly muteInFlight?: ReadonlySet<string>;
   /**
+   * 내 「나중에 알림」(FR-MSG-16): 메시지 id → 시각. 시작·재연결 복귀·목록 화면 열기·앱이 다시 보일 때 `GET /api/reminders`로 맞춘다(WS 프레임 없음).
+   * undefined = 확인 전(메뉴 항목 aria-disabled). 메모리 구현은 생략.
+   */
+  readonly reminders?: ReadonlyMap<string, ReminderMark>;
+  /** 「나중에 알림」 목록 항목(같은 조회 결과, `remind_at` 오름차순). undefined = 아직 목록 없음. */
+  readonly reminderEntries?: readonly ReminderEntry[];
+  /** 접근 상실 대화 ID. 알림 목록 확인 전에도 화면 보관 목록에서 제거한다. 없으면 빈 집합. */
+  readonly reminderDroppedConversations?: ReadonlySet<string>;
+  /** 알림 쓰기가 비행 중인 메시지 id — 메뉴·화면 버튼이 함께 aria-disabled. 없으면 빈 집합. */
+  readonly reminderInFlight?: ReadonlySet<string>;
+  /**
    * 「새 글」(FR-MSG-14) 캐시 세대 신호: 대화별 메시지 변경(남의 생성·수정, 삭제 — 현재·배경 대화)·늦게 확인된 작성자 이름마다
    * 그 대화 값이 오른다. 대화 목록 수(unread)가 그대로인 변경(수정 등)도 화면이 다시 조회하게 한다. 없으면 0으로 본다(메모리 구현).
    */
@@ -159,6 +170,15 @@ export interface SavedEntry {
   readonly attachmentCount: number;
   readonly savedAt: string;
 }
+
+/** 내 알림 한 건(FR-MSG-16, TRD R3.17 — shared `reminderItemSchema`의 시각 필드). firedAt null = 예정. */
+export interface ReminderMark {
+  readonly remindAt: string;
+  readonly firedAt: string | null;
+}
+
+/** `GET /api/reminders` 항목(camelCase) = 저장 목록 항목에서 savedAt을 빼고 시각 필드를 더한 것. */
+export interface ReminderEntry extends Omit<SavedEntry, 'savedAt'>, ReminderMark {}
 
 /** 저장 목록 한 페이지. nextCursor는 불투명 — 다음 요청에 그대로 넘긴다. */
 export interface SavedPage {
@@ -309,6 +329,12 @@ export interface DataSource extends SpacesApi, MembershipApi {
   muteThread?(rootId: string): Promise<ActionResult<null>>;
   /** `DELETE /api/threads/{root_id}/mute`. 2xx 뒤 `mutedThreadIds`에서 뺀다. */
   unmuteThread?(rootId: string): Promise<ActionResult<null>>;
+  /** `PUT /api/messages/{id}/reminder`(FR-MSG-16, `remind_at` UTC ISO). 2xx 뒤에만 `reminders`에 반영(낙관적 표시 없음). 404·미확인이면 목록 재조회. */
+  setReminder?(messageId: string, remindAt: string): Promise<ActionResult<null>>;
+  /** `DELETE /api/messages/{id}/reminder`. 2xx 뒤 `reminders`·목록에서 뺀다. */
+  clearReminder?(messageId: string): Promise<ActionResult<null>>;
+  /** `GET /api/reminders` 1회(진행 중 요청 공유) — 목록 화면 열기·「다시 시도」. 실패면 그 분류를 돌려준다. */
+  refreshReminders?(): Promise<ActionResult<null>>;
   /** `GET /api/saved?cursor=&limit=` 한 페이지(cursor null = 첫 페이지). */
   listSaved?(cursor: string | null): Promise<ActionResult<SavedPage>>;
   /** `GET /api/stt/status`(음성 입력 지원 판정, U §2-17-1). 계정 준비(CSRF) 뒤에만 호출한다. */

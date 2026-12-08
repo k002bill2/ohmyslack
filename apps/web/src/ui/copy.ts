@@ -427,6 +427,64 @@ export const THREAD_MUTE_COPY = {
   unconfirmed: '알림 설정 결과를 확인하지 못했습니다',
 } as const;
 
+/** 나중에 알림(CMP-41, COPY_GAPS §22 G-156–G-175, U §2-20). `{원인}`은 `ERROR_COPY`. 메뉴 항목·버튼 이름은 U §2-20-2·§2-20-5. */
+export const REMINDER_COPY = {
+  /** G-156 Dialog 제목 */
+  title: '나중에 알림',
+  /** G-156 메뉴·시트 항목(알림 없음) */
+  menuSet: '나중에 알림…',
+  /** U §2-20-2 `remindChange` */
+  menuChange: '알림 시간 바꾸기…',
+  /** U §2-20-2 `remindClear`·G-173(예정 항목) */
+  menuClear: '알림 지우기',
+  /** G-157 */
+  choiceGroup: '알림 시각',
+  /** U §2-20-3 선택지 */
+  choices: { min20: '20분 뒤', hour1: '1시간 뒤', hour3: '3시간 뒤', tomorrow9: '내일 오전 9시', custom: '직접 선택' },
+  /** U §2-20-3 선택지 아래 계산된 시각(오늘이면 접두) */
+  today: (time: string): string => `오늘 ${time}`,
+  /** G-158 */
+  confirm: '알림 설정',
+  /** G-159 SW 알림 제목 — `features/pwa/push-notify.ts` `SW_REMINDER_COPY`와 같아야 한다(테스트로 확인) */
+  pushTitle: '나중에 알림',
+  /** G-160 */
+  pushFallback: '다시 볼 메시지가 있습니다',
+  /** G-161 — 수치는 TRD §5 상수(REMINDER_MIN_LEAD_MS·REMINDER_MAX_AHEAD_MS)에서 채운다 */
+  outOfRange: (minutes: number, days: number): string => `${minutes}분 뒤부터 ${days}일 안의 시각을 골라 주세요`,
+  /** G-162 */
+  setDone: (time: string): string => `${time}에 알려 드립니다`,
+  cleared: '알림을 지웠습니다',
+  /** G-163 */
+  notFound: '메시지를 찾을 수 없습니다',
+  /** G-164 */
+  limit: '알림이 너무 많습니다. 지난 알림을 정리한 뒤 다시 시도해 주세요.',
+  /** G-165 */
+  failed: (cause: string): string => `알림을 설정하지 못했습니다. ${cause}`,
+  clearFailed: (cause: string): string => `알림을 지우지 못했습니다. ${cause}`,
+  /** G-166 */
+  unconfirmed: '알림 설정 결과를 확인하지 못했습니다',
+  /** G-167 */
+  past: '알림 시각 지남',
+  /** G-168 */
+  markLabel: (time: string): string => `${time} 알림`,
+  /** G-169 */
+  screenTitle: '나중에 알림',
+  /** G-170 */
+  sectionPast: '지난 알림',
+  /** G-171 */
+  sectionUpcoming: '예정',
+  /** G-172 */
+  empty: '다시 볼 메시지에 알림을 걸어 보세요',
+  /** G-173 */
+  done: '완료',
+  /** U §2-20-5 항목 버튼 */
+  change: '시간 바꾸기…',
+  /** G-174 */
+  loadFailed: (cause: string): string => `나중에 알림 목록을 불러오지 못했습니다. ${cause}`,
+  /** G-175 */
+  offline: '연결되면 알림을 바꿀 수 있습니다',
+} as const;
+
 export const THREAD_SUMMARY_COPY = {
   replies: (count: number): string => `답글 ${count}`,
   newReplies: '새 답글',

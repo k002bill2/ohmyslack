@@ -23,6 +23,16 @@ export function BellIcon({ size = 16 }: { readonly size?: number }) {
   );
 }
 
+/** 시계(Lucide `clock`) — 나중에 알림 표지 15px·사이드바 행 16px(CMP-41). */
+export function ClockIcon({ size = 16 }: { readonly size?: number }) {
+  return (
+    <svg {...BASE} width={size} height={size} data-icon="clock">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 6v6l4 2" />
+    </svg>
+  );
+}
+
 /** 사선 그은 종(Lucide `bell-off`) — 스레드 알림 꺼짐(CMP-40). */
 export function BellOffIcon({ size = 16 }: { readonly size?: number }) {
   return (

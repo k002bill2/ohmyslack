@@ -56,7 +56,7 @@ function localSend(port: () => number): PushSend {
   return (target, payload, options) => {
     const details = generateRequestDetails({ endpoint: target.endpoint, keys: { ...target.keys } }, payload, {
       TTL: options.TTL,
-      topic: options.topic,
+      ...(options.topic === undefined ? {} : { topic: options.topic }),
       vapidDetails: { ...options.vapidDetails },
     });
     const path = new URL(details.endpoint).pathname;

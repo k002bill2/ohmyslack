@@ -291,6 +291,7 @@ describe('createPgMessagesStore: edit·remove', () => {
       'DELETE FROM message_mentions',
       'DELETE FROM message_reactions', // 반응 행 정리(FR-MSG-11)
       'DELETE FROM saved_messages', // 저장 행 정리(FR-MSG-12)
+      'DELETE FROM message_reminders', // 나중에 알림 행 정리(FR-MSG-16)
       'WITH gone AS', // W-21: 메시지 삭제 시 첨부 바이트 즉시 삭제(TRD §6-1)
       'UPDATE sync_clock SET',
       'INSERT INTO conversation_changes',
@@ -300,8 +301,9 @@ describe('createPgMessagesStore: edit·remove', () => {
     expect(fx.params[4]).toEqual(['m1', at]);
     expect(fx.params[6]).toEqual(['m1']); // 반응 행 정리(FR-MSG-11)
     expect(fx.params[7]).toEqual(['m1']); // 저장 행 정리(FR-MSG-12)
-    expect(fx.params[8]).toEqual(['m1', at]);
-    expect(fx.params[10]?.[3]).toBe('delete');
+    expect(fx.params[8]).toEqual(['m1']); // 나중에 알림 행 정리(FR-MSG-16)
+    expect(fx.params[9]).toEqual(['m1', at]);
+    expect(fx.params[11]?.[3]).toBe('delete');
   });
 
   it('remove: forbidden·재조회 실패', async () => {

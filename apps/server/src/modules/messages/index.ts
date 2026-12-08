@@ -4,4 +4,5 @@ export { createMessageEvents, type MessageEvents, type MessageReactionsUpdated }
 export type { MessagesStore } from './store.js';
 export { MESSAGE_COLUMNS, toRecord, type MessageRow } from './repo.js';
 export { BOT_VIEW, reactionViews, toView, type ViewOptions } from './routes.js';
-export type { MessageReaction, MessageRecord } from './store.js';
+export type { MessageReaction, MessageRecord, ReminderStore } from './store.js';
+export { createReminderScheduler, startReminderTimer, type ReminderDelivery, type ReminderScheduler } from './reminder-scheduler.js';

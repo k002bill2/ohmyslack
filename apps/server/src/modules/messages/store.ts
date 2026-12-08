@@ -156,6 +156,81 @@ export interface ThreadMuteStore {
   mutedRootIds(userId: string, limit: number): Promise<readonly string[]>;
 }
 
+/** 나중에 알림 쓰기(FR-MSG-16). at = 서비스 시계. */
+export interface ReminderWrite {
+  readonly userId: string;
+  readonly messageId: string;
+  readonly at: Date;
+  /** 존재·접근(·시각 범위) 판정을 통과한 뒤에만 부르는 쓰기 상한 검사(검사·기록 동기). false면 아무것도 바꾸지 않고 rate_limited. */
+  readonly admit: () => boolean;
+}
+
+/** 걸기·바꾸기(PUT). inRange = 서비스가 서버 시각 기준으로 판정한 시각 범위(TRD §5) — 저장소는 404 판정 뒤에 본다(존재 은폐). */
+export interface ReminderSet extends ReminderWrite {
+  readonly remindAt: Date;
+  readonly inRange: boolean;
+}
+
+export type ReminderResult =
+  | { readonly kind: 'changed'; readonly remindAt: Date | null; readonly firedAt: Date | null }
+  | { readonly kind: 'unchanged'; readonly remindAt: Date | null; readonly firedAt: Date | null }
+  /** 없는·삭제된 메시지, 삭제 채널, 비참여자(존재 은폐). */
+  | { readonly kind: 'not_found' }
+  /** 시각 범위 밖(400 invalid_reminder_time, 버킷 미소비). */
+  | { readonly kind: 'invalid_time' }
+  /** 사용자별 알림 상한(REMINDER_MAX_PER_USER) 이상에서의 새 알림. */
+  | { readonly kind: 'limit' }
+  /** 쓰기 레이트 리밋 초과(admit false). */
+  | { readonly kind: 'rate_limited' };
+
+/** 알림 목록 1항목(저장 목록 항목 투영 + remind_at·fired_at). */
+export interface ReminderEntry {
+  readonly messageId: string;
+  readonly conversationId: string;
+  readonly conversationKind: 'channel' | 'dm';
+  readonly conversationName: string | null;
+  readonly rootId: string | null;
+  readonly authorId: string;
+  readonly body: string;
+  readonly createdAt: Date;
+  readonly editedAt: Date | null;
+  readonly attachmentCount: number;
+  readonly remindAt: Date;
+  readonly firedAt: Date | null;
+}
+
+/** 스케줄러가 선점한 행(TRD §6-4). */
+export interface ClaimedReminder {
+  readonly userId: string;
+  readonly messageId: string;
+  readonly remindAt: Date;
+}
+
+/** 발송 판정 ①–⑤를 통과한 행의 발송 대상 메시지 식별자. */
+export interface DeliverableReminder {
+  readonly conversationId: string;
+  readonly threadRootId: string | null;
+  readonly fromBot: boolean;
+}
+
+/**
+ * 나중에 알림 저장소(TRD §2 message_reminders, §6-4). 쓰기는 사용자 advisory 잠금 → 메시지 행 잠금·멤버십 재확인 → 알림 행을 한 트랜잭션으로.
+ * conversation_changes·saved_messages에는 쓰지 않는다(개인 상태).
+ */
+export interface ReminderStore {
+  set(write: ReminderSet): Promise<ReminderResult>;
+  clear(write: ReminderWrite): Promise<ReminderResult>;
+  /** 현재 활성 멤버인 살아 있는 대화·살아 있는 메시지의 알림, remind_at 오름차순(동률 message_id 오름차순). */
+  list(userId: string, limit: number): Promise<readonly ReminderEntry[]>;
+  /** 한 문장 선점(fired_at = now, FOR UPDATE SKIP LOCKED) — 선점 문장 하나만 담은 짧은 트랜잭션(statement_timeout)이라 돌아오면 커밋된 상태다. */
+  claimDue(now: Date, limit: number): Promise<readonly ClaimedReminder[]>;
+  /**
+   * 전송 직전 재확인(한 쿼리): 선점한 그 행이 그대로(fired_at = claimedAt)이고 ① 메시지 ② 대화 살아 있음 ③ 현재 참여자 ④ 활성 사람 계정
+   * ⑤ now − remind_at ≤ lateMaxMs면 발송 대상 식별자, 아니면 undefined.
+   */
+  deliverable(claimed: ClaimedReminder, claimedAt: Date, now: Date, lateMaxMs: number): Promise<DeliverableReminder | undefined>;
+}
+
 export interface NewMessage {
   readonly id: string;
   readonly conversationId: string;
@@ -236,4 +311,6 @@ export interface MessagesStore {
   readonly saved?: SavedStore;
   /** 스레드 알림 끄기 저장소(FR-MSG-15). 없으면 끄기 라우트를 등록하지 않는다(가짜 store 테스트 호환). */
   readonly threadMutes?: ThreadMuteStore;
+  /** 나중에 알림 저장소(FR-MSG-16). 없으면 알림 라우트를 등록하지 않는다(가짜 store 테스트 호환). */
+  readonly reminders?: ReminderStore;
 }

@@ -123,3 +123,13 @@ shasum -a 256 * ../favicon.ico
 | 스레드 알림 꺼짐(헤더 토글 16px·요약 표지 12px) | `bell-off` | `<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>` | 브리프 지정 경로 그대로(W-33) |
 
 - 참고 출처: 일반 관념 + Lucide(ISC, 오픈 출처, D §3-1).
+
+## 11. UI 글리프 기록 — 나중에 알림 (U §2-20, reminders-web 2026-12-07)
+
+- **새 에셋 파일 0.** 글리프 1개는 `apps/web/src/ui/icons.tsx` `ClockIcon` 인라인 SVG(`viewBox 0 0 24 24`, `fill none`, 선 2, 둥근 끝·이음, `currentColor`, `aria-hidden`, `focusable="false"`, `data-icon="clock"`). 아이콘 패키지·네트워크 요청 없음. 이름 `clock`은 `ui/tokens.ts` `ICON_NAMES`에 이미 있다(토큰 변경 0).
+
+| 용도 | Lucide 이름 | 경로 | 확인 |
+|---|---|---|---|
+| 나중에 알림 표지(15px)·사이드바 「나중에 알림」 행(16px) | `clock` | `<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>` | 브리프 지정 경로 그대로(W-35) |
+
+- 참고 출처: 일반 관념 + Lucide(ISC, 오픈 출처, D §3-1).

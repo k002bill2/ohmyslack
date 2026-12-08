@@ -6,6 +6,7 @@ import type { MessageEvents } from './events.js';
 import { toPreviewText } from './preview.js';
 import { createSavedService, type SavedService } from './saved-service.js';
 import { createThreadMuteService, type ThreadMuteService } from './thread-mute-service.js';
+import { createReminderService, type ReminderService } from './reminder-service.js';
 import type { MessageLocator, MessageReaction, MessageRecord, MessagesStore, Page, PageRequest, ReactionResult, WriteResult } from './store.js';
 
 export interface MessagesServiceDeps {
@@ -44,6 +45,8 @@ export interface MessagesService {
   readonly saved: SavedService | undefined;
   /** 스레드 알림 끄기(FR-MSG-15). 저장소에 threadMutes가 있을 때만 — 없으면 라우트를 등록하지 않는다. */
   readonly threadMutes: ThreadMuteService | undefined;
+  /** 나중에 알림(FR-MSG-16). 저장소에 reminders가 있을 때만 — 없으면 라우트를 등록하지 않는다. */
+  readonly reminders: ReminderService | undefined;
   /** 반응 추가·제거(FR-MSG-11). 접근 판정은 호출자의 messageGuard가 먼저 한다. 이모지는 여기서 정규화(경계 한 곳). */
   react(userId: string, messageId: string, rawEmoji: string, op: 'add' | 'remove'): Promise<ReactionOutcome>;
   /**
@@ -104,6 +107,7 @@ export function createMessagesService(deps: MessagesServiceDeps): MessagesServic
     reactionsEnabled: store.reactions !== undefined,
     saved: store.saved === undefined ? undefined : createSavedService({ store: store.saved, events, clock }),
     threadMutes: store.threadMutes === undefined ? undefined : createThreadMuteService({ store: store.threadMutes, clock }),
+    reminders: store.reminders === undefined ? undefined : createReminderService({ store: store.reminders, clock }),
     async react(userId, messageId, rawEmoji, op) {
       const reactions = store.reactions;
       if (reactions === undefined) throw notFound();

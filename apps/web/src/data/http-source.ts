@@ -32,6 +32,8 @@ import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSc
 import { createSavedState, toSavedEntry } from './saved.js';
 import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/thread-mute.js';
 import { createThreadMuteState } from './thread-mutes.js';
+import { reminderWriteResponseSchema } from '../../../../packages/shared/src/reminders.js';
+import { createReminderState, toReminderEntry } from './reminders.js';
 import { parseSttStatus, parseTranscript } from './stt.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
@@ -226,6 +228,15 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const mutes = createThreadMuteState({ get: (path: string) => api.get(path) }, () => emit());
   const muteFlights = new Map<string, Promise<ActionResult<null>>>();
   let muteInFlight: ReadonlySet<string> = new Set();
+  /** FR-MSG-16 나중에 알림 표지·목록(개인 상태, 버전·WS 프레임 없음 — reminders.ts). */
+  const reminders = createReminderState(
+    { get: (path: string) => api.get(path) },
+    () => emit(),
+    (item) => toReminderEntry(item, (id) => author(id) || AUTHOR_NAME_COPY.unknown, (id) => bots.has(id)),
+    failureOf,
+  );
+  const reminderFlights = new Map<string, Promise<ActionResult<null>>>();
+  let reminderInFlight: ReadonlySet<string> = new Set();
   let account: Account | undefined;
   /** 목록이 한 번이라도 2xx로 왔는가 — 이후 실패는 목록을 유지하고 배너(연결 상태)로만 알린다. */
   let listState: ListState = 'loading';
@@ -620,6 +631,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   const emit = () => {
     const shown = pending.filter((p) => p.status !== 'confirmed').map(pendingAsMessage);
     const mutedIds = mutes.ids();
+    const reminderMarks = reminders.marks();
+    const reminderEntries = reminders.entries();
     snapshot = Object.freeze({
       spaces,
       messages: [...orderedMessages(fold), ...shown],
@@ -635,6 +648,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       savedIds: saved.ids(),
       ...(mutedIds === undefined ? {} : { mutedThreadIds: mutedIds }),
       muteInFlight,
+      ...(reminderMarks === undefined ? {} : { reminders: reminderMarks }),
+      ...(reminderEntries === undefined ? {} : { reminderEntries }),
+      reminderDroppedConversations: reminders.droppedConversations(),
+      reminderInFlight,
       ...(account === undefined ? {} : { account }),
     });
     listeners.forEach((l) => l());
@@ -645,7 +662,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (next === 'offline') scheduleRecover();
     else clearRecover();
     // 끊김·재연결 중에는 끈 스레드 표시를 「확인 전」으로 — 복귀 성공 뒤 재조회가 다시 채운다(UI_STATES §2-19-4, TMUTE-AC-06).
-    if ((next === 'offline' || next === 'reconnecting') && connection !== next) mutes.clear();
+    if ((next === 'offline' || next === 'reconnecting') && connection !== next) {
+      mutes.clear();
+      // 나중에 알림도 같은 규칙 — 재연결 직후 응답 전은 「확인 전」(UI_STATES §2-20-2).
+      reminders.clear();
+    }
     if (next === 'connected') {
       recoverAttempt = 0;
       immediateRecoverUsed = false;
@@ -670,6 +691,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     fold = emptyFold;
     saved.clear();
     mutes.clear();
+    reminders.clear();
     spaces = [];
     summaries = [];
     leftChannels = new Map();
@@ -820,6 +842,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     deletedListeners.forEach((l) => l(conversationId));
     // 저장 ID 집합은 대화를 모른다 — 서버(삭제 대화 제외 필터)로 다시 맞춘다(SEC-r1 P1, TM-HTTP-24).
     void saved.refresh();
+    // 알림 목록도 삭제 대화를 서버가 뺀다 — 본문이 목록에 남지 않게 다시 맞춘다.
+    void reminders.refresh();
     // 오프라인 큐의 메시지가 online 복귀 때 삭제된 대화로 POST되지 않게 버리고, 접힌 본문도 지운다(agy r2).
     sendController.discardConversation(conversationId);
     if ([...fold.messages.values()].some((m) => m.conversationId === conversationId)) {
@@ -860,6 +884,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     }
     if (openRoot?.conversationId === conversationId) openRoot = null;
     spaces = spaces.filter((sp) => sp.id !== conversationId);
+    // 알림 목록의 그 대화 본문을 바로 내린다 — 재조회가 실패·공유돼도 남지 않게(W-35 fix1 Codex P1).
+    reminders.dropConversation(conversationId);
     emit();
   };
 
@@ -1441,6 +1467,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       if (ok && gen === generation && !ended) {
         void saved.refresh();
         void mutes.refresh();
+        // 나중에 알림도 sync에 없다 — 시작·재연결·전경 복귀(visibilitychange) 때 1회(REMIND-AC-09).
+        void reminders.refresh();
       }
       return ok;
     } catch (e) {
@@ -1749,6 +1777,34 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       );
     }
     return result;
+  };
+  /** 나중에 알림 쓰기(remindAt null = 지우기): 2xx 응답대로 반영(낙관적 표시 없음). 404·미확인은 목록 재조회(G-163·G-166). */
+  const sendReminder = async (messageId: string, remindAt: string | null): Promise<ActionResult<null>> => {
+    const result = await attempt(async () => {
+      const path = `/api/messages/${encodeURIComponent(messageId)}/reminder`;
+      const raw = remindAt === null ? await api.del<unknown>(path) : await api.put<unknown>(path, { remind_at: remindAt });
+      const parsed = reminderWriteResponseSchema.safeParse(raw);
+      if (!parsed.success) throw new ResponseContractError();
+      const res = parsed.data;
+      if (!ended) reminders.apply(res.message_id, res.remind_at === null ? null : { remindAt: res.remind_at, firedAt: res.fired_at });
+      return null;
+    });
+    if (!result.ok && !ended && (result.status === 404 || (result.status === 'network' && result.timedOut === true))) void reminders.refresh();
+    return result;
+  };
+  /** 같은 메시지 알림 쓰기는 하나만 비행: 메뉴·화면이 겹쳐 눌러도 요청 1개, 비행 중 id는 스냅샷 `reminderInFlight`로 알린다. */
+  const attemptReminder = (messageId: string, remindAt: string | null): Promise<ActionResult<null>> => {
+    const flying = reminderFlights.get(messageId);
+    if (flying !== undefined) return flying;
+    const run = sendReminder(messageId, remindAt).finally(() => {
+      reminderFlights.delete(messageId);
+      reminderInFlight = new Set(reminderFlights.keys());
+      if (!ended) emit();
+    });
+    reminderFlights.set(messageId, run);
+    reminderInFlight = new Set(reminderFlights.keys());
+    if (!ended) emit();
+    return run;
   };
   /** 같은 스레드 쓰기는 하나만 비행: 헤더·메뉴가 겹쳐 눌러도 요청 1개, 비행 중 id는 스냅샷 `muteInFlight`로 알린다. */
   const attemptMute = (rootId: string, on: boolean): Promise<ActionResult<null>> => {
@@ -2106,6 +2162,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     unsave: (messageId) => attemptSaved(messageId, false),
     muteThread: (rootId) => attemptMute(rootId, true),
     unmuteThread: (rootId) => attemptMute(rootId, false),
+    setReminder: (messageId, remindAt) => attemptReminder(messageId, remindAt),
+    clearReminder: (messageId) => attemptReminder(messageId, null),
+    refreshReminders: () => (ended ? Promise.resolve({ ok: false, status: 'network' }) : reminders.refresh()),
     listUnread: (conversationId, afterSeq) => {
       // 세션 종료·삭제·목록에 없는 대화(접근 상실)는 GET 0(Codex r1 P2-5).
       if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) return Promise.resolve({ ok: false, status: 'network' });

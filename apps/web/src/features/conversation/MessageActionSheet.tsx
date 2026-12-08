@@ -19,7 +19,7 @@ export interface MessageSheetReactions {
 import { CONVERSATION_DESIGN_COPY } from '../../ui/copy.js';
 
 /** 시트 항목 — 고른 뒤 시트를 먼저 닫고(언마운트) 소유자가 동작을 적용한다(Dialog 중첩 금지). */
-export type MessageSheetAction = 'save' | 'thread-mute' | 'reply' | 'copy-text' | 'copy-link' | 'edit' | 'delete';
+export type MessageSheetAction = 'save' | 'thread-mute' | 'remind' | 'remindChange' | 'remindClear' | 'reply' | 'copy-text' | 'copy-link' | 'edit' | 'delete';
 
 export interface MessageActionSheetProps {
   readonly author: string;
@@ -39,13 +39,15 @@ export interface MessageActionSheetProps {
   readonly save?: { readonly label: string; readonly ariaDisabled: boolean };
   /** 있으면 「저장」 다음 「스레드 알림 끄기/켜기」(UI_STATES §2-19-2). */
   readonly threadMute?: { readonly label: string; readonly ariaDisabled: boolean };
+  /** 있으면 「스레드 알림 끄기/켜기」 다음 나중에 알림 항목들(U §2-20-2 — 메뉴와 같은 순서). */
+  readonly reminder?: readonly { readonly key: 'remind' | 'remindChange' | 'remindClear'; readonly label: string; readonly ariaDisabled: boolean }[];
 }
 
 /**
  * 시안 08 / UI_STATES §3 「메시지 액션」 compact 액션 시트. 공통 Dialog(포커스 트랩·Esc·트리거 복귀)를
  * MessageItemDelete와 같은 portal로 body에 — 앱 전체가 inert가 된다. 추가 래퍼로 감싸지 않는다.
  */
-export function MessageActionSheet({ author, body, canReply, canEdit, canDelete, canCopyText = false, canCopyLink = false, onSelect, onClose, reactions, save, threadMute }: MessageActionSheetProps) {
+export function MessageActionSheet({ author, body, canReply, canEdit, canDelete, canCopyText = false, canCopyLink = false, onSelect, onClose, reactions, save, threadMute, reminder }: MessageActionSheetProps) {
   const addButton = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const prevView = useRef(reactions?.view);
@@ -114,6 +116,11 @@ export function MessageActionSheet({ author, body, canReply, canEdit, canDelete,
               {threadMute.label}
             </button>
           )}
+          {reminder?.map((r) => (
+            <button key={r.key} type="button" className="msg-sheet-item" {...(r.ariaDisabled ? { 'aria-disabled': true } : {})} onClick={() => onSelect(r.key)}>
+              {r.label}
+            </button>
+          ))}
           {canReply && (
             <button type="button" className="msg-sheet-item" onClick={() => onSelect('reply')}>
               답글

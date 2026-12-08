@@ -1,0 +1,57 @@
+/* CMP-41 나중에 알림(U §2-20). 색·크기는 기존 토큰만. */
+.reminder-choices {
+  display: grid;
+  gap: var(--space-2);
+}
+.reminder-choice {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--space-2);
+  align-items: center;
+}
+/* 라벨 히트 영역을 행 전체(시각 줄 포함)로 넓힌다 — 행 어디를 눌러도 그 라디오가 선택된다. */
+.reminder-choice label::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.reminder-choice-hint {
+  grid-column: 2;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.reminder-custom {
+  margin-block-start: var(--space-2);
+}
+.reminder-custom-input {
+  max-inline-size: 100%;
+}
+.reminder-out-of-range,
+.reminder-error {
+  margin-block: var(--space-2) 0;
+  font-size: var(--text-xs);
+}
+.reminder-error {
+  color: var(--danger-text);
+}
+.reminder-section + .reminder-section {
+  margin-block-start: var(--space-4);
+}
+.reminder-section-title {
+  margin-block: 0 var(--space-2);
+  padding-inline: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.reminder-when {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+/* 터치·compact(≤640): 선택지 행 44px 터치 하한(D §7-1). Dialog는 body 포털이라 [data-layout] 대신 미디어 조건. */
+@media (pointer: coarse), (width <= 640px) {
+  .reminder-choice {
+    min-block-size: 44px;
+  }
+}

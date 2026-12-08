@@ -359,7 +359,8 @@ body {
 .create-channel button:disabled,
 .dm-starter button:disabled,
 .channel-browser button:disabled,
-.error-state button:disabled {
+.error-state button:disabled,
+.reminder-dialog .btn[aria-disabled='true'] {
   border-color: var(--border-subtle);
   background: var(--bg-active);
   color: var(--text-muted);

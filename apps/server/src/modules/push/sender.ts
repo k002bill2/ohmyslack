@@ -9,8 +9,8 @@ export interface PushSubscriptionTarget {
 
 export interface PushSendOptions {
   readonly TTL: number;
-  /** 같은 대화 알림 교체용(≤32자 base64url). */
-  readonly topic: string;
+  /** 같은 대화 알림 교체용(≤32자 base64url). 없으면 Topic 헤더를 보내지 않는다(나중에 알림 — 교체되지 않게, TRD §6-2 R3.17). */
+  readonly topic?: string;
   readonly vapidDetails: { readonly subject: string; readonly publicKey: string; readonly privateKey: string };
 }
 
@@ -25,7 +25,7 @@ export const webPushSend: PushSend = async (target, payload, options) => {
     const res = await sendNotification(
       { endpoint: target.endpoint, keys: { p256dh: target.keys.p256dh, auth: target.keys.auth } },
       payload,
-      { TTL: options.TTL, topic: options.topic, vapidDetails: { ...options.vapidDetails }, timeout: SEND_TIMEOUT_MS },
+      { TTL: options.TTL, ...(options.topic === undefined ? {} : { topic: options.topic }), vapidDetails: { ...options.vapidDetails }, timeout: SEND_TIMEOUT_MS },
     );
     return res.statusCode;
   } catch (error) {

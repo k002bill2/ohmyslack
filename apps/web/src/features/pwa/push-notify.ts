@@ -20,6 +20,15 @@ export const SW_PUSH_COPY = Object.freeze({
   body: '새 메시지가 있습니다',
 } as const);
 
+/** 나중에 알림(`kind:"reminder"`, TRD §6-2 R3.17) 고정 문구 — `ui/copy.ts` `REMINDER_COPY.pushTitle`·`pushFallback`(G-159·G-160)과 같아야 한다(테스트로 확인). */
+export const SW_REMINDER_COPY = Object.freeze({
+  title: '나중에 알림',
+  body: '다시 볼 메시지가 있습니다',
+} as const);
+
+/** 알려진 payload 종류(shared `pushPayloadSchema` `kind`). 모르는 값은 null — 옛 SW가 새 종류를 일반 알림으로 보는 것과 같은 규칙. */
+const PAYLOAD_KINDS: ReadonlySet<unknown> = new Set(['message', 'reminder']);
+
 const PAYLOAD_KEYS: ReadonlySet<string> = new Set(['v', 'kind', 'conversation_id', 'message_id', 'thread_root_id', 'from_bot']);
 /** zod `z.uuid()`와 같은 형식(RFC 9562 버전 1–8 + nil·max). */
 const UUID = /^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
@@ -31,11 +40,11 @@ export function toPushPayload(raw: unknown): PushPayload | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
   if (Object.keys(o).some((k) => !PAYLOAD_KEYS.has(k))) return null;
-  if (o.v !== 1 || o.kind !== 'message' || !isUuid(o.conversation_id) || !isUuid(o.message_id) || typeof o.from_bot !== 'boolean') return null;
+  if (o.v !== 1 || !PAYLOAD_KINDS.has(o.kind) || !isUuid(o.conversation_id) || !isUuid(o.message_id) || typeof o.from_bot !== 'boolean') return null;
   if (o.thread_root_id !== undefined && !isUuid(o.thread_root_id)) return null;
   return {
     v: 1,
-    kind: 'message',
+    kind: o.kind === 'reminder' ? 'reminder' : 'message',
     conversation_id: o.conversation_id,
     message_id: o.message_id,
     ...(o.thread_root_id === undefined ? {} : { thread_root_id: o.thread_root_id }),
@@ -78,6 +87,13 @@ export function pushTargetUrl(payload: PushPayload | null): string {
 
 /** 제목은 고정(Q-H5 ★), 본문은 서버 미리보기가 있으면 그것, 없으면 고정 문구. 대화 이름·작성자 이름은 쓰지 않는다. */
 export function notificationFor(payload: PushPayload | null, preview: string | null = null): NotificationSpec {
+  // 나중에 알림(R3.17): 제목 G-159(봇 메시지여도 같음), tag는 대화 tag와 분리해 메시지 알림을 교체하거나 그것에 먹히지 않는다.
+  if (payload?.kind === 'reminder') {
+    return {
+      title: SW_REMINDER_COPY.title,
+      options: { body: preview ?? SW_REMINDER_COPY.body, tag: `reminder:${payload.message_id}`, data: { url: pushTargetUrl(payload) } },
+    };
+  }
   return {
     title: payload?.from_bot === true ? SW_PUSH_COPY.botTitle : SW_PUSH_COPY.title,
     options: {

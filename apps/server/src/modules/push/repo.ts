@@ -108,6 +108,11 @@ export interface PushStore {
    * 읽음 위치는 원문이면 대화 읽음, 답글이면 스레드 읽음이다.
    */
   targets(query: PushTargetQuery): Promise<readonly PushTarget[]>;
+  /**
+   * 나중에 알림 대상(TRD §6-2 R3.17): 그 사용자 본인의 살아 있는 세션·현재 VAPID 키 구독 전부(활성 사람 계정). 읽음 조건 없음 —
+   * 대화·메시지·멤버 판정은 스케줄러(§6-4)와 전송 직전 isLive가 한다.
+   */
+  reminderTargets(userId: string, keyId: string, now: Date): Promise<readonly PushTarget[]>;
 }
 
 const TARGETS_SQL = `
@@ -124,6 +129,14 @@ const TARGETS_SQL = `
      AND (CASE WHEN $2::uuid IS NULL THEN COALESCE(crs.last_read_seq, 0) ELSE COALESCE(trs.last_read_seq, 0) END) < $3
      AND ($2::uuid IS NULL OR $10::boolean OR ps.user_id = ANY($11::uuid[])
           OR NOT EXISTS (SELECT 1 FROM thread_mutes tm WHERE tm.root_message_id = $2::uuid AND tm.user_id = ps.user_id))
+   ORDER BY ps.id`;
+
+const REMINDER_TARGETS_SQL = `
+  SELECT ps.id, ps.user_id, ps.endpoint, ps.p256dh, ps.auth
+    FROM push_subscriptions ps
+    JOIN users u ON u.id = ps.user_id AND u.kind = 'human' AND u.status = 'active'
+    JOIN sessions s ON s.id = ps.session_id AND s.revoked_at IS NULL AND s.expires_at > $3
+   WHERE ps.user_id = $1 AND ps.vapid_key_id = $2
    ORDER BY ps.id`;
 
 const LIVE_SQL = `
@@ -254,6 +267,10 @@ export function createPgPushStore(pool: pg.Pool): PushStore {
         q.decisionRequest,
         q.mentionUserIds,
       ]);
+      return res.rows.map((r) => ({ id: r.id, userId: r.user_id, endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth }));
+    },
+    async reminderTargets(userId, keyId, now) {
+      const res = await pool.query<{ id: string; user_id: string; endpoint: string; p256dh: string; auth: string }>(REMINDER_TARGETS_SQL, [userId, keyId, now]);
       return res.rows.map((r) => ({ id: r.id, userId: r.user_id, endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth }));
     },
   };

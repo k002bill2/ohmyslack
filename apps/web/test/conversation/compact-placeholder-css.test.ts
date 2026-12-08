@@ -20,11 +20,12 @@ const CSS_ORDER = [
   'features/conversation/attachments/attachments.css', // features/conversation/attachments/ComposerAttachments.tsx:7
   'features/voice/voice.css', // features/voice/index.ts:2
   'features/conversation/composer-copy.css', // features/conversation/Composer.tsx:19
+  'features/reminders/reminders.css', // features/reminders/ReminderDialog.tsx:7(MessageItem 경유)
+  'features/saved/saved.css', // features/saved/SavedItems.tsx:7(reminders/Reminders.tsx → saved 경유)
   'features/auth/auth.css', // features/auth/index.ts:5
   'features/layout/layout.css', // features/layout/index.ts:2
   'features/sessions/sessions.css', // features/sessions/index.ts:2
   'features/members/members.css', // features/members/index.ts:2
-  'features/saved/saved.css', // features/saved/SavedItems.tsx:7
   'features/unreads/unreads.css', // features/unreads/UnreadsScreen.tsx:9
   'features/thread/thread.css', // features/thread/index.ts:2
   'features/pwa/pwa.css', // features/pwa/index.ts:2
