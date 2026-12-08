@@ -132,6 +132,8 @@ export default tseslint.config(
   ...SERVER_MODULES.map(serverModuleBlock),
   {
     files: [WEB_SRC],
+    /** 웹 소스는 인라인 `eslint-disable`로 경계·3.7·3.13 규칙을 끌 수 없다(QA P3-2). 예외는 래칫(eslint-suppressions.json)으로만. */
+    linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' },
     rules: { 'no-restricted-syntax': ['error', ...API_RESPONSE_SELECTORS, LATEST_REQUEST_SELECTOR] },
   },
   {

@@ -82,6 +82,16 @@ describe('eslint: REVIEW 3.13 cannot be bypassed by referencing AbortController 
     }
   });
 
+  it('ignores inline eslint-disable comments in web sources (QA P3-2)', async () => {
+    for (const code of [
+      '// eslint-disable-next-line no-restricted-syntax\nexport const c = new AbortController();\n',
+      '/* eslint-disable */\nexport const c = new AbortController();\n',
+      '/* eslint no-restricted-syntax: "off" */\nexport const c = new AbortController();\n',
+    ]) {
+      expect((await messages('apps/web/src/features/saved/new-loader.ts', code)).some((m) => MESSAGE.test(m)), code).toBe(true);
+    }
+  });
+
   it('reports a hand-made controller once, so ratchet counts stay stable', async () => {
     const found = await messages('apps/web/src/new-root.ts', 'export const c = new AbortController();\n');
     expect(found.filter((m) => MESSAGE.test(m))).toHaveLength(1);
