@@ -1,5 +1,5 @@
 import { ATTACHMENT_HUMAN_CONCURRENT_UPLOADS, ATTACHMENTS_PER_MESSAGE_MAX, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
-import type { ActionFailure, ActionResult } from '../../../data/index.js';
+import { createLatestRequests, type ActionFailure, type ActionResult, type LatestRequests } from '../../../data/index.js';
 import { ATTACHMENT_COPY } from '../../../ui/copy.js';
 import { prefixedFailureText } from '../../spaces/index.js';
 import { composerFileKind, maxBytesFor, type ComposerFileKind } from './file-kinds.js';
@@ -77,8 +77,8 @@ interface Entry {
   seq: number;
   /** 제거·전송으로 사라진 칩의 늦은 응답을 버리기 위한 현재 키 집합. */
   live: Set<number>;
-  /** 진행 중 요청의 취소 손잡이(칩 키별). */
-  controllers: Map<number, AbortController>;
+  /** 진행 중 요청(칩 키별) — 늦은 응답은 현재 요청일 때만 칩에 반영된다(REVIEW 3.13). */
+  readonly requests: LatestRequests<number>;
   /** 동시 업로드 상한(사람 2건, TRD §6-1-1 (2) — 초과는 서버 429)을 넘는 칩은 「업로드 중」으로 두고 차례를 기다린다. */
   waiting: readonly Waiting[];
   /** 가장 최근 작성기가 넘긴 업로드 함수 — 다시 마운트된 뒤에도 대기열을 이어 시작한다. */
@@ -95,7 +95,7 @@ export function createAttachmentDraftStore(): AttachmentDraftStore {
   const entryFor = (key: string): Entry => {
     const found = entries.get(key);
     if (found !== undefined) return found;
-    const created: Entry = { chips: EMPTY, seq: 0, live: new Set(), controllers: new Map(), waiting: [], upload: undefined };
+    const created: Entry = { chips: EMPTY, seq: 0, live: new Set(), requests: createLatestRequests<number>(), waiting: [], upload: undefined };
     entries.set(key, created);
     return created;
   };
@@ -108,14 +108,13 @@ export function createAttachmentDraftStore(): AttachmentDraftStore {
   };
 
   const abortAll = (entry: Entry) => {
-    entry.controllers.forEach((c) => c.abort());
-    entry.controllers = new Map();
+    entry.requests.abortAll();
     entry.waiting = [];
     entry.live = new Set();
   };
 
   const pump = (entry: Entry) => {
-    while (entry.controllers.size < ATTACHMENT_HUMAN_CONCURRENT_UPLOADS && entry.waiting.length > 0) {
+    while (entry.requests.size() < ATTACHMENT_HUMAN_CONCURRENT_UPLOADS && entry.waiting.length > 0) {
       const [next, ...rest] = entry.waiting;
       entry.waiting = rest;
       if (next !== undefined && entry.live.has(next.key)) begin(entry, next);
@@ -124,23 +123,18 @@ export function createAttachmentDraftStore(): AttachmentDraftStore {
 
   const abort = (entry: Entry, chipKey: number) => {
     entry.waiting = entry.waiting.filter((w) => w.key !== chipKey);
-    entry.controllers.get(chipKey)?.abort();
-    entry.controllers.delete(chipKey);
+    entry.requests.abort(chipKey);
   };
 
   const begin = (entry: Entry, { key, file, kind }: Waiting) => {
     const upload = entry.upload;
     if (upload === undefined) return;
-    const controller = new AbortController();
-    entry.controllers.set(key, controller);
+    const request = entry.requests.start(key);
     const options: UploadOptions =
-      kind === 'document' ? { filename: file.name, type: DOCUMENT_DECLARED_TYPE, signal: controller.signal } : { signal: controller.signal };
+      kind === 'document' ? { filename: file.name, type: DOCUMENT_DECLARED_TYPE, signal: request.signal } : { signal: request.signal };
     const settle = (next: Partial<ComposerChip>) => {
-      // 현재 컨트롤러가 아니면(abort됐거나 새 요청으로 바뀜) 칩을 건드리지 않는다 — 대기열만 이어 돌려 슬롯이 막히지 않게 한다.
-      if (entry.controllers.get(key) === controller) {
-        entry.controllers.delete(key);
-        patch(entry, key, next);
-      }
+      // 현재 요청이 아니면(abort됐거나 새 요청으로 바뀜) 칩을 건드리지 않는다 — 대기열만 이어 돌려 슬롯이 막히지 않게 한다.
+      request.settle(() => patch(entry, key, next));
       pump(entry);
     };
     upload(file, options).then(
@@ -210,7 +204,7 @@ export function createAttachmentDraftStore(): AttachmentDraftStore {
       const entry = entries.get(key);
       if (entry === undefined) return;
       entry.live = new Set();
-      entry.controllers = new Map();
+      entry.requests.forget();
       entry.waiting = [];
       entry.chips = EMPTY;
       notify();

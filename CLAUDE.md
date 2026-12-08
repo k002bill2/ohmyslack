@@ -48,6 +48,7 @@ pnpm 모노레포 3패키지:
 |---|---|
 | B1 다른 모듈 repo import 금지 | `eslint.config.js` no-restricted-imports(정적) + no-restricted-syntax `ImportExpression`(동적 `import('…')`, 같은 정규식; 모듈 목록 = `apps/server/src/modules/*` 폴더) · `tools/test/eslint-boundaries.test.ts` |
 | REVIEW 3.7 서버 응답은 shared 스키마로 검증(api 타입 인자·`as`/`<T>` 단언 금지, 반복 b243ca4·7afcb40) | 타입: `apps/web/src/data/api.ts` `Promise<NoInfer<T>>`(반환 문맥 추론 차단) · `apps/web/test/data/api-response-types.test.ts` · `eslint.config.js` no-restricted-syntax(`as`·`<T>`·`satisfies` 경유) · 기존분 래칫 `apps/web/eslint-suppressions.json` · `tools/test/eslint-api-response.test.ts` |
+| REVIEW 3.13 늦은 응답이 새 상태를 덮지 않음(반복 4b56584) | 구조: `apps/web/src/data/latest-request.ts` `createLatestRequests`(`settle`은 현재 요청일 때만 반영) · `apps/web/test/data/latest-request.test.ts` · `eslint.config.js` no-restricted-syntax(`new AbortController()` 헬퍼 밖 금지) · 기존분 래칫 `apps/web/eslint-suppressions.json` · `tools/test/eslint-latest-request.test.ts` |
 | B7 브라우저 지속 저장소 금지 | `eslint.config.js` no-restricted-globals/properties · `check:no-persist-cache` |
 | B8 기능 폴더 간 index 공개 API만 | `eslint.config.js` no-restricted-imports(정적) + no-restricted-syntax `ImportExpression`(동적 `import('…')`, 같은 정규식; 기능 목록 = `apps/web/src/features/*` 폴더) · `tools/test/eslint-boundaries.test.ts` |
 

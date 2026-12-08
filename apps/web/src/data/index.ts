@@ -7,6 +7,8 @@ import type { PushServerApi } from '../features/pwa';
 import type { AttachmentView, MessageReactionView } from '../../../../packages/shared/src/index.js';
 import type { SttStatus } from './stt.js';
 
+export { createLatestRequests, type LatestRequest, type LatestRequests } from './latest-request.js';
+
 export type SpaceKind = 'channel' | 'dm';
 
 export interface Space {

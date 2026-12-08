@@ -41,7 +41,7 @@
    - 근거: `docs/03-trd/TRD.md` §5-1 S6, `apps/server/src/http/security.ts`.
    - 반복 유형 `e9d03ec`.
 13. **비동기 응답 경합: 늦게 도착한 오래된 응답이 새 상태를 덮어쓰지 않는다.** 요청 순번·컨트롤러 가드 없는 목록·칩·재시도 갱신을 지적(재현 조건 필수).
-   - 근거: `docs/03-trd/TRD.md` §4(change_id 적용 키·중복 제거), 재현 `apps/web/test/sync/http-source-list-order.test.ts`.
+   - 근거: `docs/03-trd/TRD.md` §4(change_id 적용 키·중복 제거), 재현 `apps/web/test/sync/http-source-list-order.test.ts`, 헬퍼 `createLatestRequests`(`apps/web/src/data/latest-request.ts`) · `tools/test/eslint-latest-request.test.ts`.
    - 반복 유형 `f56051a` `4b56584` `fe84f07`.
    - 점검 절차: diff가 새로 만들거나 바꾼 모든 비동기 완료 지점(`.then`/`await` 뒤 상태 갱신, settle·onload·응답 콜백)마다 "이 응답이 재시도·취소·새 요청 뒤에 늦게 도착하면 지금 상태를 덮어쓰는가?"를 확인하고, 확인한 지점 목록(file:line)을 "확인한 범위"에 적는다. 해당 지점이 0개면 "비동기 완료 지점 없음"이라고 적는다.
 14. **Dialog·화면 전환 뒤 포커스가 BODY로 빠지지 않고, Esc·Tab 트랩·busy 중 닫기 잠금이 유지된다.**

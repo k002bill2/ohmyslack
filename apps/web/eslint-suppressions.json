@@ -1,10 +1,40 @@
 {
+  "src/data/api.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
   "src/data/http-source.ts": {
     "no-restricted-syntax": {
       "count": 23
     }
   },
   "src/data/user-names.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/features/conversation/attachments/ChipLead.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/features/conversation/attachments/expiry-check.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/features/conversation/attachments/use-share-download.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/features/pwa/push-notify.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/features/voice/recorder.ts": {
     "no-restricted-syntax": {
       "count": 1
     }
