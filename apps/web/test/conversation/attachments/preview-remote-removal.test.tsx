@@ -20,10 +20,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function Conversation({ attachments, announce }: { readonly attachments: readonly AttachmentView[]; readonly announce: (text: string) => void }) {
+/** 메시지 항목(`li[data-message-id]`) 안 첨부 목록. 원격 삭제 = 항목은 남고 본문이 삭제 자리표시자로(fold: deleted). */
+type Item = { readonly id: string; readonly deleted: boolean; readonly attachments: readonly AttachmentView[] };
+function Conversation({ items, announce }: { readonly items: readonly Item[]; readonly announce: (text: string) => void }) {
   return (
     <div>
-      <AttachmentList attachments={attachments} announce={announce} />
+      <ul>
+        {items.map((item) => (
+          <li key={item.id} data-message-id={item.id}>
+            {item.deleted ? <p>삭제됨</p> : <AttachmentList attachments={item.attachments} announce={announce} />}
+          </li>
+        ))}
+      </ul>
       <div data-composer="main">
         <textarea aria-label="작성기" />
       </div>
@@ -32,7 +40,7 @@ function Conversation({ attachments, announce }: { readonly attachments: readonl
 }
 
 function openViewer(view: AttachmentView, announce: (text: string) => void) {
-  const utils = render(<Conversation attachments={[view]} announce={announce} />);
+  const utils = render(<Conversation items={[{ id: 'm1', deleted: false, attachments: [view] }]} announce={announce} />);
   const button = document.querySelector<HTMLElement>('.doc-preview-open');
   if (button === null) throw new Error('미리보기 버튼 없음');
   button.focus();
@@ -49,12 +57,22 @@ const cases: readonly [string, AttachmentView][] = [
 ];
 
 describe('원격 삭제로 카드가 사라질 때 열린 뷰어(QA3 P2)', () => {
+  it('메시지 항목째 사라지면(목록 재마운트·대화 전환) 삭제가 아니므로 G-61 낭독 0', () => {
+    const announce = vi.fn();
+    const { rerender } = openViewer(cases[0]![1], announce);
+    act(() => {
+      rerender(<Conversation items={[]} announce={announce} />);
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
   for (const [label, view] of cases) {
     it(`${label}: 카드 제거 → 뷰어 닫힘 + 포커스 작성기 입력란 + G-61 낭독 1회`, () => {
       const announce = vi.fn();
       const { rerender } = openViewer(view, announce);
       act(() => {
-        rerender(<Conversation attachments={[]} announce={announce} />);
+        rerender(<Conversation items={[{ id: 'm1', deleted: true, attachments: [view] }]} announce={announce} />);
       });
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '작성기' }));
@@ -76,12 +94,12 @@ describe('원격 삭제로 카드가 사라질 때 열린 뷰어(QA3 P2)', () =>
 
   it('뷰어가 닫힌 상태에서 카드가 사라지면 포커스·낭독을 건드리지 않는다', () => {
     const announce = vi.fn();
-    const { rerender } = render(<Conversation attachments={[cases[0]![1]]} announce={announce} />);
+    const { rerender } = render(<Conversation items={[{ id: 'm1', deleted: false, attachments: [cases[0]![1]] }]} announce={announce} />);
     const other = document.createElement('button');
     document.body.append(other);
     other.focus();
     act(() => {
-      rerender(<Conversation attachments={[]} announce={announce} />);
+      rerender(<Conversation items={[{ id: 'm1', deleted: true, attachments: [] }]} announce={announce} />);
     });
     expect(document.activeElement).toBe(other);
     expect(announce).not.toHaveBeenCalled();
