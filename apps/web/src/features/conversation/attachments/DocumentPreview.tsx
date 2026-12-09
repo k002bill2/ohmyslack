@@ -141,6 +141,14 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
   const download = useDocumentDownload(attachment, onGone ?? (() => undefined));
   const [currentPage, setCurrentPage] = useState(1);
   const [failedPages, setFailedPages] = useState(0);
+  // 다시 불러와 본문이 바뀌면(「다시 시도」 → loading → 새 ready) 이전 쪽 실패 수·현재 쪽을 렌더 중에 버린다 — 새 본문 첫 렌더부터 옛 `partial`·쪽 번호 0(review3 P3-1).
+  const loaded = 'content' in state ? state.content : null;
+  const [shownContent, setShownContent] = useState(loaded);
+  if (shownContent !== loaded) {
+    setShownContent(loaded);
+    setCurrentPage(1);
+    setFailedPages(0);
+  }
   const pageCount = 'content' in state && state.content.kind === 'pages' ? state.content.pageCount : null;
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;

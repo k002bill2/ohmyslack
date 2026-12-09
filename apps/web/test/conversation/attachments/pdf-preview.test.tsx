@@ -574,6 +574,31 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
     }
   });
 
+  it('review3 P3-1 다시 불러오면(loading → 새 ready) 이전 쪽 실패 수·현재 쪽을 버린다 — ready 첫 렌더부터 data-state ≠ partial, 「페이지 1 / n」', () => {
+    const pages = [{ pageNo: 1, width: 100, height: 141 }, { pageNo: 2, width: 100, height: 141 }];
+    const readyState = (): PreviewState => ({ name: 'ready', content: { kind: 'pages', pageCount: 2, truncated: false, pages } });
+    const props = { attachment: pdf(), onRetry: vi.fn(), onClose: vi.fn(), announce: '' };
+    const { rerender } = render(<DocumentPreviewView {...props} state={readyState()} />);
+    const pageOf = () => dialog().querySelector('.doc-preview-page-of')?.textContent;
+    fire(viewerIo(), [{ n: 1, area: 10 }, { n: 2, area: 300 }]);
+    act(() => {
+      fireEvent.error(imgs()[0] as HTMLImageElement);
+    });
+    expect(state()).toBe('partial');
+    expect(pageOf()).toBe(DOCUMENT_PREVIEW_COPY.pageOf(2, 2));
+    rerender(<DocumentPreviewView {...props} state={{ name: 'loading' }} />);
+    const root = dialog().querySelector('.doc-preview') as HTMLElement;
+    const shown: (string | null)[] = [];
+    const observer = new MutationObserver((records) => shown.push(...records.map((r) => r.oldValue)));
+    observer.observe(root, { attributes: true, attributeFilter: ['data-state'], attributeOldValue: true });
+    rerender(<DocumentPreviewView {...props} state={readyState()} />);
+    shown.push(...observer.takeRecords().map((r) => r.oldValue), root.getAttribute('data-state'));
+    observer.disconnect();
+    expect(shown).not.toContain('partial');
+    expect(state()).toBe('ready');
+    expect(pageOf()).toBe(DOCUMENT_PREVIEW_COPY.pageOf(1, 2));
+  });
+
   it('미리보기 API·페이지 PNG는 서비스 워커가 손대지 않는다(bypass, B7)', () => {
     const req = (path: string) => ({ url: `https://app.test${path}`, method: 'GET', mode: 'no-cors', headers: new Headers() });
     const shell = new Set(['/index.html']);
