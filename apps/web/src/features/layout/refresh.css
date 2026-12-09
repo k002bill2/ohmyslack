@@ -116,7 +116,7 @@
   gap: var(--space-2);
   min-width: 0;
   min-height: 40px;
-  margin-bottom: var(--space-1);
+  margin-bottom: 0;
   padding: 0 var(--space-2) 0 var(--space-3);
   border-radius: var(--radius-md);
   color: inherit;
@@ -141,9 +141,13 @@
   padding: 0;
   min-width: 40px;
 }
-@media (pointer: coarse) {
+/* 정밀 포인터·넓은 폭: 채널 행(.space-item)과 같은 32px. 접힌 사이드바는 정사각 40px 유지. */
+@media (pointer: fine) and (width > 640px) {
   .sidebar-saved {
-    min-height: 44px;
+    min-height: 32px;
+  }
+  .sidebar[data-collapsed='true'] .sidebar-saved {
+    min-height: 40px;
   }
 }
 [data-layout='compact'] .sidebar-saved {
