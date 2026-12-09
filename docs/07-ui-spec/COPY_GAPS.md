@@ -1676,6 +1676,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 - 근거: `ERROR_COPY.rateLimited`와 같은 원인 결이지만 대상(미리보기)과 대안(원본)을 함께 알린다. 「다시 시도」는 실제로 재요청해 상태를 바꾼다.
 - 대안: `ERROR_COPY.rateLimited` 재사용 — 원본은 받을 수 있다는 사실이 빠진다.
 - ★: 권장. 참고 출처: 일반 관념(파일 미리보기 뷰어).
+- 429 `preview_quota_exceeded`(사용자별 일일 미리보기 생성 바이트 상한, TRD §6-1-2 (2) R3.22) 문구: S2 웹 레인 정의 예정(2026-12-09 docprev-s2-fix1).
 
 ### G-188 네트워크·서버 실패 ★
 - 위치: 뷰어 본문 `failed`. `prefixedFailureText(prefix, unconfirmed, failure)`. 키 `DOCUMENT_PREVIEW_COPY.failed`·`unconfirmed`.
