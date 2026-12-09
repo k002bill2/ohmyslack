@@ -28,6 +28,15 @@ export type Block =
  * 그래서 백트래킹하는 후보 정규식과 문자마다 다시 세는 괄호 판정을 쓰지 않고, 토큰을 한 번씩만 훑는다.
  */
 const FENCE = /^\s*```/;
+const FENCE_MARK = '```';
+
+/** 한 줄 fence(```내용```)의 내용(trim). 아니면 undefined. startsWith/endsWith/slice만 쓰는 선형 검사 — 백트래킹 정규식 금지(F-1). */
+function inlineFenceContent(line: string): string | undefined {
+  const t = line.trim();
+  if (t.length < FENCE_MARK.length * 2 + 1 || !t.startsWith(FENCE_MARK) || !t.endsWith(FENCE_MARK)) return undefined;
+  const content = t.slice(FENCE_MARK.length, -FENCE_MARK.length).trim();
+  return content === '' ? undefined : content;
+}
 /** 링크 후보가 들어갈 수 있는 토큰: 공백·`<>"'\``가 아닌 문자의 최대 연속 구간. 단순 문자 클래스라 백트래킹이 없다. */
 const TOKEN = /[^\s<>"'`]+/g;
 const TRAILING_PUNCT = new Set([...'.,;:!?\'"」』>']);
@@ -349,7 +358,8 @@ function nextFenceIndex(lines: readonly string[]): readonly number[] {
   let after = -1;
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     next[i] = after;
-    if (FENCE.test(lines[i] ?? '')) after = i;
+    const line = lines[i] ?? '';
+    if (FENCE.test(line) && inlineFenceContent(line) === undefined) after = i;
   }
   return next;
 }
@@ -363,6 +373,12 @@ export function parseBody(body: string, mentionNames?: readonly string[]): reado
   let i = 0;
   while (i < lines.length) {
     const line = lines[i] ?? '';
+    const inline = inlineFenceContent(line);
+    if (inline !== undefined) {
+      acc.code(inline);
+      i += 1;
+      continue;
+    }
     const close = FENCE.test(line) ? (next[i] ?? -1) : -1;
     if (close === -1) {
       acc.line(line);

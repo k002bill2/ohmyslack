@@ -1236,6 +1236,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       holdBottom={pendingThreadRoot === root.id}
       {...(composerLocked(space) ? { composerNotice: COMPOSER_COPY.inactivePeer } : {})}
       {...(mentionNames === undefined ? {} : { mentionNames })}
+      {...(mentionCandidates === undefined
+        ? {}
+        : { mentions: { candidates: mentionCandidates, ...(snap.account === undefined ? {} : { selfId: snap.account.id }) }, mentionScope: space.kind })}
       mentionsSelf={(m) => mentionsSelfOf(m, snap.account?.displayName, snap.account?.id, mentionNames)}
     />
   );
