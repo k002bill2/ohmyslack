@@ -9,6 +9,7 @@ import { attachmentUrl } from './attachment-url.js';
 import { formatBytes } from './composer-upload.js';
 import { csvTable, type CsvTable } from './csv-parse.js';
 import { DownloadIcon } from './DownloadIcon.js';
+import { isAttachmentGone } from './expiry-check.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
 import { decodePreviewText, fetchPreviewBytes, previewKindOf, renderUrl, type PreviewBytes, type PreviewKind } from './preview-load.js';
@@ -77,21 +78,22 @@ function contentState(result: PreviewBytes, kind: PreviewKind, byteSize: number)
 const HTML_READY: PreviewState = { name: 'ready', content: { kind: 'html' } };
 
 /**
- * 미리보기 상태 훅: 텍스트·CSV는 앞 바이트를 받아 상태로 바꾸고, HTML은 받지 않고 바로 iframe(ready).
+ * 미리보기 상태 훅: 텍스트·CSV는 앞 바이트를 받아 상태로 바꾸고, HTML은 본문을 받지 않고 HEAD로 만료만 먼저 확인한 뒤 iframe(ready)
+ * — 만료(404)면 iframe을 그리기 전에 expired(텍스트 경로의 gone과 같은 결과, P3-1). HEAD 실패·시간 초과는 기존대로 iframe.
  * 늦은 응답은 `createLatestRequests`로 버리고(REVIEW 3.13 — 「다시 시도」·닫기 뒤 이전 응답), 닫으면 진행 중 요청을 끊는다.
  */
 export function useDocumentPreview(attachment: AttachmentView) {
   const kind = previewKindOf(attachment.mime) ?? 'text';
-  const [state, setState] = useState<PreviewState>(() => (kind === 'html' ? HTML_READY : { name: 'loading' }));
-  const [requests] = useState(() => createLatestRequests<'bytes'>());
+  const [state, setState] = useState<PreviewState>({ name: 'loading' });
+  const [requests] = useState(() => createLatestRequests<'load'>());
   const { id, byte_size: byteSize } = attachment;
   const load = useCallback(() => {
+    const request = requests.start('load');
+    setState({ name: 'loading' });
     if (kind === 'html') {
-      setState(HTML_READY);
+      void isAttachmentGone(attachmentUrl(id)).then((gone) => request.settle(() => setState(gone ? { name: 'expired' } : HTML_READY)));
       return;
     }
-    const request = requests.start('bytes');
-    setState({ name: 'loading' });
     void fetchPreviewBytes(attachmentUrl(id), request.signal).then(
       (result) => request.settle(() => setState(contentState(result, kind, byteSize))),
       () => undefined,
