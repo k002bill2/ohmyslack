@@ -4,11 +4,13 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { loadPreviewConfig, type PreviewConfig } from '../../src/modules/attachments/preview-config.js';
 import { createDockerConverter, dockerRunArgs, type ConversionResult, type PreviewFilter, type SpawnFn } from '../../src/modules/attachments/preview-worker.js';
 import { PREVIEW_MAX_PAGES } from '../../src/shared.js';
 import { buildOle, encryptedTree } from './fixtures/ole-builder.js';
+import { UNSAFE_VBA_PROFILE_XCU, VBA_MARKERS, vbaDocm, vbaXlsm } from './fixtures/vba-builder.js';
 import { pdfOf } from './preview-fixtures.js';
 import { externalLinkDocx, externalLinkFodt, MACRO_MARKER, macroFodt, UNSAFE_PROFILE_XCU, zipBombDocx } from './preview-office-fixtures.js';
 
@@ -101,6 +103,58 @@ const OPEN_WITH_UNSAFE_PROFILE =
   'timeout -s KILL 20 soffice --headless --norestore --nologo --nolockcheck -env:UserInstallation=file:///work/profile /work/src/m.fodt >/dev/null 2>&1; ' +
   `test -e ${MACRO_MARKER} && echo MACRO=RAN || echo MACRO=NONE`;
 
+/** 컨테이너 안 표식 파일 목록을 한 줄로 — 생긴 것만 `RAN:<경로>`, 없으면 `MARKS=0`. */
+const markerProbe = (markers: readonly string[]): string =>
+  `n=0; for m in ${markers.join(' ')}; do if test -e "$m"; then echo "RAN:$m"; n=1; fi; done; [ $n = 0 ] && echo MARKS=0`;
+
+/** 변환 모드: 운영 preview.sh 그대로(서버가 고르는 고정 필터) + 표식 확인. */
+const convertVba = (filter: 'xlsm' | 'docm', markers: readonly string[]): string =>
+  `/opt/docconv/preview.sh ${filter} > /work/r.tar; tar -xOf /work/r.tar info | tr '\\n' ' '; echo; ${markerProbe(markers)}`;
+
+/** 열기 모드(문서 이벤트가 도는 경로) + 위험 사용자 프로필(VBA 가져오기·실행 켬). 25초 뒤 강제 종료. */
+const openVba = (ext: 'xlsm' | 'docm', markers: readonly string[]): string =>
+  `export HOME=/work/home; mkdir -p /work/home /work/src; cp -R /in/unsafe /work/profile; cp /in/in.bin /work/src/m.${ext}; ` +
+  `timeout -s KILL 25 soffice --headless --norestore --nologo --nolockcheck -env:UserInstallation=file:///work/profile /work/src/m.${ext} >/dev/null 2>&1; ${markerProbe(markers)}`;
+
+/**
+ * 적재 형태 확인: 운영 프로필 틀(또는 위험 프로필)로 ODF로 내보내 base64 한 줄로 받는다 — 문서 Basic 라이브러리에 VBA가 어떤 모양으로 들어갔는지 본다.
+ * profile: 'image' = 이미지의 운영 프로필 틀, 'unsafe' = /in/unsafe.
+ */
+const exportOdf = (ext: 'xlsm' | 'docm', profile: 'image' | 'unsafe'): string => {
+  const to = ext === 'xlsm' ? 'ods' : 'odt';
+  const source = profile === 'image' ? '/opt/docconv/profile' : '/in/unsafe';
+  return (
+    `export HOME=/work/home; mkdir -p /work/home /work/src /work/x; cp -R ${source} /work/profile; cp /in/in.bin /work/src/m.${ext}; ` +
+    `timeout -s KILL 40 soffice --headless --norestore --nologo --nolockcheck -env:UserInstallation=file:///work/profile --convert-to ${to} --outdir /work/x /work/src/m.${ext} >/dev/null 2>&1; ` +
+    `base64 /work/x/m.${to} | tr -d '\\n'`
+  );
+};
+
+/** ODF(zip)에서 `Basic/` 아래 모듈 XML만 꺼낸다(라이브러리 목록 파일 제외). 중앙 디렉터리를 걸으며 stored·deflate만 푼다. */
+function basicModules(odf: Buffer): Map<string, string> {
+  const modules = new Map<string, string>();
+  const eocd = odf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) return modules;
+  let at = odf.readUInt32LE(eocd + 16);
+  for (let i = 0; i < odf.readUInt16LE(eocd + 10); i += 1) {
+    const method = odf.readUInt16LE(at + 10);
+    const compressed = odf.readUInt32LE(at + 20);
+    const nameLength = odf.readUInt16LE(at + 28);
+    const extraLength = odf.readUInt16LE(at + 30);
+    const commentLength = odf.readUInt16LE(at + 32);
+    const local = odf.readUInt32LE(at + 42);
+    const name = odf.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    if (/^Basic\/.+\.xml$/.test(name) && !/script-l[bc]\.xml$/.test(name)) {
+      const start = local + 30 + odf.readUInt16LE(local + 26) + odf.readUInt16LE(local + 28);
+      const data = odf.subarray(start, start + compressed);
+      modules.set(name, (method === 8 ? inflateRawSync(data) : data).toString('utf8'));
+    }
+    at += 46 + nameLength + extraLength + commentLength;
+  }
+  return modules;
+}
+
+
 describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REAL=1)', () => {
   it('매크로: 열기 이벤트 Basic 매크로 문서를 변환해도 표식이 생기지 않고(ready 1쪽), 위험 사용자 프로필로 「열기」해도 잠금(finalized)이 이긴다', { timeout: 240_000 }, async () => {
     const config = loadPreviewConfig(process.env);
@@ -123,6 +177,53 @@ describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REA
     expect(summary(viaServer.result)).toMatchObject({ status: 'ready', pageCount: 1 });
     expect(leftovers(config)).toEqual([]);
     process.stdout.write(`PREVIEW_REAL Office 매크로\n${rows.join('\n')}\n`);
+  });
+
+  it('VBA 게이트(ADR-005 §2-2): xlsm·docm 열기 이벤트 VBA는 S3 변환·위험 프로필 열기 모두 표식 0이고, xlsm은 대조 이미지에서 실행되며, S3 Calc는 VBA를 Rem 주석으로만 적재한다', { timeout: 420_000 }, async () => {
+    const config = loadPreviewConfig(process.env);
+    const unsafe = { 'unsafe/user/registrymodifications.xcu': UNSAFE_VBA_PROFILE_XCU };
+    const rows: string[] = ['| 표본 | 경로 | 이미지 | 결과 |', '|---|---|---|---|'];
+    for (const [ext, bytes] of [['xlsm', vbaXlsm()], ['docm', vbaDocm()]] as const) {
+      const markers = VBA_MARKERS[ext];
+      // ① 변환 모드(운영 경로): ready 1쪽 + 표식 0 — 미실행이 「로드 실패」 덕이 아님을 ready로 함께 단언한다.
+      const converted = await inContainer(config, config.image, { 'in.bin': bytes }, convertVba(ext, markers));
+      rows.push(`| ${ext} | 변환(preview.sh ${ext}, 운영 프로필) | S3 | ${converted.replace(/\n/g, ' / ')} |`);
+      expect(converted, ext).toMatch(/^pdf=1 pages=1 encrypted=0/);
+      expect(converted, ext).toMatch(/MARKS=0$/);
+      // ① 열기 모드 + 위험 사용자 프로필: finalized 잠금이 사용자 계층을 이겨 표식 0.
+      const opened = await inContainer(config, config.image, { 'in.bin': bytes, ...unsafe }, openVba(ext, markers));
+      rows.push(`| ${ext} | 열기 + 위험 사용자 프로필 | S3 | ${opened} |`);
+      expect(opened, ext).toBe('MARKS=0');
+      if (CONTROL_IMAGE !== '') {
+        const control = await inContainer(config, CONTROL_IMAGE, { 'in.bin': bytes, ...unsafe }, openVba(ext, markers));
+        rows.push(`| ${ext} | 열기 + 위험 사용자 프로필(대조) | ${CONTROL_IMAGE} | ${control.replace(/\n/g, ' ')} |`);
+        // ② 유효 대조: 잠금 없는 이미지에서는 같은 xlsm이 실행된다(공허한 PASS 아님). docm은 7.4.7 Writer가 대조에서도 이벤트를 부르지 않아 기록만(needs_validation).
+        if (ext === 'xlsm') expect(control.split('\n').sort()).toEqual(markers.map((m) => `RAN:${m}`).sort());
+      }
+    }
+    // ③ 적재 형태: S3 + 운영 프로필로 ods 내보내기 → Calc VBA 모듈은 Rem 주석(Executable=false)이고 Option VBASupport 없음.
+    //    Calc Filter/Import/VBA/Load=false는 7.4.7 xlsm에 효과가 없다(SEC S3-SEC-01) — 실효 통제가 Executable=false임을 여기서 고정한다.
+    const ods = basicModules(Buffer.from(await inContainer(config, config.image, { 'in.bin': vbaXlsm() }, exportOdf('xlsm', 'image')), 'base64'));
+    const workbook = [...ods.entries()].find(([, xml]) => xml.includes('Workbook_Open'));
+    rows.push(`| xlsm | ods 내보내기 Basic 모듈 | S3 | ${[...ods.keys()].join(', ') || '없음'} |`);
+    expect(workbook, 'ods에 ThisWorkbook 모듈').toBeDefined();
+    const source = workbook?.[1] ?? '';
+    expect(source).not.toMatch(/Option VBASupport/);
+    expect(source).toMatch(/Rem\s+Private Sub Workbook_Open\(\)/);
+    expect(source).not.toMatch(/^\s*(Private )?Sub Workbook_Open\(\)/m);
+    // docm: S3 Writer는 VBA를 적재조차 하지 않는다(Load=false 유효) — odt에 Basic 모듈 0.
+    const odt = basicModules(Buffer.from(await inContainer(config, config.image, { 'in.bin': vbaDocm() }, exportOdf('docm', 'image')), 'base64'));
+    rows.push(`| docm | odt 내보내기 Basic 모듈 | S3 | ${[...odt.keys()].join(', ') || '없음'} |`);
+    expect([...odt.keys()]).toEqual([]);
+    if (CONTROL_IMAGE !== '') {
+      // 대조: 잠금 없는 이미지 + 위험 프로필이면 실행 가능한 VBA(Option VBASupport 1)로 적재된다 — ③ 단언이 공허하지 않음을 보인다.
+      const controlOds = basicModules(Buffer.from(await inContainer(config, CONTROL_IMAGE, { 'in.bin': vbaXlsm(), ...unsafe }, exportOdf('xlsm', 'unsafe')), 'base64'));
+      const controlWorkbook = [...controlOds.values()].find((xml) => xml.includes('Workbook_Open')) ?? '';
+      rows.push(`| xlsm | ods 내보내기 Basic 모듈(대조) | ${CONTROL_IMAGE} | Option VBASupport=${/Option VBASupport 1/.test(controlWorkbook) ? '있음' : '없음'} |`);
+      expect(controlWorkbook).toMatch(/Option VBASupport 1/);
+    }
+    expect(leftovers(config)).toEqual([]);
+    process.stdout.write(`PREVIEW_REAL Office VBA 게이트\n${rows.join('\n')}\n`);
   });
 
   it('외부 링크: 원격 그림·하이퍼링크 문서는 --network none에서 그림 자리만 비고 변환되며 컨테이너 네트워크 장치는 lo뿐이다', { timeout: 180_000 }, async () => {
