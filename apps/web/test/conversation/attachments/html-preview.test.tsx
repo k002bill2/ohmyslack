@@ -153,6 +153,13 @@ describe('FR-OPS-10 HTML 미리보기(S4 — 격리 PNG 렌더 + 원문 전환)'
     expect(within(region()).getByRole('note').textContent).toBe(DOCUMENT_PREVIEW_COPY.truncatedText);
   });
 
+  it('만료(/preview 404)면 원문도 받을 수 없어 보기 전환을 숨긴다', async () => {
+    previewReplies = [() => new Response(null, { status: 404 })];
+    await open(html());
+    await waitFor(() => expect(state()).toBe('expired'));
+    expect(within(dialog()).queryByRole('group')).toBeNull();
+  });
+
   it('HTML이 아닌 형식(PDF·텍스트)에는 보기 전환이 없다', async () => {
     previewReplies = [() => readyJson(1)];
     await open(attachment({ mime: 'application/pdf', filename: 'a.pdf', has_macros: false, byte_size: 100 }));

@@ -181,6 +181,8 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
   const pageCount = 'content' in state && state.content.kind === 'pages' ? state.content.pageCount : null;
   // G-195: 페이지 보기가 보일 때만(변환 중·실패·HTML 원문에는 없음).
   const note = pageCount !== null ? conversionNoteOf(attachment.mime) : null;
+  // G-196: 만료면 원문도 받을 수 없어 전환을 숨긴다(UI_STATES §2-21-2 보조 줄).
+  const toggle = htmlMode !== undefined && state.name !== 'expired';
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
   const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined) };
@@ -275,10 +277,10 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         <p className="visually-hidden" role="status">
           {announce}
         </p>
-        {(htmlMode !== undefined || note !== null) && (
+        {(toggle || note !== null) && (
           <div className="doc-preview-bar">
             {note !== null && <p className="doc-preview-conv-note">{note}</p>}
-            {htmlMode !== undefined && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
+            {toggle && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
           </div>
         )}
         <div
