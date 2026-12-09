@@ -26,11 +26,28 @@ const blockBody = (source: string, prelude: string): string => {
   return '';
 };
 
+/** 괄호 밖 쉼표로만 선택자 목록을 나눈다(:where(a, b)·:not(a, b) 안의 쉼표는 보존). */
+const splitTopLevel = (list: string): string[] => {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of list) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) {
+      out.push(cur.trim());
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out.filter(Boolean);
+};
+
 type Rule = { selectors: string[]; decls: Map<string, string> };
 /** 가장 안쪽 규칙(본문에 중괄호가 없는 것)만 모은다. */
 const rules = (source: string): Rule[] =>
   [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
-    selectors: (m[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    selectors: splitTopLevel(m[1] ?? ''),
     decls: new Map(
       (m[2] ?? '')
         .split(';')
@@ -63,7 +80,12 @@ describe('스크롤 막대 동적 표시(마우스 환경)', () => {
     const shown = stateRules.filter((r) => r.decls.get('scrollbar-color') === 'var(--border) transparent');
     const sel = shown.flatMap((r) => r.selectors);
     expect(sel.some((s) => s.includes(':hover'))).toBe(true);
-    expect(sel.some((s) => s.includes(':has(:focus-visible)'))).toBe(true);
+    expect(sel.some((s) => s.includes(':has(:focus-visible'))).toBe(true);
+    // 텍스트 입력은 입력 방식과 무관하게 :focus-visible로 매칭된다(스레드 열기 시 답글 입력란 자동 포커스) — 표시 조건에서 제외.
+    const focusSel = sel.find((s) => s.includes(':has(:focus-visible'));
+    for (const t of ['input', 'textarea', 'select', '[contenteditable]']) {
+      expect(focusSel, t).toMatch(new RegExp(':focus-visible:not\\([^)]*' + t.replace(/[[\]]/g, '\\$&')));
+    }
     // 앱이 스크립트로 옮긴 포커스(스레드 패널 등)에는 막대가 보이면 안 된다 — :focus-within은 그것까지 잡는다.
     expect(mouse).not.toMatch(/(?<![\w-]):focus-within/);
   });
@@ -86,7 +108,9 @@ describe('스크롤 막대 동적 표시(마우스 환경)', () => {
     expect(thumb?.decls.get('background')).toBe('transparent');
     const shownSel = fallback.filter((r) => r.decls.get('background') === 'var(--border)').flatMap((r) => r.selectors);
     expect(shownSel.some((s) => /:hover.*::-webkit-scrollbar-thumb$/.test(s))).toBe(true);
-    expect(shownSel.some((s) => /:has\(:focus-visible\).*::-webkit-scrollbar-thumb$/.test(s))).toBe(true);
+    const focusShown = shownSel.find((s) => /:has\(:focus-visible.*::-webkit-scrollbar-thumb$/.test(s));
+    expect(focusShown).toBeDefined();
+    for (const t of ['input', 'textarea', 'select', '[contenteditable]']) expect(focusShown, t).toContain(t);
   });
 
   it('강제 색상 모드에서는 시스템 기본 막대로 되돌린다(AC5)', () => {
