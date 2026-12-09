@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPreviewGate, type PreviewJob } from '../../src/modules/attachments/preview-gate.js';
+import { createPreviewGate, type JobOutcome, type PreviewJob } from '../../src/modules/attachments/preview-gate.js';
 import {
   PREVIEW_DEADLINE_MS,
   PREVIEW_KILL_GRACE_MS,
@@ -7,6 +7,7 @@ import {
   PREVIEW_QUEUE_MAX_PER_USER,
   PREVIEW_QUEUE_WAIT_MAX_MS,
   PREVIEW_TIMEOUT_MEMO_MS,
+  PREVIEW_UNAVAILABLE_MEMO_MS,
 } from '../../src/shared.js';
 
 /** T-09(가짜 시계): 대기 상한·실행 마감·2차 마감·기억·사용자당 상한·합류. 값은 shared 상수(정본 복제 금지). */
@@ -19,8 +20,8 @@ afterEach(() => {
 });
 
 /** 직접 끝내는 작업: resolve()로 결과를 정한다. 마감 신호를 받으면 무시(docker kill 무응답 흉내)할 수 있다. */
-function controlled(ignoreAbort = false): { job: PreviewJob; done: (o?: 'done' | 'timeout') => void; started: () => boolean; signal: () => AbortSignal | undefined } {
-  let resolve: (o: 'done' | 'timeout') => void = () => undefined;
+function controlled(ignoreAbort = false): { job: PreviewJob; done: (o?: JobOutcome) => void; started: () => boolean; signal: () => AbortSignal | undefined } {
+  let resolve: (o: JobOutcome) => void = () => undefined;
   let signal: AbortSignal | undefined;
   return {
     job: (s) => {
@@ -142,5 +143,28 @@ describe('preview gate(T-09)', () => {
     expect(running.signal()?.aborted).toBe(true);
     expect(waiting.started()).toBe(false);
     expect(gate.submit('after', 'u3', controlled().job)).toBe('busy');
+  });
+
+  it('docker 불가(unavailable) 결과는 게이트 전체를 짧게 기억한다: 그동안 모든 첨부 state=unavailable·대기 작업은 실행 없이 버린다(review P3-2)', async () => {
+    const gate = createPreviewGate();
+    const first = controlled();
+    const queued = controlled();
+    expect(PREVIEW_UNAVAILABLE_MEMO_MS).toBe(30_000);
+    expect(gate.submit('k1', 'u1', first.job)).toBe('accepted');
+    expect(gate.submit('k2', 'u2', queued.job)).toBe('accepted');
+    first.done('unavailable');
+    await flush();
+    expect(queued.started()).toBe(false);
+    expect(gate.state('k1')).toBe('unavailable');
+    expect(gate.state('k2')).toBe('unavailable');
+    expect(gate.state('other')).toBe('unavailable');
+    vi.advanceTimersByTime(PREVIEW_UNAVAILABLE_MEMO_MS - 1);
+    expect(gate.state('other')).toBe('unavailable');
+    vi.advanceTimersByTime(1);
+    expect(gate.state('other')).toBeUndefined();
+    expect(gate.state('k2')).toBeUndefined();
+    const next = controlled();
+    expect(gate.submit('k2', 'u2', next.job)).toBe('accepted');
+    expect(next.started()).toBe(true);
   });
 });

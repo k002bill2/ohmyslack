@@ -3,7 +3,7 @@ import { PREVIEW_DEADLINE_MS, type AttachmentPreviewResponse } from '../../share
 import type { OpsLogger } from '../ops/logger.js';
 import type { AttachmentMeta } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
-import type { PreviewGate } from './preview-gate.js';
+import type { JobOutcome, PreviewGate } from './preview-gate.js';
 import type { PreviewStore } from './preview-repo.js';
 import type { ConversionResult, PreviewConverter, PreviewFilter } from './preview-worker.js';
 
@@ -59,7 +59,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const log = (result: ConversionResult['kind'] | 'encrypted' | 'conversion_failed' | 'discarded', started: number, byteSize: number): void =>
     deps.logger?.log({ event: 'preview_result', error_code: result, duration_ms: Math.max(0, clock() - started), byte_size: byteSize });
 
-  const job = (meta: AttachmentMeta, filter: PreviewFilter) => async (signal: AbortSignal): Promise<'done' | 'timeout'> => {
+  const job = (meta: AttachmentMeta, filter: PreviewFilter) => async (signal: AbortSignal): Promise<JobOutcome> => {
     const started = clock();
     let bytes: Buffer;
     try {
@@ -68,13 +68,9 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       return 'done';
     }
     const result = await converter({ bytes, filter }, signal);
-    if (result.kind === 'timeout') {
-      log('timeout', started, bytes.length);
-      return 'timeout';
-    }
-    if (result.kind === 'unavailable') {
-      log('unavailable', started, bytes.length);
-      return 'done';
+    if (result.kind === 'timeout' || result.kind === 'unavailable') {
+      log(result.kind, started, bytes.length);
+      return result.kind;
     }
     const saved = await store.saveIfAlive(
       meta.id,
@@ -102,6 +98,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const state = gate.state(meta.id);
       if (state === 'pending') return PENDING;
       if (state === 'timeout') throw new HttpError(504, 'preview_timeout');
+      if (state === 'unavailable') throw new HttpError(503, 'preview_unavailable');
       if (gate.submit(meta.id, userId, job(meta, filter)) === 'busy') throw new PreviewBusyError();
       return PENDING;
     },

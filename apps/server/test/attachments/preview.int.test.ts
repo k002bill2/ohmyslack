@@ -114,15 +114,14 @@ describe('첨부 미리보기 PDF(FR-OPS-10 S2)', () => {
     expect(res.json<{ error: { code: string } }>().error.code).toBe('preview_unavailable');
     expect(await previewRows(c.schema)).toEqual({ previews: 0, pages: 0 });
     expect((await req(c.app, 'GET', `/api/attachments/${doc}`, a)).statusCode).toBe(200);
-    // 가용성 true로 기동했는데 실행 중 docker가 사라진 경우: 작업은 unavailable로 끝나고 캐시 0 → 다음 조회는 새 작업(202).
+    // 가용성 true로 기동했는데 실행 중 docker가 사라진 경우: 작업은 unavailable로 끝나고 캐시 0 → 짧은 기억 동안 503(새 작업 0, review P3-2).
     await teardownConvInt(ctx);
     ctx = await setupConvInt({ preview: { converter: createDockerConverter(config), available: true } });
     const a2 = await as(ctx.app, 'a');
     const ch2 = await createChannel(ctx.app, a2, 'vanished');
     const doc2 = await uploadPdf(ctx.app, a2, ch2, taggedPdf('two'));
     expect((await getPreview(ctx.app, a2, doc2)).statusCode).toBe(202);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect((await getPreview(ctx.app, a2, doc2)).statusCode).toBe(202);
+    expect((await settle(ctx.app, a2, doc2)).statusCode).toBe(503);
     expect(await previewRows(ctx.schema)).toEqual({ previews: 0, pages: 0 });
     // 옵션이 없으면(기본) 라우트는 있고 503(기능 꺼짐과 같은 응답).
     const plain = await setupConvInt();

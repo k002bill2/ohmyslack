@@ -170,6 +170,8 @@ export const PREVIEW_QUEUE_MAX = 5;
 export const PREVIEW_QUEUE_WAIT_MAX_MS = PREVIEW_QUEUE_MAX * (PREVIEW_DEADLINE_MS + PREVIEW_KILL_GRACE_MS);
 /** 실행 마감으로 끝난 작업만 메모리에 기억하는 기간(그동안 504 `preview_timeout`, DB 미저장). */
 export const PREVIEW_TIMEOUT_MEMO_MS = 10 * 60 * 1000;
+/** docker를 띄우지 못한 작업(`unavailable`) 뒤 게이트 전체를 기억하는 기간 — 그동안 새 작업 0, 503 `preview_unavailable`(DB 미저장). */
+export const PREVIEW_UNAVAILABLE_MEMO_MS = 30_000;
 /** 사용자당 대기·실행 중 작업 상한(같은 첨부 합류는 세지 않음). 초과 503 `preview_busy`. */
 export const PREVIEW_QUEUE_MAX_PER_USER = 2;
 /** 컨테이너 stdout(tar) 상한 = 20 × 4 MiB + tar 오버헤드 1 MiB. 초과 즉시 `docker kill`·`conversion_failed`. */
