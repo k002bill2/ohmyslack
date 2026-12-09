@@ -111,6 +111,24 @@ describe.skipIf(!REAL)('한글(HWP·HWPX) 미리보기 실변환(PREVIEW_REAL=1,
     process.stdout.write(`PREVIEW_REAL HWP·HWPX\n${rows.join('\n')}\n`);
   });
 
+  it('메모리 피크(cgroup memory.peak): HWP·HWPX 변환은 JVM 기동 포함 --memory 1g 안에서 끝난다', { timeout: 180_000 }, async () => {
+    const config = loadPreviewConfig(process.env);
+    const rows: string[] = ['| 표본 | 결과 | memory.peak(B) | memory.max |', '|---|---|---|---|'];
+    const samples = [
+      { name: 'HWPX 생성 긴 문서(문단 400)', bytes: longHwpx(400), filter: 'hwpx' },
+      { name: 'HWP 5.x target.hwp', bytes: await fixture('target.hwp'), filter: 'hwp' },
+    ] as const;
+    for (const sample of samples) {
+      const out = await inContainer(config, config.image, { 'in.bin': sample.bytes }, `/opt/docconv/preview.sh ${sample.filter} > /work/r.tar; tar -xOf /work/r.tar info | tr '\\n' ' '; echo; cat /sys/fs/cgroup/memory.peak; cat /sys/fs/cgroup/memory.max`);
+      const [info = '', peak = '', max = ''] = out.split('\n');
+      rows.push(`| ${sample.name} | ${info.trim()} | ${peak} | ${max} |`);
+      expect(info, sample.name).toMatch(/^pdf=1 pages=\d+ encrypted=0/);
+      expect(Number(peak), sample.name).toBeLessThan(1024 ** 3);
+    }
+    expect(leftovers(config)).toEqual([]);
+    process.stdout.write(`PREVIEW_REAL HWP 메모리\n${rows.join('\n')}\n`);
+  });
+
   it('암호 표시 HWP·잘린 HWP·잘린 HWPX는 conversion_failed(★ — Office 암호와 같은 신호)이고 잔여 컨테이너 0', { timeout: 240_000 }, async () => {
     const config = loadPreviewConfig(process.env);
     const target = await fixture('target.hwp');
