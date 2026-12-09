@@ -58,12 +58,15 @@ describe.skipIf(!REAL)('미리보기 실변환(PREVIEW_REAL=1)', () => {
     expect(docker(['ps', '--format', '{{.Names}}']).split('\n').filter(Boolean).sort()).toEqual(before);
   });
 
-  it('SEC-01 실측: 일반·고엔트로피 표본의 쪽당 PNG 크기(파서 상한 전, tar 머리에서 읽음)', { timeout: 300_000 }, async () => {
+  it('SEC-01 실측: 일반·고엔트로피·암호·손상·25쪽 표본의 상태·쪽 수·쪽당 PNG 크기(파서 상한 전, tar 머리에서 읽음)·시간', { timeout: 300_000 }, async () => {
     const config = loadPreviewConfig(process.env);
-    const samples = [
-      { name: '일반 문서(텍스트 A4 3쪽)', bytes: textPdf(3) },
-      { name: '빈 쪽(2쪽)', bytes: pdfOf(2) },
-      { name: '고엔트로피(RGB 잡음 A4 1쪽)', bytes: noisePdf() },
+    const samples: Array<{ name: string; bytes: Buffer; expect: string }> = [
+      { name: '일반 문서(텍스트 A4 3쪽)', bytes: textPdf(3), expect: 'ready' },
+      { name: '빈 쪽(2쪽)', bytes: pdfOf(2), expect: 'ready' },
+      { name: '고엔트로피(RGB 잡음 A4 1쪽)', bytes: noisePdf(), expect: 'conversion_failed' },
+      { name: '암호 PDF(사용자 암호)', bytes: pdfOf(2, { user: 'pw', owner: 'owner' }), expect: 'encrypted' },
+      { name: '손상 PDF', bytes: corruptPdf(), expect: 'conversion_failed' },
+      { name: '25쪽 텍스트 PDF', bytes: textPdf(25), expect: 'ready' },
     ];
     const rows: string[] = ['| 표본 | 입력 바이트 | 상태 | 쪽 수 | 쪽당 최대 PNG 바이트 | 시간(ms) |', '|---|---|---|---|---|---|'];
     for (const sample of samples) {
@@ -78,8 +81,9 @@ describe.skipIf(!REAL)('미리보기 실변환(PREVIEW_REAL=1)', () => {
       const result = await createDockerConverter(config, { spawn: tee })({ bytes: sample.bytes, filter: 'pdf' }, new AbortController().signal);
       const ms = Math.round(performance.now() - started);
       const sizes = tarPageSizes(Buffer.concat(raw));
-      rows.push(`| ${sample.name} | ${sample.bytes.length} | ${summary(result).status} | ${sizes.length} | ${Math.max(0, ...sizes)} | ${ms} |`);
-      expect(sizes.length, sample.name).toBeGreaterThan(0);
+      const s = summary(result);
+      rows.push(`| ${sample.name} | ${sample.bytes.length} | ${s.status} | ${s.pageCount ?? sizes.length}${s.truncated === true ? '(truncated)' : ''} | ${Math.max(0, ...sizes)} | ${ms} |`);
+      expect(s.status, sample.name).toBe(sample.expect);
     }
     process.stdout.write(`PREVIEW_REAL 쪽 크기 실측\n${rows.join('\n')}\n`);
   });

@@ -452,7 +452,7 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 |---|---|---|
 | `PREVIEW_MAX_PAGES` | 20 | 초과분은 `truncated:true`. 근거: 래스터가 지배 비용(쪽당 ≈0.35–0.45초) — 20쪽 래스터 5.8–9.2초, 10,000쪽 PDF도 1.7초에 종료(실측) |
 | `PREVIEW_MAX_EDGE_PX` | 1600 | PNG 긴 변(`pdftoppm -scale-to 1600`, `-r 150`). A4 ≈137 dpi 상당, 한글 본문 판독 양호(실측 화질 판정) |
-| `PREVIEW_PAGE_MAX_BYTES` | ★4 MiB(4,194,304) | 초과 페이지는 실패(`conversion_failed`). ★규칙(R3.22, SEC-01) = min(4 MiB, 실측 최대 × 1.25를 0.5 MiB 단위로 올림). 실측(2026-12-09 `PREVIEW_REAL=1`, 파서 상한 전 tar 머리 크기): 일반 텍스트 A4 쪽당 최대 635,462 B(0.61 MiB)·빈 쪽 7,910 B·RGB 무작위 잡음 A4(1131×1600, 테스트 픽스처 생성) 5,386,774 B(5.14 MiB) → 5.14 × 1.25 = 6.42 → 6.5 MiB > 상한 → **4 MiB 유지**. 잡음 같은 고엔트로피 쪽은 지금처럼 작업 실패이고, 저장량 통제는 아래 `PREVIEW_DAILY_BYTES_PER_USER` |
+| `PREVIEW_PAGE_MAX_BYTES` | ★4 MiB(4,194,304) | 초과 페이지는 실패(`conversion_failed`). ★규칙(R3.22, SEC-01) = min(4 MiB, 실측 최대 × 1.25를 0.5 MiB 단위로 올림). 실측(2026-12-09 `PREVIEW_REAL=1`, 파서 상한 전 tar 머리 크기): 일반 텍스트 A4 쪽당 최대 642,299 B(0.61 MiB, 3쪽 표본 635,462 B·25쪽 표본 642,299 B)·빈 쪽 7,910 B·RGB 무작위 잡음 A4(1131×1600, 테스트 픽스처 생성) 5,386,774 B(5.14 MiB) → 5.14 × 1.25 = 6.42 → 6.5 MiB > 상한 → **4 MiB 유지**. 잡음 같은 고엔트로피 쪽은 지금처럼 작업 실패이고, 저장량 통제는 아래 `PREVIEW_DAILY_BYTES_PER_USER` |
 | `PREVIEW_DEADLINE_MS` | 35,000(35초) | 실행 마감 — 호스트 타이머가 슬롯 획득 시점부터 잼(컨테이너 기동 + soffice + pdftoppm 합계), 만료 시 `docker kill`(R3.20). 근거: 실측 전체 정상 표본 p95 10,788 ms × 3 = 32.4초 → 올림(최악 형식 doc_l.doc p95 10,947 ms × 3 = 32.8초) |
 | `PREVIEW_KILL_GRACE_MS` | 20,000(20초) | `docker kill`이 끝나지 않아도 실행 마감 + 이 값에 슬롯 반환(2차 마감). 슬롯 점유 최악 = 35 + 20 = 55초 |
 | `PREVIEW_INNER_TIMEOUT_MS` | ★30,000(30초) | (R3.20, SEC D-01) 컨테이너 안 `timeout -s KILL` 보조 상한 — 실행 마감보다 짧게(기동 시간 여유) |
