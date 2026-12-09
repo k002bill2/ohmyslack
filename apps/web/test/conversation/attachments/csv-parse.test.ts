@@ -1,0 +1,81 @@
+/**
+ * FR-OPS-10 S1 보조: 웹 자체 RFC 4180 파서(TRD §6-1-2 (6), 새 의존성 0) — 따옴표·이스케이프 따옴표·CRLF/LF·빈 셀·필드 안 줄바꿈·BOM,
+ * 표 상한(PREVIEW_CSV_MAX_ROWS 데이터 행 · PREVIEW_CSV_MAX_COLS 열)·숫자 열 판정.
+ * 참고 출처: 일반 관념(RFC 4180).
+ */
+import { describe, expect, it } from 'vitest';
+import { PREVIEW_CSV_MAX_COLS, PREVIEW_CSV_MAX_ROWS } from '../../../../../packages/shared/src/index.js';
+import { csvTable, parseCsv } from '../../../src/features/conversation/attachments/csv-parse.js';
+
+describe('parseCsv — RFC 4180', () => {
+  it('쉼표·LF·CRLF로 칸과 행을 나누고 끝 줄바꿈은 빈 행을 만들지 않는다', () => {
+    expect(parseCsv('a,b\r\nc,d\ne,f\n')).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+      ['e', 'f'],
+    ]);
+  });
+
+  it('따옴표 안의 쉼표·줄바꿈(CRLF 포함)은 칸 내용이고 두 따옴표는 따옴표 하나다', () => {
+    expect(parseCsv('"x, y","line1\r\nline2","say ""hi"""\n')).toEqual([['x, y', 'line1\r\nline2', 'say "hi"']]);
+  });
+
+  it('빈 칸·빈 따옴표 칸을 보존한다', () => {
+    expect(parseCsv('a,,c\n,"",\n')).toEqual([
+      ['a', '', 'c'],
+      ['', '', ''],
+    ]);
+  });
+
+  it('선두 UTF-8 BOM(U+FEFF)을 지운다', () => {
+    expect(parseCsv('\u{FEFF}name,age\n')).toEqual([['name', 'age']]);
+  });
+
+  it('닫히지 않은 따옴표는 끝까지 한 칸이다(예외 없음)', () => {
+    expect(parseCsv('a,"unterminated\nrest')).toEqual([['a', 'unterminated\nrest']]);
+  });
+
+  it('수식처럼 보이는 칸도 문자 그대로다', () => {
+    expect(parseCsv('=SUM(A1:A2),+1,-2,@x\n')).toEqual([['=SUM(A1:A2)', '+1', '-2', '@x']]);
+  });
+});
+
+describe('csvTable — 상한·숫자 열', () => {
+  it('첫 행은 머리글이고 데이터 행은 상한까지만, 넘치면 truncatedRows', () => {
+    const lines = ['h1,h2', ...Array.from({ length: PREVIEW_CSV_MAX_ROWS + 1 }, (_, i) => `r${i},${i}`)];
+    const table = csvTable(lines.join('\n'), false);
+    expect(table.header).toEqual(['h1', 'h2']);
+    expect(table.body).toHaveLength(PREVIEW_CSV_MAX_ROWS);
+    expect(table.truncatedRows).toBe(true);
+    expect(table.truncatedCols).toBe(false);
+  });
+
+  it('데이터 행이 정확히 상한이면 잘리지 않는다', () => {
+    const lines = ['h', ...Array.from({ length: PREVIEW_CSV_MAX_ROWS }, (_, i) => String(i))];
+    const table = csvTable(lines.join('\n'), false);
+    expect(table.body).toHaveLength(PREVIEW_CSV_MAX_ROWS);
+    expect(table.truncatedRows).toBe(false);
+  });
+
+  it('열은 상한까지만, 넘치면 truncatedCols', () => {
+    const row = Array.from({ length: PREVIEW_CSV_MAX_COLS + 3 }, (_, i) => `c${i}`).join(',');
+    const table = csvTable(`${row}\n${row}\n`, false);
+    expect(table.header).toHaveLength(PREVIEW_CSV_MAX_COLS);
+    expect(table.body[0]).toHaveLength(PREVIEW_CSV_MAX_COLS);
+    expect(table.truncatedCols).toBe(true);
+  });
+
+  it('바이트가 잘린 입력은 끝 레코드(불완전할 수 있음)를 버린다', () => {
+    expect(csvTable('h\n1\n2\n3', true).body).toEqual([['1'], ['2']]);
+    expect(csvTable('h\n1\n2\n3', false).body).toEqual([['1'], ['2'], ['3']]);
+  });
+
+  it('숫자 열: 머리글을 뺀 비지 않은 칸이 모두 숫자 꼴이면 참', () => {
+    const table = csvTable('이름,금액,비율,메모\nA,"1,200",12.5%,x\nB,-3,,1\nC,+0.5,7%,\n', false);
+    expect(table.numeric).toEqual([false, true, true, false]);
+  });
+
+  it('빈 입력은 머리글·행 0', () => {
+    expect(csvTable('', false)).toMatchObject({ header: [], body: [], truncatedRows: false, truncatedCols: false });
+  });
+});

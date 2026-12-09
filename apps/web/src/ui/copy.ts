@@ -591,6 +591,8 @@ export const ATTACHMENT_COPY = {
   downloadReady: '준비됨 — 다시 누르세요',
   /** 메타 줄 공유 경로 받기 실패(G-178) — 「받기」는 그대로 다시 시도. */
   downloadFailed: '받지 못했습니다',
+  /** 카드 미리보기 버튼 동사(G-179). 접근 이름은 `documentPreviewName`. */
+  preview: '미리보기',
 } as const;
 
 /** 문서 형식 표지 텍스트(G-59). 키는 `file-kinds.ts`가 서버 판정 mime으로 고른다. */
@@ -616,6 +618,48 @@ export type DocumentKind = keyof typeof DOCUMENT_KIND_COPY;
 export function documentDownloadName(filename: string, kind: string, size: string, hasMacros: boolean): string {
   const base = `${filename} ${ATTACHMENT_COPY.download}, ${kind}, ${size}`;
   return hasMacros ? `${base}, ${ATTACHMENT_COPY.macros}` : base;
+}
+
+/** 카드 미리보기 버튼 접근 이름(G-179): 「{전체 파일명} 미리보기, {형식}, {크기}」 + 매크로면 「, 매크로 포함」. */
+export function documentPreviewName(filename: string, kind: string, size: string, hasMacros: boolean): string {
+  const base = `${filename} ${ATTACHMENT_COPY.preview}, ${kind}, ${size}`;
+  return hasMacros ? `${base}, ${ATTACHMENT_COPY.macros}` : base;
+}
+
+/**
+ * CMP-42 DocumentPreview 문구(UI_STATES §2-21, COPY_GAPS G-180–G-193). 1 MiB·행·열 수치는 문구 표기만(값의 정본은 shared `PREVIEW_*`).
+ * 미리보기 불가 문장은 [원인, 조치] 쌍(G-185) — 모르는 코드는 `conversion_failed`.
+ */
+export const DOCUMENT_PREVIEW_COPY = {
+  converting: '미리보기를 만드는 중입니다…',
+  convertingHint: '문서 크기에 따라 시간이 걸릴 수 있습니다. 기다리는 동안 원본을 받을 수 있습니다.',
+  pageOf: (n: number, total: number) => `페이지 ${n} / ${total}`,
+  pageAlt: (name: string, n: number) => `${name} ${n}쪽`,
+  truncatedPages: (n: number) => `처음 ${n}쪽만 표시합니다 — 전체는 다운로드`,
+  truncatedText: '처음 1MB만 표시합니다 — 전체는 다운로드',
+  unavailable: {
+    unsupported: ['이 형식은 미리 볼 수 없습니다.', '원본을 받아 열어 주세요.'],
+    encrypted: ['암호가 걸린 문서라 미리 볼 수 없습니다.', '원본을 받아 암호를 넣고 열어 주세요.'],
+    conversion_failed: ['미리보기를 만들지 못했습니다.', '원본을 받아 열어 주세요.'],
+    timeout: ['미리보기를 만드는 시간이 너무 오래 걸려 멈췄습니다.', '원본을 받아 열어 주세요.'],
+  },
+  downloadOriginal: '원본 받기',
+  busy: '미리보기를 만드는 요청이 많아 지금은 열 수 없습니다.',
+  busyHint: '잠시 후 다시 시도해 주세요. 원본은 지금 받을 수 있습니다.',
+  failed: '미리보기를 열지 못했습니다.',
+  unconfirmed: '미리보기 결과를 확인하지 못했습니다.',
+  htmlNotice: '스크립트와 외부 리소스는 차단된 상태로 표시합니다',
+  region: (name: string) => `${name} 미리보기`,
+  pageFailed: (n: number) => `${n}쪽을 불러오지 못했습니다`,
+  /** G-192: 행·열 중 넘친 쪽만 말한다. */
+  truncatedTable: (rows: boolean, cols: boolean) =>
+    `처음 ${[rows ? '500행' : '', cols ? '50열' : ''].filter((s) => s !== '').join('·')}만 표시합니다 — 전체는 다운로드`,
+  ready: '미리보기가 준비되었습니다',
+} as const;
+
+/** 「원본 받기」 접근 이름(G-186): 보이는 글자 + 「, {형식}, {크기}」. */
+export function documentOriginalName(kind: string, size: string): string {
+  return `${DOCUMENT_PREVIEW_COPY.downloadOriginal}, ${kind}, ${size}`;
 }
 
 /** 「다시 눌러 열기」 상태 접근 이름(G-177): 「{전체 파일명} 열기, {형식}, {크기}」 + 매크로면 「, 매크로 포함」. */

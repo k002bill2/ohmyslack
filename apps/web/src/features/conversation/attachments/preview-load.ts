@@ -1,0 +1,75 @@
+import { PREVIEW_TEXT_MAX_BYTES, isAttachmentTextMime } from '../../../../../../packages/shared/src/index.js';
+import { REQUEST_TIMEOUT_MS } from '../../../data/api.js';
+import type { ActionFailure } from '../../../data/index.js';
+
+/**
+ * 첨부 미리보기 S1 형식 판정(TRD §6-1-2 (1)): 텍스트 계열 → 고정폭 텍스트, `text/csv` → 표, `text/html` → sandbox iframe.
+ * 그 밖(PDF·Office·HWP)은 S2 이후라 null — 카드에 미리보기 진입을 두지 않는다. 진입 여부는 이 함수 하나로만 정한다.
+ */
+export type PreviewKind = 'text' | 'csv' | 'html';
+
+export function previewKindOf(mime: string): PreviewKind | null {
+  if (!isAttachmentTextMime(mime)) return null;
+  if (mime === 'text/html') return 'html';
+  return mime === 'text/csv' ? 'csv' : 'text';
+}
+
+/** HTML 렌더 경로(TRD §6-1-2 (2) `/render`, 같은 출처). */
+export function renderUrl(id: string): string {
+  return `/api/attachments/${encodeURIComponent(id)}/render`;
+}
+
+/** 앞 바이트 받기 결과. `gone` = 404(만료·삭제·접근 상실, 존재 은폐). */
+export type PreviewBytes =
+  | { readonly kind: 'bytes'; readonly bytes: Uint8Array }
+  | { readonly kind: 'gone' }
+  | { readonly kind: 'failed'; readonly failure: ActionFailure };
+
+type PreviewFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+const TIMED_OUT = Symbol('timeout');
+
+function timer(ms: number): { readonly done: Promise<typeof TIMED_OUT>; readonly clear: () => void } {
+  let id: ReturnType<typeof setTimeout> | undefined;
+  const done = new Promise<typeof TIMED_OUT>((resolve) => {
+    id = setTimeout(() => resolve(TIMED_OUT), ms);
+  });
+  return { done, clear: () => clearTimeout(id) };
+}
+
+/**
+ * 같은 출처 다운로드를 `Range: bytes=0-<PREVIEW_TEXT_MAX_BYTES-1>`로 받는다(TRD §6-1-2 (6), 서버 단일 범위 206 지원 — routes.ts parseRange).
+ * 서버가 Range를 무시하고 200 전체를 주면 앞 상한만 쓴다. 빈 파일은 416(시작 0 ≥ 크기 0)이라 빈 바이트로 본다.
+ * 바이트는 호출자 메모리에만 둔다(B7). 중단(signal)은 그대로 던지고, 시간 상한(REQUEST_TIMEOUT_MS)은 결과 미확인 실패다.
+ */
+export async function fetchPreviewBytes(url: string, signal: AbortSignal, fetchFn: PreviewFetch = (u, i) => fetch(u, i)): Promise<PreviewBytes> {
+  const limit = timer(REQUEST_TIMEOUT_MS);
+  try {
+    const request = fetchFn(url, {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { range: `bytes=0-${PREVIEW_TEXT_MAX_BYTES - 1}` },
+      signal,
+    }).then(async (res) => ({ res, body: res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array(0) }));
+    const outcome = await Promise.race([request, limit.done]);
+    if (outcome === TIMED_OUT) return { kind: 'failed', failure: { status: 'network', timedOut: true } };
+    const { res, body } = outcome;
+    if (res.status === 404) return { kind: 'gone' };
+    if (res.status === 416) return { kind: 'bytes', bytes: new Uint8Array(0) };
+    if (!res.ok) return { kind: 'failed', failure: { status: res.status } };
+    return { kind: 'bytes', bytes: body.subarray(0, PREVIEW_TEXT_MAX_BYTES) };
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return { kind: 'failed', failure: { status: 'network' } };
+  } finally {
+    limit.clear();
+  }
+}
+
+/**
+ * UTF-8 디코드(TRD §6-1-2 (6)): 선두 BOM 제거(TextDecoder 기본), 잘린 입력이면 끝의 불완전 다중 바이트를 버린다
+ * (`stream: true`는 미완성 시퀀스를 내보내지 않고 다음 호출을 기다린다 — 다음 호출 없음).
+ */
+export function decodePreviewText(bytes: Uint8Array, truncated: boolean): string {
+  return new TextDecoder('utf-8').decode(bytes, { stream: truncated });
+}

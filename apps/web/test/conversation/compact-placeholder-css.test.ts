@@ -18,6 +18,7 @@ const CSS_ORDER = [
   'features/conversation/conversation.css', // features/conversation/index.ts:2
   'features/conversation/message-format.css', // features/conversation/MessageBody.tsx:6
   'features/conversation/attachments/attachments.css', // features/conversation/attachments/ComposerAttachments.tsx:7
+  'features/conversation/attachments/doc-preview.css', // features/conversation/attachments/DocumentPreview.tsx(AttachmentList → DocumentAttachment 경유)
   'features/voice/voice.css', // features/voice/index.ts:2
   'features/conversation/composer-copy.css', // features/conversation/Composer.tsx:19
   'features/reminders/reminders.css', // features/reminders/ReminderDialog.tsx:7(MessageItem 경유)
