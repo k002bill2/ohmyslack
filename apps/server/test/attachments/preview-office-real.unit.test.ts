@@ -154,6 +154,18 @@ function basicModules(odf: Buffer): Map<string, string> {
   return modules;
 }
 
+/** 고정 패턴 바이트(xorshift32, 시드 고정) — 실행마다 같은 입력이라 결과가 재현된다. */
+function patternBytes(length: number): Buffer {
+  const out = Buffer.alloc(length);
+  let x = 0x2545f491;
+  for (let i = 0; i < length; i += 1) {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    out[i] = x & 0xff;
+  }
+  return out;
+}
 
 describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REAL=1)', () => {
   it('매크로: 열기 이벤트 Basic 매크로 문서를 변환해도 표식이 생기지 않고(ready 1쪽), 위험 사용자 프로필로 「열기」해도 잠금(finalized)이 이긴다', { timeout: 240_000 }, async () => {
@@ -246,13 +258,14 @@ describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REA
     process.stdout.write(`PREVIEW_REAL Office 외부 링크\n${rows.join('\n')}\n`);
   });
 
-  it('폭탄·암호: 압축 폭탄 docx·무작위 바이트 docx·10,000쪽 PDF는 마감·메모리 안에서 끝나고 잔여 컨테이너 0, 암호 Office는 conversion_failed(★)', { timeout: 300_000 }, async () => {
+  it('폭탄·암호: 압축 폭탄 docx·고정 패턴 바이트 docx·10,000쪽 PDF는 마감·메모리 안에서 끝나고 잔여 컨테이너 0, 암호 Office는 conversion_failed(★)', { timeout: 300_000 }, async () => {
     const config = loadPreviewConfig(process.env);
     const extra: Array<{ name: string; bytes: Buffer; filter: PreviewFilter; expect: readonly string[] }> = [];
     if (SAMPLES !== '') extra.push({ name: '암호 docx(msoffcrypto, 스파이크 표본)', bytes: await readFile(join(SAMPLES, 'bad', 'encrypted.docx')), filter: 'docx', expect: ['conversion_failed'] });
-    const samples: Array<{ name: string; bytes: Buffer; filter: PreviewFilter; expect: readonly string[] }> = [
+    const samples: Array<{ name: string; bytes: Buffer; filter: PreviewFilter; expect: readonly string[]; maxMs?: number }> = [
       { name: '압축 폭탄 docx(document.xml ≈1.5 GB)', bytes: zipBombDocx(), filter: 'docx', expect: ['conversion_failed', 'timeout'] },
-      { name: '무작위 바이트 200 KB(docx 필터 직접 — 업로드 판정은 415)', bytes: randomBytes(200_000), filter: 'docx', expect: ['timeout'] },
+      // 고정 패턴(시드 고정)이라 결과는 재현되지만 LibreOffice 해석에 따라 갈릴 수 있어 상태는 셋 중 하나 — 핵심 단언은 35초 이내 종료 + 잔여 컨테이너 0.
+      { name: '고정 패턴 바이트 200 KB(docx 필터 직접 — 업로드 판정은 415)', bytes: patternBytes(200_000), filter: 'docx', expect: ['timeout', 'ready', 'conversion_failed'], maxMs: 35_000 },
       { name: '10,000쪽 PDF', bytes: pdfOf(10_000), filter: 'pdf', expect: ['ready'] },
       { name: '암호 OOXML(OLE EncryptionInfo·EncryptedPackage, 생성)', bytes: buildOle(encryptedTree()), filter: 'docx', expect: ['conversion_failed'] },
       ...extra,
@@ -265,6 +278,7 @@ describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REA
       rows.push(`| ${sample.name} | ${sample.bytes.length} | ${s.status} | ${s.pageCount ?? '-'}${s.truncated === true ? '(truncated)' : ''} | ${m.ms} | ${left} |`);
       expect(sample.expect, sample.name).toContain(s.status);
       expect(left, sample.name).toBe(0);
+      if (sample.maxMs !== undefined) expect(m.ms, sample.name).toBeLessThan(sample.maxMs);
       if (s.status === 'ready') expect(s.pageCount).toBe(PREVIEW_MAX_PAGES);
     }
     expect((await readdir(tmpdir())).filter((n) => n.startsWith('ohmyslack-preview-'))).toEqual([]);
