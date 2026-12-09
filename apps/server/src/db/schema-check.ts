@@ -1,3 +1,5 @@
+import { DB_POOL_TIMEOUT_CODE, isPoolTimeout } from './pool.js';
+
 /**
  * 기동 스키마 확인(S2-SEC3-01, fail-fast): 이 코드가 기대하는 최신 마이그레이션이 schema_migrations에 없으면 기동을 거부한다.
  * 마이그레이션 전 DB로 새 서버가 뜨면 보존 삭제 트랜잭션이 없는 테이블 때문에 조용히 롤백되기 때문이다(보존 정책 fail-open).
@@ -27,7 +29,7 @@ export class SchemaNotMigratedError extends Error {
   }
 }
 
-/** DB 접속·조회 실패 — 원 오류 문장(사용자명·호스트가 들어갈 수 있음)은 버리고 코드(SQLSTATE·연결 오류 코드)만 담는다. */
+/** DB 접속·조회 실패 — 원 오류 문장(사용자명·호스트가 들어갈 수 있음)은 버리고 코드(SQLSTATE·연결 오류 코드·고정 코드)만 담는다. */
 export class SchemaCheckFailedError extends Error {
   override readonly name = 'SchemaCheckFailedError';
   constructor(readonly code: string) {
@@ -35,9 +37,20 @@ export class SchemaCheckFailedError extends Error {
   }
 }
 
+/** 연결 도중 끊김의 고정 코드(pool.ts 로그와 같은 문자열). pg는 이 오류에 code를 달지 않아 메시지로만 구분된다. */
+const CONNECTION_LOST_CODE = 'connection_lost';
+const CONNECTION_LOST_MESSAGE = 'Connection terminated unexpectedly';
+
+/**
+ * 오류 → 코드. code 없는 오류 중 pg-pool 연결 대기·접속 시간 초과(`isPoolTimeout`)는 `db_pool_timeout`,
+ * 연결 도중 끊김(`Connection terminated unexpectedly`)은 `connection_lost` 고정 코드로, 그 밖은 `unknown`(원 문장은 버린다).
+ */
 function errorCode(error: unknown): string {
+  if (isPoolTimeout(error)) return DB_POOL_TIMEOUT_CODE;
   const code = typeof error === 'object' && error !== null ? (error as { readonly code?: unknown }).code : undefined;
-  return typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code) ? code : 'unknown';
+  if (typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code)) return code;
+  if (error instanceof Error && error.message.includes(CONNECTION_LOST_MESSAGE)) return CONNECTION_LOST_CODE;
+  return 'unknown';
 }
 
 async function rowsOf(db: SchemaQuery, text: string, values?: unknown[]): Promise<readonly unknown[]> {
@@ -69,11 +82,12 @@ const CONNECTION_ERROR_CODES: ReadonlySet<string> = new Set(['ECONNREFUSED', 'EC
 const STARTING_SQLSTATES: ReadonlySet<string> = new Set(['57P01', '57P02', '57P03']);
 
 /**
- * 시간이 지나면 풀릴 수 있는 연결 계열 오류인가. 코드 없는 오류(`unknown` — pg 연결 시간 초과 등)도 연결 단계 실패로 본다.
- * 인증(28P01)·DB 없음(3D000)·권한(42501) 같은 그 밖 SQLSTATE는 기다려도 고쳐지지 않으므로 아니다.
+ * 시간이 지나면 풀릴 수 있는 연결 계열 오류인가. 코드 없는 오류는 pool 연결 시간 초과(`db_pool_timeout`)·연결 끊김(`connection_lost`)만 본다.
+ * 그 밖의 코드 없는 오류(`unknown` — SSL 미지원 등 설정 오류)와 인증(28P01)·DB 없음(3D000)·권한(42501) 같은 그 밖 SQLSTATE는
+ * 기다려도 고쳐지지 않으므로 아니다(즉시 거부).
  */
 export function isTransientConnectionCode(code: string): boolean {
-  return code === 'unknown' || CONNECTION_ERROR_CODES.has(code) || STARTING_SQLSTATES.has(code) || /^08[0-9A-Z]{3}$/.test(code);
+  return code === DB_POOL_TIMEOUT_CODE || code === CONNECTION_LOST_CODE || CONNECTION_ERROR_CODES.has(code) || STARTING_SQLSTATES.has(code) || /^08[0-9A-Z]{3}$/.test(code);
 }
 
 export interface SchemaWaitOptions {

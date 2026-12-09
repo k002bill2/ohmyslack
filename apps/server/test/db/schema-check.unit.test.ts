@@ -110,24 +110,42 @@ describe('기동 스키마 확인 — 연결 오류 재시도(review4 P2-1)', ()
     expect(waits).toHaveLength(1);
   });
 
-  it.each(['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', '57P03', '08006', 'unknown'])('%s는 연결 계열이라 재시도한다', async (code) => {
+  it.each(['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', '57P03', '08006'])('%s는 연결 계열이라 재시도한다', async (code) => {
     const time = fakeTime();
     await expect(waitForSchemaMigrated(flakyPool(1, code), time)).resolves.toBeUndefined();
     expect(time.sleeps).toHaveLength(1);
   });
 
-  it('연결 시간 초과(코드 없는 pg 오류)도 재시도한다', async () => {
+  it.each([
+    ['timeout exceeded when trying to connect', 'db_pool_timeout'],
+    ['Connection terminated due to connection timeout', 'db_pool_timeout'],
+    ['Connection terminated unexpectedly', 'connection_lost'],
+  ])('코드 없는 pg 오류 중 연결 시간 초과·연결 끊김(%s)은 고정 코드(%s)로 재시도한다', async (message, code) => {
     const time = fakeTime();
+    const waits: string[] = [];
     let calls = 0;
     const pool: SchemaQuery = {
       async query(text, values) {
         calls += 1;
-        if (calls === 1) throw new Error('timeout exceeded when trying to connect');
+        if (calls === 1) throw new Error(message);
         return fakePool(true, [REQUIRED_MIGRATION]).query(text, values);
       },
     };
-    await expect(waitForSchemaMigrated(pool, time)).resolves.toBeUndefined();
+    await expect(waitForSchemaMigrated(pool, { ...time, onWait: (c) => waits.push(c) })).resolves.toBeUndefined();
     expect(time.sleeps).toHaveLength(1);
+    expect(waits).toEqual([code]);
+  });
+
+  it('그 밖의 코드 없는 오류(SSL 미지원 등)는 기다려도 고쳐지지 않으므로 재시도 없이 즉시 거부한다', async () => {
+    const time = fakeTime();
+    const waits: string[] = [];
+    const pool: SchemaQuery = { query: () => Promise.reject(new Error('The server does not support SSL connections')) };
+    const error = await waitForSchemaMigrated(pool, { ...time, onWait: (c) => waits.push(c) }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SchemaCheckFailedError);
+    expect((error as SchemaCheckFailedError).code).toBe('unknown');
+    expect((error as Error).message).not.toContain('SSL');
+    expect(time.sleeps).toHaveLength(0);
+    expect(waits).toHaveLength(0);
   });
 
   it.each(['28P01', '3D000', '42501', '28000'])('%s(인증·DB 없음·권한)는 재시도 없이 즉시 거부한다', async (code) => {
