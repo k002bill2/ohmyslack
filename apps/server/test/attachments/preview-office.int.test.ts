@@ -18,19 +18,21 @@ afterEach(async () => {
 
 const vba = { name: 'word/vbaProject.bin', data: Buffer.from('vba') };
 const OFFICE = [
-  { name: 'memo.docx', bytes: buildZip(docxEntries()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filter: 'docx' },
-  { name: 'macro.docm', bytes: buildZip(docxEntries([vba])), mime: 'application/vnd.ms-word.document.macroEnabled.12', filter: 'docm' },
-  { name: 'old.doc', bytes: buildOle(docTree()), mime: 'application/msword', filter: 'doc' },
-  { name: 'sheet.xlsx', bytes: buildZip(xlsxEntries()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filter: 'xlsx' },
-  { name: 'macro.xlsm', bytes: buildZip(xlsxEntries([{ name: 'xl/vbaProject.bin', data: Buffer.from('vba') }])), mime: 'application/vnd.ms-excel.sheet.macroEnabled.12', filter: 'xlsm' },
-  { name: 'old.xls', bytes: buildOle(xlsTree()), mime: 'application/vnd.ms-excel', filter: 'xls' },
-  { name: 'deck.pptx', bytes: buildZip(pptxEntries()), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', filter: 'pptx' },
-  { name: 'macro.pptm', bytes: buildZip(pptxEntries([{ name: 'ppt/vbaProject.bin', data: Buffer.from('vba') }])), mime: 'application/vnd.ms-powerpoint.presentation.macroEnabled.12', filter: 'pptm' },
-  { name: 'old.ppt', bytes: buildOle(pptTree()), mime: 'application/vnd.ms-powerpoint', filter: 'ppt' },
+  { name: 'memo.docx', bytes: buildZip(docxEntries()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filter: 'docx', macros: false },
+  { name: 'macro.docm', bytes: buildZip(docxEntries([vba])), mime: 'application/vnd.ms-word.document.macroEnabled.12', filter: 'docm', macros: true },
+  { name: 'old.doc', bytes: buildOle(docTree()), mime: 'application/msword', filter: 'doc', macros: false },
+  { name: 'sheet.xlsx', bytes: buildZip(xlsxEntries()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filter: 'xlsx', macros: false },
+  { name: 'macro.xlsm', bytes: buildZip(xlsxEntries([{ name: 'xl/vbaProject.bin', data: Buffer.from('vba') }])), mime: 'application/vnd.ms-excel.sheet.macroEnabled.12', filter: 'xlsm', macros: true },
+  { name: 'old.xls', bytes: buildOle(xlsTree()), mime: 'application/vnd.ms-excel', filter: 'xls', macros: true },
+  { name: 'deck.pptx', bytes: buildZip(pptxEntries()), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', filter: 'pptx', macros: false },
+  { name: 'macro.pptm', bytes: buildZip(pptxEntries([{ name: 'ppt/vbaProject.bin', data: Buffer.from('vba') }])), mime: 'application/vnd.ms-powerpoint.presentation.macroEnabled.12', filter: 'pptm', macros: true },
+  { name: 'old.ppt', bytes: buildOle(pptTree()), mime: 'application/vnd.ms-powerpoint', filter: 'ppt', macros: true },
 ] as const;
 
 describe('첨부 미리보기 Office(FR-OPS-10 S3)', () => {
-  it('FR-OPS-10 Office 미리보기는 Word·Excel·PowerPoint 판정 MIME마다 고정 필터로 변환해 ready를 돌려주고(매크로 문서 포함) HWP는 S4 전까지 unsupported다', async () => {
+  it('FR-OPS-10 Office 문서는 매크로를 실행하지 않고 PNG 페이지로 변환되며 has_macros 문서도 미리보기에 매크로 표지가 붙는다', async () => {
+    // 이 통합 테스트 범위: 판정 MIME마다 고정 필터 → ready·페이지(매크로 문서 포함, has_macros 그대로), HWP는 S4 전까지 unsupported.
+    // 매크로 미실행 = 실변환 preview-office-real(PREVIEW_REAL=1), 미리보기 머리 표지 = 웹 pdf-preview.test.tsx(DEV_DESIGN 6-8-3 S3 행).
     const fake = fakeConverter(() => readyPages(3), true);
     ctx = await setupConvInt({ preview: { converter: fake.converter, available: true } });
     const c = ctx;
@@ -39,8 +41,8 @@ describe('첨부 미리보기 Office(FR-OPS-10 S3)', () => {
 
     for (const doc of OFFICE) {
       const id = await uploadPdf(c.app, a, channel, doc.bytes, doc.name, 'application/octet-stream');
-      const meta = await c.schema.pool.query('SELECT mime FROM attachments WHERE id = $1', [id]);
-      expect(meta.rows[0]?.mime, doc.name).toBe(doc.mime);
+      const meta = await c.schema.pool.query('SELECT mime, has_macros FROM attachments WHERE id = $1', [id]);
+      expect(meta.rows[0], doc.name).toEqual({ mime: doc.mime, has_macros: doc.macros });
       const before = fake.calls.length;
       expect((await getPreview(c.app, a, id)).statusCode, doc.name).toBe(202);
       const ready = attachmentPreviewResponseSchema.parse((await settle(c.app, a, id)).json());

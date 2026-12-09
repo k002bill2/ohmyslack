@@ -187,6 +187,14 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('FR-OPS-10 Office 매크로 문서(S3) — 카드에서 열면 같은 페이지 뷰로 ready 쪽 이미지를 그리고 뷰어 머리에 「매크로 포함」 표지가 붙는다', async () => {
+    replies = [ready(2)];
+    await openPdf(attachment({ mime: 'application/vnd.ms-word.document.macroEnabled.12', filename: '결재.docm', has_macros: true, byte_size: 120_000 }));
+    expect(state()).toBe('ready');
+    expect(imgs()).toHaveLength(1);
+    expect(dialog().querySelector('.doc-macros')?.textContent).toBe(ATTACHMENT_COPY.macros);
+  });
+
   it('UI-PV-10 pending 2회 → role=status 텍스트 변경 1회(G-180), 이어 ready → G-193 1회 — 상태 요소는 열 때부터 빈 채로 마운트', async () => {
     let releaseFirst!: (r: Response) => void;
     replies = [new Promise<Response>((r) => (releaseFirst = r)), pending(), ready(1)];
