@@ -133,6 +133,16 @@ export interface DocumentPreviewViewProps {
 
 const HTML_VIEW_MODES: readonly HtmlViewMode[] = Object.freeze(['render', 'source']);
 
+const HWP_MIMES: readonly string[] = Object.freeze(['application/x-hwp', 'application/hwp+zip']);
+
+/** G-195 안내 종류 — LibreOffice가 다시 그린 형식만(Office·HWP·HTML). PDF는 원본 그대로라 null. */
+function conversionNoteOf(mime: string): string | null {
+  if (mime === 'application/pdf') return null;
+  if (mime === 'text/html') return DOCUMENT_PREVIEW_COPY.conversionNote.html;
+  if (HWP_MIMES.includes(mime)) return DOCUMENT_PREVIEW_COPY.conversionNote.hwp;
+  return previewKindOf(mime) === 'pages' ? DOCUMENT_PREVIEW_COPY.conversionNote.office : null;
+}
+
 /** HTML 보기 전환(UI_STATES §2-21-2 HTML 행, G-196): 두 버튼 `aria-pressed`. 본문 영역 밖(머리 아래 줄)이라 전환해도 누른 버튼의 포커스가 남는다. */
 function HtmlViewToggle({ mode, onMode }: { readonly mode: HtmlViewMode; readonly onMode: (mode: HtmlViewMode) => void }) {
   return (
@@ -169,6 +179,8 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
     setFailedPages(0);
   }
   const pageCount = 'content' in state && state.content.kind === 'pages' ? state.content.pageCount : null;
+  // G-195: 페이지 보기가 보일 때만(변환 중·실패·HTML 원문에는 없음).
+  const note = pageCount !== null ? conversionNoteOf(attachment.mime) : null;
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
   const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined) };
@@ -263,9 +275,10 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         <p className="visually-hidden" role="status">
           {announce}
         </p>
-        {htmlMode !== undefined && (
+        {(htmlMode !== undefined || note !== null) && (
           <div className="doc-preview-bar">
-            <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />
+            {note !== null && <p className="doc-preview-conv-note">{note}</p>}
+            {htmlMode !== undefined && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
           </div>
         )}
         <div

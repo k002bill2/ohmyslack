@@ -160,3 +160,45 @@ describe('FR-OPS-10 HTML 미리보기(S4 — 격리 PNG 렌더 + 원문 전환)'
     expect(within(dialog()).queryByRole('group')).toBeNull();
   });
 });
+
+describe('G-195 변환 차이 안내(뷰어 머리 아래 보조 줄, Office 승인 2026-12-10 · HWP·HTML 변형 승인 필요)', () => {
+  const note = () => dialog().querySelector('.doc-preview-conv-note')?.textContent ?? null;
+  it.each([
+    ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', '보고.docx', 'office'],
+    ['application/vnd.ms-excel', '표.xls', 'office'],
+    ['application/x-hwp', '공문.hwp', 'hwp'],
+    ['application/hwp+zip', '공문.hwpx', 'hwp'],
+    ['text/html', 'page.html', 'html'],
+  ] as const)('%s 페이지 보기 ready → 형식별 안내 1줄', async (mime, filename, kind) => {
+    previewReplies = [() => readyJson(1)];
+    await open(attachment({ mime, filename, has_macros: false, byte_size: 100 }));
+    await waitFor(() => expect(state()).toBe('ready'));
+    expect(note()).toBe(DOCUMENT_PREVIEW_COPY.conversionNote[kind]);
+  });
+
+  it('PDF(원본 그대로 렌더)·변환 중·HTML 원문 보기에는 안내가 없다', async () => {
+    previewReplies = [() => readyJson(1)];
+    await open(attachment({ mime: 'application/pdf', filename: 'a.pdf', has_macros: false, byte_size: 100 }));
+    await waitFor(() => expect(state()).toBe('ready'));
+    expect(note()).toBeNull();
+    cleanup();
+    previewReplies = [() => new Response(JSON.stringify({ status: 'pending' }), { status: 202, headers: { 'content-type': 'application/json', 'retry-after': '60' } })];
+    await open(attachment({ mime: 'application/msword', filename: 'b.doc', has_macros: false, byte_size: 100 }));
+    await waitFor(() => expect(state()).toBe('converting'));
+    expect(note()).toBeNull();
+    cleanup();
+    sourceBody = '<p>x</p>';
+    previewReplies = [() => readyJson(1)];
+    await open(html());
+    await waitFor(() => expect(note()).toBe(DOCUMENT_PREVIEW_COPY.conversionNote.html));
+    await act(async () => {
+      fireEvent.click(modeButton('source'));
+    });
+    await waitFor(() => expect(region().querySelector('pre.doc-preview-text')).not.toBeNull());
+    expect(note()).toBeNull();
+  });
+
+  it('Office 승인 문구는 COPY_GAPS G-195 승인본 그대로', () => {
+    expect(DOCUMENT_PREVIEW_COPY.conversionNote.office).toBe('Office 문서는 글꼴·배치가 원본과 다를 수 있습니다');
+  });
+});

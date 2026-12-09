@@ -233,6 +233,11 @@
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-app);
 }
+.doc-preview-conv-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
 .doc-preview-view {
   display: inline-flex;
   margin-inline-start: auto;

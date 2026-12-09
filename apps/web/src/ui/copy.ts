@@ -655,6 +655,15 @@ export const DOCUMENT_PREVIEW_COPY = {
   unconfirmed: '미리보기 결과를 확인하지 못했습니다.',
   /** G-196(문구 승인 필요): HTML 보기 전환 — 「미리보기」 = 서버 격리 PNG 페이지(기본), 「원문」 = 원문 텍스트. G-189 고지는 /render 폐기로 함께 폐기(ADR-005 §7 D1 개정). */
   viewMode: { group: '보기 방식', render: '미리보기', source: '원문' },
+  /**
+   * G-195 변환 차이 안내(머리 아래 보조 줄, 페이지 보기 ready·partial만, 낭독 0): Office = 승인본(2026-12-10 영환님). HWP·HTML 변형은 문구 승인 필요.
+   * PDF에는 붙이지 않는다(원본 그대로 렌더).
+   */
+  conversionNote: {
+    office: 'Office 문서는 글꼴·배치가 원본과 다를 수 있습니다',
+    hwp: '한글 문서는 글꼴·배치가 원본과 다를 수 있습니다',
+    html: 'HTML은 브라우저에서 볼 때와 글꼴·배치가 다를 수 있습니다',
+  },
   region: (name: string) => `${name} 미리보기`,
   pageFailed: (n: number) => `${n}쪽을 불러오지 못했습니다`,
   /** G-192: 1MB(바이트)·행·열 중 잘린 쪽만 이 순서로 말한다 — 바이트만 잘렸으면 G-184와 같은 문장. */
