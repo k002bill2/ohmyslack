@@ -22,3 +22,8 @@ export {
   uploadAs,
 } from './routes.js';
 export { sniff } from './sniff.js';
+export { createPreviewGate, type PreviewGate, type PreviewGateOptions } from './preview-gate.js';
+export { createPreviewService, type PreviewService } from './preview-service.js';
+export { registerPreviewRoutes } from './preview-routes.js';
+export { loadPreviewConfig, type PreviewConfig } from './preview-config.js';
+export { createDockerConverter, probePreviewAvailable, sweepPreviewTempDirs, type ConversionResult, type PreviewConverter } from './preview-worker.js';

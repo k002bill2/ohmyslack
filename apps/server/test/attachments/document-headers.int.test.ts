@@ -79,7 +79,7 @@ describe('문서 다운로드 헤더·파일명(FR-OPS-09 보조)', () => {
         expect(res.headers['content-disposition']).toBe(disposition);
         expect(res.headers['content-type']).toBe(type);
         expect(res.headers['x-content-type-options']).toBe('nosniff');
-        expect(res.headers['content-security-policy']).toBe("sandbox; default-src 'none'");
+        expect(res.headers['content-security-policy']).toBe("sandbox; default-src 'none'; frame-ancestors 'none'");
         expect(res.headers['cache-control']).toBe('no-store');
         assertNoInjection(res);
       }

@@ -1,7 +1,14 @@
 import { buildApp } from './app.js';
 import { listenLoopback, parsePort, resolveListenHost } from './bind.js';
 import { appPoolConfig, createPool } from './db/pool.js';
-import { createPgAttachmentsStore, startRetentionTimer } from './modules/attachments/index.js';
+import {
+  createDockerConverter,
+  createPgAttachmentsStore,
+  loadPreviewConfig,
+  probePreviewAvailable,
+  startRetentionTimer,
+  sweepPreviewTempDirs,
+} from './modules/attachments/index.js';
 import { createPgAuthStore } from './modules/auth/index.js';
 import { buildBotApp, createBotEvents, createBotService, listenBot, resolveBotPort } from './modules/bots/index.js';
 import { createPgConversationsStore } from './modules/conversations/index.js';
@@ -41,6 +48,10 @@ const metricsStore = createPgMetricsStore(pool);
 const metrics = createMetricsRecorder({ store: metricsStore, clock: Date.now, onError: (code) => logger.log({ event: 'metric_error', error_code: code }) });
 const stopMetricRetention = startMetricRetention(metricsStore, Date.now, () => logger.log({ event: 'metric_retention_error', error_code: 'metric_retention_failed' }));
 await sweepSttTempDirs();
+// 첨부 미리보기(TRD §6-1-2): 기동 시 1회 가용성 판정(docker 절대 경로 + 고정 digest 이미지). 불가면 미리보기만 503, 기동은 계속.
+const previewConfig = loadPreviewConfig(process.env);
+await sweepPreviewTempDirs(previewConfig.tmpRoot);
+const previewAvailable = await probePreviewAvailable(previewConfig);
 const messagesStore = createPgMessagesStore(pool);
 const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: createPgAuthStore(pool),
   membersStore: createPgMembersStore(pool),
@@ -54,6 +65,7 @@ const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: cre
   metrics,
   // 음성 입력(TRD §6-3): 코드 기본값(로컬 whisper.cpp 경로)으로 켜진다. 실행 파일·모델이 없으면 available=false.
   stt: loadSttConfig(process.env),
+  preview: { converter: createDockerConverter(previewConfig), available: previewAvailable },
   ...(webDistDir === undefined ? {} : { webDistDir }),
 });
 await listenLoopback(app, process.env, port);

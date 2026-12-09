@@ -28,7 +28,7 @@ describe('봇 첨부', () => {
     expect(sent.json.message.attachments).toEqual([expect.objectContaining({ id, mime: 'audio/mpeg', expired: false })]);
     const res = await http(lc.botPort, 'GET', `/api/bot/v1/attachments/${id}`, { authorization: `Bearer ${lc.token}`, range: 'bytes=0-1' });
     expect(res.status).toBe(206);
-    expect(res.headers['content-security-policy']).toBe("sandbox; default-src 'none'");
+    expect(res.headers['content-security-policy']).toBe("sandbox; default-src 'none'; frame-ancestors 'none'");
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['cache-control']).toBe('no-store');
     expect(await stored(lc)).toBe(1);

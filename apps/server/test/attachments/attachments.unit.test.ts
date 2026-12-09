@@ -220,7 +220,7 @@ describe('routes(처리 본문)', () => {
     expect((await app.inject({ method: 'POST', url: '/json', headers: { 'content-type': 'image/png' }, payload: png() })).statusCode).toBe(415);
     const down = await app.inject({ method: 'GET', url: '/down', headers: { range: 'bytes=0-3' } });
     expect(down.statusCode).toBe(206);
-    expect(down.headers['content-security-policy']).toBe("sandbox; default-src 'none'");
+    expect(down.headers['content-security-policy']).toBe("sandbox; default-src 'none'; frame-ancestors 'none'");
     expect((await app.inject({ method: 'GET', url: '/down', headers: { range: 'bytes=999-' } })).statusCode).toBe(416);
     expect((await app.inject({ method: 'GET', url: '/down' })).statusCode).toBe(200);
     expect(toAttachmentView(meta({ deletedAt: new Date(0) }), 0).expired).toBe(true);

@@ -25,7 +25,7 @@ export type Method = 'GET' | 'POST' | 'DELETE' | 'HEAD' | 'PUT' | 'PATCH';
 
 /** extra: WS 테스트가 실제 포트 Host·heartbeat를 주입할 때만 쓴다. */
 export async function setupConvInt(
-  extra: Pick<AppOptions, 'extraHosts' | 'realtime' | 'clock' | 'pushStore' | 'push' | 'logger'> = {},
+  extra: Pick<AppOptions, 'extraHosts' | 'realtime' | 'clock' | 'pushStore' | 'push' | 'logger' | 'preview'> = {},
   schemaOptions: TestSchemaOptions = {},
 ): Promise<ConvIntContext> {
   const schema = await migratedSchema(schemaOptions);

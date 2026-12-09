@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { withTransaction } from '../../db/pool.js';
 import type { AttachmentAnyMime } from '../../shared.js';
+import { createPgPreviewStore, type PreviewStore } from './preview-repo.js';
 
 /**
  * 첨부 저장소(pg, 정본: TRD §2 `attachments`·`attachment_blobs`, §6-1). 첨부 바이트를 읽고 쓰는 SQL은 이 파일에만 있다(B10).
@@ -128,10 +129,14 @@ export async function boundIdsOf(db: Queryable, messageId: string): Promise<stri
   return res.rows.map((r) => r.id);
 }
 
-/** 메시지 삭제 시 즉시 바이트 삭제(TRD §6-1). 메타는 남기고 deleted_at을 찍는다(만료 자리표시자). 같은 트랜잭션에서 호출한다. */
+/**
+ * 메시지 삭제 시 즉시 바이트 삭제(TRD §6-1). 메타는 남기고 deleted_at을 찍는다(만료 자리표시자). 같은 트랜잭션에서 호출한다.
+ * 미리보기(PNG 사본)도 같은 문장에서 지운다(TRD §6-1-2 (5) ②, 페이지는 FK CASCADE).
+ */
 export async function purgeMessageBlobsInTx(client: pg.PoolClient, messageId: string, at: Date): Promise<void> {
   await client.query(
-    `WITH gone AS (UPDATE attachments SET deleted_at = COALESCE(deleted_at, $2) WHERE message_id = $1 RETURNING id)
+    `WITH gone AS (UPDATE attachments SET deleted_at = COALESCE(deleted_at, $2) WHERE message_id = $1 RETURNING id),
+       pv AS (DELETE FROM attachment_previews WHERE attachment_id IN (SELECT id FROM gone))
      DELETE FROM attachment_blobs WHERE attachment_id IN (SELECT id FROM gone)`,
     [messageId, at],
   );
@@ -183,6 +188,8 @@ export interface AttachmentsStore {
   bytesPrefix(id: string, length: number): Promise<Buffer | undefined>;
   /** 보존 삭제 1회(미결속 유예 경과 행 삭제, 보존 기한 경과·삭제된 메시지의 바이트 삭제 + 메타 유지). */
   retain(now: Date, unboundBefore: Date): Promise<RetentionResult>;
+  /** 미리보기 캐시(FR-OPS-10 S2). pg 저장소는 항상 있고, DB 없는 가짜 저장소는 생략할 수 있다(그때 미리보기 라우트 미등록). */
+  readonly previews?: PreviewStore;
 }
 
 /**
@@ -214,7 +221,7 @@ async function insertTx(pool: pg.Pool, a: NewAttachment, check: InTxCheck | unde
 /**
  * 보존 삭제(TRD §6-1). 각 문장은 단일 문장 원자성으로 동작한다:
  * ① 미결속 유예 경과 → 행 삭제(바이트는 CASCADE). 동시 결속이 잠근 행은 잠금 해제 후 WHERE를 다시 평가해 결속됐으면 건너뛴다.
- * ② 보존 기한 경과·메시지가 삭제된 결속 첨부 → deleted_at + 바이트 삭제(메타 유지).
+ * ② 보존 기한 경과·메시지가 삭제된 결속 첨부 → deleted_at + 바이트 삭제(메타 유지) + 미리보기 삭제(같은 문장, TRD §6-1-2 (5) ①).
  */
 async function retain(pool: pg.Pool, now: Date, unboundBefore: Date): Promise<RetentionResult> {
   const unbound = await pool.query('DELETE FROM attachments WHERE message_id IS NULL AND created_at <= $1', [unboundBefore]);
@@ -223,13 +230,15 @@ async function retain(pool: pg.Pool, now: Date, unboundBefore: Date): Promise<Re
        UPDATE attachments a SET deleted_at = $1
        WHERE a.deleted_at IS NULL AND a.message_id IS NOT NULL
          AND (a.expires_at <= $1 OR EXISTS (SELECT 1 FROM messages m WHERE m.id = a.message_id AND m.deleted_at IS NOT NULL))
-       RETURNING a.id)
+       RETURNING a.id),
+       pv AS (DELETE FROM attachment_previews WHERE attachment_id IN (SELECT id FROM gone))
      DELETE FROM attachment_blobs WHERE attachment_id IN (SELECT id FROM gone)`,
     [now],
   );
-  // ③ 안전망: deleted_at이 찍혔는데 남은 바이트(이전 실행 중단 등)도 지운다.
+  // ③ 안전망: deleted_at이 찍혔는데 남은 바이트·미리보기(이전 실행 중단, 변환 저장과 삭제가 겹친 경합 등)도 같은 문장에서 지운다.
   const orphan = await pool.query(
-    'DELETE FROM attachment_blobs b USING attachments a WHERE a.id = b.attachment_id AND a.deleted_at IS NOT NULL',
+    `WITH pv AS (DELETE FROM attachment_previews p USING attachments a WHERE a.id = p.attachment_id AND a.deleted_at IS NOT NULL)
+     DELETE FROM attachment_blobs b USING attachments a WHERE a.id = b.attachment_id AND a.deleted_at IS NOT NULL`,
   );
   return { unboundDeleted: unbound.rowCount ?? 0, blobsDeleted: (expired.rowCount ?? 0) + (orphan.rowCount ?? 0) };
 }
@@ -252,5 +261,6 @@ export function createPgAttachmentsStore(pool: pg.Pool): AttachmentsStore {
       return res.rows[0]?.bytes;
     },
     retain: (now, unboundBefore) => retain(pool, now, unboundBefore),
+    previews: createPgPreviewStore(pool),
   };
 }
