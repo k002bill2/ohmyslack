@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PREVIEW_TEXT_MAX_BYTES, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import { createLatestRequests } from '../../../data/index.js';
 import { attachmentUrl, previewStatusUrl } from './attachment-url.js';
 import { csvTable } from './csv-parse.js';
 import { decodePreviewText, fetchPreviewBytes, previewKindOf, type PreviewBytes, type PreviewKind } from './preview-load.js';
 import type { PreviewState } from './preview-state.js';
-import { createPreviewPoller } from './preview-status.js';
+import { createPreviewPoller, fetchPreviewStatus } from './preview-status.js';
 
 function contentState(result: PreviewBytes, kind: PreviewKind, byteSize: number): PreviewState {
   if (result.kind === 'gone') return { name: 'expired' };
@@ -29,13 +29,16 @@ export function useDocumentPreview(attachment: AttachmentView) {
   const kind = previewKindOf(attachment.mime) ?? 'text';
   const { id, byte_size: byteSize } = attachment;
   const [state, setState] = useState<PreviewState>({ name: 'loading' });
-  const [requests] = useState(() => createLatestRequests<'load'>());
+  const [requests] = useState(() => createLatestRequests<'load' | 'recheck'>());
+  const rechecked = useRef(false);
   const poller = useMemo(() => createPreviewPoller(previewStatusUrl(id), setState), [id]);
   const stop = useCallback(() => {
     poller.stop();
     requests.abortAll();
   }, [poller, requests]);
   const load = useCallback(() => {
+    requests.abort('recheck');
+    rechecked.current = false;
     setState({ name: 'loading' });
     if (kind === 'pages') {
       poller.start();
@@ -55,5 +58,21 @@ export function useDocumentPreview(attachment: AttachmentView) {
     stop();
     setState({ name: 'expired' });
   }, [stop]);
-  return { state, retry: load, markGone };
+  /**
+   * 쪽 이미지 오류(`<img>` onerror는 상태 코드를 모름) → `/preview`를 뷰어(열기·「다시 시도」)당 한 번만 다시 묻는다. 진행 중이거나 이미 물었으면
+   * 새 요청 없이 합류. 404·`unavailable` `expired`면 뷰어 전체 `expired`, 그 밖이면 쪽 자리(G-191)를 그대로 둔다(UI_STATES §2-21-3).
+   */
+  const recheckPages = useCallback(() => {
+    if (rechecked.current) return;
+    rechecked.current = true;
+    const request = requests.start('recheck');
+    void fetchPreviewStatus(previewStatusUrl(id), request.signal).then(
+      (result) =>
+        request.settle(() => {
+          if (result.kind === 'state' && result.state.name === 'expired') setState(result.state);
+        }),
+      () => undefined,
+    );
+  }, [id, requests]);
+  return { state, retry: load, markGone, recheckPages };
 }

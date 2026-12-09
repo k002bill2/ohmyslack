@@ -463,9 +463,11 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
     expect(state()).toBe('ready');
     const queried = statusCalls();
     const first = imgs()[0] as HTMLImageElement;
+    replies = [ready(2)];
     act(() => {
       fireEvent.error(first);
     });
+    await flush();
     expect(state()).toBe('partial');
     expect(slot(1).textContent).toContain(DOCUMENT_PREVIEW_COPY.pageFailed(1));
     expect(imgs()).toHaveLength(0);
@@ -475,7 +477,86 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
     expect(document.activeElement).toBe(slot(1));
     expect(imgs()).toHaveLength(1);
     expect(state()).toBe('ready');
-    expect(statusCalls()).toBe(queried);
+    // 쪽 오류 재확인 1회(만료 아님)만 — 쪽 「다시 시도」 자체는 /preview를 다시 부르지 않는다.
+    expect(statusCalls()).toBe(queried + 1);
+  });
+
+  it('쪽 이미지 오류 → /preview 1회 재확인: 404·unavailable expired면 뷰어 전체 expired(G-61)', async () => {
+    replies = [ready(2)];
+    await openPdf();
+    const queried = statusCalls();
+    replies = [errorReply(404)];
+    act(() => {
+      fireEvent.error(imgs()[0] as HTMLImageElement);
+    });
+    await flush();
+    expect(statusCalls()).toBe(queried + 1);
+    expect(state()).toBe('expired');
+    expect(region().textContent).toContain(ATTACHMENT_COPY.expired);
+    cleanup();
+
+    replies = [ready(2)];
+    await openPdf();
+    replies = [{ status: 200, body: { status: 'unavailable', code: 'expired' } }];
+    act(() => {
+      fireEvent.error(imgs()[0] as HTMLImageElement);
+    });
+    await flush();
+    expect(state()).toBe('expired');
+  });
+
+  it('쪽 이미지 오류 → 재확인이 만료가 아니면 쪽 자리 G-191 유지, 진행 중 재확인에 합류하고 뷰어당 1회만', async () => {
+    replies = [ready(3)];
+    await openPdf();
+    fire(loaderIo(), [{ n: 2, area: 1 }]);
+    const queried = statusCalls();
+    let answer: (res: Response) => void = () => undefined;
+    replies = [new Promise<Response>((resolve) => (answer = resolve))];
+    act(() => {
+      fireEvent.error(imgs()[0] as HTMLImageElement);
+    });
+    act(() => {
+      fireEvent.error(imgs()[0] as HTMLImageElement);
+    });
+    await flush();
+    expect(statusCalls()).toBe(queried + 1);
+    await act(async () => {
+      answer(new Response(JSON.stringify({ status: 'ready', page_count: 3, truncated: false, pages: [] }), { status: 500 }));
+    });
+    await flush();
+    expect(state()).toBe('partial');
+    expect(slot(1).textContent).toContain(DOCUMENT_PREVIEW_COPY.pageFailed(1));
+    expect(slot(2).textContent).toContain(DOCUMENT_PREVIEW_COPY.pageFailed(2));
+    act(() => {
+      fireEvent.click(within(slot(1)).getByRole('button', { name: ATTACHMENT_COPY.retry }));
+    });
+    act(() => {
+      fireEvent.error(imgs()[0] as HTMLImageElement);
+    });
+    await flush();
+    expect(statusCalls()).toBe(queried + 1);
+    expect(slot(1).textContent).toContain(DOCUMENT_PREVIEW_COPY.pageFailed(1));
+  });
+
+  it('쪽 이미지 오류 재확인 중 닫으면 늦은 404 응답은 반영되지 않는다(REVIEW 3.13)', async () => {
+    replies = [ready(2)];
+    await openPdf();
+    let answer: (res: Response) => void = () => undefined;
+    replies = [new Promise<Response>((resolve) => (answer = resolve))];
+    act(() => {
+      fireEvent.error(imgs()[0] as HTMLImageElement);
+    });
+    await flush();
+    act(() => {
+      fireEvent.keyDown(dialog(), { key: 'Escape' });
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => {
+      answer(new Response(null, { status: 404 }));
+    });
+    await flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(previewButton()).toBeTruthy();
   });
 
   it('UI-PV-18 페이지형 ready·partial도 data-state가 §2-21-3 첫 열과 같다', () => {

@@ -86,6 +86,7 @@ interface PagesHooks {
   readonly root: RefObject<HTMLElement | null>;
   readonly onCurrent: (n: number) => void;
   readonly onFailures: (count: number) => void;
+  readonly onPageError: () => void;
 }
 
 function ContentView({ state, pages }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }>; readonly pages: PagesHooks }) {
@@ -122,13 +123,15 @@ export interface DocumentPreviewViewProps {
   readonly onClose: () => void;
   /** 「받기」 HEAD 확인·공유 경로가 만료를 알게 됨. */
   readonly onGone?: () => void;
+  /** 쪽 이미지 오류 — 컨테이너가 `/preview`를 1회 재확인한다(§2-21-3 페이지 404 행). */
+  readonly onPageError?: () => void;
 }
 
 /**
  * CMP-42 DocumentPreview 화면(UI_STATES §2-21): `Dialog size="viewer"` + 머리 [형식 타일][제목·메타][받기][닫기] + 본문 영역 하나.
  * 본문 영역(`.doc-preview-body`)은 모든 상태에서 같은 요소라 포커스가 유지되고, `role="status"`는 열 때부터 마운트한다(§2-21-7).
  */
-export function DocumentPreviewView({ attachment, state, announce, onRetry, onClose, onGone }: DocumentPreviewViewProps) {
+export function DocumentPreviewView({ attachment, state, announce, onRetry, onClose, onGone, onPageError }: DocumentPreviewViewProps) {
   const body = useRef<HTMLDivElement>(null);
   const name = attachment.filename ?? ATTACHMENT_FILENAME_FALLBACK_STEM;
   const format = documentFormat(attachment.mime, attachment.filename);
@@ -141,7 +144,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
   const pageCount = 'content' in state && state.content.kind === 'pages' ? state.content.pageCount : null;
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
-  const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages };
+  const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined) };
   const retry = () => {
     body.current?.focus();
     onRetry();
@@ -251,7 +254,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
 
 /** CMP-42 컨테이너: 상태 훅 + 낭독. 닫을 때 만료로 끝났는지 알린다(카드가 만료 자리표시자로 바뀌고 포커스는 작성기로 — §2-21-3). */
 export function DocumentPreview({ attachment, onClose }: { readonly attachment: AttachmentView; readonly onClose: (expired: boolean) => void }) {
-  const { state, retry, markGone } = useDocumentPreview(attachment);
+  const { state, retry, markGone, recheckPages } = useDocumentPreview(attachment);
   const [viaConverting, setViaConverting] = useState(false);
   useEffect(() => {
     if (state.name === 'converting') setViaConverting(true);
@@ -264,6 +267,7 @@ export function DocumentPreview({ attachment, onClose }: { readonly attachment: 
       announce={previewAnnouncement(state, viaConverting || state.name === 'converting')}
       onRetry={retry}
       onGone={markGone}
+      onPageError={recheckPages}
       onClose={() => onClose(state.name === 'expired')}
     />
   );

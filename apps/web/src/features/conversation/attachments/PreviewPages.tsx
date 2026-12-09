@@ -80,6 +80,8 @@ export interface PreviewPagesProps {
   readonly onCurrent: (n: number) => void;
   /** 실패한 페이지 수(0이면 전부 정상) — 뷰어가 `partial` 판정에 쓴다. */
   readonly onFailures: (count: number) => void;
+  /** 쪽 이미지 오류(상태 코드 모름) — 뷰어가 만료인지 `/preview`로 재확인한다. */
+  readonly onPageError: () => void;
 }
 
 /**
@@ -87,7 +89,7 @@ export interface PreviewPagesProps {
  * width·height = 서버 페이지 크기(자리 비율 → 레이아웃 이동 0). 한 쪽 실패 → 그 자리만 G-191 + 「다시 시도」(그 쪽만 다시 요청).
  * `truncated`면 마지막 쪽 뒤 G-183 안내. 참고 출처: 일반 관념(이미지 지연 로드).
  */
-export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, root, onCurrent, onFailures }: PreviewPagesProps) {
+export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, root, onCurrent, onFailures, onPageError }: PreviewPagesProps) {
   const { near, slots } = useObservedPages(root, pages, onCurrent);
   const [failed, setFailed] = useState<ReadonlySet<number>>(() => new Set());
   const [attempts, setAttempts] = useState<ReadonlyMap<number, number>>(() => new Map());
@@ -132,7 +134,10 @@ export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, 
                 height={page.height}
                 loading="lazy"
                 decoding="async"
-                onError={() => setFailed((prev) => withPage(prev, n, true))}
+                onError={() => {
+                  setFailed((prev) => withPage(prev, n, true));
+                  onPageError();
+                }}
               />
             ) : (
               <PageShape page={page} className="skeleton doc-preview-page-shape" />
