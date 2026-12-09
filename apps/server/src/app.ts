@@ -66,7 +66,7 @@ export interface AppOptions {
   readonly attachmentsStore?: AttachmentsStore;
   /**
    * 첨부 미리보기 변환(TRD §6-1-2, FR-OPS-10 S2). 첨부 라우트가 등록되고 저장소에 미리보기 캐시가 있으면 `/preview` 라우트는 항상 등록된다.
-   * 없거나 available이 false면 503 `preview_unavailable`(Docker 불가·기능 꺼짐).
+   * enabled가 false면 항상 503 `preview_unavailable`(기능 꺼짐 — 캐시 포함), available이 false면 캐시가 없는 첨부만 503(Docker 불가).
    */
   readonly preview?: PreviewOptions;
   /** Web Push 구독 저장소(TRD §6-2). authStore와 함께 주어질 때만 push 라우트·전송을 켠다. */
@@ -114,6 +114,8 @@ const OPTION_KEYS: ReadonlySet<string> = new Set([
 
 export interface PreviewOptions {
   readonly converter?: PreviewConverter;
+  /** `PREVIEW_ENABLED`(main.ts가 loadPreviewConfig로). false면 캐시 조회·페이지도 503(킬 스위치). 기본 true. */
+  readonly enabled?: boolean;
   /** 기동 시 가용성 판정 결과(main.ts가 probePreviewAvailable로 1회). 기본 false. */
   readonly available?: boolean;
   /** 게이트 상한·시계 주입(테스트). 기본은 shared PREVIEW_* 상수. */
@@ -280,6 +282,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
                 store: previews,
                 gate: createPreviewGate(options.preview?.gate),
                 converter: options.preview?.converter ?? unavailableConverter,
+                enabled: options.preview?.enabled ?? true,
                 available: options.preview?.available ?? false,
                 clock,
                 logger,

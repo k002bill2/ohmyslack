@@ -9,7 +9,8 @@ import type { ConversionResult, PreviewConverter, PreviewFilter } from './previe
 
 /**
  * 미리보기 상태 판정(정본: TRD §6-1-2 (2)·(3)·(5), DEV_DESIGN 6-8-1). 모든 요청은 즉시 응답한다(폴링 모델).
- * 순서: 원본 만료 → 대상 형식 → 가용성 → DB 캐시 → 작업 중(202) → 실행 마감 기억(504) → 새 작업(202)·혼잡(503).
+ * 순서: 기능 꺼짐(503) → 원본 만료 → 대상 형식 → DB 캐시 → 가용성(503) → 작업 중(202) → 실행 마감 기억(504) → docker 불가 기억(503)
+ * → 새 작업(202)·혼잡(503). 캐시가 가용성보다 먼저라 Docker 장애 중에도 이미 만든 결과는 보인다(QA P3). 꺼짐은 캐시보다 먼저다(SEC-02).
  * `unsupported`·`expired`는 매 요청 계산하고 저장하지 않는다(S3·S4에서 대상 형식이 늘어도 캐시 무효화가 필요 없게).
  */
 export interface PreviewServiceDeps {
@@ -17,7 +18,9 @@ export interface PreviewServiceDeps {
   readonly store: PreviewStore;
   readonly gate: PreviewGate;
   readonly converter: PreviewConverter;
-  /** 기동 시 1회 판정(설정 활성 && docker 실행 가능 && 이미지 존재). false면 503 `preview_unavailable`. */
+  /** `PREVIEW_ENABLED`. false면 캐시가 있어도 `/preview`·페이지 모두 503 `preview_unavailable`(ADR-005 §6 킬 스위치, SEC-02). */
+  readonly enabled: boolean;
+  /** 기동 시 1회 판정(설정 활성 && docker 실행 가능 && 이미지 존재). false면 캐시가 없는 첨부만 503 `preview_unavailable`. */
   readonly available: boolean;
   readonly clock: () => number;
   readonly logger?: OpsLogger;
@@ -44,6 +47,7 @@ function filterOf(mime: string): PreviewFilter | undefined {
 }
 
 const notFound = (): HttpError => new HttpError(404, 'not_found');
+const previewUnavailable = (): HttpError => new HttpError(503, 'preview_unavailable');
 const unavailable = (code: 'unsupported' | 'expired' | 'encrypted' | 'conversion_failed'): PreviewReply => ({ status: 200, body: { status: 'unavailable', code } });
 const PENDING: PreviewReply = Object.freeze({ status: 202, body: Object.freeze({ status: 'pending' as const }) });
 
@@ -85,24 +89,26 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
 
   return {
     async preview(meta, userId) {
+      if (!deps.enabled) throw previewUnavailable();
       if (isExpired(meta, clock())) return unavailable('expired');
       const filter = filterOf(meta.mime);
       if (filter === undefined) return unavailable('unsupported');
-      if (!deps.available) throw new HttpError(503, 'preview_unavailable');
       const cached = await store.get(meta.id);
       if (cached?.status === 'failed') return unavailable(cached.code);
       if (cached?.status === 'ready') {
         const pages = cached.pages.map((p) => ({ page_no: p.pageNo, width: p.width, height: p.height }));
         return { status: 200, body: { status: 'ready', page_count: cached.pageCount, truncated: cached.truncated, pages } };
       }
+      if (!deps.available) throw previewUnavailable();
       const state = gate.state(meta.id);
       if (state === 'pending') return PENDING;
       if (state === 'timeout') throw new HttpError(504, 'preview_timeout');
-      if (state === 'unavailable') throw new HttpError(503, 'preview_unavailable');
+      if (state === 'unavailable') throw previewUnavailable();
       if (gate.submit(meta.id, userId, job(meta, filter)) === 'busy') throw new PreviewBusyError();
       return PENDING;
     },
     async page(meta, pageNo) {
+      if (!deps.enabled) throw previewUnavailable();
       if (isExpired(meta, clock())) throw notFound();
       const png = await store.page(meta.id, pageNo);
       if (png === undefined) throw notFound();
