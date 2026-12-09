@@ -96,13 +96,25 @@ describe('FR-OPS-10 텍스트·CSV 미리보기', () => {
     expect(note.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('FR-OPS-10 CSV가 1MiB에서 잘리고 열만 상한을 넘으면 안내 문구는 표 위 1줄뿐이다(중복 없음)', async () => {
+  it('FR-OPS-10 CSV 잘림 안내(G-192)는 표 위 1줄 — 1MiB 잘림이면 행·열 상한과 겹쳐도 「1MB」를 함께 말한다(중복 없음)', async () => {
     const wide = Array.from({ length: PREVIEW_CSV_MAX_COLS + 1 }, (_, i) => `c${i}`).join(',');
-    vi.stubGlobal('fetch', respond(206, `${wide}\n${wide}\n${wide}\n`));
-    await openPreview(doc({ filename: 'wide.csv', mime: 'text/csv', byte_size: PREVIEW_TEXT_MAX_BYTES + 1 }));
-    await waitFor(() => expect(state()).toBe('partial'));
-    const notes = within(region()).getAllByRole('note');
-    expect(notes.map((n) => n.textContent)).toEqual([DOCUMENT_PREVIEW_COPY.truncatedTable(false, true)]);
+    const notesOf = async (body: string, byteSize: number) => {
+      vi.stubGlobal('fetch', respond(206, body));
+      await openPreview(doc({ filename: 'data.csv', mime: 'text/csv', byte_size: byteSize }));
+      await waitFor(() => expect(state()).toBe('partial'));
+      const texts = within(region()).getAllByRole('note').map((n) => n.textContent);
+      cleanup();
+      return texts;
+    };
+    // (바이트, 열, 행 아님)
+    expect(await notesOf(`${wide}\n${wide}\n${wide}\n`, PREVIEW_TEXT_MAX_BYTES + 1)).toEqual(['처음 1MB·50열만 표시합니다 — 전체는 다운로드']);
+    // (바이트, 열 아님, 행 아님)
+    expect(await notesOf('h\n1\n2\n', PREVIEW_TEXT_MAX_BYTES + 1)).toEqual(['처음 1MB만 표시합니다 — 전체는 다운로드']);
+    // (바이트 아님, 열, 행)
+    const many = Array.from({ length: PREVIEW_CSV_MAX_ROWS + 1 }, () => wide);
+    expect(await notesOf([wide, ...many].join('\n'), 1000)).toEqual(['처음 500행·50열만 표시합니다 — 전체는 다운로드']);
+    // 문구 정본은 copy 함수 하나 — 바이트만 잘린 꼴은 텍스트 잘림(G-184)과 같은 문장.
+    expect(DOCUMENT_PREVIEW_COPY.truncatedTable(false, false, true)).toBe(DOCUMENT_PREVIEW_COPY.truncatedText);
   });
 
   it('잘린 지점의 불완전 UTF-8 바이트는 버리고(U+FFFD 0) 선두 BOM을 지운다', async () => {

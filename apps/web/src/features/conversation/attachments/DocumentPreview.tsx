@@ -107,9 +107,9 @@ function CsvView({ table, bytesTruncated }: { readonly table: CsvTable; readonly
   const cellClass = (c: number) => (table.numeric[c] === true ? 'doc-preview-num' : undefined);
   return (
     <>
-      {(table.truncatedRows || table.truncatedCols) && (
+      {(bytesTruncated || table.truncatedRows || table.truncatedCols) && (
         <p role="note" className="doc-preview-note">
-          {DOCUMENT_PREVIEW_COPY.truncatedTable(table.truncatedRows, table.truncatedCols)}
+          {DOCUMENT_PREVIEW_COPY.truncatedTable(table.truncatedRows, table.truncatedCols, bytesTruncated)}
         </p>
       )}
       <table className="doc-preview-table">
@@ -134,11 +134,6 @@ function CsvView({ table, bytesTruncated }: { readonly table: CsvTable; readonly
           ))}
         </tbody>
       </table>
-      {bytesTruncated && !table.truncatedRows && !table.truncatedCols && (
-        <p role="note" className="doc-preview-note">
-          {DOCUMENT_PREVIEW_COPY.truncatedText}
-        </p>
-      )}
     </>
   );
 }

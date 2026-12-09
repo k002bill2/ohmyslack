@@ -1607,6 +1607,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 
 ## 23. 문서 미리보기 (CMP-42 `DocumentPreview`, U §2-21, docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2)
 
+- 개정 2026-12-09(docprev-s1-fix4): G-192 bytes 변형(CSV 1 MiB 잘림 병기, review2 P3).
 - 개정 2026-12-09(docprev-s1-fix3): S1 HTML = 원문 텍스트(ADR-005 §7 D1) — G-189·G-190(iframe `title`) 「S2 예정」 표시.
 
 - 상태: **★ Designer 초안**(2026-12-09). 구현 시 `apps/web/src/ui/copy.ts` `DOCUMENT_PREVIEW_COPY`(새 상수)와 `ATTACHMENT_COPY.preview`에 넣는다(정본 = 이 항목 + 상수 모듈, DEV_DESIGN §8-9).
@@ -1709,6 +1710,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 ### G-192 CSV 상한 ★
 - 위치: CSV 표 위 `role="note"`. 키 `DOCUMENT_PREVIEW_COPY.truncatedTable`.
 - 확정안: 「처음 500행·50열만 표시합니다 — 전체는 원본을 받아 확인해 주세요」 — 행만 넘으면 「처음 500행만…」, 열만 넘으면 「처음 50열만…」.
+- bytes 변형(2026-12-09 docprev-s1-fix4, review2 P3): CSV가 1 MiB에서 잘렸으면 행·열 상한 여부와 무관하게 「1MB」를 맨 앞에 병기 — 「처음 1MB·50열만…」, 「처음 1MB·500행·50열만…」, 바이트만 잘렸으면 「처음 1MB만…」(G-184와 같은 문장). 안내는 표 위 1줄뿐. 키 `truncatedTable(rows, cols, bytes)`.
 - 근거: G-183 형식. 열 잘림은 끝에서 보이지 않으므로 표 위에 둔다(U §2-21-2).
 - 대안: 표 끝에만 — 열이 잘린 것을 스크롤 전에는 모른다.
 - ★: 권장. 참고 출처: 일반 관념(파일 미리보기 뷰어).

@@ -652,9 +652,9 @@ export const DOCUMENT_PREVIEW_COPY = {
   htmlNotice: '스크립트와 외부 리소스는 차단된 상태로 표시합니다',
   region: (name: string) => `${name} 미리보기`,
   pageFailed: (n: number) => `${n}쪽을 불러오지 못했습니다`,
-  /** G-192: 행·열 중 넘친 쪽만 말한다. */
-  truncatedTable: (rows: boolean, cols: boolean) =>
-    `처음 ${[rows ? '500행' : '', cols ? '50열' : ''].filter((s) => s !== '').join('·')}만 표시합니다 — 전체는 다운로드`,
+  /** G-192: 1MB(바이트)·행·열 중 잘린 쪽만 이 순서로 말한다 — 바이트만 잘렸으면 G-184와 같은 문장. */
+  truncatedTable: (rows: boolean, cols: boolean, bytes = false) =>
+    `처음 ${[bytes ? '1MB' : '', rows ? '500행' : '', cols ? '50열' : ''].filter((s) => s !== '').join('·')}만 표시합니다 — 전체는 다운로드`,
   ready: '미리보기가 준비되었습니다',
 } as const;
 
