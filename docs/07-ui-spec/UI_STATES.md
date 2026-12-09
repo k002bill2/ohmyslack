@@ -390,7 +390,7 @@
 - 범위: PDF·Word·Excel·PowerPoint·한글(구형 Office 포함)을 **다운로드 전용**으로 주고받는다(ADR-002 §4-1, 인라인 미리보기 없음). 형식 판정·상한·보존은 서버 정본(ADR-002 §4-2·§4-3 → TRD §6-1 개정 대상, REPORT ④)이며 이 절은 값을 인용만 한다: 문서 25 MiB/파일, 이미지 10 MiB 유지, 메시지당 4개(T §6-1), 보존 90일.
 - 데이터원: 첨부 projection의 `filename`·`has_macros`(계약 T §6-1-1 (3)·(5), 1b 구현 대기). 현재 구현 projection(T §4 `attachments[{id,mime,byte_size,…,expires_at,expired}]`)에는 둘 다 없다.
 - 텍스트 계열(T §6-1-1 (1) R3.6, ADR-002 §4-3 Q12 ★): `.txt`·`.md`·`.csv`도 이 절의 문서 칩·문서 행·「[문서]」(G-58)·만료 규칙을 그대로 따른다. `has_macros`는 항상 false라 「매크로 포함」 표지가 붙지 않는다. 형식 표지는 「TXT」·「MD」·「CSV」(G-59). (2026-11-29 file-types-ext, T §6-1-1 R3.12) 텍스트 계열 7종: `.html`·`.htm`·`.json`·`.xml`·`.yaml`·`.yml`와 `text/plain` 소스 코드·설정 확장자(`.js`·`.ts`·`.py`·`.sql`·`.css`·`.toml`·`.conf` 등, 목록 정본 shared `ATTACHMENT_TEXT_EXTENSIONS`)도 같은 규칙이고 작성기 `accept`에 자동 포함된다. 형식 표지는 「HTML」·「JSON」·「XML」·「YAML」·「코드」(txt·log 밖의 `text/plain` 확장자, G-59). `.svg`·`.xhtml`·`.env`는 허용 목록 밖(사전 거부·415).
-- **미리보기 진입(2026-12-09 docprev-design):** 서버 미리보기 API(ADR-005·TRD §6-1-2 제안)가 들어오면 위 「인라인 미리보기 없음」을 대체한다 — 카드의 [형식 타일 + 파일명] 영역 = 미리보기 버튼(클릭·Enter = CMP-42 뷰어 열기, §2-21-1), 「받기」는 지금처럼 다운로드.
+- **미리보기 진입(2026-12-09 docprev-design):** 서버 미리보기 API(ADR-005 채택·TRD §6-1-2)가 들어오면 위 「인라인 미리보기 없음」을 대체한다 — 카드의 [형식 타일 + 파일명] 영역 = 미리보기 버튼(클릭·Enter = CMP-42 뷰어 열기, §2-21-1), 「받기」는 지금처럼 다운로드.
 - 봇이 보낸 문서와 사람이 보낸 문서는 **같은 행**으로 그린다. 봇 구분은 작성자 이름 옆 CMP-26 배지뿐이며 문서 행에는 봇 전용 표시·색이 없다(UI-D9).
 
 **작성기 문서 칩** (CMP-11 확장, §2-6 「Composer 첨부」와 같은 칩)
@@ -1334,11 +1334,13 @@
 | REMIND-AC-12 | 1280·1024·390 `scrollWidth ≤ innerWidth`, compact 버튼 ≥ 44px, iPhone 홈 화면 PWA에서 알림 수신·탭 이동(`QA-FR-MSG-16`) | ego-browser + 수동 QA |
 
 
-### 2-21. CMP-42 `DocumentPreview` — 문서 미리보기 뷰어 (docprev-design 2026-12-09, 서버 계약 ADR-005·TRD §6-1-2 제안, 문구 COPY_GAPS G-179–G-193)
+### 2-21. CMP-42 `DocumentPreview` — 문서 미리보기 뷰어 (docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2, 문구 COPY_GAPS G-179–G-193)
+
+- 개정 2026-12-09(docprev-docs): ADR-005 채택 정합 — 서버 상태·code 이름을 TRD §6-1-2 (2)와 대조해 정본(TRD)에 맞춤(503 `preview_unavailable`·504 `preview_timeout` 판정 추가, `timeout`은 `unavailable` code가 아니라 504), HTML 뷰어 경로 `/render` 명시, 「받기」 용어 확정, §2-21-10 정리.
 
 CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(G-62)는 그대로 두고, 받지 않고도 내용을 확인하는 길을 하나 더 연다. 웹 구현 레인은 이 절을 따른다.
-- **전제(바꾸지 않음, 브리프 §2):** PDF·Word·Excel·PowerPoint·한글(변환 품질 조건부) → **서버가 만든 PNG 페이지 이미지**를 세로로 나열(PDF.js 없음). 텍스트 계열(txt·코드·json·xml·yaml·md) → 고정폭 원문 텍스트(md도 렌더하지 않고 원문 ★). csv → 표(행 500·열 50 상한). HTML → `sandbox` iframe(스크립트 없음). 텍스트 계열은 1 MiB 초과분을 잘라 보여 준다.
-- **서버 계약(이름만 — 정본 ADR-005·TRD §6-1-2 제안, 값은 그 문서):** 미리보기 상태 `pending`(변환 중, 재조회) / `ready`(`page_count`, `truncated`) / `unavailable`(`code`: `unsupported`·`encrypted`·`conversion_failed`·`timeout`·`expired`) / `preview_busy`(503). 재조회 간격·최대 대기·요청 상한 수치는 이 문서가 정하지 않는다 — 서버 `Retry-After`를 따른다 ★(§2-21-10 확인 필요 1).
+- **전제(바꾸지 않음, 브리프 §2):** PDF·Word·Excel·PowerPoint·한글(H2Orestart 확장으로 변환) → **서버가 만든 PNG 페이지 이미지**를 세로로 나열(PDF.js 없음). 텍스트 계열(txt·코드·json·xml·yaml·md) → 고정폭 원문 텍스트(md도 렌더하지 않고 원문 ★). csv → 표(행 500·열 50 상한). HTML → `sandbox` iframe(스크립트 없음). 텍스트 계열은 1 MiB 초과분을 잘라 보여 준다.
+- **서버 계약(이름만 — 정본 ADR-005·TRD §6-1-2 (2), 값은 그 문서):** `GET /api/attachments/{id}/preview` → 200 `ready`(`page_count`, `truncated`, 페이지별 `width`·`height`) / 202 `pending`(변환 중, 재조회) / 200 `unavailable`(`code`: `unsupported`·`encrypted`·`conversion_failed`·`expired`) / 503 `preview_busy`(대기열 초과) / 503 `preview_unavailable`(기능 꺼짐·변환 환경 없음, 캐시 0) / 504 `preview_timeout`(대기 상한·실행 마감 초과, 서버가 10분 기억). 503 두 코드는 응답 본문 `code`로 구분한다. 재조회 간격·최대 대기 수치는 이 문서가 정하지 않는다 — 서버 `Retry-After`, 없으면 TRD §6-1-2 (4) 값(§2-21-10 1).
 - 참고 출처: 일반 관념(파일 미리보기 뷰어 — 모달 안 페이지 세로 스크롤). 상용 메신저·문서 도구의 화면·문구·아이콘 참고 없음(CLEANROOM §3).
 - 재사용: CMP-18 `Dialog`(포커스 트랩·Esc·닫힌 뒤 트리거 복귀), CMP-32 형식 타일 `FileKindTile`·파일명 `FileName`(이름부 말줄임 + 확장자 고정)·「매크로 포함」 표지(G-60)·「받기」 접근 이름(G-62), 공용 `.skeleton`(§2-1), `prefixedFailureText`·`isRetryable`(`features/spaces` `index.ts` 공개 API, B8). **새 색·크기 토큰 0, 새 아이콘 0**(`download`만 재사용, D §3-4).
 - 실렌더 비교 캡처(소스 수정 없이 빌드 위에 주입): `dev/active/docprev-design/shots/alt-*.png`(커밋 대상 아님, REPORT에 목록).
@@ -1373,7 +1375,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 끝 안내 | `<p role="note">` | G-183(이미지 `truncated`)·G-184(텍스트 1 MiB) | 마지막 페이지·텍스트 아래, 본문 최대 폭과 같은 폭, `--bg-app` + `--border-subtle`, `--text-sm` |
 | 텍스트 뷰어 | `<pre class="doc-preview-text">` | 서버가 준 원문(UTF-8 디코딩 결과) | `--font-mono` `--text-sm` `--leading-body`, `white-space: pre`(줄바꿈 토글 없음 ★ — 대안: `pre-wrap` 토글), 줄번호 없음 ★, `tab-size: 4`. **스크롤은 본문 영역 하나**(`pre`에 별도 tabindex 없음 — 탭 정류장 1개) |
 | CSV 표 | `<table>` | 첫 행 = 머리글 ★(대안: 머리글 없음 판정), 최대 500행·50열 | `thead th` `position: sticky; top: 0`(바탕 `--bg-sidebar`, 아래 1px `--border`), 셀 `white-space: nowrap` 말줄임 없음 → 본문 영역 가로 스크롤. **숫자 열**(머리글 뺀 비지 않은 칸이 모두 숫자 꼴 `^[-+]?[\d,]*\.?\d+%?$`)은 오른쪽 정렬 + `tabular-nums`, 값은 원문 그대로(재포맷·부호 색 없음 — 원천 데이터의 의미를 모름). 상한 초과면 표 **위**에 G-192 `role="note"` |
-| HTML 뷰어 | `<iframe sandbox="">` | 서버 미리보기 URL(같은 출처, 응답 CSP `sandbox`) | 위에 고지 1줄 G-189(`--text-sm` `--text-muted`, 아래 1px `--border-subtle`), iframe은 남은 높이 전체, `title`=G-190. `sandbox` 값은 빈 문자열(스크립트·폼·팝업·같은 출처 모두 차단). iframe 자체가 스크롤·포커스 대상. **탭 정류장:** 기존 `Dialog` `FOCUSABLE`에는 `iframe`이 없어 Tab이 iframe을 건너뛰고 「받기」로 순환한다 → `Dialog` `FOCUSABLE`에 `iframe`을 추가하고(§2-21-8), iframe **바로 뒤에 포커스 가드**(`tabindex="0"` + `data-focus-guard`, 보이지 않음, `aria-hidden`)를 둔다. 가드는 `Dialog` `tabStops`(순환 첫/끝 계산)에서 **제외**한다 — 그래서 「받기」에서 Shift+Tab이면 `trapTab`의 끝 정류장 = iframe으로 간다(가드에 갇히지 않음, Codex r2 P2). 가드가 포커스를 받는 경우는 iframe 안에서 앞으로 Tab해 나온 경우뿐이며, 그때 즉시 첫 정류장 「받기」로 옮긴다 — iframe 안 마지막 요소에서 Tab을 누르면 포커스가 부모 문서의 다음 요소로 나오는데, 그 다음 요소가 상자 밖(inert 배경)이면 트랩을 벗어나기 때문. Shift+Tab으로 iframe 앞(본문 영역)으로 나오는 것은 기본 동작 |
+| HTML 뷰어 | `<iframe sandbox="">` | `GET /api/attachments/{id}/render`(같은 출처, 응답 CSP `sandbox` — TRD §6-1-2 (7)) | 위에 고지 1줄 G-189(`--text-sm` `--text-muted`, 아래 1px `--border-subtle`), iframe은 남은 높이 전체, `title`=G-190. `sandbox` 값은 빈 문자열(스크립트·폼·팝업·같은 출처 모두 차단). iframe 자체가 스크롤·포커스 대상. **탭 정류장:** 기존 `Dialog` `FOCUSABLE`에는 `iframe`이 없어 Tab이 iframe을 건너뛰고 「받기」로 순환한다 → `Dialog` `FOCUSABLE`에 `iframe`을 추가하고(§2-21-8), iframe **바로 뒤에 포커스 가드**(`tabindex="0"` + `data-focus-guard`, 보이지 않음, `aria-hidden`)를 둔다. 가드는 `Dialog` `tabStops`(순환 첫/끝 계산)에서 **제외**한다 — 그래서 「받기」에서 Shift+Tab이면 `trapTab`의 끝 정류장 = iframe으로 간다(가드에 갇히지 않음, Codex r2 P2). 가드가 포커스를 받는 경우는 iframe 안에서 앞으로 Tab해 나온 경우뿐이며, 그때 즉시 첫 정류장 「받기」로 옮긴다 — iframe 안 마지막 요소에서 Tab을 누르면 포커스가 부모 문서의 다음 요소로 나오는데, 그 다음 요소가 상자 밖(inert 배경)이면 트랩을 벗어나기 때문. Shift+Tab으로 iframe 앞(본문 영역)으로 나오는 것은 기본 동작 |
 
 - **페이지 지연 로드:** 처음엔 1쪽만 요청, 이후 본문 영역 기준 `IntersectionObserver`(`rootMargin` = 위아래 화면 1장)에 들어온 페이지만 요청. 화면 밖 페이지는 A4 비율 `.skeleton` 자리(장식, `aria-hidden`). 한 페이지 이미지 실패 → 그 자리만 G-191 + 「다시 시도」(그 페이지만 재요청). 동시 요청 상한은 서버 계약 값 → §2-21-10 확인 필요 2.
 - **페이지 n / N:** 본문 영역에서 보이는 면적이 가장 큰 페이지가 n. 스크롤 중 갱신, 낭독 없음. N = `page_count`(`truncated`면 표시 페이지 수가 아니라 `page_count` 그대로 쓰고 끝 안내가 차이를 말한다).
@@ -1387,10 +1389,10 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 변환 중 `converting` | `pending` | 가운데 비결정 진행 원(장식, 움직임 줄이기면 정지) + G-180 제목·보조 문장 | 있음(기다리는 동안 원본 받기 가능) | 본문 영역 유지 | **미리 마운트한 빈** `role="status"`에 G-180 제목을 1번 넣는다. 재조회 때 같은 텍스트면 다시 쓰지 않는다(재낭독 0). 종료 상태가 되면 같은 요소에 1번: `ready`·`partial` → G-193, `unavailable` → G-185 원인 문장, `expired` → G-61, `busy` → G-187 원인 문장, `failed` → G-188 문장 | `ready`·`partial`·`unavailable`·`busy`·`failed` |
 | 준비 `ready` | `ready` + `truncated=false`, 또는 텍스트 1 MiB 이하 | 이미지형: 페이지 세로 나열 / 텍스트·CSV·HTML 뷰어(§2-21-2) | 있음 | 본문 영역 유지(같은 요소) | `converting`을 거쳤을 때만 G-193 1번 | — |
 | 부분 `partial` | `truncated=true`, 텍스트 1 MiB 초과, CSV 상한 초과, 또는 페이지 이미지 일부 실패 | `ready`와 같고 + 끝 안내 G-183/G-184(텍스트)·표 위 G-192(CSV)·실패 페이지 자리 G-191 + 「다시 시도」 | 있음 | 본문 영역 유지. 페이지 「다시 시도」를 누르면 그 페이지 자리(`tabindex=-1`)로 | 없음(안내는 `role="note"`, 읽는 순서에 있음) | 페이지 재시도 성공 → 그 자리만 이미지 |
-| 미리보기 불가 `unavailable` (+`data-code`) | `unavailable` + `code` ∈ `unsupported`·`encrypted`·`conversion_failed`·`timeout`, 모르는 코드 = `conversion_failed` | 가운데 원인 1문장(굵게) + 조치 1문장(G-185 코드별) + 「원본 받기」 버튼 모양 링크(G-186, 기본 버튼 스타일, 「받기」와 같은 링크 동작) | 있음 | 본문 영역 유지 | 비동기로 도착하므로 같은 `role="status"`에 G-185 원인 문장 1번(첫 응답이든 `converting` 뒤든) | 닫기 |
+| 미리보기 불가 `unavailable` (+`data-code`) | `unavailable` + `code` ∈ `unsupported`·`encrypted`·`conversion_failed`, 504 `preview_timeout`(→ `data-code="timeout"`), 503 + `code` = `preview_unavailable`(→ `data-code="preview_unavailable"`), 모르는 code = `conversion_failed`. 504와 503 `preview_unavailable`은 아래 `failed`의 「그 밖 5xx」보다 먼저 판정 | 가운데 원인 1문장(굵게) + 조치 1문장(G-185 코드별) + 「원본 받기」 버튼 모양 링크(G-186, 기본 버튼 스타일, 「받기」와 같은 링크 동작) | 있음 | 본문 영역 유지 | 비동기로 도착하므로 같은 `role="status"`에 G-185 원인 문장 1번(첫 응답이든 `converting` 뒤든) | 닫기 |
 | 만료 `expired` | `unavailable` + `code=expired`, 또는 미리보기·페이지 요청 **404**(만료·삭제·접근 상실 — 존재 은폐, §2-0) | 가운데 「만료된 첨부입니다」(재사용 G-61) 한 문장, 버튼 없음 | **숨김**(받아도 실패) | 본문 영역 유지 | `role="status"`에 G-61 1번 | 닫기 → 카드가 「만료 자리표시자」로 바뀜(§2-13). 사라진 트리거 대신 포커스는 그 대화의 작성기 입력란(스레드 안 카드면 스레드 답글 작성기) — `body` 금지 |
-| 바쁨 `busy` | 503 `preview_busy` | 가운데 G-187 원인·조치 + 「다시 시도」(재사용) | 있음 | 본문 영역 유지. 「다시 시도」 → `loading`이 되며 버튼이 사라지므로 포커스를 **본문 영역으로 옮긴다**(상자·`body` 금지) | `role="status"`에 G-187 원인 문장 1번(「다시 시도」 뒤 다시 503이면 텍스트를 지웠다 다시 넣어 1번 더) | 「다시 시도」 → `loading` |
-| 실패 `failed` | 네트워크 오류·시간 초과·429·그 밖 5xx·400·403 | `prefixedFailureText(G-188 접두, G-188 미확인 문장, failure)` — 네트워크·5xx·429는 + 「다시 시도」(`isRetryable`), 400·403은 버튼 없이 문장만 + 「원본 받기」(G-186) | 있음 | `busy`와 같음 | `role="status"`에 G-188 문장 1번(재시도 뒤 같은 실패면 `busy`와 같은 규칙) | 「다시 시도」 → `loading` |
+| 바쁨 `busy` | 503 + 본문 `code` = `preview_busy` | 가운데 G-187 원인·조치 + 「다시 시도」(재사용) | 있음 | 본문 영역 유지. 「다시 시도」 → `loading`이 되며 버튼이 사라지므로 포커스를 **본문 영역으로 옮긴다**(상자·`body` 금지) | `role="status"`에 G-187 원인 문장 1번(「다시 시도」 뒤 다시 503이면 텍스트를 지웠다 다시 넣어 1번 더) | 「다시 시도」 → `loading` |
+| 실패 `failed` | 네트워크 오류·요청 시간 초과·429·그 밖 5xx(위 503·504 코드 제외)·400·403 | `prefixedFailureText(G-188 접두, G-188 미확인 문장, failure)` — 네트워크·5xx·429는 + 「다시 시도」(`isRetryable`), 400·403은 버튼 없이 문장만 + 「원본 받기」(G-186) | 있음 | `busy`와 같음 | `role="status"`에 G-188 문장 1번(재시도 뒤 같은 실패면 `busy`와 같은 규칙) | 「다시 시도」 → `loading` |
 
 - **연결 끊김(§5, CMP-15):** 뷰어는 끊김을 따로 표시하지 않는다. 이미 받은 페이지는 그대로 보이고, 새 요청이 실패하면 그 단위(뷰어 전체 `failed` 또는 페이지 G-191)로 표시한다.
 - **오래된 데이터:** 해당 없음 — 첨부는 불변이라 미리보기도 바뀌지 않는다. 뷰어를 연 채 만료되면 다음 요청의 404에서 `expired`.
@@ -1438,19 +1440,19 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `…/attachments/doc-preview.css` (신규) | §2-21-5·§2-21-6 값(토큰만, CSP `style-src 'self'` — 인라인 style 금지) |
 | `…/attachments/DocumentAttachment.tsx` | 미리보기 버튼(형제 구조, §2-21-1)·뷰어 마운트·만료 전환 |
 | `apps/web/src/ui/copy.ts` | `DOCUMENT_PREVIEW_COPY`(G-180–G-193), `ATTACHMENT_COPY.preview`, 함수 `documentPreviewName`(G-179) |
-| `apps/web/src/data/` + `packages/shared` | 미리보기 API 응답 스키마·호출(설계 문서 레인 ADR-005·TRD §6-1-2 확정 후, B5) |
+| `apps/web/src/data/` + `packages/shared` | 미리보기 API 응답 스키마·호출(ADR-005 채택·TRD §6-1-2 확정 2026-12-09, B5) |
 | 실패 문구 | `prefixedFailureText`·`isRetryable`은 `features/spaces` `index.ts`에서만 import(B8) |
 
 #### 2-21-9. 스레드 패널·다른 진입
 - 스레드 패널 안 카드도 같은 버튼·같은 모달(패널 위에 뜸). 닫으면 패널 안 카드로 복귀.
-- 작성기 칩(업로드 전·중)에는 미리보기 없음 — 서버 미리보기는 메시지에 결속된 첨부만(ADR-005 제안 전제).
+- 작성기 칩(업로드 전·중)에는 미리보기 없음 — 서버 미리보기는 메시지에 결속된 첨부만(ADR-005 전제).
 
 #### 2-21-10. 확인 필요 (★ 기본값으로 진행)
-1. 변환 재조회 간격·최대 대기 — ★ 서버 `Retry-After`(없으면 TRD §6-1-2 값). 이 문서는 수치를 만들지 않는다.
-2. 페이지 이미지 동시 요청 상한·페이지 크기(폭·높이) 응답 포함 여부 — ★ 크기가 오면 자리 비율로 써서 레이아웃 이동 0, 없으면 A4 자리 후 보정(이동 허용, 화면 밖이라 체감 작음).
-3. CSV 인코딩·구분자 판정(EUC-KR·탭) — ★ 서버가 UTF-8 텍스트로 정규화해 준다(ADR-005 범위).
-4. HWP 변환 품질이 낮을 때 — ★ 서버가 `unsupported`로 답하면 그 문구(G-185), 웹 분기 0.
-5. 「전체는 다운로드」(브리프 문구)와 버튼 용어 「받기」·「원본 받기」의 용어 불일치 — ★ 브리프 문구 그대로 두고 COPY_GAPS G-183 대안에 「전체는 원본을 받아 확인해 주세요」 기록.
+1. 변환 재조회 간격·최대 대기 — **확정**: 서버 `Retry-After`(없으면 `PREVIEW_POLL_INTERVAL_MS`), 최대 대기 = TRD §6-1-2 (3) 웹 재조회 중단 시점. 정상 경로는 서버 504가 먼저 온다. 이 문서는 수치를 만들지 않는다.
+2. 페이지 크기 — **확정**: `ready` 응답이 페이지별 `width`·`height`를 준다(TRD §6-1-2 (2)) → 자리 비율로 써서 레이아웃 이동 0. 동시 요청 상한은 ★ 화면 안 페이지만(IntersectionObserver) — 서버 쪽 별도 상한 없음.
+3. CSV 인코딩·구분자 — **정정**: 서버는 정규화하지 않는다. 텍스트 계열은 업로드 판정이 유효 UTF-8만 받으므로(TRD §6-1-1 (1)) EUC-KR CSV는 업로드 415라 미리보기에 오지 않는다. 웹이 `TextDecoder('utf-8')`로 디코드(TRD §6-1-2 (6)), 구분자는 쉼표(RFC 4180)만 ★.
+4. HWP — **확정**: H2Orestart 확장으로 변환(ADR-005 B1). 변환 실패는 `conversion_failed`(G-185), 웹 분기 0.
+5. 용어 — **확정(2026-12-09 영환님 결정 C)**: 「받기」 통일. G-183·G-184·G-192 끝 문구를 「— 전체는 원본을 받아 확인해 주세요」로 바꿨다.
 
 #### 2-21-11. 수용 기준 (web 레인·QA 체크용)
 
