@@ -8,7 +8,7 @@ import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
 import { FileName } from './FileName.js';
 import { previewKindOf } from './preview-load.js';
-import { downloadLabel, focusNearestComposer, useDocumentDownload } from './use-document-download.js';
+import { downloadLabel, focusNearestComposer, nearestComposer, useDocumentDownload } from './use-document-download.js';
 import type { ShareDownloadState } from './use-share-download.js';
 
 /**
@@ -40,11 +40,24 @@ function ShareStatus({ state }: { readonly state: ShareDownloadState }) {
 /**
  * 미리보기 뷰어 열림·닫힘. 만료로 끝나 닫으면 카드가 자리표시자로 바뀌므로 포커스를 같은 영역 작성기로 옮긴다(§2-21-3).
  * 뷰어가 열린 동안 카드가 먼저 만료로 바뀌었어도(`cardExpired` — 트리거 버튼이 이미 사라짐) 같은 처리다(P3-2).
+ * 원격 삭제로 카드가 뷰어째 사라지면(사용자 닫기 아님 — QA3 P2) 열 때 찾아 둔 작성기 입력란으로 포커스를 옮기고 G-61을 1번 낭독한다(§2-21-3).
+ * 판정은 정리 시점에 카드가 문서에서 떨어졌는지로 한다 — 사용자 닫기·StrictMode 재실행은 카드가 그대로라 아무것도 하지 않고,
+ * 대화 전환처럼 작성기까지 함께 사라졌으면 옮길 곳이 없어 하지 않는다.
  */
-function usePreviewToggle(onGone: () => void, cardExpired: boolean) {
+function usePreviewToggle(onGone: () => void, cardExpired: boolean, announce: ((text: string) => void) | undefined) {
   const card = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [refocus, setRefocus] = useState(false);
+  useEffect(() => {
+    const el = card.current;
+    if (!open || el === null) return undefined;
+    const composer = nearestComposer(el);
+    return () => {
+      if (el.isConnected || composer === null || !composer.isConnected) return;
+      composer.focus();
+      announce?.(ATTACHMENT_COPY.expired);
+    };
+  }, [open, announce]);
   useEffect(() => {
     if (!refocus) return;
     setRefocus(false);
@@ -59,12 +72,12 @@ function usePreviewToggle(onGone: () => void, cardExpired: boolean) {
   return { card, open, show: () => setOpen(true), close };
 }
 
-export function DocumentAttachment({ attachment }: { readonly attachment: AttachmentView }) {
+export function DocumentAttachment({ attachment, announce }: { readonly attachment: AttachmentView; readonly announce?: (text: string) => void }) {
   const [goneSinceRender, setGone] = useState(false);
   const markGone = () => setGone(true);
   const download = useDocumentDownload(attachment, markGone);
   const expired = attachment.expired || goneSinceRender;
-  const preview = usePreviewToggle(markGone, expired);
+  const preview = usePreviewToggle(markGone, expired, announce);
   const filename = attachment.filename ?? ATTACHMENT_FILENAME_FALLBACK_STEM;
   const kind = documentKindLabel(attachment.mime, attachment.filename) ?? '';
   const macros = attachment.has_macros === true;
