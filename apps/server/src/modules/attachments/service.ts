@@ -51,7 +51,7 @@ export interface AttachmentsService {
   resolveAccess(userId: string, attachmentId: string, action: AccessAction): Promise<AttachmentMeta>;
   /** 바이트 읽기. 삭제·만료(expired)는 404. */
   read(meta: AttachmentMeta): Promise<Download>;
-  /** 앞 `length`바이트만 읽기(`/render` 전용 — 메모리 상한). 삭제·만료는 404. */
+  /** 앞 `length`바이트만 읽기(메모리 상한). S1 사용처 0 — S2 `/render`(정화 경로)가 재사용(ADR-005 §7). 삭제·만료는 404. */
   readPrefix(meta: AttachmentMeta, length: number): Promise<Download>;
   /** 보존 삭제 1회 즉시 실행(테스트·타이머 공용). */
   runRetention(): Promise<RetentionResult>;

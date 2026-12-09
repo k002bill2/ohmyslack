@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cutUtf8 } from '../../src/modules/attachments/preview-routes.js';
+import { cutUtf8 } from '../../src/modules/attachments/preview-cut.js';
 
-/** `/render` 본문 자르기(TRD §6-1-2 (7)): 상한 안에서 UTF-8 문자를 쪼개지 않는다. */
+/** 미리보기 본문 자르기(TRD §6-1-2, S2 `/render`가 재사용): 상한 안에서 UTF-8 문자를 쪼개지 않는다. */
 describe('cutUtf8', () => {
   it('상한보다 짧거나 같으면 그대로다', () => {
     const bytes = Buffer.from('abc가');

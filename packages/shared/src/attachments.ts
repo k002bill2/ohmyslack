@@ -141,7 +141,7 @@ export const attachmentUploadResponseSchema = z.object({
 export type AttachmentUploadResponse = z.infer<typeof attachmentUploadResponseSchema>;
 
 /**
- * 첨부 미리보기 S1 상한(정본: TRD §6-1-2 (4)·(6)·(7), ADR-005). 텍스트·CSV 미리보기(웹 Range 요청)와 HTML `/render` 본문이 같은 바이트 상한을 쓴다.
+ * 첨부 미리보기 S1 상한(정본: TRD §6-1-2 (4)·(6)·(7), ADR-005). 텍스트·CSV·HTML 원문 미리보기(웹 Range 요청)가 쓰는 바이트 상한 — S2 `/render`(정화 산출물, ADR-005 §7)도 같은 값을 쓴다.
  * CSV 행 상한은 머리글을 뺀 데이터 행 수다 — 넘는 행·열은 그리지 않고 「일부만 표시」.
  */
 export const PREVIEW_TEXT_MAX_BYTES = 1024 * 1024;

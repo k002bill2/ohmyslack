@@ -1,14 +1,12 @@
-import Fastify, { type FastifyRequest } from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
-import { registerRenderRoute } from '../../src/modules/attachments/preview-routes.js';
 import { createPgAttachmentsStore, type AttachmentMeta, type AttachmentsStore } from '../../src/modules/attachments/repo.js';
 import { createAttachmentsService } from '../../src/modules/attachments/service.js';
 import type { ConversationsService } from '../../src/modules/conversations/service.js';
 import { PREVIEW_TEXT_MAX_BYTES } from '../../src/shared.js';
 
 /**
- * FR-OPS-10 보조: `/render`는 blob 앞부분(PREVIEW_TEXT_MAX_BYTES + 1 — cutUtf8이 bytes[max]를 본다)만 저장소에서 읽는다(Security S1-01·S1-03).
- * 전체 바이트 메서드(다운로드 경로)는 쓰지 않고, 자동 HEAD도 같은 경로다. 참고 출처: 일반 관념(파일 미리보기 뷰어).
+ * 미리보기 앞부분 읽기(Security S1-01): `readPrefix`·`bytesPrefix`는 blob 앞 `length`바이트만 읽는다.
+ * S1 사용처 0 — S2 `/render`(정화 경로, ADR-005 §7)가 재사용한다. 참고 출처: 일반 관념(파일 미리보기 뷰어).
  */
 const meta: AttachmentMeta = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -48,38 +46,8 @@ function prefixStore(): AttachmentsStore & { readonly lengths: number[] } {
 }
 
 const allow = { assertAccess: vi.fn(async () => undefined) } as unknown as ConversationsService;
-const IFRAME = { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-origin' };
 
-async function renderApp(store: AttachmentsStore) {
-  const app = Fastify();
-  const attachments = createAttachmentsService({ store, conversations: allow, clock: () => 0 });
-  const access = async (request: FastifyRequest): Promise<void> => {
-    request.attachmentAccess = meta;
-  };
-  registerRenderRoute(app, { attachments, preHandler: [access] });
-  await app.ready();
-  return app;
-}
-
-describe('FR-OPS-10 /render 앞부분 읽기', () => {
-  it('FR-OPS-10 /render GET·HEAD는 저장소에서 PREVIEW_TEXT_MAX_BYTES + 1 바이트만 읽고 UTF-8 경계에서 자른 본문을 보낸다', async () => {
-    const store = prefixStore();
-    const app = await renderApp(store);
-    const res = await app.inject({ method: 'GET', url: `/api/attachments/${meta.id}/render`, headers: IFRAME });
-    expect(res.statusCode, res.body).toBe(200);
-    expect(store.lengths).toEqual([PREVIEW_TEXT_MAX_BYTES + 1]);
-    expect(res.rawPayload.length).toBe(PREVIEW_TEXT_MAX_BYTES - 1);
-    expect(res.rawPayload.equals(BLOB.subarray(0, PREVIEW_TEXT_MAX_BYTES - 1))).toBe(true);
-
-    const head = await app.inject({ method: 'HEAD', url: `/api/attachments/${meta.id}/render`, headers: IFRAME });
-    expect(head.statusCode).toBe(200);
-    expect(store.lengths).toEqual([PREVIEW_TEXT_MAX_BYTES + 1, PREVIEW_TEXT_MAX_BYTES + 1]);
-    const headDenied = await app.inject({ method: 'HEAD', url: `/api/attachments/${meta.id}/render` });
-    expect(headDenied.statusCode).toBe(404);
-    expect(store.lengths).toHaveLength(2);
-    await app.close();
-  });
-
+describe('미리보기 앞부분 읽기', () => {
   it('readPrefix는 만료·blob 없음이면 404다', async () => {
     const expired = createAttachmentsService({ store: prefixStore(), conversations: allow, clock: () => 20_000 });
     await expect(expired.readPrefix(meta, 10)).rejects.toMatchObject({ statusCode: 404 });

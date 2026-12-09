@@ -59,8 +59,8 @@ describe('접근 매트릭스', () => {
     const routes = ctx.app.accessRoutes;
     const scoped = routes.filter((r) => r.access === 'conversation' || r.access === 'message' || r.access === 'attachment');
     expect(scoped.some((r) => r.access === 'attachment')).toBe(true); // W-21 attachment 메타 행.
-    // R3.18: HTML 렌더 경로도 attachment 메타로 아래 C·L·D 루프에 포함된다.
-    expect(scoped.some((r) => r.method === 'GET' && r.url === '/api/attachments/:id/render' && r.access === 'attachment')).toBe(true);
+    // ADR-005 §7: HTML 렌더 `/render`는 S2 정화 경로로 이동 — S1 레지스트리에 없다.
+    expect(routes.some((r) => r.url.endsWith('/render'))).toBe(false);
     // attachment 메타는 `:id`가 첨부 ID다(첨부 → 대화 해석 → assertAccess).
     const target = (route: { readonly access: string }, conv: string): string => (route.access === 'attachment' ? (fx.files[conv] ?? '') : conv);
     expect(scoped.length).toBeGreaterThan(0);
