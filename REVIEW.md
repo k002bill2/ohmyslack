@@ -30,7 +30,7 @@
 8. **첨부·업로드 경로의 권한·상한은 본문 수신 전에, 저장 트랜잭션 안에서 재확인.** 인증 전 대용량 수신, 업로드 중 권한 상실 미반영, 미결속 첨부의 업로더 외 읽기를 지적.
    - 근거: `docs/08-security/SECURITY_REVIEW_P1.md` 부록 SR-D-01·SR-D-04, `docs/03-trd/TRD.md` §6-1, 재현 `apps/server/test/attachments/bot-upload-early.int.test.ts`, `apps/server/test/attachments/bot-upload-recheck.int.test.ts`.
    - 반복 유형 `e90ccbf` `fe82c2d` `59e9c4a` `c53425a`.
-9. **첨부 바이트·형식 판정은 `attachments` 모듈 안에서만, 다운로드 헤더 고정**(`no-store`·`nosniff`·`sandbox` CSP). 서버 **프로세스 안에서** 압축 해제·XML 파싱·변환 금지 — 문서 변환은 ADR-005 격리 컨테이너에서만.
+9. **첨부 바이트·형식 판정은 `attachments` 모듈 안에서만, 다운로드 헤더 고정**(`no-store`·`nosniff`·`sandbox` CSP). 서버 프로세스와 **그 호스트 자식 프로세스**에서 압축 해제·XML 파싱·형식 파싱·변환 금지 — 신뢰할 수 없는 문서 바이트를 읽는 외부 도구(`soffice`·`pdftoppm`·`pdfinfo` 포함)는 ADR-005 격리 컨테이너 안에서만, `docker` 호출은 `attachments/preview-worker.ts` 1곳에서만, 컨테이너 출력은 신뢰하지 않는다(TRD §6-1-2 (3)).
    - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B10, `docs/03-trd/TRD.md` §6-1·§6-1-1·§6-1-2, `docs/decisions/ADR-005-document-preview.md`, 재현 `apps/server/test/attachments/attachment-headers.int.test.ts`.
 10. **서버는 `127.0.0.1`에만 바인드, 봇 리스너는 `/api/bot/v1/**`만.** 메인 리스너가 `Authorization` 헤더를 읽거나 봇 토큰으로 사람 API가 열리면 지적.
    - 근거: `docs/04-dev-design/DEV_DESIGN.md` §2-2 B9·§8, `docs/03-trd/TRD.md` TR-SEC-07, 재현 `apps/server/test/bots/bot-listener-bind.int.test.ts`, `apps/server/test/ops/bind.int.test.ts`.
