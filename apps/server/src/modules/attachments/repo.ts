@@ -227,14 +227,11 @@ async function insertTx(pool: pg.Pool, a: NewAttachment, check: InTxCheck | unde
 }
 
 /**
- * 보존 삭제(TRD §6-1):
- * ① 미결속 유예 경과 → 행 삭제(바이트는 CASCADE, 단일 문장). 동시 결속이 잠근 행은 잠금 해제 후 WHERE를 다시 평가해 결속됐으면 건너뛴다.
- * ② 보존 기한 경과·메시지가 삭제된 결속 첨부 → deleted_at(UPDATE … RETURNING) 뒤 별도 문장으로 미리보기·바이트 삭제(메타 유지),
- *    한 트랜잭션(TRD §6-1-2 (5) ①, review P2-2 — purgeGoneInTx 참조).
+ * `retain` ② 단계만(한 트랜잭션): 보존 기한 경과·메시지가 삭제된 결속 첨부에 deleted_at을 찍고 별도 문장으로 미리보기·바이트를 지운다.
+ * 통합 테스트가 ③ 안전망 없이 ②만 검증할 수 있게 내보낸다(review2 P3-2). 반환: 지운 바이트 행 수.
  */
-async function retain(pool: pg.Pool, now: Date, unboundBefore: Date): Promise<RetentionResult> {
-  const unbound = await pool.query('DELETE FROM attachments WHERE message_id IS NULL AND created_at <= $1', [unboundBefore]);
-  const expiredBlobs = await withTransaction(pool, async (client) => {
+export async function expireBound(pool: pg.Pool, now: Date): Promise<number> {
+  return withTransaction(pool, async (client) => {
     const gone = await client.query<{ id: string }>(
       `UPDATE attachments a SET deleted_at = $1
        WHERE a.deleted_at IS NULL AND a.message_id IS NOT NULL
@@ -244,6 +241,17 @@ async function retain(pool: pg.Pool, now: Date, unboundBefore: Date): Promise<Re
     );
     return { commit: true, value: await purgeGoneInTx(client, gone.rows.map((r) => r.id)) };
   });
+}
+
+/**
+ * 보존 삭제(TRD §6-1):
+ * ① 미결속 유예 경과 → 행 삭제(바이트는 CASCADE, 단일 문장). 동시 결속이 잠근 행은 잠금 해제 후 WHERE를 다시 평가해 결속됐으면 건너뛴다.
+ * ② 보존 기한 경과·메시지가 삭제된 결속 첨부 → deleted_at(UPDATE … RETURNING) 뒤 별도 문장으로 미리보기·바이트 삭제(메타 유지),
+ *    한 트랜잭션(TRD §6-1-2 (5) ①, review P2-2 — purgeGoneInTx 참조).
+ */
+async function retain(pool: pg.Pool, now: Date, unboundBefore: Date): Promise<RetentionResult> {
+  const unbound = await pool.query('DELETE FROM attachments WHERE message_id IS NULL AND created_at <= $1', [unboundBefore]);
+  const expiredBlobs = await expireBound(pool, now);
   // ③ 안전망: deleted_at이 찍혔는데 남은 바이트·미리보기(이전 실행 중단 등)도 지운다.
   const orphan = await pool.query(
     `WITH pv AS (DELETE FROM attachment_previews p USING attachments a WHERE a.id = p.attachment_id AND a.deleted_at IS NOT NULL)

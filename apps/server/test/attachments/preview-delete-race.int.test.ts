@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Session } from '../auth/members-int-harness.js';
 import { as, createChannel, req, setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
+import { expireBound } from '../../src/modules/attachments/repo.js';
 import { png } from './att-harness.js';
 import { fakeConverter, previewRows, readyPages, taggedPdf, uploadPdf } from './preview-harness.js';
 
@@ -72,7 +73,8 @@ describe('미리보기 저장·삭제 겹침(review P2-2)', () => {
     expect(await previewRows(c.schema)).toEqual({ previews: 0, pages: 0 });
   });
 
-  it('보존 만료 삭제(retain ②)도 저장 트랜잭션과 겹쳤을 때 미리보기 행이 남지 않는다', async () => {
+  // ③ 안전망(retain 끝의 고아 정리)이 ②의 누락을 덮지 않게 ② 단계만 실행한다(review2 P3-2) — 옛 CTE 한 문장으로 되돌리면 RED.
+  it('보존 만료 삭제(retain ② 단독)도 저장 트랜잭션과 겹쳤을 때 미리보기 행이 남지 않는다', async () => {
     let now = Date.now();
     const conv = fakeConverter(() => readyPages(1), true);
     ctx = await setupConvInt({ clock: () => now, preview: { converter: conv.converter, available: true } });
@@ -81,12 +83,10 @@ describe('미리보기 저장·삭제 겹침(review P2-2)', () => {
     const channel = await createChannel(c.app, a, 'race2');
     const id = await uploadPdf(c.app, a, channel, taggedPdf('race2'));
     await bindToMessage(c, a, channel, id);
-    const service = c.app.domainServices?.attachments;
-    if (service === undefined) throw new Error('첨부 서비스 없음');
     now += 91 * DAY;
     const t1 = await holdSave(c.schema.pool, id);
     try {
-      const retaining = service.runRetention();
+      const retaining = expireBound(c.schema.pool, new Date(now));
       await waitForLockWaiter(c.schema.pool, t1.pid);
       await t1.client.query('COMMIT');
       await retaining;
