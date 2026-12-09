@@ -38,6 +38,19 @@ function ShareStatus({ state }: { readonly state: ShareDownloadState }) {
 }
 
 /**
+ * 원격 삭제 뒤 작성기 포커스(QA4 P1). 삭제된 서브트리의 effect 정리는 부모(카드) → 자식(Dialog) 순이라 카드 정리 시점에는
+ * 작성기가 아직 Dialog가 건 `inert` 배경 안이고, inert 요소의 `focus()`는 무시된다. 그래서 정리가 모두 끝난 뒤(마이크로태스크)
+ * 옮기고, 그때도 inert면 다음 프레임에 1번 더 본다. 그 사이 다른 곳에 포커스가 잡혔으면(`body` 아님) 건드리지 않는다.
+ */
+function focusWhenReleased(composer: HTMLElement) {
+  const ready = () => composer.isConnected && composer.closest('[inert]') === null && (document.activeElement === null || document.activeElement === document.body);
+  queueMicrotask(() => {
+    if (ready()) composer.focus();
+    else requestAnimationFrame(() => ready() && composer.focus());
+  });
+}
+
+/**
  * 미리보기 뷰어 열림·닫힘. 만료로 끝나 닫으면 카드가 자리표시자로 바뀌므로 포커스를 같은 영역 작성기로 옮긴다(§2-21-3).
  * 뷰어가 열린 동안 카드가 먼저 만료로 바뀌었어도(`cardExpired` — 트리거 버튼이 이미 사라짐) 같은 처리다(P3-2).
  * 원격 삭제로 카드가 뷰어째 사라지면(사용자 닫기 아님 — QA3 P2) 열 때 찾아 둔 작성기 입력란으로 포커스를 옮기고 G-61을 1번 낭독한다(§2-21-3).
@@ -55,7 +68,7 @@ function usePreviewToggle(onGone: () => void, cardExpired: boolean, announce: ((
     const item = el.closest('[data-message-id]');
     return () => {
       if (el.isConnected || item?.isConnected === false || composer === null || !composer.isConnected) return;
-      composer.focus();
+      focusWhenReleased(composer);
       announce?.(ATTACHMENT_COPY.expired);
     };
   }, [open, announce]);
