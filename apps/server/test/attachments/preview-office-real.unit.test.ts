@@ -15,7 +15,8 @@ import { externalLinkDocx, externalLinkFodt, MACRO_MARKER, macroFodt, UNSAFE_PRO
 /**
  * Office 실변환·보안 실측(`PREVIEW_REAL=1`일 때만 — CI 제외). 로컬 Docker와 S3 변환 이미지(`sh docker/docconv/build.sh`)가 필요하다.
  * 정본: TRD §6-1-2 (3) 「LibreOffice 설정」·성공 판정·외부 참조, THREAT_MODEL TM-ATT-07·12–22. 결과 표를 stdout에 남긴다.
- * 선택 env: `PREVIEW_OFFICE_SAMPLES`(형식별 소/중/대 표본 폴더 — docprev-spike samples, 저장소 밖), `PREVIEW_CONTROL_IMAGE`(잠금 없는 대조 이미지 — 매크로 표본 유효성 대조).
+ * 선택 env: `PREVIEW_OFFICE_SAMPLES`(형식별 소/중/대 표본 폴더 — docprev-spike samples, 저장소 밖), `PREVIEW_CONTROL_IMAGE`(잠금 없는 대조 이미지 — 매크로 표본 유효성 대조.
+ * 재측정 게이트에서는 필수(README) — 없으면 「대조」 it이 skipped로 남아 표식 0이 「막혔다」와 「실행 기회가 없었다」를 구별하지 못한다).
  */
 const REAL = process.env['PREVIEW_REAL'] === '1';
 const SAMPLES = process.env['PREVIEW_OFFICE_SAMPLES'] ?? '';
@@ -131,7 +132,7 @@ function patternBytes(length: number): Buffer {
 }
 
 describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REAL=1)', () => {
-  it('매크로: 열기 이벤트 Basic 매크로 문서를 변환해도 표식이 생기지 않고(ready 1쪽), 위험 사용자 프로필로 「열기」해도 잠금(finalized)이 이긴다', { timeout: 240_000 }, async () => {
+  it('매크로: 열기 이벤트 Basic 매크로 문서를 변환해도(ready 1쪽) 위험 사용자 프로필로 「열기」해도 표식 0 — 잠금 효과 입증은 「대조」 it', { timeout: 240_000 }, async () => {
     const config = loadPreviewConfig(process.env);
     const rows: string[] = ['| 경로 | 이미지 | 결과 |', '|---|---|---|'];
     const converted = await inContainer(config, config.image, { 'in.bin': macroFodt() }, CONVERT_AND_MARK);
