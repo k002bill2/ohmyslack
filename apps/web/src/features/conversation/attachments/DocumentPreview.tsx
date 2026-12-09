@@ -10,6 +10,7 @@ import type { CsvTable } from './csv-parse.js';
 import { DownloadIcon } from './DownloadIcon.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
+import { PreviewPages } from './PreviewPages.js';
 import type { PreviewContent, PreviewState } from './preview-state.js';
 import { useDocumentPreview } from './use-document-preview.js';
 import { downloadLabel, useDocumentDownload } from './use-document-download.js';
@@ -87,10 +88,10 @@ interface PagesHooks {
   readonly onFailures: (count: number) => void;
 }
 
-function ContentView({ state }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }>; readonly pages: PagesHooks }) {
+function ContentView({ state, pages }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }>; readonly pages: PagesHooks }) {
   const { content } = state;
   if (content.kind === 'csv') return <CsvView table={content.table} bytesTruncated={content.bytesTruncated} />;
-  if (content.kind === 'pages') return null;
+  if (content.kind === 'pages') return <PreviewPages {...pages} pageCount={content.pageCount} truncated={content.truncated} pages={content.pages} />;
   return (
     <>
       <pre className="doc-preview-text">{content.text}</pre>
