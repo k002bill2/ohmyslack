@@ -145,6 +145,12 @@ export type AttachmentUploadResponse = z.infer<typeof attachmentUploadResponseSc
  * CSV 행 상한은 머리글을 뺀 데이터 행 수다 — 넘는 행·열은 그리지 않고 「일부만 표시」.
  */
 export const PREVIEW_TEXT_MAX_BYTES = 1024 * 1024;
+/**
+ * 서버가 격리 컨테이너에서 PNG 페이지로 변환하는 판정 MIME(TRD §6-1-2 (1)) — S2 PDF · S3 Office · S4 HWP·HWPX(H2Orestart) = 문서 9종 전부 + HTML(격리 PNG 렌더,
+ * ADR-005 §7 D1 개정). 서버 고정 필터 표(`preview-service.ts`)와 웹 카드 진입·뷰 종류(`preview-load.ts`)가 이 목록 하나에서 파생한다.
+ */
+export const PREVIEW_CONVERTED_MIMES = Object.freeze([...ATTACHMENT_DOC_MIMES, 'text/html'] as const);
+export type PreviewConvertedMime = (typeof PREVIEW_CONVERTED_MIMES)[number];
 export const PREVIEW_CSV_MAX_ROWS = 500;
 export const PREVIEW_CSV_MAX_COLS = 50;
 

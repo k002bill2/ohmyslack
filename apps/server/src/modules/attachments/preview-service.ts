@@ -1,5 +1,5 @@
 import { HttpError } from '../../http/errors.js';
-import { PREVIEW_DAILY_BYTES_PER_USER, PREVIEW_DEADLINE_MS, type AttachmentDocMime, type AttachmentPreviewResponse } from '../../shared.js';
+import { PREVIEW_DAILY_BYTES_PER_USER, PREVIEW_DEADLINE_MS, PREVIEW_CONVERTED_MIMES, type AttachmentPreviewResponse, type PreviewConvertedMime } from '../../shared.js';
 import type { OpsLogger } from '../ops/logger.js';
 import type { AttachmentMeta } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
@@ -45,24 +45,28 @@ export interface PreviewService {
 export const PREVIEW_BUSY_RETRY_AFTER_S = Math.ceil(PREVIEW_DEADLINE_MS / 1000);
 
 /**
- * 판정 MIME(업로드 판정이 저장한 값 — 재판정 없음) → 고정 필터 이름. S2 PDF + S3 Office(Word·Excel·PowerPoint의 OOXML·매크로 OOXML·OLE).
- * 매크로 문서도 변환한다(매크로 비실행 — 이미지 잠금 설정, TRD §6-1-2 (3)). HWP·HWPX는 S4 전까지 unsupported.
+ * 판정 MIME(업로드 판정이 저장한 값 — 재판정 없음) → 고정 필터 이름. S2 PDF + S3 Office(Word·Excel·PowerPoint의 OOXML·매크로 OOXML·OLE)
+ * + S4 HWP·HWPX(H2Orestart)·HTML(격리 PNG 렌더 — 브라우저는 HTML을 해석하지 않음, ADR-005 §7 D1 개정).
+ * 매크로 문서도 변환한다(매크로 비실행 — 이미지 잠금 설정, TRD §6-1-2 (3)). 그 밖 텍스트 계열은 unsupported(웹이 원문으로 그림).
  */
-const FILTER_BY_MIME: ReadonlyMap<AttachmentDocMime, PreviewFilter> = new Map<AttachmentDocMime, PreviewFilter>([
-  ['application/pdf', 'pdf'],
-  ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx'],
-  ['application/vnd.ms-word.document.macroEnabled.12', 'docm'],
-  ['application/msword', 'doc'],
-  ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'],
-  ['application/vnd.ms-excel.sheet.macroEnabled.12', 'xlsm'],
-  ['application/vnd.ms-excel', 'xls'],
-  ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'pptx'],
-  ['application/vnd.ms-powerpoint.presentation.macroEnabled.12', 'pptm'],
-  ['application/vnd.ms-powerpoint', 'ppt'],
-]);
+const FILTER_BY_MIME: Readonly<Record<PreviewConvertedMime, PreviewFilter>> = Object.freeze({
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-word.document.macroEnabled.12': 'docm',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-excel.sheet.macroEnabled.12': 'xlsm',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.ms-powerpoint.presentation.macroEnabled.12': 'pptm',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/x-hwp': 'hwp',
+  'application/hwp+zip': 'hwpx',
+  'text/html': 'html',
+});
 
 function filterOf(mime: string): PreviewFilter | undefined {
-  return FILTER_BY_MIME.get(mime as AttachmentDocMime);
+  return (PREVIEW_CONVERTED_MIMES as readonly string[]).includes(mime) ? FILTER_BY_MIME[mime as PreviewConvertedMime] : undefined;
 }
 
 const notFound = (): HttpError => new HttpError(404, 'not_found');

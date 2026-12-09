@@ -1,23 +1,13 @@
-import { PREVIEW_TEXT_MAX_BYTES, isAttachmentTextMime, type AttachmentDocMime } from '../../../../../../packages/shared/src/index.js';
+import { ATTACHMENT_DOC_MIMES, PREVIEW_TEXT_MAX_BYTES, isAttachmentTextMime, type AttachmentDocMime } from '../../../../../../packages/shared/src/index.js';
 import { REQUEST_TIMEOUT_MS } from '../../../data/api.js';
 import type { ActionFailure } from '../../../data/index.js';
 
 /**
- * 서버가 PNG 페이지로 변환하는 웹 대상 형식(TRD §6-1-2 (1) 단계표). S2 PDF + S3 Word·Excel·PowerPoint(OOXML·매크로 OOXML·OLE) — HWP(S4)는 그 단계에서 더한다.
+ * 서버가 PNG 페이지로 변환하는 문서 형식(TRD §6-1-2 (1) 단계표). S2 PDF + S3 Word·Excel·PowerPoint(OOXML·매크로 OOXML·OLE) + S4 HWP·HWPX = 문서 9종 전부
+ * (shared `PREVIEW_CONVERTED_MIMES`의 문서 부분 — 서버 고정 필터 표와 같은 정본).
  * 형식 판정을 서버 `unsupported` 응답에 맡기지 않는 이유: 대상이 아닌 카드에 버튼을 두면 열자마자 「미리 볼 수 없습니다」만 보인다.
  */
-export const PREVIEW_PAGE_MIMES: readonly AttachmentDocMime[] = Object.freeze([
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-word.document.macroEnabled.12',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/vnd.ms-excel.sheet.macroEnabled.12',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/vnd.ms-powerpoint.presentation.macroEnabled.12',
-  'application/vnd.ms-powerpoint',
-]);
+export const PREVIEW_PAGE_MIMES: readonly AttachmentDocMime[] = ATTACHMENT_DOC_MIMES;
 
 /**
  * 첨부 미리보기 형식 판정(TRD §6-1-2 (1)): 텍스트 계열(`text/html` 포함 — 원문 텍스트, 렌더는 S2-b 정화 후 ADR-005 §7) → 고정폭 텍스트,
