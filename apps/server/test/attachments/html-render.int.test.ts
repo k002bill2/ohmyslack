@@ -55,14 +55,23 @@ async function docId(app: FastifyInstance, session: Session, conversationId: str
   return body.attachment_id;
 }
 
-function render(app: FastifyInstance, session: Session | undefined, id: string): Promise<LightMyRequestResponse> {
+/** 웹 뷰어 iframe이 보내는 Fetch Metadata(TRD §6-1-2 (2)). */
+const IFRAME_SAME_ORIGIN: Readonly<Record<string, string>> = { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-origin' };
+
+function render(
+  app: FastifyInstance,
+  session: Session | undefined,
+  id: string,
+  fetchMeta: Readonly<Record<string, string>> = IFRAME_SAME_ORIGIN,
+): Promise<LightMyRequestResponse> {
   const cookie = session === undefined ? {} : { cookie: `${SESSION_COOKIE}=${session.token}` };
-  return app.inject({ method: 'GET', url: `/api/attachments/${id}/render`, headers: { host: HOST, origin: ORIGIN, ...cookie } });
+  return app.inject({ method: 'GET', url: `/api/attachments/${id}/render`, headers: { host: HOST, origin: ORIGIN, ...cookie, ...fetchMeta } });
 }
 
 function expectRenderHeaders(res: LightMyRequestResponse): void {
   expect(res.statusCode, res.body).toBe(200);
   expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
+  expect(res.headers['x-dns-prefetch-control']).toBe('off');
   expect(res.headers['content-disposition']).toBe('inline');
   expect(res.headers['x-content-type-options']).toBe('nosniff');
   expect(res.headers['cache-control']).toBe('no-store');
@@ -73,6 +82,7 @@ function expectRenderHeaders(res: LightMyRequestResponse): void {
 function expectNotFound(res: LightMyRequestResponse, label: string): void {
   expect(res.statusCode, label).toBe(404);
   expect(res.json<{ error: { code: string } }>().error.code, label).toBe('not_found');
+  expect(res.headers['x-dns-prefetch-control'], label).toBe('off');
 }
 
 describe('첨부 HTML 렌더 경로(FR-OPS-10)', () => {
@@ -117,7 +127,9 @@ describe('첨부 HTML 렌더 경로(FR-OPS-10)', () => {
     );
     expect(up.status).toBe(201);
     const botFile = up.json.attachment_id as string;
-    expect((await bot(lc, 'GET', `attachments/${botFile}`)).status).toBe(200);
+    const botDl = await bot(lc, 'GET', `attachments/${botFile}`);
+    expect(botDl.status).toBe(200);
+    expect(botDl.headers['content-type']).toBe('text/plain; charset=utf-8');
     expect((await bot(lc, 'GET', `attachments/${botFile}/render`)).status).toBe(404);
 
     // 같은 HTML의 다운로드 경로는 바뀌지 않는다: 첨부 sandbox CSP + attachment.
@@ -126,6 +138,34 @@ describe('첨부 HTML 렌더 경로(FR-OPS-10)', () => {
     expect(dl.headers['content-security-policy']).toBe(ATTACHMENT_CSP);
     expect(dl.headers['content-disposition']).toBe(attachmentDisposition('page.html'));
     expect(dl.headers['content-type']).toBe(OCTET);
+  });
+
+  it('렌더 경로는 접근 판정 뒤 Sec-Fetch-Dest iframe·Sec-Fetch-Site same-origin 요청만 200이고 그 밖은 404다(T-05)', async () => {
+    ctx = await setupConvInt();
+    const a = await as(ctx.app, 'a');
+    const channel = await createChannel(ctx.app, a, 'render-fetch-meta');
+    const page = await docId(ctx.app, a, channel, HTML, 'page.html', 'text/html');
+
+    expectRenderHeaders(await render(ctx.app, a, page, IFRAME_SAME_ORIGIN));
+    for (const [label, meta] of [
+      ['document+same-origin', { 'sec-fetch-dest': 'document', 'sec-fetch-site': 'same-origin' }],
+      ['iframe+cross-site', { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site' }],
+      ['iframe+same-site', { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-site' }],
+      ['iframe+none', { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'none' }],
+      ['frame+same-origin', { 'sec-fetch-dest': 'frame', 'sec-fetch-site': 'same-origin' }],
+      ['dest만', { 'sec-fetch-dest': 'iframe' }],
+      ['site만', { 'sec-fetch-site': 'same-origin' }],
+      ['헤더 없음', {}],
+    ] as const) {
+      expectNotFound(await render(ctx.app, a, page, meta), label);
+    }
+
+    // 순서 = 접근 판정 → 렌더 판정: 미인증은 헤더와 무관하게 401, 비참여자는 헤더가 맞아도 404(존재 은닉).
+    expect((await render(ctx.app, undefined, page, {})).statusCode).toBe(401);
+    expect((await render(ctx.app, undefined, page)).statusCode).toBe(401);
+    const c = await as(ctx.app, 'c');
+    expectNotFound(await render(ctx.app, c, page), 'non-participant iframe');
+    expectNotFound(await render(ctx.app, c, page, {}), 'non-participant 헤더 없음');
   });
 
   it('1 MiB를 넘는 HTML은 앞 PREVIEW_TEXT_MAX_BYTES 안에서 UTF-8 문자를 쪼개지 않고 자른다', async () => {

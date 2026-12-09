@@ -21,16 +21,27 @@ export function cutUtf8(bytes: Buffer, max: number): Buffer {
   return bytes.subarray(0, end);
 }
 
-/** 전역 onSend(S6 CSP)보다 **뒤**에 도는 라우트 onSend로 렌더 응답 CSP를 바꾼다(`attachmentCspOnSend`와 같은 방식). */
+/**
+ * 전역 onSend(S6 CSP)보다 **뒤**에 도는 라우트 onSend로 렌더 응답 CSP를 바꾼다(`attachmentCspOnSend`와 같은 방식).
+ * 오류 응답을 포함한 이 라우트의 모든 응답에 DNS prefetch 차단을 붙인다(TRD §6-1-2 (7), R3.20).
+ */
 async function renderCspOnSend(_request: FastifyRequest, reply: FastifyReply, payload: unknown): Promise<unknown> {
-  reply.header('content-security-policy', RENDER_CSP);
+  reply.header('content-security-policy', RENDER_CSP).header('x-dns-prefetch-control', 'off');
   return payload;
 }
 
-/** 판정 MIME `text/html`만 렌더한다(그 밖 404). 서버는 HTML을 파싱·수정하지 않는다(TRD §6-1-2 (7)). */
+/** Fetch Metadata 판정(TRD §6-1-2 (2)): 같은 출처 iframe 요청만 렌더한다 — 최상위 직접 열기·다른 출처 삽입·헤더 없음은 거부. */
+function isSameOriginIframe(request: FastifyRequest): boolean {
+  return request.headers['sec-fetch-dest'] === 'iframe' && request.headers['sec-fetch-site'] === 'same-origin';
+}
+
+/**
+ * 판정 MIME `text/html`만 렌더한다(그 밖 404). 서버는 HTML을 파싱·수정하지 않는다(TRD §6-1-2 (7)).
+ * 접근 판정(preHandler) 뒤에 렌더 판정을 하므로 미인증 401·비참여자 404(존재 은닉)는 Fetch Metadata와 무관하다.
+ */
 async function renderHtml(attachments: AttachmentsService, request: FastifyRequest, reply: FastifyReply): Promise<Buffer> {
   const meta = request.attachmentAccess;
-  if (meta === undefined || meta.mime !== 'text/html') throw new HttpError(404, 'not_found');
+  if (meta === undefined || meta.mime !== 'text/html' || !isSameOriginIframe(request)) throw new HttpError(404, 'not_found');
   const { bytes } = await attachments.read(meta);
   reply
     .header('content-type', 'text/html; charset=utf-8')
