@@ -679,7 +679,7 @@
 #### 2-16-4. 사이드바 진입 항목
 
 - 위치: `.sidebar-actions`의 「이동…」(`.sidebar-jump`) 바로 아래, 공간 섹션(채널·DM) 위에 고정되는 한 줄 `.sidebar-saved`. 대화 목록과 함께 스크롤되지 않는다.
-- 형태: `.sidebar-jump` 행 패턴 재사용 — 높이 40px(compact·coarse 44px), 패딩 `0 var(--space-2) 0 var(--space-3)`, 글자 `--text-sm`, 반경 `--radius-md`. **테두리 없음**(「이동…」 입력형 행과 구분 — 일반 이동 항목). 왼쪽 16px 글리프(`BookmarkIcon`, §2-16-12 ASSETS 기록 — `icons.tsx`의 기존 방식: 직접 그린 Lucide `bookmark` 형태 SVG, `currentColor`, `aria-hidden`) + 텍스트 「저장된 항목」(G-95). 개수 배지 없음(★ — 읽지 않음 배지와 혼동, 대안: 저장 수 muted 숫자 — 상한 근처가 아니면 의미가 약해 제외).
+- 형태: `.sidebar-jump` 행 패턴 재사용 — 높이 32px(정밀 포인터·폭 &gt; 640px, 채널 행과 동일) · 40px(coarse·접힘) · 44px(compact), 행 사이 `margin-bottom` 없음, 패딩 `0 var(--space-2) 0 var(--space-3)`, 글자 `--text-sm`, 반경 `--radius-md`. **테두리 없음**(「이동…」 입력형 행과 구분 — 일반 이동 항목). 왼쪽 16px 글리프(`BookmarkIcon`, §2-16-12 ASSETS 기록 — `icons.tsx`의 기존 방식: 직접 그린 Lucide `bookmark` 형태 SVG, `currentColor`, `aria-hidden`) + 텍스트 「저장된 항목」(G-95). 개수 배지 없음(★ — 읽지 않음 배지와 혼동, 대안: 저장 수 muted 숫자 — 상한 근처가 아니면 의미가 약해 제외).
 - 요소: `<a href="/saved">`(라우트 `{ kind: 'saved' }` 제안, D §4-2 「URL이 상태」). 현재 화면이면 `aria-current="page"` + 면 `--bg-active`(선택된 공간 행과 같은 규칙). hover `--bg-hover`.
 - 접힘 사이드바(`--sidebar-w-collapsed`): 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「저장된 항목」(공간 행 접힘 규칙과 같음).
 - Tab 순서: 「이동…」 → **저장된 항목** → 채널 찾기·DM 시작 아이콘(기존 순서 뒤) → 공간 목록.
