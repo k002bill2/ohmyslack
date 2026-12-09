@@ -18,7 +18,8 @@ elif grep -q 'Incorrect password' /work/meta/err.txt; then
   encrypted=1
 fi
 if [ "$encrypted" = 0 ] && [ -n "$pages" ]; then
-  pdftoppm -png -r 150 -scale-to 1600 -f 1 -l 20 "$IN" "$OUT/p" >/dev/null 2>&1
+  # 도중 실패(메모리 초과 강제 종료 등)면 일부만 그린 쪽이 ready로 저장되지 않게 Pages를 비운다 → 서버 conversion_failed.
+  pdftoppm -png -r 150 -scale-to 1600 -f 1 -l 20 "$IN" "$OUT/p" >/dev/null 2>&1 || pages=""
 fi
 cd "$OUT" || exit 70
 # pdftoppm은 전체 쪽수 자릿수로 0을 채운다(p-00001.png) — 서버 이름 규칙(^p-\d{1,2}\.png$)에 맞게 p-<n>.png로 바꾼다.

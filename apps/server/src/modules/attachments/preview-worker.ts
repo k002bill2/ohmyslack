@@ -161,12 +161,18 @@ function toResult(run: RunOutcome): ConversionResult {
   return parseConverterOutput(run.stdout);
 }
 
+/** 실패하면(ENOSPC 등) 만든 디렉터리를 지우고 다시 던진다 — 원본 일부 사본이 기동 시 정리까지 남지 않게(review P3-3). */
 async function prepareInput(root: string, bytes: Buffer): Promise<string> {
   const dir = await mkdtemp(join(root, TEMP_PREFIX));
-  await chmod(dir, 0o700);
-  await mkdir(join(dir, 'in'), { mode: 0o700 });
-  await writeFile(join(dir, 'in', 'in.bin'), bytes, { mode: 0o600, flag: 'wx' });
-  return dir;
+  try {
+    await chmod(dir, 0o700);
+    await mkdir(join(dir, 'in'), { mode: 0o700 });
+    await writeFile(join(dir, 'in', 'in.bin'), bytes, { mode: 0o600, flag: 'wx' });
+    return dir;
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+    throw error;
+  }
 }
 
 /**

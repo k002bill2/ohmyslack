@@ -8,7 +8,7 @@ import { PREVIEW_DEADLINE_MS, PREVIEW_KILL_GRACE_MS } from '../../shared.js';
  */
 export const PREVIEW_IMAGE_REPOSITORY = 'ohmyslack-docconv';
 /** S2 이미지(debian:bookworm-slim@sha256:e67eeead… + poppler-utils 22.12.0-2+deb12u3). */
-export const PREVIEW_IMAGE_DIGEST = 'sha256:e16b30878aa01f824653a2ef9e11be9871913b0ca359966f7126c053cf3a3015';
+export const PREVIEW_IMAGE_DIGEST = 'sha256:6f4d99d91f235bc0e8e1479a43471d530060e21cb507bbf31ef32f2f4fdaf044';
 /** docker CLI 절대 경로 기본값(Docker Desktop for Mac이 설치하는 링크). PATH 탐색 0(SEC F-04). */
 export const PREVIEW_DOCKER_BIN_DEFAULT = '/usr/local/bin/docker';
 /** 시작 시 잔여 임시 디렉터리 정리 대상의 최소 경과 시간(진행 중 작업 최대 수명 = 실행 마감 + 2차 마감보다 넉넉히). */

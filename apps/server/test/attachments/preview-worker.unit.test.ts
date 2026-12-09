@@ -163,6 +163,15 @@ describe('preview-worker 인자·env(T-01·T-02)', () => {
     expect(() => dockerRunArgs({ name: 'NOT-HEX', inputDir: '/tmp/ab', image: 'x', filter: 'pdf' })).toThrow();
   });
 
+  it('입력 준비(쓰기)가 실패해도 임시 디렉터리가 남지 않고 docker를 실행하지 않는다(review P3-3)', async () => {
+    const docker = fakeDocker(finish(converterOutput(1)));
+    const broken = { bytes: 42 as unknown as Buffer, filter: 'pdf' as const };
+    await expect(createDockerConverter(config, { spawn: docker.spawn })(broken, NEVER)).rejects.toThrow();
+    expect(docker.calls.filter((c) => c.args[0] === 'run')).toHaveLength(0);
+    const { readdir } = await import('node:fs/promises');
+    expect(await readdir(root)).toEqual([]);
+  });
+
   it('임시 디렉터리 0700·in.bin 0600으로 만들고 끝나면 지운다', async () => {
     const docker = fakeDocker(finish(converterOutput(2)));
     const r = await createDockerConverter(config, { spawn: docker.spawn })(pdf, NEVER);
