@@ -164,6 +164,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 스레드 알림 켜짐 / 꺼짐(FR-MSG-15) | `bell` / `bell-off` | ✅ Lucide 24 격자 경로 그대로 인라인 SVG(선 2), `ui/icons.tsx` — 스레드 패널 헤더 토글 16px·스레드 요약 꺼짐 표지 12px(2026-12-07 thread-mute-web, U §2-19-2·§2-19-3·ASSETS §10) |
 | 나중에 알림(FR-MSG-16) | `clock` | ✅ Lucide 24 격자 경로 그대로 인라인 SVG(선 2), `ui/icons.tsx` `ClockIcon` — 메시지 표지 15px·사이드바 「나중에 알림」 행 16px(2026-12-07 reminders-web, U §2-20-4·§2-20-5·ASSETS §11) |
 | 파일 첨부 / 문서 / 받기 | `paperclip` / `file-text` / `download` | ✅ 200 (Claude-Fable §5-3 2026-11-10) |
+| 문서 미리보기 머리 「받기」(CMP-42) | `download` (재사용) | ✅ 새 아이콘 0 — 카드와 같은 인라인 SVG, 「닫기」는 기존 Dialog 텍스트 버튼, 진행 원은 CSS 테두리(아이콘 아님). UI_STATES §2-21 |
 | 음성 입력 / 정지(듣는 중) | `mic` / `square` | ✅ raw SVG 200 (2026-12-03 voice-input-spec). 경로 원문은 ASSETS §9 인용, 듣는 중 `square`는 채움. `mic-off`는 「음소거」로 오해돼 미채택(U §2-17-2) |
 | 오류·경고 | **확인 필요** — `circle-alert`·`alert-circle`·`triangle-alert` 모두 raw 경로 404. 빌드 시 패키지 내 실제 이름으로 확정 | ⚠️ |
 
@@ -435,6 +436,25 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 390px(compact) | 행: 왼쪽 아이콘 → 라벨(1줄)·「이 기기」 표지 / 2줄 「마지막 사용 …」, 오른쪽 버튼. 「이 기기에서 로그아웃」이 좁으면 버튼을 행 아래 줄 전체 폭으로 내린다(가로 넘침 0) |
 | 834px(medium) | 사이드바 260 + 화면. 행 1개 = 아이콘·라벨·표지·마지막 사용(같은 줄)·버튼 |
 | 1440px(wide) | 834와 같음, 본문 최대 폭 40rem으로 가운데가 아닌 왼쪽 정렬(설정 화면 공통) |
+
+### 6-7. 문서 미리보기 뷰어 (CMP-42, docprev-design 2026-12-09)
+
+**기존 토큰만 쓴다(새 색·새 토큰 0).** 상태·구조는 `docs/07-ui-spec/UI_STATES.md` §2-21, 문구 COPY_GAPS G-179–G-193.
+
+| 요소 | 토큰·값 | 규칙 |
+|---|---|---|
+| 모달 크기(wide·medium) | 폭 `min(60rem, calc(100vw - var(--space-10)))`, 높이 `calc(100dvh - var(--space-10))` | 레이아웃 값(토큰 아님, §6-5 「행 최대 30rem」과 같은 성격). compact는 `100vw × 100dvh`·반경 0 + `env(safe-area-inset-*)` |
+| 머리 | 안쪽 `--space-3`(세로)·`--space-4`(가로), 요소 간 `--space-3`, 아래 1px `--border-subtle`, 바탕 `--bg-app` | compact 안쪽 `--space-2`·`--space-3`, 요소 간 `--space-2` |
+| 본문 바탕·안쪽 | `--bg-elevated`, 안쪽 `--space-6`(세로)·`--space-4`(가로) | compact `--space-3`·`--space-2` |
+| 페이지 간격 | `--space-4` (compact `--space-3`) | 페이지 최대 폭 52rem(레이아웃 값), 1px `--border-subtle`, `--radius-sm`. 페이지 바탕은 문서 원래 색(다크 반전 없음) |
+| 끝 안내·CSV 상한 안내 | `--bg-app` + 1px `--border-subtle`, `--radius-md`, 안쪽 `--space-3`·`--space-4`, `--text-sm` | 본문 최대 폭과 같은 폭 |
+| 텍스트 뷰어 | `--font-mono` `--text-sm` `--leading-body`, `--bg-app` + 1px `--border-subtle` `--radius-md`, 안쪽 `--space-4` | `white-space: pre`, 가로 스크롤 |
+| CSV 머리글 | 바탕 `--bg-sidebar`, 아래 1px `--border`, 셀 안쪽 `--space-2`·`--space-3`, 행 구분 1px `--border-subtle` | sticky, 숫자 열 오른쪽 정렬 `tabular-nums` |
+| 진행 원(변환 중) | 20px, 2px `--border-subtle` + 위쪽 `--accent-solid` | 장식(`aria-hidden`), `prefers-reduced-motion`에서 회전 0 |
+| 「받기」·「닫기」 | 정밀 포인터 32px 이상, 터치·compact 44×44 이상, 「닫기」 `white-space: nowrap` | §6-5 「받기」 규칙과 같음 |
+| 포커스 | 본문 영역 2px `--focus-ring`, `outline-offset: -2px` | 모달 가장자리에서 잘리지 않게 안쪽 |
+
+---
 
 ## 7. 접근성·키보드·한글 IME
 
@@ -726,6 +746,9 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 ### R3.4 ADR-002 1b·1c 화면 명세 (2026-11-13, p2s1-ui-spec Designer 초안)
 - §6-2 CMP-22 `SessionList` 구체화(P1 자리 → 1c), CMP-32 `DocumentAttachment` 추가(CMP-31은 2단계 처리 상태 자리로 비움). §6-5·§6-6 신설(기존 토큰만), §3-4 아이콘 `paperclip`·`file-text`·`download`·`laptop`(Claude-Fable §5-3), §4-2 `/settings/sessions`, §4-3 문서 첨부·기기 세션 용어, §10-1 SCR-08, §11-1 폭에 834 추가. 결정 표는 `dev/active/p2s1-ui-spec/REPORT.md` UI-D1–.
+
+### R3.5 문서 미리보기 뷰어 (2026-12-09, docprev-design Designer 초안)
+- §6-7 신설(CMP-42 뷰어 간격·크기, 기존 토큰만), §3-4 「문서 미리보기 머리 「받기」」 행(`download` 재사용, 새 아이콘 0). 상태·문구는 UI_STATES §2-21·COPY_GAPS G-179–G-193.
 
 ## 리뷰 반영 기록
 처리 합계: **Must-fix 9건 — 반영 9 · 거절 0 · 부분 0.** Should-fix 12건 반영. 자기 예고(`docs/06-reviews/Claude-Fable.md` §5) 4건 반영. R2 리뷰 원문은 수정하지 않았습니다. 아래 `file:line`은 이 문서(`docs/05-design-ref/DESIGN_REFERENCE.md`) R3 저장본 기준이며 저장 후 `grep -n`으로 대조했습니다.
