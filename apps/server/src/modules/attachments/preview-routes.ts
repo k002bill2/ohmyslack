@@ -38,11 +38,12 @@ function isSameOriginIframe(request: FastifyRequest): boolean {
 /**
  * 판정 MIME `text/html`만 렌더한다(그 밖 404). 서버는 HTML을 파싱·수정하지 않는다(TRD §6-1-2 (7)).
  * 접근 판정(preHandler) 뒤에 렌더 판정을 하므로 미인증 401·비참여자 404(존재 은닉)는 Fetch Metadata와 무관하다.
+ * 저장소에서는 앞 PREVIEW_TEXT_MAX_BYTES + 1바이트만 읽는다(`cutUtf8`이 경계 다음 바이트 `bytes[max]`를 본다). 자동 HEAD도 같은 처리기다.
  */
 async function renderHtml(attachments: AttachmentsService, request: FastifyRequest, reply: FastifyReply): Promise<Buffer> {
   const meta = request.attachmentAccess;
   if (meta === undefined || meta.mime !== 'text/html' || !isSameOriginIframe(request)) throw new HttpError(404, 'not_found');
-  const { bytes } = await attachments.read(meta);
+  const { bytes } = await attachments.readPrefix(meta, PREVIEW_TEXT_MAX_BYTES + 1);
   reply
     .header('content-type', 'text/html; charset=utf-8')
     .header('content-disposition', 'inline')

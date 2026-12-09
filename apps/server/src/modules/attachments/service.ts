@@ -51,6 +51,8 @@ export interface AttachmentsService {
   resolveAccess(userId: string, attachmentId: string, action: AccessAction): Promise<AttachmentMeta>;
   /** 바이트 읽기. 삭제·만료(expired)는 404. */
   read(meta: AttachmentMeta): Promise<Download>;
+  /** 앞 `length`바이트만 읽기(`/render` 전용 — 메모리 상한). 삭제·만료는 404. */
+  readPrefix(meta: AttachmentMeta, length: number): Promise<Download>;
   /** 보존 삭제 1회 즉시 실행(테스트·타이머 공용). */
   runRetention(): Promise<RetentionResult>;
 }
@@ -189,6 +191,12 @@ export function createAttachmentsService(deps: AttachmentsServiceDeps): Attachme
     async read(meta) {
       if (isExpired(meta, clock())) throw notFound();
       const bytes = await store.bytes(meta.id);
+      if (bytes === undefined) throw notFound();
+      return { meta, bytes };
+    },
+    async readPrefix(meta, length) {
+      if (isExpired(meta, clock())) throw notFound();
+      const bytes = await store.bytesPrefix(meta.id, length);
       if (bytes === undefined) throw notFound();
       return { meta, bytes };
     },

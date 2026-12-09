@@ -3,6 +3,7 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { attachmentDisposition } from '../../src/modules/attachments/filename.js';
 import { RENDER_CSP } from '../../src/modules/attachments/preview-routes.js';
+import { createPgAttachmentsStore } from '../../src/modules/attachments/repo.js';
 import { ATTACHMENT_CSP } from '../../src/modules/attachments/routes.js';
 import { SESSION_COOKIE } from '../../src/modules/auth/routes.js';
 import { ATTACHMENT_FILENAME_HEADER, PREVIEW_TEXT_MAX_BYTES } from '../../src/shared.js';
@@ -182,6 +183,29 @@ describe('첨부 HTML 렌더 경로(FR-OPS-10)', () => {
     expect(body.length).toBe(PREVIEW_TEXT_MAX_BYTES - 1);
     expect(original.subarray(0, body.length).equals(body)).toBe(true);
     expect(body.toString('utf8')).not.toContain(FFFD);
+
+    // HEAD도 같은 판정·같은 경로(S1-03): iframe Fetch Metadata면 200·렌더 헤더, 없으면 404.
+    const id = await docId(ctx.app, a, channel, original, 'big2.html', 'text/html');
+    const headRes = await ctx.app.inject({ method: 'HEAD', url: `/api/attachments/${id}/render`, headers: { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${a.token}`, ...IFRAME_SAME_ORIGIN } });
+    expect(headRes.statusCode).toBe(200);
+    expect(headRes.headers['content-security-policy']).toBe(RENDER_CSP);
+    expect(headRes.rawPayload.length).toBe(0);
+    const headDenied = await ctx.app.inject({ method: 'HEAD', url: `/api/attachments/${id}/render`, headers: { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${a.token}` } });
+    expect(headDenied.statusCode).toBe(404);
+  });
+
+  it('FR-OPS-10 저장소 bytesPrefix는 실DB에서 요청 길이만 돌려주고 파일보다 길면 전체, 없는 blob은 undefined다(S1-01)', async () => {
+    ctx = await setupConvInt();
+    const a = await as(ctx.app, 'a');
+    const channel = await createChannel(ctx.app, a, 'render-prefix');
+    const original = Buffer.concat([HTML, Buffer.from('가'.repeat(1000))]);
+    const id = await docId(ctx.app, a, channel, original, 'p.html', 'text/html');
+    const store = createPgAttachmentsStore(ctx.schema.pool);
+    const cut = await store.bytesPrefix(id, 10);
+    expect(cut?.length).toBe(10);
+    expect(cut?.equals(original.subarray(0, 10))).toBe(true);
+    expect((await store.bytesPrefix(id, original.length + 100))?.equals(original)).toBe(true);
+    expect(await store.bytesPrefix(randomUUID(), 10)).toBeUndefined();
   });
 
   it('렌더 경로가 아닌 API 응답은 전역 CSP(frame-ancestors none)를 그대로 쓴다', async () => {
