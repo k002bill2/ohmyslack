@@ -120,6 +120,30 @@ describe('원격 삭제로 카드가 사라질 때 열린 뷰어(QA3 P2)', () =>
     expect(document.activeElement?.classList.contains('doc-preview-open')).toBe(true);
   });
 
+  it('정리 뒤에도 작성기가 아직 inert 조상 안이면 옮기지 않고, 다음 프레임에 inert가 풀렸으면 그때 작성기로 옮긴다', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => frames.push(cb)));
+    const view = cases[0]![1];
+    const { rerender } = openViewer(view, vi.fn());
+    // jsdom은 inert를 구현하지 않아 Dialog의 배경 inert가 속성으로 남지 않는다 — 정리 직후에도 inert가 남은 실브라우저 순서를 속성으로 흉내 낸다.
+    const holder = document.querySelector<HTMLElement>('[data-composer="main"]');
+    if (holder === null) throw new Error('작성기 영역 없음');
+    holder.setAttribute('inert', '');
+    act(() => {
+      rerender(<Conversation items={[{ id: 'm1', deleted: true, attachments: [view] }]} announce={vi.fn()} />);
+    });
+    await settle();
+    const composer = screen.getByRole('textbox', { name: '작성기', hidden: true });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).not.toBe(composer);
+    expect(frames).toHaveLength(1);
+    holder.removeAttribute('inert');
+    act(() => {
+      frames.forEach((cb) => cb(0));
+    });
+    expect(document.activeElement).toBe(composer);
+  });
+
   it('뷰어가 닫힌 상태에서 카드가 사라지면 포커스·낭독을 건드리지 않는다', () => {
     const announce = vi.fn();
     const { rerender } = render(<Conversation items={[{ id: 'm1', deleted: false, attachments: [cases[0]![1]] }]} announce={announce} />);
