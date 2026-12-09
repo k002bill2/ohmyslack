@@ -130,28 +130,66 @@ const exportOdf = (ext: 'xlsm' | 'docm', profile: 'image' | 'unsafe'): string =>
   );
 };
 
-/** ODF(zip)에서 `Basic/` 아래 모듈 XML만 꺼낸다(라이브러리 목록 파일 제외). 중앙 디렉터리를 걸으며 stored·deflate만 푼다. */
-function basicModules(odf: Buffer): Map<string, string> {
+interface ZipEntry {
+  readonly name: string;
+  readonly method: number;
+  readonly compressed: number;
+  readonly local: number;
+}
+
+/**
+ * zip 중앙 디렉터리 항목 목록. 빈 출력·EOCD 없음·중앙 디렉터리 서명 불일치·범위 밖이면 null —
+ * 내보내기 실패(soffice 오류·강제 종료·결과 파일 없음 → base64 `''`)가 「항목 0」으로 읽히지 않게 한다.
+ */
+function centralDirectory(zip: Buffer): readonly ZipEntry[] | null {
+  const eocd = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0 || eocd + 22 > zip.length) return null;
+  const entries: ZipEntry[] = [];
+  let at = zip.readUInt32LE(eocd + 16);
+  for (let i = 0; i < zip.readUInt16LE(eocd + 10); i += 1) {
+    if (at + 46 > zip.length || zip.readUInt32LE(at) !== 0x02014b50) return null;
+    const nameLength = zip.readUInt16LE(at + 28);
+    entries.push({
+      name: zip.subarray(at + 46, at + 46 + nameLength).toString('utf8'),
+      method: zip.readUInt16LE(at + 10),
+      compressed: zip.readUInt32LE(at + 20),
+      local: zip.readUInt32LE(at + 42),
+    });
+    at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  return entries;
+}
+
+/** ODF(zip)에서 `Basic/` 아래 모듈 XML만 꺼낸다(라이브러리 목록 파일 제외). stored·deflate만 푼다. 유효 zip이 아니면 null. */
+function basicModules(odf: Buffer): Map<string, string> | null {
+  const entries = centralDirectory(odf);
+  if (entries === null) return null;
   const modules = new Map<string, string>();
-  const eocd = odf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  if (eocd < 0) return modules;
-  let at = odf.readUInt32LE(eocd + 16);
-  for (let i = 0; i < odf.readUInt16LE(eocd + 10); i += 1) {
-    const method = odf.readUInt16LE(at + 10);
-    const compressed = odf.readUInt32LE(at + 20);
-    const nameLength = odf.readUInt16LE(at + 28);
-    const extraLength = odf.readUInt16LE(at + 30);
-    const commentLength = odf.readUInt16LE(at + 32);
-    const local = odf.readUInt32LE(at + 42);
-    const name = odf.subarray(at + 46, at + 46 + nameLength).toString('utf8');
-    if (/^Basic\/.+\.xml$/.test(name) && !/script-l[bc]\.xml$/.test(name)) {
-      const start = local + 30 + odf.readUInt16LE(local + 26) + odf.readUInt16LE(local + 28);
-      const data = odf.subarray(start, start + compressed);
-      modules.set(name, (method === 8 ? inflateRawSync(data) : data).toString('utf8'));
-    }
-    at += 46 + nameLength + extraLength + commentLength;
+  for (const { name, method, compressed, local } of entries) {
+    if (!/^Basic\/.+\.xml$/.test(name) || /script-l[bc]\.xml$/.test(name)) continue;
+    const start = local + 30 + odf.readUInt16LE(local + 26) + odf.readUInt16LE(local + 28);
+    const data = odf.subarray(start, start + compressed);
+    modules.set(name, (method === 8 ? inflateRawSync(data) : data).toString('utf8'));
   }
   return modules;
+}
+
+/**
+ * ODF로 내보내 「유효 zip + content.xml」을 먼저 단언한 뒤 Basic 모듈을 돌려준다 — 그 뒤의 「모듈 0」 단언이 내보내기 실패로 공허하게 통과하지 않는다.
+ */
+async function exportedModules(
+  config: PreviewConfig,
+  image: string,
+  files: Readonly<Record<string, Buffer | string>>,
+  ext: 'xlsm' | 'docm',
+  profile: 'image' | 'unsafe',
+): Promise<Map<string, string>> {
+  const odf = Buffer.from(await inContainer(config, image, files, exportOdf(ext, profile)), 'base64');
+  const label = `${ext} → ODF 내보내기(${image === config.image ? 'S3' : '대조'}, ${profile} 프로필)`;
+  expect(centralDirectory(odf)?.map((entry) => entry.name) ?? [], `${label}: 유효 zip + content.xml`).toContain('content.xml');
+  const modules = basicModules(odf);
+  expect(modules, label).not.toBeNull();
+  return modules ?? new Map();
 }
 
 /** 고정 패턴 바이트(xorshift32, 시드 고정) — 실행마다 같은 입력이라 결과가 재현된다. */
@@ -178,12 +216,6 @@ describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REA
     const opened = await inContainer(config, config.image, { 'in.bin': macroFodt(), 'unsafe/user/registrymodifications.xcu': UNSAFE_PROFILE_XCU }, OPEN_WITH_UNSAFE_PROFILE);
     rows.push(`| 열기 + 위험 사용자 프로필 | S3 | ${opened} |`);
     expect(opened).toBe('MACRO=NONE');
-    if (CONTROL_IMAGE !== '') {
-      // 대조: 잠금 없는 이미지에서는 같은 문서·같은 위험 프로필 열기가 매크로를 실행한다 — 표본이 유효함(공허한 PASS 아님)을 보인다.
-      const control = await inContainer(config, CONTROL_IMAGE, { 'in.bin': macroFodt(), 'unsafe/user/registrymodifications.xcu': UNSAFE_PROFILE_XCU }, OPEN_WITH_UNSAFE_PROFILE);
-      rows.push(`| 열기 + 위험 사용자 프로필(대조) | ${CONTROL_IMAGE} | ${control} |`);
-      expect(control).toBe('MACRO=RAN');
-    }
     const viaServer = await measure(config, macroFodt(), 'docx');
     rows.push(`| 운영 변환기(createDockerConverter) | S3 | ${summary(viaServer.result).status} ${summary(viaServer.result).pageCount ?? '-'}쪽 ${viaServer.ms}ms |`);
     expect(summary(viaServer.result)).toMatchObject({ status: 'ready', pageCount: 1 });
@@ -191,7 +223,7 @@ describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REA
     process.stdout.write(`PREVIEW_REAL Office 매크로\n${rows.join('\n')}\n`);
   });
 
-  it('VBA 게이트(ADR-005 §2-2): xlsm·docm 열기 이벤트 VBA는 S3 변환·위험 프로필 열기 모두 표식 0이고, xlsm은 대조 이미지에서 실행되며, S3 Calc는 VBA를 Rem 주석으로만 적재한다', { timeout: 420_000 }, async () => {
+  it('VBA 게이트(ADR-005 §2-2): xlsm·docm 열기 이벤트 VBA는 S3 변환·위험 프로필 열기 모두 표식 0이고, S3 Calc는 VBA를 Rem 주석으로만 적재하며 S3 Writer는 docm VBA를 적재하지 않는다(유효 odt·Basic 0)', { timeout: 420_000 }, async () => {
     const config = loadPreviewConfig(process.env);
     const unsafe = { 'unsafe/user/registrymodifications.xcu': UNSAFE_VBA_PROFILE_XCU };
     const rows: string[] = ['| 표본 | 경로 | 이미지 | 결과 |', '|---|---|---|---|'];
@@ -202,20 +234,14 @@ describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REA
       rows.push(`| ${ext} | 변환(preview.sh ${ext}, 운영 프로필) | S3 | ${converted.replace(/\n/g, ' / ')} |`);
       expect(converted, ext).toMatch(/^pdf=1 pages=1 encrypted=0/);
       expect(converted, ext).toMatch(/MARKS=0$/);
-      // ① 열기 모드 + 위험 사용자 프로필: finalized 잠금이 사용자 계층을 이겨 표식 0.
+      // ① 열기 모드 + 위험 사용자 프로필: finalized 잠금이 사용자 계층을 이겨 표식 0. 실행 가능한 표본인지는 아래 「대조」 it이 보인다.
       const opened = await inContainer(config, config.image, { 'in.bin': bytes, ...unsafe }, openVba(ext, markers));
       rows.push(`| ${ext} | 열기 + 위험 사용자 프로필 | S3 | ${opened} |`);
       expect(opened, ext).toBe('MARKS=0');
-      if (CONTROL_IMAGE !== '') {
-        const control = await inContainer(config, CONTROL_IMAGE, { 'in.bin': bytes, ...unsafe }, openVba(ext, markers));
-        rows.push(`| ${ext} | 열기 + 위험 사용자 프로필(대조) | ${CONTROL_IMAGE} | ${control.replace(/\n/g, ' ')} |`);
-        // ② 유효 대조: 잠금 없는 이미지에서는 같은 xlsm이 실행된다(공허한 PASS 아님). docm은 7.4.7 Writer가 대조에서도 이벤트를 부르지 않아 기록만(needs_validation).
-        if (ext === 'xlsm') expect(control.split('\n').sort()).toEqual(markers.map((m) => `RAN:${m}`).sort());
-      }
     }
     // ③ 적재 형태: S3 + 운영 프로필로 ods 내보내기 → Calc VBA 모듈은 Rem 주석(Executable=false)이고 Option VBASupport 없음.
     //    Calc Filter/Import/VBA/Load=false는 7.4.7 xlsm에 효과가 없다(SEC S3-SEC-01) — 실효 통제가 Executable=false임을 여기서 고정한다.
-    const ods = basicModules(Buffer.from(await inContainer(config, config.image, { 'in.bin': vbaXlsm() }, exportOdf('xlsm', 'image')), 'base64'));
+    const ods = await exportedModules(config, config.image, { 'in.bin': vbaXlsm() }, 'xlsm', 'image');
     const workbook = [...ods.entries()].find(([, xml]) => xml.includes('Workbook_Open'));
     rows.push(`| xlsm | ods 내보내기 Basic 모듈 | S3 | ${[...ods.keys()].join(', ') || '없음'} |`);
     expect(workbook, 'ods에 ThisWorkbook 모듈').toBeDefined();
@@ -223,19 +249,38 @@ describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REA
     expect(source).not.toMatch(/Option VBASupport/);
     expect(source).toMatch(/Rem\s+Private Sub Workbook_Open\(\)/);
     expect(source).not.toMatch(/^\s*(Private )?Sub Workbook_Open\(\)/m);
-    // docm: S3 Writer는 VBA를 적재조차 하지 않는다(Load=false 유효) — odt에 Basic 모듈 0.
-    const odt = basicModules(Buffer.from(await inContainer(config, config.image, { 'in.bin': vbaDocm() }, exportOdf('docm', 'image')), 'base64'));
+    // docm: 유효 odt(content.xml)인데 Basic 모듈 0 — 같은 표본이 대조 이미지에서는 적재된다(「대조」 it).
+    const odt = await exportedModules(config, config.image, { 'in.bin': vbaDocm() }, 'docm', 'image');
     rows.push(`| docm | odt 내보내기 Basic 모듈 | S3 | ${[...odt.keys()].join(', ') || '없음'} |`);
     expect([...odt.keys()]).toEqual([]);
-    if (CONTROL_IMAGE !== '') {
-      // 대조: 잠금 없는 이미지 + 위험 프로필이면 실행 가능한 VBA(Option VBASupport 1)로 적재된다 — ③ 단언이 공허하지 않음을 보인다.
-      const controlOds = basicModules(Buffer.from(await inContainer(config, CONTROL_IMAGE, { 'in.bin': vbaXlsm(), ...unsafe }, exportOdf('xlsm', 'unsafe')), 'base64'));
-      const controlWorkbook = [...controlOds.values()].find((xml) => xml.includes('Workbook_Open')) ?? '';
-      rows.push(`| xlsm | ods 내보내기 Basic 모듈(대조) | ${CONTROL_IMAGE} | Option VBASupport=${/Option VBASupport 1/.test(controlWorkbook) ? '있음' : '없음'} |`);
-      expect(controlWorkbook).toMatch(/Option VBASupport 1/);
-    }
     expect(leftovers(config)).toEqual([]);
     process.stdout.write(`PREVIEW_REAL Office VBA 게이트\n${rows.join('\n')}\n`);
+  });
+
+  it.skipIf(CONTROL_IMAGE === '')('대조(PREVIEW_CONTROL_IMAGE — 잠금 없는 같은 7.4.7): 위험 프로필 열기에서 Basic 매크로·xlsm VBA가 실행되고, ods는 Option VBASupport 1, docm odt에는 VBA 모듈이 적재된다 — S3 게이트 단언이 공허하지 않음', { timeout: 420_000 }, async () => {
+    const config = loadPreviewConfig(process.env);
+    const unsafe = { 'unsafe/user/registrymodifications.xcu': UNSAFE_VBA_PROFILE_XCU };
+    const rows: string[] = ['| 표본 | 경로 | 이미지 | 결과 |', '|---|---|---|---|'];
+    const macro = await inContainer(config, CONTROL_IMAGE, { 'in.bin': macroFodt(), 'unsafe/user/registrymodifications.xcu': UNSAFE_PROFILE_XCU }, OPEN_WITH_UNSAFE_PROFILE);
+    rows.push(`| Basic 매크로 fodt | 열기 + 위험 사용자 프로필 | ${CONTROL_IMAGE} | ${macro} |`);
+    expect(macro).toBe('MACRO=RAN');
+    for (const [ext, bytes] of [['xlsm', vbaXlsm()], ['docm', vbaDocm()]] as const) {
+      const markers = VBA_MARKERS[ext];
+      const control = await inContainer(config, CONTROL_IMAGE, { 'in.bin': bytes, ...unsafe }, openVba(ext, markers));
+      rows.push(`| ${ext} | 열기 + 위험 사용자 프로필 | ${CONTROL_IMAGE} | ${control.replace(/\n/g, ' ')} |`);
+      // xlsm은 실행된다. docm은 7.4.7 Writer가 대조에서도 열기 이벤트를 부르지 않아 기록만(실행 경로 needs_validation) — 적재 대조는 아래 odt.
+      if (ext === 'xlsm') expect(control.split('\n').sort()).toEqual(markers.map((m) => `RAN:${m}`).sort());
+    }
+    const ods = await exportedModules(config, CONTROL_IMAGE, { 'in.bin': vbaXlsm(), ...unsafe }, 'xlsm', 'unsafe');
+    const workbook = [...ods.values()].find((xml) => xml.includes('Workbook_Open')) ?? '';
+    rows.push(`| xlsm | ods 내보내기 Basic 모듈 | ${CONTROL_IMAGE} | Option VBASupport=${/Option VBASupport 1/.test(workbook) ? '있음' : '없음'} |`);
+    expect(workbook).toMatch(/Option VBASupport 1/);
+    const odt = await exportedModules(config, CONTROL_IMAGE, { 'in.bin': vbaDocm(), ...unsafe }, 'docm', 'unsafe');
+    rows.push(`| docm | odt 내보내기 Basic 모듈 | ${CONTROL_IMAGE} | ${[...odt.keys()].join(', ') || '없음'} |`);
+    expect(odt.size, 'docm odt Basic 모듈 ≥1(대조)').toBeGreaterThan(0);
+    expect([...odt.values()].some((xml) => xml.includes('Document_Open')), 'Document_Open 적재(대조)').toBe(true);
+    expect(leftovers(config)).toEqual([]);
+    process.stdout.write(`PREVIEW_REAL Office 대조\n${rows.join('\n')}\n`);
   });
 
   it('외부 링크: 원격 그림·하이퍼링크 문서는 --network none에서 그림 자리만 비고 변환되며 컨테이너 네트워크 장치는 lo뿐이다', { timeout: 180_000 }, async () => {
@@ -264,8 +309,8 @@ describe.skipIf(!REAL)('Office 미리보기 실변환·보안 실측(PREVIEW_REA
     if (SAMPLES !== '') extra.push({ name: '암호 docx(msoffcrypto, 스파이크 표본)', bytes: await readFile(join(SAMPLES, 'bad', 'encrypted.docx')), filter: 'docx', expect: ['conversion_failed'] });
     const samples: Array<{ name: string; bytes: Buffer; filter: PreviewFilter; expect: readonly string[]; maxMs?: number }> = [
       { name: '압축 폭탄 docx(document.xml ≈1.5 GB)', bytes: zipBombDocx(), filter: 'docx', expect: ['conversion_failed', 'timeout'] },
-      // 고정 패턴(시드 고정)이라 결과는 재현되지만 LibreOffice 해석에 따라 갈릴 수 있어 상태는 셋 중 하나 — 핵심 단언은 35초 이내 종료 + 잔여 컨테이너 0.
-      { name: '고정 패턴 바이트 200 KB(docx 필터 직접 — 업로드 판정은 415)', bytes: patternBytes(200_000), filter: 'docx', expect: ['timeout', 'ready', 'conversion_failed'], maxMs: 35_000 },
+      // 고정 패턴(시드 고정) — 실측 timeout(≈30초). 안쪽 마감 근처라 ready(20쪽)로 갈릴 수 있어 둘만 허용; 즉시 conversion_failed는 docx 경로 고장으로 본다.
+      { name: '고정 패턴 바이트 200 KB(docx 필터 직접 — 업로드 판정은 415)', bytes: patternBytes(200_000), filter: 'docx', expect: ['timeout', 'ready'], maxMs: 35_000 },
       { name: '10,000쪽 PDF', bytes: pdfOf(10_000), filter: 'pdf', expect: ['ready'] },
       { name: '암호 OOXML(OLE EncryptionInfo·EncryptedPackage, 생성)', bytes: buildOle(encryptedTree()), filter: 'docx', expect: ['conversion_failed'] },
       ...extra,
