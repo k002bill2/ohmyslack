@@ -164,3 +164,49 @@ body {
 :where(.skeleton-row) {
   min-height: 44px;
 }
+
+/*
+ * 스크롤 막대 동적 표시: 마우스 환경(hover: hover, pointer: fine)에서만 평소 thumb을 투명하게 두고,
+ * 그 스크롤 영역(또는 자식) 위에 포인터가 있거나 키보드 포커스(:focus-visible 포함)가 안에 있을 때 --border 색으로 보인다.
+ * 스크립트·마우스 클릭으로 옮겨진 포커스는 :focus-visible이 아니므로 제외된다(:focus-within은 그것까지 잡아 쓰지 않는다).
+ * 텍스트 입력은 브라우저가 입력 방식과 무관하게 :focus-visible로 매칭해(스레드 열기 시 답글 입력란 자동 포커스) 제외 — 입력 중엔 포인터 hover로만 표시.
+ * 폭은 상태와 무관하게 thin으로 고정하고 색만 바꾼다 — hover로 레이아웃이 움직이지 않는다. 전환 애니메이션 없음.
+ * scrollbar-color는 상속 속성이라 투명 기본값을 루트가 아닌 모든 요소에 건다 — 루트에만 걸면 hover된 조상의 표시 값이
+ * 자손 스크롤 영역으로 상속돼 앱 어디서나 막대가 보인다. 모두 :where()로 명시도 0 —
+ * 기능 CSS가 로드 순서와 무관하게 개별 값을 줄 수 있다. 터치(hover: none)는 OS 오버레이 막대가 이미 자동 숨김이라 그대로 둔다.
+ */
+@media (hover: hover) and (pointer: fine) {
+  :where(*) {
+    scrollbar-color: transparent transparent;
+    scrollbar-width: thin;
+  }
+  :where(:hover, :has(:focus-visible:not(input, textarea, select, [contenteditable]))) {
+    scrollbar-color: var(--border) transparent;
+  }
+  /* 표준 scrollbar-color가 없는 브라우저(Safari) 폴백: 폭 고정, thumb 색만 전환. */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: transparent;
+      border-radius: var(--radius-sm);
+    }
+    :where(:hover)::-webkit-scrollbar-thumb,
+    :where(:has(:focus-visible:not(input, textarea, select, [contenteditable])))::-webkit-scrollbar-thumb {
+      background: var(--border);
+    }
+  }
+}
+/* 강제 색상 모드: 시스템 기본 막대(색·폭)로 되돌린다. 위 블록보다 뒤라 같은 명시도에서 이긴다. */
+@media (forced-colors: active) {
+  :where(*) {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+}
