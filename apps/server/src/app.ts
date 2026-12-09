@@ -13,7 +13,17 @@ import { createConversationEvents, type ConversationEvents } from './modules/con
 import { registerConversationRoutes } from './modules/conversations/routes.js';
 import { createConversationsService, type ConversationsService } from './modules/conversations/service.js';
 import type { ConversationsStore } from './modules/conversations/store.js';
-import { createAttachmentsService, registerAttachmentRoutes, type AttachmentsService, type AttachmentsStore } from './modules/attachments/index.js';
+import {
+  createAttachmentsService,
+  createPreviewGate,
+  createPreviewService,
+  registerAttachmentRoutes,
+  registerPreviewRoutes,
+  type AttachmentsService,
+  type AttachmentsStore,
+  type PreviewConverter,
+  type PreviewGateOptions,
+} from './modules/attachments/index.js';
 import { createMessageEvents, type MessageEvents } from './modules/messages/events.js';
 import { registerMessageRoutes } from './modules/messages/routes.js';
 import { createMessagesService, type MessagesService } from './modules/messages/service.js';
@@ -54,6 +64,11 @@ export interface AppOptions {
   readonly readEvents?: ReadEvents;
   /** 첨부 저장소(TRD §6-1). messagesStore와 함께 주어질 때만 첨부 라우트를 등록한다. */
   readonly attachmentsStore?: AttachmentsStore;
+  /**
+   * 첨부 미리보기 변환(TRD §6-1-2, FR-OPS-10 S2). 첨부 라우트가 등록되고 저장소에 미리보기 캐시가 있으면 `/preview` 라우트는 항상 등록된다.
+   * enabled가 false면 항상 503 `preview_unavailable`(기능 꺼짐 — 캐시 포함), available이 false면 캐시가 없는 첨부만 503(Docker 불가).
+   */
+  readonly preview?: PreviewOptions;
   /** Web Push 구독 저장소(TRD §6-2). authStore와 함께 주어질 때만 push 라우트·전송을 켠다. */
   readonly pushStore?: PushStore;
   /** VAPID 설정·전송 함수·예약 주입. config가 없으면 push 비활성(라우트 404). */
@@ -94,7 +109,22 @@ const OPTION_KEYS: ReadonlySet<string> = new Set([
   'realtime',
   'webDistDir',
   'stt',
+  'preview',
 ]);
+
+export interface PreviewOptions {
+  readonly converter?: PreviewConverter;
+  /** `PREVIEW_ENABLED`(main.ts가 loadPreviewConfig로). false면 캐시 조회·페이지도 503(킬 스위치). 기본 true. */
+  readonly enabled?: boolean;
+  /** 기동 시 가용성 판정 결과(main.ts가 probePreviewAvailable로 1회). 기본 false. */
+  readonly available?: boolean;
+  /** 게이트 상한·시계 주입(테스트). 기본은 shared PREVIEW_* 상수. */
+  readonly gate?: PreviewGateOptions;
+  /** 사용자별 일일 생성 바이트 상한(테스트). 기본 shared PREVIEW_DAILY_BYTES_PER_USER. */
+  readonly dailyBytesPerUser?: number;
+}
+
+const unavailableConverter: PreviewConverter = async () => ({ kind: 'unavailable' });
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -245,7 +275,26 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
         registerConversationRoutes(scope, { auth, conversations });
         if (messages !== undefined) {
           registerMessageRoutes(scope, { auth, conversations, messages, metrics, clock });
-          if (attachments !== undefined) registerAttachmentRoutes(scope, { auth, conversations, attachments, clock });
+          if (attachments !== undefined) {
+            registerAttachmentRoutes(scope, { auth, conversations, attachments, clock });
+            const previews = options.attachmentsStore?.previews;
+            if (previews !== undefined) {
+              const preview = createPreviewService({
+                attachments,
+                store: previews,
+                gate: createPreviewGate(options.preview?.gate),
+                converter: options.preview?.converter ?? unavailableConverter,
+                enabled: options.preview?.enabled ?? true,
+                available: options.preview?.available ?? false,
+                clock,
+                logger,
+                ...(options.preview?.dailyBytesPerUser === undefined ? {} : { dailyBytesPerUser: options.preview.dailyBytesPerUser }),
+              });
+              // 종료 시 실행 중 변환에 마감 신호를 보내고 끝날 때까지 기다린다(pool 종료 전).
+              scope.addHook('onClose', async () => preview.close());
+              registerPreviewRoutes(scope, { auth, attachments, preview });
+            }
+          }
           if (sync !== undefined && syncStore !== undefined) {
             registerSyncRoutes(scope, { auth, conversations, sync });
             const deps = { auth, conversations, syncStore, authEvents, conversationEvents, messageEvents, readEvents, clock };

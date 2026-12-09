@@ -152,12 +152,12 @@ function MessageTime({ message, placement }: { readonly message: MessageItemData
 }
 
 /** 본문 자리: 삭제 자리표시자(자리 유지) / 본문 + 「(수정됨)」(UI_STATES §2-5). */
-function MessageContent({ message, mentionNames }: { readonly message: MessageItemData; readonly mentionNames?: readonly string[] | undefined }) {
+function MessageContent({ message, mentionNames, announce }: { readonly message: MessageItemData; readonly mentionNames?: readonly string[] | undefined; readonly announce?: ((text: string) => void) | undefined }) {
   if (message.deleted === true) return <p className="msg-deleted">{MESSAGE_ACTION_COPY.deleted}</p>;
   return (
     <>
       <MessageBody body={message.body} {...(mentionNames === undefined ? {} : { mentionNames })} />
-      {message.attachments !== undefined && <AttachmentList attachments={message.attachments} />}
+      {message.attachments !== undefined && <AttachmentList attachments={message.attachments} announce={announce} />}
       {message.editedAt !== undefined && (
         <span className="msg-edited" title={message.editedAt}>
           {MESSAGE_ACTION_COPY.edited}
@@ -372,7 +372,7 @@ function MessageItemView(props: MessageItemProps) {
           }}
         />
       ) : (
-        <MessageContent message={message} mentionNames={props.mentionNames} />
+        <MessageContent message={message} mentionNames={props.mentionNames} announce={props.announce} />
       )}
       {placement === 'below' && <MessageTime message={message} placement="below" />}
       {/* 반응 칩 줄 — 저장됨이면 맨 앞에 북마크 표시(§2-16-3, 반응 0개·반응 불가여도 줄을 만든다). */}

@@ -1,7 +1,17 @@
 import { buildApp } from './app.js';
 import { listenLoopback, parsePort, resolveListenHost } from './bind.js';
 import { appPoolConfig, createPool } from './db/pool.js';
-import { createPgAttachmentsStore, startRetentionTimer } from './modules/attachments/index.js';
+import { SchemaNotMigratedError, waitForSchemaMigrated } from './db/schema-check.js';
+import {
+  createDockerConverter,
+  createPgAttachmentsStore,
+  loadPreviewConfig,
+  PREVIEW_SWEEP_INTERVAL_MS,
+  probePreviewAvailable,
+  startPreviewSweeper,
+  startRetentionTimer,
+  sweepPreviewLeftovers,
+} from './modules/attachments/index.js';
 import { createPgAuthStore } from './modules/auth/index.js';
 import { buildBotApp, createBotEvents, createBotService, listenBot, resolveBotPort } from './modules/bots/index.js';
 import { createPgConversationsStore } from './modules/conversations/index.js';
@@ -33,6 +43,14 @@ const logger = createOpsLogger();
 // 'error' 처리기 포함: 유휴 연결이 끊겨도(57P01 등) 프로세스를 유지하고 다음 요청은 새 연결을 쓴다.
 // 상한(db/pool.ts): 연결 대기·접속 5초, 서버측 idle_in_transaction 30초, TCP keepalive. 전역 statement_timeout 없음.
 const pool = createPool(appPoolConfig({ connectionString: required('DATABASE_URL') }), logger);
+// 기동 스키마 확인(S2-SEC3-01, TRD §7): 최신 마이그레이션 미적용이거나 DB에 닿지 못하면 타이머·리스너를 열기 전에 기동 거부(exit ≠ 0).
+// DB 연결 계열 오류는 SCHEMA_CHECK_RETRY_WINDOW_MS 동안 재시도(재부팅 기동 순서 흡수, 대기 로그 1줄), 미적용·인증·DB 없음은 즉시 거부.
+// 로그 줄은 코드만(B6), 마이그레이션 이름·DB 오류 코드는 오류 문장에만 — 원 DB 오류 문장·비밀 없음.
+await waitForSchemaMigrated(pool, { onWait: (code) => logger.log({ event: 'startup_db_wait', error_code: code }) }).catch(async (error: unknown) => {
+  logger.log({ event: 'startup_refused', error_code: error instanceof SchemaNotMigratedError ? 'schema_not_migrated' : 'schema_check_failed' });
+  await pool.end();
+  throw error;
+});
 const syncStore = createPgSyncStore(pool);
 // PUSH_VAPID_KEY_FILE·PUSH_VAPID_SUBJECT 미설정·형식 위반이면 push만 비활성(기동 계속, TRD §6-2).
 const pushConfig = loadPushConfig(process.env, logger);
@@ -41,6 +59,13 @@ const metricsStore = createPgMetricsStore(pool);
 const metrics = createMetricsRecorder({ store: metricsStore, clock: Date.now, onError: (code) => logger.log({ event: 'metric_error', error_code: code }) });
 const stopMetricRetention = startMetricRetention(metricsStore, Date.now, () => logger.log({ event: 'metric_retention_error', error_code: 'metric_retention_failed' }));
 await sweepSttTempDirs();
+// 첨부 미리보기(TRD §6-1-2): 기동 시 1회 가용성 판정(docker 절대 경로 + 고정 digest 이미지). 불가면 미리보기만 503, 기동은 계속.
+const previewConfig = loadPreviewConfig(process.env);
+// 이전 실행이 남긴 임시 디렉터리·비실행 미리보기 컨테이너(이름 전체 일치, 생성 후 PREVIEW_STALE_DIR_MS 경과분만) 정리 — 기동 시 1회 + 5분 주기
+// (shutdown에서 멈춘다). 시간 상한이 있고 실패해도 기동은 계속.
+await sweepPreviewLeftovers(previewConfig);
+const stopPreviewSweeper = startPreviewSweeper(previewConfig, PREVIEW_SWEEP_INTERVAL_MS);
+const previewAvailable = await probePreviewAvailable(previewConfig);
 const messagesStore = createPgMessagesStore(pool);
 const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: createPgAuthStore(pool),
   membersStore: createPgMembersStore(pool),
@@ -54,6 +79,7 @@ const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: cre
   metrics,
   // 음성 입력(TRD §6-3): 코드 기본값(로컬 whisper.cpp 경로)으로 켜진다. 실행 파일·모델이 없으면 available=false.
   stt: loadSttConfig(process.env),
+  preview: { converter: createDockerConverter(previewConfig), enabled: previewConfig.enabled, available: previewAvailable },
   ...(webDistDir === undefined ? {} : { webDistDir }),
 });
 await listenLoopback(app, process.env, port);
@@ -103,6 +129,7 @@ async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
   stopRetention?.();
+  stopPreviewSweeper();
   stopMetricRetention();
   // 순서(TRD §6-4): 스캔 정지·진행 중 스캔 완료 대기 → app.close()(push drain) → pool 종료. 스캔이 drain 뒤에 발송 작업을 더하지 않게.
   await stopReminders?.();

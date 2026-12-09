@@ -147,3 +147,72 @@ export type AttachmentUploadResponse = z.infer<typeof attachmentUploadResponseSc
 export const PREVIEW_TEXT_MAX_BYTES = 1024 * 1024;
 export const PREVIEW_CSV_MAX_ROWS = 500;
 export const PREVIEW_CSV_MAX_COLS = 50;
+
+
+/* ── 첨부 미리보기 S2 변환 파이프라인(정본: TRD §6-1-2 (2)·(3)·(4) R3.19·R3.20, ADR-005, docprev-spike 실측) ─────── */
+
+/** 페이지 상한. 넘는 쪽은 그리지 않고 `truncated:true`. */
+export const PREVIEW_MAX_PAGES = 20;
+/** PNG 긴 변(`pdftoppm -scale-to`). 각 PNG IHDR 폭·높이 상한도 이 값. */
+export const PREVIEW_MAX_EDGE_PX = 1600;
+/**
+ * 페이지 PNG 1개 상한(4 MiB). 넘으면 작업 전체 `conversion_failed`. ★ = min(4 MiB, 실측 최대 × 1.25를 0.5 MiB 단위로 올림)(SEC-01,
+ * 2026-12-09 PREVIEW_REAL 실측: 일반 텍스트 A4 0.61 MiB · RGB 잡음 A4 5.14 MiB → 6.5 MiB > 4 MiB라 4 MiB). 잡음 같은 고엔트로피 쪽은 실패한다.
+ */
+export const PREVIEW_PAGE_MAX_BYTES = 4 * 1024 * 1024;
+/** 실행 마감 — 호스트 타이머가 슬롯 획득 시점부터 잰다(컨테이너 기동 포함). 만료 시 `docker kill`. */
+export const PREVIEW_DEADLINE_MS = 35_000;
+/** `docker kill`이 끝나지 않아도 실행 마감 + 이 값에 슬롯을 반환한다(2차 마감). */
+export const PREVIEW_KILL_GRACE_MS = 20_000;
+/** 컨테이너 안 `timeout -s KILL` 보조 상한(실행 마감보다 짧게). */
+export const PREVIEW_INNER_TIMEOUT_MS = 30_000;
+/** 전역 변환 슬롯·대기열. */
+export const PREVIEW_CONCURRENCY = 1;
+export const PREVIEW_QUEUE_MAX = 5;
+/** 대기 상한 = 대기열 × (실행 마감 + 2차 마감) = 275초 — 작업 생성부터 슬롯 획득까지. 초과는 기억하지 않는다. */
+export const PREVIEW_QUEUE_WAIT_MAX_MS = PREVIEW_QUEUE_MAX * (PREVIEW_DEADLINE_MS + PREVIEW_KILL_GRACE_MS);
+/** 실행 마감으로 끝난 작업만 메모리에 기억하는 기간(그동안 504 `preview_timeout`, DB 미저장). */
+export const PREVIEW_TIMEOUT_MEMO_MS = 10 * 60 * 1000;
+/** docker를 띄우지 못한 작업(`unavailable`) 뒤 게이트 전체를 기억하는 기간 — 그동안 새 작업 0, 503 `preview_unavailable`(DB 미저장). */
+export const PREVIEW_UNAVAILABLE_MEMO_MS = 30_000;
+/** 사용자당 대기·실행 중 작업 상한(같은 첨부 합류는 세지 않음). 초과 503 `preview_busy`. */
+export const PREVIEW_QUEUE_MAX_PER_USER = 2;
+/** 컨테이너 stdout(tar) 상한 = 20 × 4 MiB + tar 오버헤드 1 MiB. 초과 즉시 `docker kill`·`conversion_failed`. */
+export const PREVIEW_OUTPUT_MAX_BYTES = PREVIEW_MAX_PAGES * PREVIEW_PAGE_MAX_BYTES + 1024 * 1024;
+/** docker stderr 읽기 상한(원문은 로그에 남기지 않음, B6). */
+export const PREVIEW_STDERR_MAX_BYTES = 64 * 1024;
+/** 202 재조회 간격(웹). */
+export const PREVIEW_POLL_INTERVAL_MS = 1000;
+
+/** `unavailable` 응답의 code(TRD §6-1-2 (2)). `encrypted`·`conversion_failed`만 DB 캐시 대상이다. */
+export const PREVIEW_UNAVAILABLE_CODES = Object.freeze(['unsupported', 'encrypted', 'conversion_failed', 'expired'] as const);
+export type PreviewUnavailableCode = (typeof PREVIEW_UNAVAILABLE_CODES)[number];
+/** 미리보기 오류 code(503·504 본문 `error.code`). */
+export const PREVIEW_ERROR_CODES = Object.freeze(['preview_busy', 'preview_unavailable', 'preview_timeout', 'preview_quota_exceeded'] as const);
+export type PreviewErrorCode = (typeof PREVIEW_ERROR_CODES)[number];
+/**
+ * 사용자별 미리보기 생성 바이트 상한(저장한 PNG 합, SEC-01) = 업로드 일 바이트와 같은 500 MiB·같은 24시간 이동 창. 넘으면 새 작업 없이
+ * 429 `preview_quota_exceeded` + Retry-After(가장 오래된 기록이 창을 벗어날 때까지). 캐시 조회·합류는 상한과 무관. 판정은 작업 생성 전,
+ * 기록은 저장 후라 진행 중 작업만큼(사용자당 최대 2건) 넘을 수 있다.
+ */
+export const PREVIEW_DAILY_BYTES_PER_USER = 500 * 1024 * 1024;
+
+export const attachmentPreviewPageSchema = z.object({
+  page_no: z.number().int().min(1).max(PREVIEW_MAX_PAGES),
+  width: z.number().int().min(1).max(PREVIEW_MAX_EDGE_PX),
+  height: z.number().int().min(1).max(PREVIEW_MAX_EDGE_PX),
+});
+
+/** `GET /api/attachments/{id}/preview` 응답(200 ready·unavailable, 202 pending). */
+export const attachmentPreviewResponseSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('ready'),
+    page_count: z.number().int().min(1).max(PREVIEW_MAX_PAGES),
+    truncated: z.boolean(),
+    pages: z.array(attachmentPreviewPageSchema).min(1).max(PREVIEW_MAX_PAGES),
+  }),
+  z.object({ status: z.literal('pending') }),
+  z.object({ status: z.literal('unavailable'), code: z.enum(PREVIEW_UNAVAILABLE_CODES) }),
+]);
+
+export type AttachmentPreviewResponse = z.infer<typeof attachmentPreviewResponseSchema>;

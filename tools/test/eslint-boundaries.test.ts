@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
@@ -17,6 +17,8 @@ async function ruleIds(rel: string, code: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath: join(REPO, rel) });
   return (result?.messages ?? []).map((m) => m.ruleId ?? 'parse-error');
 }
+
+const BYPASS_RULES = ['no-restricted-imports', 'no-restricted-syntax', 'no-eval', 'no-implied-eval', 'no-new-func'];
 
 describe('eslint boundary rules (DEV_DESIGN §2-2)', () => {
   it('B1: module code may not import another module repo, only its own', async () => {
@@ -48,6 +50,66 @@ describe('eslint boundary rules (DEV_DESIGN §2-2)', () => {
       expect(await ruleIds(file, `import { x } from '../${other}/repo.js';\nexport { x };\n`), own)
         .toContain('no-restricted-imports');
     }
+  });
+
+  it('REVIEW 3.9: child_process는 stt/runner.ts·attachments/preview-worker.ts 밖 서버 소스에서 정적·동적 import 모두 실패한다', async () => {
+    const statics = ["import { spawn } from 'node:child_process';\nexport { spawn };\n", "import { execFile } from 'child_process';\nexport { execFile };\n"];
+    for (const file of ['apps/server/src/modules/attachments/service.ts', 'apps/server/src/modules/stt/routes.ts', 'apps/server/src/app.ts', 'apps/server/src/main.ts']) {
+      for (const code of statics) expect(await ruleIds(file, code), file).toContain('no-restricted-imports');
+      expect(await ruleIds(file, "export const f = () => import('node:child_process');\n"), file).toContain('no-restricted-syntax');
+      expect(await ruleIds(file, "export const f = () => import('child_process');\n"), file).toContain('no-restricted-syntax');
+    }
+    for (const own of subfolders('apps/server/src/modules')) {
+      expect(await ruleIds(`apps/server/src/modules/${own}/x.ts`, statics[0] ?? ''), own).toContain('no-restricted-imports');
+    }
+  });
+
+  it('REVIEW 3.9(SEC-04): 템플릿 리터럴·계산된 지정자 import()·createRequire·node:module·cluster 우회도 실패한다', async () => {
+    const bypasses: Array<[string, string]> = [
+      ['template', "export const f = () => import(`node:child_process`);\n"],
+      ['computed', "const name = ['node:child', 'process'].join('_');\nexport const f = () => import(name);\n"],
+      ['createRequire', "import { createRequire } from 'node:module';\nexport const cp = createRequire(import.meta.url)('child_process');\n"],
+      ['module-bare', "import * as m from 'module';\nexport const cp = m.createRequire(import.meta.url)('child_process');\n"],
+      ['cluster', "import cluster from 'node:cluster';\nexport const f = () => cluster.fork();\n"],
+      ['cluster-bare', "import cluster from 'cluster';\nexport const f = () => cluster.fork();\n"],
+      ['dynamic-module', "export const f = () => import('node:module');\n"],
+      ['getBuiltinModule', "export const cp = process.getBuiltinModule('node:child_process');\n"],
+      // sec2-02·review2 P3-1: 계산 멤버·구조 분해·process.binding·eval/new Function
+      ['getBuiltinModule-computed', "export const cp = process['getBuiltinModule']('node:child_process');\n"],
+      ['getBuiltinModule-destructure', "const { getBuiltinModule: g } = process;\nexport const cp = g('node:child_process');\n"],
+      ['process-binding', "export const sp = process.binding('spawn_sync');\n"],
+      ['eval', "export const f = () => eval(\"import('node:child_process')\");\n"],
+      ['new-Function', "export const f = new Function(\"return import('node:child_process')\");\n"],
+      ['implied-eval', "setTimeout(\"import('node:child_process')\", 0);\n"],
+    ];
+    const missed: string[] = [];
+    for (const file of ['apps/server/src/modules/attachments/service.ts', 'apps/server/src/app.ts']) {
+      for (const [label, code] of bypasses) {
+        if (!(await ruleIds(file, code)).some((id) => BYPASS_RULES.includes(id))) missed.push(`${file} ${label}`);
+      }
+    }
+    expect(missed).toEqual([]);
+    // 서버 밖(웹·도구)과 허용 두 파일의 리터럴 import()는 그대로다.
+    expect(await ruleIds('apps/server/src/modules/attachments/service.ts', "export const f = () => import('./repo.js');\n")).toEqual([]);
+  });
+
+  it('REVIEW 3.9: 허용 두 파일은 child_process를 쓰되 B1(다른 모듈 repo 금지)은 그대로 걸린다', async () => {
+    for (const file of ['apps/server/src/modules/stt/runner.ts', 'apps/server/src/modules/attachments/preview-worker.ts']) {
+      expect(await ruleIds(file, "import { spawn } from 'node:child_process';\nexport { spawn };\n"), file).toEqual([]);
+      expect(await ruleIds(file, "import { x } from '../conversations/repo.js';\nexport { x };\n"), file).toContain('no-restricted-imports');
+      expect(await ruleIds(file, "export const f = () => import('../conversations/repo.js');\n"), file).toContain('no-restricted-syntax');
+    }
+    // B1은 래칫과 합친 뒤에도 모든 서버 파일에서 그대로다.
+    expect(await ruleIds('apps/server/src/modules/attachments/service.ts', "import { x } from '../conversations/repo.js';\nexport { x };\n")).toContain('no-restricted-imports');
+    expect(await ruleIds('apps/server/src/app.ts', "import { x } from './modules/auth/repo.js';\nexport { x };\n")).toContain('no-restricted-imports');
+  });
+
+  it('REVIEW 3.9: 실제 호출 코드(stt/runner.ts 본문)를 다른 서버 파일 위치에 두면 실패한다', async () => {
+    const runner = readFileSync(join(REPO, 'apps/server/src/modules/stt/runner.ts'), 'utf8');
+    expect(await ruleIds('apps/server/src/modules/stt/runner.ts', runner)).toEqual([]);
+    expect(await ruleIds('apps/server/src/modules/stt/routes-copy.ts', runner)).toContain('no-restricted-imports');
+    const worker = readFileSync(join(REPO, 'apps/server/src/modules/attachments/preview-worker.ts'), 'utf8');
+    expect(await ruleIds('apps/server/src/modules/attachments/preview-service.ts', worker)).toContain('no-restricted-imports');
   });
 
   it('B7: persistent storage globals are banned in web src except the two files', async () => {

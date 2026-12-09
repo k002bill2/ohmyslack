@@ -53,8 +53,8 @@ declare module 'fastify' {
   }
 }
 
-/** 다운로드 응답 CSP(TRD §6-1·§5-1 S6): 전역 S6 CSP를 이 응답에서만 대체한다. */
-export const ATTACHMENT_CSP = "sandbox; default-src 'none'";
+/** 첨부 응답 CSP(TRD §6-1·§5-1 S6, R3.20 SEC F-09 — 다운로드·미리보기 PNG 공통): 전역 S6 CSP를 이 응답에서만 대체한다. */
+export const ATTACHMENT_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
 
 export function toAttachmentView(meta: AttachmentMeta, now: number): AttachmentView {
   return {

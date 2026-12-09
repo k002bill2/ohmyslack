@@ -17,7 +17,7 @@ const SERVER_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
 /** 저장소의 마이그레이션 파일 전체(0002_bots 추가, W-18). 출력 순서 = 적용 순서. */
 // 0003_attachments 추가(W-21).
-// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12). 0013_thread_mutes 추가(FR-MSG-15). 0014_message_reminders 추가(FR-MSG-16).
+// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12). 0013_thread_mutes 추가(FR-MSG-15). 0014_message_reminders 추가(FR-MSG-16). 0015_attachment_previews 추가(FR-OPS-10 S2).
 const MIGRATIONS = [
   '0001_initial_schema.sql',
   '0002_bots.sql',
@@ -33,6 +33,7 @@ const MIGRATIONS = [
   '0012_saved_messages.sql',
   '0013_thread_mutes.sql',
   '0014_message_reminders.sql',
+  '0015_attachment_previews.sql',
 ];
 const LISTED = MIGRATIONS.map((name) => `${name}\n`).join('');
 const N = MIGRATIONS.length;
@@ -78,7 +79,8 @@ function assertNoSecrets(text: string): void {
  * 추가형 마이그레이션 검사: name 앞까지 적용·데이터가 있는 DB에 name 하나만 올려도 기존 열·행이 그대로이고 table만 새로 생긴다.
  * 임시 디렉터리에 name까지만 두므로 뒤에 마이그레이션이 더 생겨도 이 검사는 바뀌지 않는다.
  */
-async function expectAdditive(name: string, table: string): Promise<void> {
+async function expectAdditive(name: string, table: string, extraTables: readonly string[] = []): Promise<void> {
+  const created = [table, ...extraTables];
   const dir = await mkdtemp(join(tmpdir(), 'migrate-additive-'));
   try {
     const index = MIGRATIONS.indexOf(name);
@@ -88,19 +90,19 @@ async function expectAdditive(name: string, table: string): Promise<void> {
     const columns = async (): Promise<unknown[]> =>
       (
         await schema.pool.query(
-          'SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name <> $2 ORDER BY table_name, column_name',
-          [schema.name, table],
+          'SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name <> ALL($2::text[]) ORDER BY table_name, column_name',
+          [schema.name, created],
         )
       ).rows;
     const before = { columns: await columns(), workspaces: (await schema.pool.query('SELECT id, name FROM workspaces')).rows };
-    expect(await schema.pool.query('SELECT to_regclass($1)::text AS reg', [table]).then((r) => r.rows[0])).toEqual({ reg: null });
+    for (const t of created) expect(await schema.pool.query('SELECT to_regclass($1)::text AS reg', [t]).then((r) => r.rows[0])).toEqual({ reg: null });
 
     await copyFile(join(SERVER_DIR, 'migrations', name), join(dir, name));
     const up = await run([], dir);
     expect(up.code).toBe(0);
     expect(up.io.out()).toBe(`${name}\nMIGRATE OK applied=1 total=${index + 1}\n`);
     expect({ columns: await columns(), workspaces: (await schema.pool.query('SELECT id, name FROM workspaces')).rows }).toEqual(before);
-    expect(await schema.pool.query('SELECT to_regclass($1)::text AS reg', [table]).then((r) => r.rows[0])).toEqual({ reg: table });
+    for (const t of created) expect(await schema.pool.query('SELECT to_regclass($1)::text AS reg', [t]).then((r) => r.rows[0])).toEqual({ reg: t });
     expect((await run([], dir)).io.out()).toBe(`MIGRATE OK applied=0 total=${index + 1}\n`);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -182,6 +184,10 @@ describe('migrate CLI (실DB, 격리 스키마)', () => {
 
   it('0014_message_reminders는 추가형: 0013까지 적용·데이터가 있는 DB에 올려도 기존 열·행 불변, 새 테이블만 생긴다(FR-MSG-16)', async () => {
     await expectAdditive('0014_message_reminders.sql', 'message_reminders');
+  });
+
+  it('0015_attachment_previews는 추가형: 0014까지 적용·데이터가 있는 DB에 올려도 기존 열·행 불변, 미리보기 테이블 2개만 생긴다(FR-OPS-10)', async () => {
+    await expectAdditive('0015_attachment_previews.sql', 'attachment_previews', ['attachment_preview_pages']);
   });
 
   it('bin/migrate.ts 프로세스: dry-run 종료 0, 원격 호스트는 종료 2', { timeout: 30_000 }, async () => {

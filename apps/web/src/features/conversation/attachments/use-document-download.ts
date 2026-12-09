@@ -65,11 +65,14 @@ export function useDocumentDownload(attachment: AttachmentView, onGone: () => vo
 
 /** 뷰어를 닫은 뒤 만료로 사라진 트리거 대신 같은 영역 작성기 입력란(UI_STATES §2-21-3 만료 행): 가장 가까운 `[data-composer]` 조상 범위. */
 export function focusNearestComposer(from: HTMLElement): void {
+  nearestComposer(from)?.focus();
+}
+
+/** `from`에서 가장 가까운 `[data-composer]` 조상 범위의 작성기 입력란(없으면 null). */
+export function nearestComposer(from: HTMLElement): HTMLElement | null {
   for (let el = from.parentElement; el !== null; el = el.parentElement) {
     const input = el.querySelector<HTMLElement>('[data-composer] textarea');
-    if (input !== null) {
-      input.focus();
-      return;
-    }
+    if (input !== null) return input;
   }
+  return null;
 }

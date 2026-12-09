@@ -61,6 +61,11 @@ describe('접근 매트릭스', () => {
     expect(scoped.some((r) => r.access === 'attachment')).toBe(true); // W-21 attachment 메타 행.
     // ADR-005 §7: HTML 렌더 `/render`는 S2 정화 경로로 이동 — S1 레지스트리에 없다.
     expect(routes.some((r) => r.url.endsWith('/render'))).toBe(false);
+    // T-10(FR-OPS-10 S2): 미리보기 라우트 2개도 레지스트리에서 자동 수집된다(`attachment` 메타 — 비참여자 404·비활성 401).
+    expect(scoped.filter((r) => r.method === 'GET' && r.url.startsWith('/api/attachments/:id/preview')).map((r) => r.url).sort()).toEqual([
+      '/api/attachments/:id/preview',
+      '/api/attachments/:id/preview/pages/:n',
+    ]);
     // attachment 메타는 `:id`가 첨부 ID다(첨부 → 대화 해석 → assertAccess).
     const target = (route: { readonly access: string }, conv: string): string => (route.access === 'attachment' ? (fx.files[conv] ?? '') : conv);
     expect(scoped.length).toBeGreaterThan(0);
@@ -112,6 +117,8 @@ describe('접근 매트릭스 — 봇 행위자(TRD §5-2 5항)', () => {
       })).json<{ message: { id: string } }>().message.id;
       const before = await convState(lc.conv.schema);
       const routes = (lc.botApp.botAccessRoutes ?? []).filter((r) => r.method !== 'HEAD');
+      // FR-OPS-10: 미리보기 라우트는 봇 리스너에 없다(메인 리스너 전용).
+      expect(routes.some((r) => r.url.includes('/preview'))).toBe(false);
       const file = await uploadedId(lc.conv.app, owner, channel, png(), 'image/png');
       const scoped = routes.filter((r) => r.url.includes(':id') || r.url.endsWith('/snapshot') || r.url.endsWith('/read-state'));
       // W-21: GET attachments/:id 추가로 6 → 7.

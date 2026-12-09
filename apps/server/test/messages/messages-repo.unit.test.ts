@@ -292,7 +292,7 @@ describe('createPgMessagesStore: edit·remove', () => {
       'DELETE FROM message_reactions', // 반응 행 정리(FR-MSG-11)
       'DELETE FROM saved_messages', // 저장 행 정리(FR-MSG-12)
       'DELETE FROM message_reminders', // 나중에 알림 행 정리(FR-MSG-16)
-      'WITH gone AS', // W-21: 메시지 삭제 시 첨부 바이트 즉시 삭제(TRD §6-1)
+      'UPDATE attachments SET', // W-21: 메시지 삭제 시 첨부 deleted_at(RETURNING id) → 결속 첨부가 있으면 별도 문장으로 미리보기·바이트 삭제(TRD §6-1, §6-1-2 (5) R3.22)
       'UPDATE sync_clock SET',
       'INSERT INTO conversation_changes',
       'SELECT m.id, m.conversation_id,',

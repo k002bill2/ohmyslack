@@ -135,6 +135,62 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* 이미지형 페이지(§2-21-2): 폭 100%·최대 52rem, 비율은 img·svg의 width/height 속성(서버 페이지 크기). 작은 페이지는 원래 폭 상한(확대 0). */
+.doc-preview-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+}
+.doc-preview-page {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  max-width: 52rem;
+  border-radius: var(--radius-sm);
+}
+.doc-preview-page:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.doc-preview-page-img,
+.doc-preview-page-shape {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+.doc-preview-page-failed {
+  display: grid;
+  width: 100%;
+}
+.doc-preview-page-failed > * {
+  grid-area: 1 / 1;
+}
+.doc-preview-page-failed > .doc-preview-page-shape {
+  width: 100%;
+  background: var(--bg-app);
+}
+.doc-preview-page-failed-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.doc-preview-page-failed-body > p {
+  margin: 0;
+}
+.doc-preview-pages > .doc-preview-note {
+  width: 100%;
+  box-sizing: border-box;
+}
 .doc-preview-center {
   display: flex;
   flex-direction: column;
@@ -205,6 +261,9 @@
   }
   .doc-preview-body {
     padding: var(--space-3) var(--space-2);
+  }
+  .doc-preview-pages {
+    gap: var(--space-3);
   }
   .doc-preview-table thead th {
     top: calc(-1 * var(--space-3));

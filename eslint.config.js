@@ -86,16 +86,49 @@ function persistRules(names) {
   };
 }
 
-/** @param {string} own */
-function serverModuleBlock(own) {
-  const regex = `(?:^|/)(?!${own}/)(?!\\.\\.?/)[^/.][^/]*/repo[^/]*$`;
+/**
+ * REVIEW 3.9·DEV_DESIGN 6-8-1(SEC F-07): 서버 프로세스에서 자식 프로세스를 띄우는 곳은 두 파일뿐이다 — STT 실행기와 미리보기 격리 워커.
+ * 그 밖의 서버 소스는 `child_process`를 정적·동적 import할 수 없다(새 호출 위치는 규칙 실패). 이 규칙은 같은 `no-restricted-imports`를 쓰는
+ * B1 블록에 합쳐 둔다(flat config는 뒤 블록의 같은 규칙 옵션이 앞 블록을 덮어쓴다).
+ */
+const CHILD_PROCESS_ALLOWED = ['apps/server/src/modules/stt/runner.ts', 'apps/server/src/modules/attachments/preview-worker.ts'];
+const CHILD_PROCESS_MESSAGE =
+  'REVIEW 3.9: 서버에서 자식 프로세스는 modules/stt/runner.ts·modules/attachments/preview-worker.ts에서만 띄웁니다 — 외부 도구는 그 두 경계(인자 배열·env allowlist·마감)를 거치세요.';
+/**
+ * 우회 경로도 막는다(SEC-04): `module`(createRequire로 CJS require), `cluster`(fork = 자식 프로세스), 리터럴이 아닌 import()(템플릿·계산된 지정자),
+ * `getBuiltinModule`(이름·문자열 어디서든 — 계산 멤버 `process['getBuiltinModule']`·구조 분해 포함), `process.binding`, 그리고 서버 src 전체의
+ * `no-eval`·`no-implied-eval`·`no-new-func`(SERVER_EVAL_RULES, sec2-02·review2 P3-1). 서버 소스에 쓰임 0(도입 시점 grep)이라 기존분 래칫 없이 바로 금지한다.
+ * 래칫 범위 밖·수용(실수 드리프트 백스톱이지 런타임 경계가 아님, THREAT_MODEL TM-ATT-20): 별칭(`const p = process; p.binding(…)`),
+ * `Reflect.get(process, …)`, 템플릿·연결로 만든 속성 이름 같은 그 밖의 우회는 선택자로 쫓지 않는다 — 리뷰(REVIEW 3.9)가 잡는다.
+ */
+const CHILD_PROCESS_PATHS = ['node:child_process', 'child_process', 'node:module', 'module', 'node:cluster', 'cluster'].map((name) => ({ name, message: CHILD_PROCESS_MESSAGE }));
+const CHILD_PROCESS_DYNAMIC = [
+  { selector: 'ImportExpression > Literal.source[value=/^(?:node:)?(?:child_process|module|cluster)$/]', message: CHILD_PROCESS_MESSAGE },
+  { selector: "ImportExpression[source.type!='Literal']", message: `${CHILD_PROCESS_MESSAGE} (import()는 문자열 리터럴 지정자만 — 템플릿·계산된 지정자 금지)` },
+  { selector: "Identifier[name='createRequire']", message: CHILD_PROCESS_MESSAGE },
+  { selector: "Identifier[name='getBuiltinModule']", message: CHILD_PROCESS_MESSAGE },
+  { selector: "Literal[value='getBuiltinModule']", message: CHILD_PROCESS_MESSAGE },
+  { selector: "MemberExpression[object.name='process'][property.name='binding']", message: CHILD_PROCESS_MESSAGE },
+];
+/** 문자열 코드 실행은 서버 src 어디서도 금지(허용 두 파일 포함 — 그 두 파일도 쓰지 않는다). */
+const SERVER_EVAL_RULES = { 'no-eval': 'error', 'no-implied-eval': 'error', 'no-new-func': 'error' };
+
+/** @param {string} regex @param {string} message @param {boolean} banChild */
+function serverRules(regex, message, banChild) {
   return {
-    files: [`apps/server/src/modules/${own}/**/*.ts`],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: [{ regex, message: B1_MODULE_MESSAGE }] }],
-      'no-restricted-syntax': ['error', dynamicImport(regex, B1_MODULE_MESSAGE)],
-    },
+    'no-restricted-imports': ['error', { ...(banChild ? { paths: CHILD_PROCESS_PATHS } : {}), patterns: [{ regex, message }] }],
+    'no-restricted-syntax': ['error', dynamicImport(regex, message), ...(banChild ? CHILD_PROCESS_DYNAMIC : [])],
   };
+}
+
+/** @param {string} own */
+function serverModuleBlocks(own) {
+  const regex = `(?:^|/)(?!${own}/)(?!\\.\\.?/)[^/.][^/]*/repo[^/]*$`;
+  const allowed = CHILD_PROCESS_ALLOWED.filter((file) => file.startsWith(`apps/server/src/modules/${own}/`));
+  return [
+    { files: [`apps/server/src/modules/${own}/**/*.ts`], ignores: allowed, rules: serverRules(regex, B1_MODULE_MESSAGE, true) },
+    ...(allowed.length === 0 ? [] : [{ files: allowed, rules: serverRules(regex, B1_MODULE_MESSAGE, false) }]),
+  ];
 }
 
 /** @param {string} own */
@@ -124,12 +157,11 @@ export default tseslint.config(
   {
     files: ['apps/server/src/**/*.ts'],
     ignores: ['apps/server/src/modules/**'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: [{ regex: B1_OUTSIDE_REGEX, message: B1_OUTSIDE_MESSAGE }] }],
-      'no-restricted-syntax': ['error', dynamicImport(B1_OUTSIDE_REGEX, B1_OUTSIDE_MESSAGE)],
-    },
+    rules: serverRules(B1_OUTSIDE_REGEX, B1_OUTSIDE_MESSAGE, true),
   },
-  ...SERVER_MODULES.map(serverModuleBlock),
+  ...SERVER_MODULES.flatMap(serverModuleBlocks),
+  // no-implied-eval은 전역 setTimeout·setInterval 참조만 본다 — 서버 src에 두 전역을 선언해 규칙이 볼 수 있게 한다.
+  { files: ['apps/server/src/**/*.ts'], languageOptions: { globals: { setTimeout: 'readonly', setInterval: 'readonly' } }, rules: SERVER_EVAL_RULES },
   {
     files: [WEB_SRC],
     /** 웹 소스는 인라인 `eslint-disable`로 경계·3.7·3.13 규칙을 끌 수 없다(QA P3-2). 예외는 래칫(eslint-suppressions.json)으로만. */
