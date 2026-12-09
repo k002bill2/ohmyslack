@@ -1,6 +1,6 @@
 #!/bin/sh
 # 미리보기 변환 고정 명령(ADR-005, TRD §6-1-2 (3)). 입력은 읽기 전용 bind /in/in.bin 하나, 출력은 tar stdout 하나.
-# 인자: 서버가 판정 MIME으로 정한 고정 필터 이름(pdf · Office 9종 · hwp·hwpx(H2Orestart) · html(Writer/Web)). 사용자 입력(파일명·MIME 문자열)은 들어오지 않는다.
+# 인자: 서버가 판정 MIME으로 정한 고정 필터 이름(pdf · Office 9종 · hwp·hwpx(H2Orestart) · html(Writer 가져오기)). 사용자 입력(파일명·MIME 문자열)은 들어오지 않는다.
 # stdout = ustar 스트림만(항목: info + p-<n>.png). 도구 출력은 모두 /dev/null 또는 tmpfs 파일로 보낸다.
 # 전체는 서버가 붙인 `timeout -s KILL`(PREVIEW_INNER_TIMEOUT_MS) 안에서 돈다 — 정본 마감은 호스트 타이머.
 set -u
