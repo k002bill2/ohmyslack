@@ -181,7 +181,12 @@ describe('preview-worker 성공 판정·출력 불신(T-03·T-04)', () => {
     expect(await run(tarOf([{ name: 'info', data: infoOf('0') }]))).toEqual({ kind: 'failed', code: 'conversion_failed' });
     expect(await run(tarOf([{ name: 'info', data: infoOf('', 1) }]))).toEqual({ kind: 'failed', code: 'encrypted' });
     expect(await run(tarOf([{ name: 'info', data: infoOf('3') }]))).toEqual({ kind: 'failed', code: 'conversion_failed' });
-    expect(await run(converterOutput(2), 137)).toEqual({ kind: 'failed', code: 'conversion_failed' });
+    // 컨테이너 안 보조 마감(rc 137)에 유효한 tar가 없으면 실행 마감과 같은 timeout(저장 0·10분 기억·504, review P2-1).
+    expect(await run(Buffer.alloc(0), 137)).toEqual({ kind: 'timeout' });
+    expect(await run(converterOutput(2).subarray(0, 700), 137)).toEqual({ kind: 'timeout' });
+    // ★ 137이어도 끝까지 검증을 통과한 tar(끝 블록 포함)는 그 결과를 쓴다. 다른 비정상 종료 코드는 그대로 conversion_failed.
+    expect((await run(converterOutput(2), 137)).kind).toBe('ready');
+    expect(await run(converterOutput(2), 1)).toEqual({ kind: 'failed', code: 'conversion_failed' });
     expect(await run(Buffer.alloc(0))).toEqual({ kind: 'failed', code: 'conversion_failed' });
     // docker 자체 오류(데몬·이미지 없음 125)는 변환 실패로 캐시하지 않는 unavailable.
     expect(await run(Buffer.alloc(0), 125)).toEqual({ kind: 'unavailable' });

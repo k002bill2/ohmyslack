@@ -15,7 +15,7 @@ import { parseConverterOutput, type PreviewPage } from './preview-output.js';
 export type ConversionResult =
   | { readonly kind: 'ready'; readonly pages: readonly PreviewPage[]; readonly truncated: boolean }
   | { readonly kind: 'failed'; readonly code: 'encrypted' | 'conversion_failed' }
-  /** 실행 마감(호스트 타이머)으로 끝남 — 10분 메모리 기억 대상. */
+  /** 실행 마감(호스트 타이머) 또는 컨테이너 안 보조 마감(rc 137 + 유효 tar 없음)으로 끝남 — 10분 메모리 기억 대상. */
   | { readonly kind: 'timeout' }
   /** docker를 띄우지 못함(실행 파일·데몬·이미지 없음). 캐시하지 않는다. */
   | { readonly kind: 'unavailable' };
@@ -93,6 +93,8 @@ interface RunOutcome {
 
 /** docker CLI 종료 코드 중 「docker 자체를 쓸 수 없음」(데몬·이미지·실행 실패). 변환 실패로 캐시하지 않는다. */
 const DOCKER_UNAVAILABLE_CODES: ReadonlySet<number> = new Set([125, 126, 127]);
+/** 컨테이너 안 보조 마감(`timeout -s KILL`)이 끝낸 종료 코드(128 + SIGKILL). */
+const INNER_TIMEOUT_CODE = 137;
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -149,7 +151,13 @@ function runDocker(spawn: SpawnFn, config: PreviewConfig, args: readonly string[
 
 function toResult(run: RunOutcome): ConversionResult {
   if (run.spawnFailed || (run.code !== null && DOCKER_UNAVAILABLE_CODES.has(run.code))) return { kind: 'unavailable' };
-  if (run.overflow || run.code !== 0) return { kind: 'failed', code: 'conversion_failed' };
+  if (run.overflow) return { kind: 'failed', code: 'conversion_failed' };
+  if (run.code === INNER_TIMEOUT_CODE) {
+    // 보조 마감으로 끝났는데 유효한 tar가 없으면 실행 마감과 같은 일시 상태(저장 0·10분 기억·504, TRD §6-1-2 (3)·(5)).
+    const parsed = parseConverterOutput(run.stdout);
+    return parsed.kind === 'failed' && parsed.code === 'conversion_failed' ? { kind: 'timeout' } : parsed;
+  }
+  if (run.code !== 0) return { kind: 'failed', code: 'conversion_failed' };
   return parseConverterOutput(run.stdout);
 }
 
