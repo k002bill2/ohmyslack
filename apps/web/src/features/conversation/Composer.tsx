@@ -10,6 +10,7 @@ import {
 } from './ime.js';
 import type { DraftStore } from './drafts.js';
 import { MENTION_DRAFT_SUFFIX, filterCandidates, insertMention, mentionIdsIn, mentionQuery, parseSelections, type MentionCandidate, type MentionQuery, type MentionSelection } from './mention.js';
+import { wrapCodeFence } from './code-fence.js';
 import { ComposerAttachments } from './attachments/ComposerAttachments.js';
 import { useComposerAttachments, type AttachmentDraft, type UploadFn } from './attachments/composer-upload.js';
 import { pastedFiles } from './attachments/clipboard-files.js';
@@ -159,6 +160,18 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
     const caret = start + lead.length;
     caretAfter.current = caret;
     onInput(next, caret);
+    el?.focus();
+  };
+
+  /** 「코드 블록」 버튼: 선택을 ```로 감싸거나 커서 자리에 쌍을 넣는다. 초안은 onInput(updateText) 경로로 저장한다. */
+  const insertCode = () => {
+    if (voice.locked) return;
+    const el = area.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const next = wrapCodeFence(text, start, end);
+    caretAfter.current = next.caret;
+    onInput(next.text, next.caret);
     el?.focus();
   };
 
@@ -337,6 +350,15 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
           </svg>
         </button>
       )}
+      <button type="button" className="composer-tool" aria-label={COMPOSER_COPY.codeButton}
+        title={COMPOSER_COPY.codeButton}
+        aria-disabled={voice.locked ? true : undefined}
+        onClick={insertCode}
+      >
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+          <path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
       {onUpload !== undefined && (
         <ComposerAttachments
           chips={files.chips}

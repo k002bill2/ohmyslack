@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { COMPOSER_COPY, THREAD_EMPTY_TEXT, THREAD_MUTE_COPY, THREAD_SUMMARY_COPY } from '../../ui/copy.js';
 import { ThreadMuteButton } from '../thread-mute/index.js';
 import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
@@ -40,6 +40,9 @@ export interface ThreadPanelProps {
   readonly composerNotice?: string;
   /** 알림 탭 앵커가 이 스레드를 처리하는 동안 true — 맨 아래 이동·읽음 보고를 멈춘다(FR-SYNC-03 실제 열람). */
   readonly holdBottom?: boolean;
+  /** 답글 작성기 멘션 후보·본인 id — 본문 작성기와 같은 값(없으면 멘션 버튼·`@` 후보 없음). */
+  readonly mentions?: ComponentProps<typeof Composer>['mentions'];
+  readonly mentionScope?: 'channel' | 'dm';
 }
 
 /** 디자인 §7-3: wide 작성기에 입력이 있으면 1.5초 안에 Esc 2회로 닫는다. */
@@ -78,7 +81,7 @@ function trapTab(root: HTMLElement, shiftKey: boolean): boolean {
 }
 
 /** CMP-13 ThreadPanel — wide `aside` / medium `role="dialog"` 오버레이 / compact 화면(디자인 §7-2, UI_STATES §2-7). */
-export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload, attachmentDrafts, announce, drafts, onRetry, onDiscard, messageActions, onSeen, spaceTitle, mentionNames, mentionsSelf, notice, composerNotice, holdBottom = false }: ThreadPanelProps) {
+export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload, attachmentDrafts, announce, drafts, onRetry, onDiscard, messageActions, onSeen, spaceTitle, mentionNames, mentionsSelf, notice, composerNotice, holdBottom = false, mentions, mentionScope }: ThreadPanelProps) {
   const timePlacement: 'inline' | 'below' = variant === 'compact' ? 'below' : 'inline';
   // 터치 우선 기기는 폭과 무관하게 액션 시트(UI_STATES §2-15-2).
   const touchActions = useTouchActions();
@@ -251,6 +254,7 @@ export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload,
             placeholder={COMPOSER_COPY.replyPlaceholder}
             showHint={variant !== 'compact'}
             onSend={onSend}
+            {...(mentions === undefined ? {} : { mentions, ...(mentionScope === undefined ? {} : { mentionScope }) })}
             {...(drafts === undefined ? {} : { draft: { store: drafts, key: root.id } })}
             {...(onUpload === undefined ? {} : { onUpload })}
             {...(attachmentDrafts === undefined ? {} : { attachmentDraft: { store: attachmentDrafts, key: root.id } })}
