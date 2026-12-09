@@ -20,8 +20,12 @@ export type ConversionResult =
   /** docker를 띄우지 못함(실행 파일·데몬·이미지 없음). 캐시하지 않는다. */
   | { readonly kind: 'unavailable' };
 
-/** 서버가 판정 MIME에서 정한 고정 필터 이름(S2 = PDF만). */
-export type PreviewFilter = 'pdf';
+/**
+ * 서버가 판정 MIME에서 정한 고정 필터 이름(= docker/docconv/preview.sh 화이트리스트, TRD §6-1-2 (1)·(3)). S2 PDF + S3 Office(문서 9종 중 Office).
+ * HWP·HWPX는 S4(H2Orestart)에서 더한다. 이 목록 밖 이름은 컨테이너 인자로 만들지 않는다.
+ */
+export const PREVIEW_FILTERS = Object.freeze(['pdf', 'docx', 'docm', 'doc', 'xlsx', 'xlsm', 'xls', 'pptx', 'pptm', 'ppt'] as const);
+export type PreviewFilter = (typeof PREVIEW_FILTERS)[number];
 
 export interface ConversionInput {
   readonly bytes: Buffer;
@@ -73,6 +77,7 @@ export class PreviewArgsError extends Error {
 export function dockerRunArgs(input: { readonly name: string; readonly inputDir: string; readonly image: string; readonly filter: PreviewFilter }): readonly string[] {
   if (!SAFE_BIND_PATH.test(input.inputDir) || input.inputDir.includes('..')) throw new PreviewArgsError('bind_path');
   if (!CONTAINER_NAME.test(input.name)) throw new PreviewArgsError('name');
+  if (!(PREVIEW_FILTERS as readonly string[]).includes(input.filter)) throw new PreviewArgsError('filter');
   return Object.freeze([
     'run', '--rm', '--pull', 'never',
     '--network', 'none',

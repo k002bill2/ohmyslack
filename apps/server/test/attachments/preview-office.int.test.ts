@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { attachmentPreviewResponseSchema } from '../../src/shared.js';
+import { as, createChannel, setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
+import { buildOle, docTree, hwpTree, pptTree, xlsTree } from './fixtures/ole-builder.js';
+import { buildZip, docxEntries, hwpxEntries, pptxEntries, xlsxEntries } from './fixtures/zip-builder.js';
+import { fakeConverter, getPreview, previewRows, readyPages, settle, uploadPdf } from './preview-harness.js';
+
+/**
+ * FR-OPS-10 S3 지정 테스트(DEV_DESIGN 6-6 FR-OPS-10 Office 행, 정본: TRD §6-1-2 (1) S3 행·(3)). 대상 형식 = 업로드 판정 MIME(재판정 없음).
+ * 변환기는 가짜 — 판정 MIME마다 서버가 고정 필터 이름(docker/docconv/preview.sh 화이트리스트)을 넘기는지만 본다. 실변환은 preview-office-real(PREVIEW_REAL=1).
+ */
+let ctx: ConvIntContext | undefined;
+
+afterEach(async () => {
+  await teardownConvInt(ctx);
+  ctx = undefined;
+});
+
+const vba = { name: 'word/vbaProject.bin', data: Buffer.from('vba') };
+const OFFICE = [
+  { name: 'memo.docx', bytes: buildZip(docxEntries()), mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', filter: 'docx' },
+  { name: 'macro.docm', bytes: buildZip(docxEntries([vba])), mime: 'application/vnd.ms-word.document.macroEnabled.12', filter: 'docm' },
+  { name: 'old.doc', bytes: buildOle(docTree()), mime: 'application/msword', filter: 'doc' },
+  { name: 'sheet.xlsx', bytes: buildZip(xlsxEntries()), mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filter: 'xlsx' },
+  { name: 'macro.xlsm', bytes: buildZip(xlsxEntries([{ name: 'xl/vbaProject.bin', data: Buffer.from('vba') }])), mime: 'application/vnd.ms-excel.sheet.macroEnabled.12', filter: 'xlsm' },
+  { name: 'old.xls', bytes: buildOle(xlsTree()), mime: 'application/vnd.ms-excel', filter: 'xls' },
+  { name: 'deck.pptx', bytes: buildZip(pptxEntries()), mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', filter: 'pptx' },
+  { name: 'macro.pptm', bytes: buildZip(pptxEntries([{ name: 'ppt/vbaProject.bin', data: Buffer.from('vba') }])), mime: 'application/vnd.ms-powerpoint.presentation.macroEnabled.12', filter: 'pptm' },
+  { name: 'old.ppt', bytes: buildOle(pptTree()), mime: 'application/vnd.ms-powerpoint', filter: 'ppt' },
+] as const;
+
+describe('첨부 미리보기 Office(FR-OPS-10 S3)', () => {
+  it('FR-OPS-10 Office 미리보기는 Word·Excel·PowerPoint 판정 MIME마다 고정 필터로 변환해 ready를 돌려주고(매크로 문서 포함) HWP는 S4 전까지 unsupported다', async () => {
+    const fake = fakeConverter(() => readyPages(3), true);
+    ctx = await setupConvInt({ preview: { converter: fake.converter, available: true } });
+    const c = ctx;
+    const a = await as(c.app, 'a');
+    const channel = await createChannel(c.app, a, 'office');
+
+    for (const doc of OFFICE) {
+      const id = await uploadPdf(c.app, a, channel, doc.bytes, doc.name, 'application/octet-stream');
+      const meta = await c.schema.pool.query('SELECT mime FROM attachments WHERE id = $1', [id]);
+      expect(meta.rows[0]?.mime, doc.name).toBe(doc.mime);
+      const before = fake.calls.length;
+      expect((await getPreview(c.app, a, id)).statusCode, doc.name).toBe(202);
+      const ready = attachmentPreviewResponseSchema.parse((await settle(c.app, a, id)).json());
+      expect(ready, doc.name).toMatchObject({ status: 'ready', page_count: 3, truncated: false });
+      expect(fake.calls.slice(before).map((call) => call.filter), doc.name).toEqual([doc.filter]);
+      expect((await getPreview(c.app, a, id, '/pages/3')).statusCode, doc.name).toBe(200);
+    }
+    expect(await previewRows(c.schema)).toEqual({ previews: OFFICE.length, pages: OFFICE.length * 3 });
+
+    // HWP·HWPX는 S4(H2Orestart) 전까지 서버 변환 대상이 아니다 — unsupported, 변환·저장 0.
+    for (const [name, bytes] of [['문서.hwp', buildOle(hwpTree())], ['문서.hwpx', buildZip(hwpxEntries())]] as const) {
+      const id = await uploadPdf(c.app, a, channel, bytes, name, 'application/octet-stream');
+      const calls = fake.calls.length;
+      expect((await getPreview(c.app, a, id)).json(), name).toEqual({ status: 'unavailable', code: 'unsupported' });
+      expect(fake.calls).toHaveLength(calls);
+    }
+    expect(await previewRows(c.schema)).toEqual({ previews: OFFICE.length, pages: OFFICE.length * 3 });
+  });
+});
