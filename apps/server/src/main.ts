@@ -1,7 +1,7 @@
 import { buildApp } from './app.js';
 import { listenLoopback, parsePort, resolveListenHost } from './bind.js';
 import { appPoolConfig, createPool } from './db/pool.js';
-import { assertSchemaMigrated, SchemaNotMigratedError } from './db/schema-check.js';
+import { SchemaNotMigratedError, waitForSchemaMigrated } from './db/schema-check.js';
 import {
   createDockerConverter,
   createPgAttachmentsStore,
@@ -44,8 +44,9 @@ const logger = createOpsLogger();
 // 상한(db/pool.ts): 연결 대기·접속 5초, 서버측 idle_in_transaction 30초, TCP keepalive. 전역 statement_timeout 없음.
 const pool = createPool(appPoolConfig({ connectionString: required('DATABASE_URL') }), logger);
 // 기동 스키마 확인(S2-SEC3-01, TRD §7): 최신 마이그레이션 미적용이거나 DB에 닿지 못하면 타이머·리스너를 열기 전에 기동 거부(exit ≠ 0).
+// DB 연결 계열 오류는 SCHEMA_CHECK_RETRY_WINDOW_MS 동안 재시도(재부팅 기동 순서 흡수, 대기 로그 1줄), 미적용·인증·DB 없음은 즉시 거부.
 // 로그 줄은 코드만(B6), 마이그레이션 이름·DB 오류 코드는 오류 문장에만 — 원 DB 오류 문장·비밀 없음.
-await assertSchemaMigrated(pool).catch(async (error: unknown) => {
+await waitForSchemaMigrated(pool, { onWait: (code) => logger.log({ event: 'startup_db_wait', error_code: code }) }).catch(async (error: unknown) => {
   logger.log({ event: 'startup_refused', error_code: error instanceof SchemaNotMigratedError ? 'schema_not_migrated' : 'schema_check_failed' });
   await pool.end();
   throw error;
