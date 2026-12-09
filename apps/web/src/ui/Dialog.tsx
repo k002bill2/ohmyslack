@@ -12,6 +12,14 @@ export interface DialogProps {
    */
   readonly busy?: boolean;
   readonly children: ReactNode | ((ids: { readonly titleId: string }) => ReactNode);
+  /** 크기 변형(UI_STATES §2-21-8). `viewer` = 미리보기 큰 모달(compact는 전체 화면 시트) — 클래스 `dialog-viewer`. 기본 `default`(현재 동작). */
+  readonly size?: 'default' | 'viewer';
+  /** 제목 앞 머리 슬롯(예: 형식 타일). 없으면 머리는 제목 + 「닫기」 그대로. */
+  readonly headerStart?: ReactNode;
+  /** 「닫기」 앞 머리 슬롯(예: 메타 줄·「받기」). */
+  readonly headerActions?: ReactNode;
+  /** 열릴 때 포커스할 요소(마운트 시점에 읽음). 없으면 기존 규칙: 첫 입력 → 첫 탭 정류장 → 상자. */
+  readonly initialFocus?: RefObject<HTMLElement | null>;
 }
 
 const FOCUSABLE =
@@ -148,12 +156,13 @@ function observeLostFocus(box: HTMLElement): () => void {
  * - 포커스가 BODY·배경에 있어도 Tab·Shift+Tab·Esc가 가장 위 Dialog에 닿음(문서 수준 keydown)
  * 마운트 = 열림. 소유자는 `{open && <Dialog …/>}`로 렌더한다.
  */
-export function Dialog({ title, onClose, busy = false, children }: DialogProps) {
+export function Dialog({ title, onClose, busy = false, children, size = 'default', headerStart, headerActions, initialFocus }: DialogProps) {
   const titleId = useId();
   const parent = useContext(ParentDialog);
   const box = useRef<HTMLDivElement>(null);
   // 부모 사슬은 마운트 동안 바뀌지 않는다 — 첫 렌더의 부모로 항목을 한 번 만든다.
   const [entry] = useState<OpenBox>(() => ({ parent, box }));
+  const [initialTarget] = useState(() => initialFocus);
   // 마운트 effect가 한 번만 걸리므로 최신 onClose를 ref로 읽는다(문서 수준 Esc).
   const latestClose = useRef(onClose);
   const latestBusy = useRef(busy);
@@ -169,7 +178,7 @@ export function Dialog({ title, onClose, busy = false, children }: DialogProps) 
     body.style.overflow = 'hidden';
     const stops = box.current === null ? [] : tabStops(box.current);
     const first = stops.find((el) => el.matches('input, select, textarea')) ?? stops[0];
-    (first ?? box.current)?.focus();
+    (initialTarget?.current ?? first ?? box.current)?.focus();
     // 배경 비활성: 오버레이의 형제(사이드바·본문·스레드)를 `inert`로 — 포인터·포커스·보조기기 모두 막는다(Codex r1 P1).
     const backdrop = box.current?.parentElement;
     const siblings = [...(backdrop?.parentElement?.children ?? [])].filter(
@@ -188,7 +197,7 @@ export function Dialog({ title, onClose, busy = false, children }: DialogProps) 
       if (trigger?.isConnected) trigger.focus();
     };
     // entry는 마운트 동안 같은 객체 — 사실상 마운트 1회.
-  }, [entry]);
+  }, [entry, initialTarget]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape') {
@@ -202,11 +211,13 @@ export function Dialog({ title, onClose, busy = false, children }: DialogProps) 
 
   return (
     <div className="dialog-backdrop">
-      <div ref={box} className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} aria-busy={busy ? true : undefined} onKeyDown={onKeyDown}>
+      <div ref={box} className={size === 'viewer' ? 'dialog dialog-viewer' : 'dialog'} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} aria-busy={busy ? true : undefined} onKeyDown={onKeyDown}>
         <div className="dialog-header">
+          {headerStart}
           <h2 id={titleId} className="dialog-title">
             {title}
           </h2>
+          {headerActions}
           <button type="button" className="dialog-close" disabled={busy} onClick={onClose}>
             {DIALOG_CLOSE_LABEL}
           </button>

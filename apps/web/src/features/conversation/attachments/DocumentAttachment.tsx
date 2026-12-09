@@ -1,25 +1,15 @@
-import { useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ATTACHMENT_FILENAME_FALLBACK_STEM, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
-import { ATTACHMENT_COPY, documentDownloadName, documentOpenName } from '../../../ui/copy.js';
-import { attachmentUrl } from './attachment-url.js';
+import { ATTACHMENT_COPY, documentPreviewName } from '../../../ui/copy.js';
 import { formatBytes } from './composer-upload.js';
-import { isAttachmentGone } from './expiry-check.js';
+import { DocumentPreview } from './DocumentPreview.js';
+import { DownloadIcon } from './DownloadIcon.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
 import { FileName } from './FileName.js';
-import { useShareDownload, type ShareDownloadState } from './use-share-download.js';
-
-/** Lucide `download` 형태(장식). */
-function DownloadIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-      <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <path d="m7 10 5 5 5-5M12 15V3" />
-      </g>
-    </svg>
-  );
-}
+import { previewKindOf } from './preview-load.js';
+import { downloadLabel, focusNearestComposer, useDocumentDownload } from './use-document-download.js';
+import type { ShareDownloadState } from './use-share-download.js';
 
 /**
  * CMP-32 DocumentAttachment — 메시지 안 문서·텍스트 카드(UI_STATES §2-13, COPY_GAPS G-59–G-62).
@@ -30,36 +20,9 @@ function DownloadIcon() {
  * 서버는 사람 다운로드의 문서·텍스트를 octet-stream으로 보내 창 안에서 열리지 않게 하지만(실기 r3), iOS 홈 화면 앱은 그 다운로드 화면이
  * 앱 창 전체를 차지하고 돌아오면 페이지가 다시 로드된다(Jarvis 실기 프로브 2026-12-07). 그래서 홈 화면 앱(standalone)에서
  * 파일 공유가 되면 같은 URL을 메모리로 받아 공유 시트로 연다(`useShareDownload`, UI_STATES §2-13 「받기 · 홈 화면 앱 공유」, TRD §6-1-1 (6)).
+ * 미리보기(FR-OPS-10 S1, UI_STATES §2-21-1): 텍스트 계열·CSV·HTML 카드만 [형식 타일 + 파일명]이 미리보기 버튼(CMP-42 열기),
+ * 메타 줄은 버튼 밖, 「받기」는 형제. PDF·Office·HWP는 S2 이후라 버튼 없음(`previewKindOf` 하나로 분기).
  */
-/**
- * 「받기」 클릭 처리: 기본 동작을 잠시 막고 HEAD로 만료를 확인한 뒤, 만료면 `onGone`, 아니면 같은 링크를 다시 눌러
- * 원래 링크 동작(다운로드)을 그대로 진행한다. 보조키·가운데 버튼 클릭은 확인 없이 브라우저에 맡긴다.
- */
-function useExpiryCheckedClick(href: string, onGone: () => void) {
-  const passThrough = useRef(false);
-  const checking = useRef(false);
-  return (e: MouseEvent<HTMLAnchorElement>) => {
-    if (passThrough.current) {
-      passThrough.current = false;
-      return;
-    }
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    if (checking.current) return;
-    checking.current = true;
-    const link = e.currentTarget;
-    void isAttachmentGone(href).then((gone) => {
-      checking.current = false;
-      if (gone) {
-        onGone();
-        return;
-      }
-      if (!link.isConnected) return;
-      passThrough.current = true;
-      link.click();
-    });
-  };
-}
 
 /**
  * 공유 경로 메타 줄 텍스트(G-177 다시 눌러 열기 · G-178 실패). 받는 중은 보이는 문구 없음(G-176).
@@ -74,67 +37,94 @@ function ShareStatus({ state }: { readonly state: ShareDownloadState }) {
   );
 }
 
-/** 「받기」 접근 이름(G-62 + G-176 받는 중 · G-177 열기 · G-178 실패). */
-function downloadLabel(state: ShareDownloadState, filename: string, kind: string, size: string, macros: boolean): string {
-  if (state === 'ready') return documentOpenName(filename, kind, size, macros);
-  const base = documentDownloadName(filename, kind, size, macros);
-  if (state === 'fetching') return `${base}, ${ATTACHMENT_COPY.downloading}`;
-  if (state === 'failed') return `${base}, ${ATTACHMENT_COPY.downloadFailed}`;
-  return base;
+/**
+ * 미리보기 뷰어 열림·닫힘. 만료로 끝나 닫으면 카드가 자리표시자로 바뀌므로 포커스를 같은 영역 작성기로 옮긴다(§2-21-3).
+ * 뷰어가 열린 동안 카드가 먼저 만료로 바뀌었어도(`cardExpired` — 트리거 버튼이 이미 사라짐) 같은 처리다(P3-2).
+ */
+function usePreviewToggle(onGone: () => void, cardExpired: boolean) {
+  const card = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [refocus, setRefocus] = useState(false);
+  useEffect(() => {
+    if (!refocus) return;
+    setRefocus(false);
+    if (card.current !== null) focusNearestComposer(card.current);
+  }, [refocus]);
+  const close = (expired: boolean) => {
+    setOpen(false);
+    if (!expired && !cardExpired) return;
+    onGone();
+    setRefocus(true);
+  };
+  return { card, open, show: () => setOpen(true), close };
 }
 
 export function DocumentAttachment({ attachment }: { readonly attachment: AttachmentView }) {
   const [goneSinceRender, setGone] = useState(false);
-  const href = attachmentUrl(attachment.id);
-  const onExpiryClick = useExpiryCheckedClick(href, () => setGone(true));
+  const markGone = () => setGone(true);
+  const download = useDocumentDownload(attachment, markGone);
   const expired = attachment.expired || goneSinceRender;
+  const preview = usePreviewToggle(markGone, expired);
   const filename = attachment.filename ?? ATTACHMENT_FILENAME_FALLBACK_STEM;
   const kind = documentKindLabel(attachment.mime, attachment.filename) ?? '';
   const macros = attachment.has_macros === true;
   const size = formatBytes(attachment.byte_size);
   const format = documentFormat(attachment.mime, attachment.filename);
-  // 공유 File 이름: 서버 저장 이름(항상 확장자 있음). 이름이 없으면 대체 줄기 + 형식 확장자(서버 finalizeFilename과 같은 모양).
-  const shareName = attachment.filename ?? (format === null ? ATTACHMENT_FILENAME_FALLBACK_STEM : `${ATTACHMENT_FILENAME_FALLBACK_STEM}.${format.ext}`);
-  const share = useShareDownload(href, shareName, attachment.mime, () => setGone(true));
-  const onDownloadClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (share.handle(e)) return;
-    onExpiryClick(e);
-  };
+  const previewable = !expired && previewKindOf(attachment.mime) !== null;
+  const tile = format !== null && <FileKindTile kind={format.kind} ext={format.ext} />;
+  const name = <FileName name={filename} base="doc-name" />;
+  const meta = (
+    <span className="doc-meta">
+      <span className="doc-kind">{kind}</span>
+      <span className="doc-sep" aria-hidden="true">
+        ·
+      </span>
+      {expired ? (
+        <span className="doc-expired">{ATTACHMENT_COPY.expired}</span>
+      ) : (
+        <>
+          <span className="doc-size">{size}</span>
+          {macros && <span className="doc-macros">{ATTACHMENT_COPY.macros}</span>}
+          <ShareStatus state={download.shareState} />
+        </>
+      )}
+    </span>
+  );
+  const classes = ['attachment', 'doc-attachment', expired ? 'doc-attachment-expired' : '', previewable ? 'doc-attachment-previewable' : ''];
   return (
-    <div className={expired ? 'attachment doc-attachment doc-attachment-expired' : 'attachment doc-attachment'}>
-      {format !== null && <FileKindTile kind={format.kind} ext={format.ext} />}
-      <div className="doc-main">
-        <FileName name={filename} base="doc-name" />
-        <span className="doc-meta">
-          <span className="doc-kind">{kind}</span>
-          <span className="doc-sep" aria-hidden="true">
-            ·
-          </span>
-          {expired ? (
-            <span className="doc-expired">{ATTACHMENT_COPY.expired}</span>
-          ) : (
-            <>
-              <span className="doc-size">{size}</span>
-              {macros && <span className="doc-macros">{ATTACHMENT_COPY.macros}</span>}
-              <ShareStatus state={share.state} />
-            </>
-          )}
-        </span>
-      </div>
+    <div ref={preview.card} className={classes.filter((c) => c !== '').join(' ')}>
+      {previewable ? (
+        <>
+          <button type="button" className="doc-preview-open" aria-label={documentPreviewName(filename, kind, size, macros)} onClick={preview.show}>
+            {tile}
+            {name}
+          </button>
+          {meta}
+        </>
+      ) : (
+        <>
+          {tile}
+          <div className="doc-main">
+            {name}
+            {meta}
+          </div>
+        </>
+      )}
       {!expired && (
         <a
           className="doc-download"
-          href={href}
+          href={download.href}
           // 값 없는 download: 저장 파일명은 서버 Content-Disposition 하나가 정한다(QA iPhone r2 W2).
           download=""
-          onClick={onDownloadClick}
-          aria-label={downloadLabel(share.state, filename, kind, size, macros)}
-          aria-busy={share.state === 'fetching' ? 'true' : undefined}
+          onClick={download.onClick}
+          aria-label={downloadLabel(download.shareState, filename, kind, size, macros)}
+          aria-busy={download.shareState === 'fetching' ? 'true' : undefined}
         >
           <DownloadIcon />
           <span className="visually-hidden">{ATTACHMENT_COPY.download}</span>
         </a>
       )}
+      {preview.open && <DocumentPreview attachment={attachment} onClose={preview.close} />}
     </div>
   );
 }
