@@ -96,12 +96,12 @@ describe('FR-OPS-10 csvTable — 상한·숫자 열', () => {
     expect(elapsed).toBeLessThan(50);
   });
 
-  it('FR-OPS-10 숫자 꼴 판정: 천 단위 쉼표·소수·퍼센트·부호는 숫자, 빈 칸·부호만·기호만·너무 긴 칸은 숫자가 아니다', () => {
+  it('FR-OPS-10 숫자 꼴 판정(UI_STATES §2-21-2 정본 꼴): 쉼표 위치는 보지 않고, 빈 칸·부호만·기호만·32자 초과 칸은 숫자가 아니다', () => {
     const numeric = (cell: string) => csvTable(`h\n"${cell}"\n`, false).numeric[0];
-    for (const cell of ['0', '42', '-3', '+0.5', '1,200', '12,345,678.25', '12.5%', '-7%', '.5', '3.']) {
-      expect(numeric(cell), cell).toBe(cell !== '3.');
+    for (const cell of ['0', '42', '-3', '+0.5', '1,200', '12,345,678.25', '12.5%', '-7%', '.5', '1,2', '12,34', ',5', '1,5', '1,,000', '1234,567']) {
+      expect(numeric(cell), cell).toBe(true);
     }
-    for (const cell of ['+', '-', '%', '.', '+%', '-.%', '1,2', '12,34', '1,,000', 'x1', '1e5']) {
+    for (const cell of ['+', '-', '%', '.', '+%', '-.%', '3.', 'x1', '1e5', ',']) {
       expect(numeric(cell), cell).toBe(false);
     }
     expect(numeric('1'.repeat(32))).toBe(true);

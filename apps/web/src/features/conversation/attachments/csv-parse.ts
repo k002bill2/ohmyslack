@@ -56,17 +56,16 @@ export interface CsvTable {
 }
 
 /**
- * 숫자 꼴(UI_STATES §2-21-2): 부호·천 단위 쉼표(세 자리 묶음)·소수점·퍼센트. 값은 재포맷하지 않는다.
- * 수량자끼리 같은 문자를 나눠 갖지 않는 꼴이라 실패해도 역추적이 입력 길이에 선형이다(정수부·소수부 모두 생략 가능하므로 숫자 1자는 따로 요구).
+ * 숫자 꼴 — 정본 UI_STATES §2-21-2 정규식 그대로(부호·쉼표·소수점·퍼센트, 쉼표 위치는 보지 않음). 값은 재포맷하지 않는다.
+ * `[\d,]*`와 `\d+`가 숫자를 나눠 가져 실패 시 역추적이 칸 길이의 제곱이므로, 길이 상한 안에서만 판정해 칸당 비용을 유계로 둔다.
  * 참고 출처: 일반 관념(정규식 역추적).
  */
-const NUMERIC = /^[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?%?$/;
-const HAS_DIGIT = /\d/;
+const NUMERIC = /^[-+]?[\d,]*\.?\d+%?$/;
 /** 숫자 꼴로 볼 칸 길이 상한(★32자 — 천 단위 쉼표를 넣은 int64 범위 정수 + 소수·부호·퍼센트에 충분). 넘으면 정규식 없이 숫자 아님. */
 const NUMERIC_CELL_MAX_LENGTH = 32;
 
 function isNumericCell(cell: string): boolean {
-  return cell.length <= NUMERIC_CELL_MAX_LENGTH && HAS_DIGIT.test(cell) && NUMERIC.test(cell);
+  return cell.length <= NUMERIC_CELL_MAX_LENGTH && NUMERIC.test(cell);
 }
 
 function numericColumns(body: readonly (readonly string[])[], width: number): boolean[] {
