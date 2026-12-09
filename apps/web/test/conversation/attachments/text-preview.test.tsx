@@ -182,6 +182,35 @@ describe('FR-OPS-10 텍스트·CSV 미리보기', () => {
   });
 });
 
+describe('FR-OPS-10 뷰어가 열린 동안 카드 만료(P3-2)', () => {
+  it('FR-OPS-10 뷰어가 열린 동안 카드가 만료로 바뀐 뒤 닫으면 포커스는 작성기 입력란으로 간다', async () => {
+    vi.stubGlobal('fetch', respond(206, 'x'));
+    const view = doc({ filename: 'live.txt' });
+    const tree = (v: AttachmentView) => (
+      <div>
+        <DocumentAttachment attachment={v} />
+        <div data-composer="main">
+          <textarea aria-label="메시지" />
+        </div>
+      </div>
+    );
+    const { rerender } = render(tree(view));
+    const button = previewButton('live.txt');
+    button.focus();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(state()).toBe('ready'));
+    rerender(tree({ ...view, expired: true }));
+    expect(screen.queryByRole('button', { name: /미리보기/ })).toBeNull();
+    await act(async () => {
+      fireEvent.keyDown(region(), { key: 'Escape' });
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '메시지' }));
+  });
+});
+
 describe('FR-OPS-10 HTML 미리보기 iframe', () => {
   it('iframe은 sandbox=""·referrerpolicy=no-referrer·/render 경로·title G-190이고 위에 고지 1줄, 바이트를 JS로 받지 않는다', async () => {
     const fetchSpy = respond(200, 'x');

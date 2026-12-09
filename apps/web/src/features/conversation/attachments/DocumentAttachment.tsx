@@ -37,8 +37,11 @@ function ShareStatus({ state }: { readonly state: ShareDownloadState }) {
   );
 }
 
-/** 미리보기 뷰어 열림·닫힘. 만료로 끝나 닫으면 카드가 자리표시자로 바뀌므로 포커스를 같은 영역 작성기로 옮긴다(§2-21-3). */
-function usePreviewToggle(onGone: () => void) {
+/**
+ * 미리보기 뷰어 열림·닫힘. 만료로 끝나 닫으면 카드가 자리표시자로 바뀌므로 포커스를 같은 영역 작성기로 옮긴다(§2-21-3).
+ * 뷰어가 열린 동안 카드가 먼저 만료로 바뀌었어도(`cardExpired` — 트리거 버튼이 이미 사라짐) 같은 처리다(P3-2).
+ */
+function usePreviewToggle(onGone: () => void, cardExpired: boolean) {
   const card = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [refocus, setRefocus] = useState(false);
@@ -49,7 +52,7 @@ function usePreviewToggle(onGone: () => void) {
   }, [refocus]);
   const close = (expired: boolean) => {
     setOpen(false);
-    if (!expired) return;
+    if (!expired && !cardExpired) return;
     onGone();
     setRefocus(true);
   };
@@ -60,8 +63,8 @@ export function DocumentAttachment({ attachment }: { readonly attachment: Attach
   const [goneSinceRender, setGone] = useState(false);
   const markGone = () => setGone(true);
   const download = useDocumentDownload(attachment, markGone);
-  const preview = usePreviewToggle(markGone);
   const expired = attachment.expired || goneSinceRender;
+  const preview = usePreviewToggle(markGone, expired);
   const filename = attachment.filename ?? ATTACHMENT_FILENAME_FALLBACK_STEM;
   const kind = documentKindLabel(attachment.mime, attachment.filename) ?? '';
   const macros = attachment.has_macros === true;
