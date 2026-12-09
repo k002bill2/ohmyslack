@@ -1337,10 +1337,11 @@
 ### 2-21. CMP-42 `DocumentPreview` — 문서 미리보기 뷰어 (docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2, 문구 COPY_GAPS G-179–G-193)
 
 - 개정 2026-12-09(docprev-docs): ADR-005 채택 정합 — 서버 상태·code 이름을 TRD §6-1-2 (2)와 대조해 정본(TRD)에 맞춤(503 `preview_unavailable`·504 `preview_timeout` 판정 추가, `timeout`은 `unavailable` code가 아니라 504), HTML 뷰어 경로 `/render` 명시, 「받기」 용어 확정, §2-21-10 정리.
+- 개정 2026-12-09(docprev-docs-fix): Security 리뷰 정합 — 서버 계약 줄의 503 `preview_busy`·504 `preview_timeout` 사유를 TRD R3.20에 맞춤(대기 상한 초과는 busy, timeout은 실행 마감만 — 웹 상태 분기 변경 0), UI-PV-17에 `referrerpolicy="no-referrer"` 단언 추가(SEC D-04). 웹 재조회 중단 시점 수치는 TRD §6-1-2 (3)이 정본(이 문서는 수치를 만들지 않음).
 
 CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(G-62)는 그대로 두고, 받지 않고도 내용을 확인하는 길을 하나 더 연다. 웹 구현 레인은 이 절을 따른다.
 - **전제(바꾸지 않음, 브리프 §2):** PDF·Word·Excel·PowerPoint·한글(H2Orestart 확장으로 변환) → **서버가 만든 PNG 페이지 이미지**를 세로로 나열(PDF.js 없음). 텍스트 계열(txt·코드·json·xml·yaml·md) → 고정폭 원문 텍스트(md도 렌더하지 않고 원문 ★). csv → 표(행 500·열 50 상한). HTML → `sandbox` iframe(스크립트 없음). 텍스트 계열은 1 MiB 초과분을 잘라 보여 준다.
-- **서버 계약(이름만 — 정본 ADR-005·TRD §6-1-2 (2), 값은 그 문서):** `GET /api/attachments/{id}/preview` → 200 `ready`(`page_count`, `truncated`, 페이지별 `width`·`height`) / 202 `pending`(변환 중, 재조회) / 200 `unavailable`(`code`: `unsupported`·`encrypted`·`conversion_failed`·`expired`) / 503 `preview_busy`(대기열 초과) / 503 `preview_unavailable`(기능 꺼짐·변환 환경 없음, 캐시 0) / 504 `preview_timeout`(대기 상한·실행 마감 초과, 서버가 10분 기억). 503 두 코드는 응답 본문 `code`로 구분한다. 재조회 간격·최대 대기 수치는 이 문서가 정하지 않는다 — 서버 `Retry-After`, 없으면 TRD §6-1-2 (4) 값(§2-21-10 1).
+- **서버 계약(이름만 — 정본 ADR-005·TRD §6-1-2 (2), 값은 그 문서):** `GET /api/attachments/{id}/preview` → 200 `ready`(`page_count`, `truncated`, 페이지별 `width`·`height`) / 202 `pending`(변환 중, 재조회) / 200 `unavailable`(`code`: `unsupported`·`encrypted`·`conversion_failed`·`expired`) / 503 `preview_busy`(대기열·사용자당 상한·대기 상한 초과 — 혼잡, 기억 0) / 503 `preview_unavailable`(기능 꺼짐·변환 환경 없음, 캐시 0) / 504 `preview_timeout`(실행 마감 초과만, 서버가 10분 기억). 503 두 코드는 응답 본문 `code`로 구분한다. 재조회 간격·최대 대기 수치는 이 문서가 정하지 않는다 — 서버 `Retry-After`, 없으면 TRD §6-1-2 (4) 값(§2-21-10 1).
 - 참고 출처: 일반 관념(파일 미리보기 뷰어 — 모달 안 페이지 세로 스크롤). 상용 메신저·문서 도구의 화면·문구·아이콘 참고 없음(CLEANROOM §3).
 - 재사용: CMP-18 `Dialog`(포커스 트랩·Esc·닫힌 뒤 트리거 복귀), CMP-32 형식 타일 `FileKindTile`·파일명 `FileName`(이름부 말줄임 + 확장자 고정)·「매크로 포함」 표지(G-60)·「받기」 접근 이름(G-62), 공용 `.skeleton`(§2-1), `prefixedFailureText`·`isRetryable`(`features/spaces` `index.ts` 공개 API, B8). **새 색·크기 토큰 0, 새 아이콘 0**(`download`만 재사용, D §3-4).
 - 실렌더 비교 캡처(소스 수정 없이 빌드 위에 주입): `dev/active/docprev-design/shots/alt-*.png`(커밋 대상 아님, REPORT에 목록).
@@ -1474,7 +1475,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | UI-PV-14 | 늦은 응답: 「다시 시도」 뒤 이전 요청 응답이 늦게 와도 상태 불변. 닫은 뒤 재조회 요청 0 | 컴포넌트(가짜 타이머) |
 | UI-PV-15 | 텍스트: `pre` `white-space: pre`, 탭 정류장은 본문 영역 1개, 포커스 후 → 키로 `scrollLeft` 증가 | 컴포넌트 + ego-browser |
 | UI-PV-16 | CSV: 본문을 200px 스크롤해도 `thead th` 위쪽 = 본문 영역 위쪽 ±1px, 숫자 열 `text-align: right`, 501행 입력 → 500행 + G-192 | ego-browser DOM 측정 + 컴포넌트 |
-| UI-PV-17 | HTML: `iframe`의 `sandbox` 속성 값 `""`, 위에 G-189 1줄, `title` G-190. Tab 순서 본문 영역 → iframe → (가드) → 「받기」, Shift+Tab 역순, 트랩 밖으로 0회 | 컴포넌트 + ego-browser 키보드 |
+| UI-PV-17 | HTML: `iframe`의 `sandbox` 속성 값 `""`, `referrerpolicy` 속성 값 `"no-referrer"`, 위에 G-189 1줄, `title` G-190. Tab 순서 본문 영역 → iframe → (가드) → 「받기」, Shift+Tab 역순, 트랩 밖으로 0회 | 컴포넌트 + ego-browser 키보드 |
 | UI-PV-18 | 상태 8종 각각 `.doc-preview[data-state]` 값이 §2-21-3 첫 열과 일치 | 컴포넌트(상태별 스냅샷) |
 | UI-PV-19 | 라이트·다크 1280 캡처: 새 색 토큰 0(`check:design-tokens` 통과), 매크로 표지·「원본 받기」·본문 텍스트 대비 AA(토큰 린트 쌍), 본문 영역 포커스 링 2px 보임 | `pnpm check:design-tokens` + 캡처 |
 | UI-PV-20 | `prefers-reduced-motion: reduce` → 진행 원 `animation-name: none`(계산값) | ego-browser 미디어 에뮬레이션 |
