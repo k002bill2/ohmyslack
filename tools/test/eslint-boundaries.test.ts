@@ -62,6 +62,28 @@ describe('eslint boundary rules (DEV_DESIGN §2-2)', () => {
     }
   });
 
+  it('REVIEW 3.9(SEC-04): 템플릿 리터럴·계산된 지정자 import()·createRequire·node:module·cluster 우회도 실패한다', async () => {
+    const bypasses: Array<[string, string]> = [
+      ['template', "export const f = () => import(`node:child_process`);\n"],
+      ['computed', "const name = ['node:child', 'process'].join('_');\nexport const f = () => import(name);\n"],
+      ['createRequire', "import { createRequire } from 'node:module';\nexport const cp = createRequire(import.meta.url)('child_process');\n"],
+      ['module-bare', "import * as m from 'module';\nexport const cp = m.createRequire(import.meta.url)('child_process');\n"],
+      ['cluster', "import cluster from 'node:cluster';\nexport const f = () => cluster.fork();\n"],
+      ['cluster-bare', "import cluster from 'cluster';\nexport const f = () => cluster.fork();\n"],
+      ['dynamic-module', "export const f = () => import('node:module');\n"],
+      ['getBuiltinModule', "export const cp = process.getBuiltinModule('node:child_process');\n"],
+    ];
+    const missed: string[] = [];
+    for (const file of ['apps/server/src/modules/attachments/service.ts', 'apps/server/src/app.ts']) {
+      for (const [label, code] of bypasses) {
+        if (!(await ruleIds(file, code)).some((id) => id === 'no-restricted-imports' || id === 'no-restricted-syntax')) missed.push(`${file} ${label}`);
+      }
+    }
+    expect(missed).toEqual([]);
+    // 서버 밖(웹·도구)과 허용 두 파일의 리터럴 import()는 그대로다.
+    expect(await ruleIds('apps/server/src/modules/attachments/service.ts', "export const f = () => import('./repo.js');\n")).toEqual([]);
+  });
+
   it('REVIEW 3.9: 허용 두 파일은 child_process를 쓰되 B1(다른 모듈 repo 금지)은 그대로 걸린다', async () => {
     for (const file of ['apps/server/src/modules/stt/runner.ts', 'apps/server/src/modules/attachments/preview-worker.ts']) {
       expect(await ruleIds(file, "import { spawn } from 'node:child_process';\nexport { spawn };\n"), file).toEqual([]);
