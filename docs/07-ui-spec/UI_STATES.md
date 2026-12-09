@@ -1336,6 +1336,7 @@
 
 ### 2-21. CMP-42 `DocumentPreview` — 문서 미리보기 뷰어 (docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2, 문구 COPY_GAPS G-179–G-193)
 
+- 개정 2026-12-10(docprev-s3): §2-21-1 페이지형 대상 형식에 Office 9 MIME 추가(S3) — 카드 버튼·뷰어 상태·문구는 형식 무관이라 변경 0. Office 글꼴·레이아웃 차이 안내는 COPY_GAPS ★G-195(승인 대기 — 승인 전 화면 반영 0).
 - 개정 2026-12-09(docprev-docs): ADR-005 채택 정합 — 서버 상태·code 이름을 TRD §6-1-2 (2)와 대조해 정본(TRD)에 맞춤(503 `preview_unavailable`·504 `preview_timeout` 판정 추가, `timeout`은 `unavailable` code가 아니라 504), HTML 뷰어 경로 `/render` 명시, 「받기」 용어 확정, §2-21-10 정리.
 - 개정 2026-12-09(docprev-docs-fix): Security 리뷰 정합 — 서버 계약 줄의 503 `preview_busy`·504 `preview_timeout` 사유를 TRD R3.20에 맞춤(대기 상한 초과는 busy, timeout은 실행 마감만 — 웹 상태 분기 변경 0), UI-PV-17에 `referrerpolicy="no-referrer"` 단언 추가(SEC D-04). 웹 재조회 중단 시점 수치는 TRD §6-1-2 (3)이 정본(이 문서는 수치를 만들지 않음).
 - 개정 2026-12-09(docprev-s1-fix3): 영환님 결정(ADR-005 §7 D1, QA docprev-s1 D-1·D-2) — S1 HTML 뷰어 = 텍스트 뷰(`<pre>` 원문), iframe 뷰·G-189 고지·포커스 가드·`Dialog` iframe 탭 정류장은 S2(격리 컨테이너 정화 후). UI-PV-17은 S2로 표시.
@@ -1365,7 +1366,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - **미리보기 버튼:** 카드의 [형식 타일 + 파일명] 영역을 `<button type="button" class="doc-preview-open">`으로 감싼다. 메타 줄(`.doc-meta`, 안에 `role="status"` 공유 상태가 있음)은 **버튼 밖**에 둔다(버튼 안 live region 금지). 「받기」 링크는 버튼의 **형제**로 그대로 둔다(중첩 금지).
 - 탭 정류장: 카드당 2개 — ① 미리보기 버튼 ② 「받기」. 클릭·탭·Enter·Space = 미리보기 열기, 「받기」 = 지금처럼 다운로드(§2-13 HEAD 확인·홈 화면 앱 공유 경로 그대로).
 - 접근 이름: G-179 「{전체 파일명} 미리보기, {형식}, {크기}」(+「, 매크로 포함」). `title`(정밀 포인터) = 전체 파일명(기존 `FileName` 규칙).
-- 표시 조건: `expired = false`이고 문서·텍스트 mime(`isAttachmentFileMime`)이고 미리보기 대상 형식일 때 — 버튼 노출은 **웹 대상 형식 상수**(텍스트·CSV·HTML + 페이지형 `PREVIEW_PAGE_MIMES`, S2 = PDF)로 정하고, 최종 판정은 **서버 응답**(`unsupported` 등 → 뷰어 안 `unavailable`)이 한다. 만료 카드에는 버튼이 없다(탭 정류장 0, §2-13 만료 행 그대로).
+- 표시 조건: `expired = false`이고 문서·텍스트 mime(`isAttachmentFileMime`)이고 미리보기 대상 형식일 때 — 버튼 노출은 **웹 대상 형식 상수**(텍스트·CSV·HTML + 페이지형 `PREVIEW_PAGE_MIMES` — S2 PDF, S3부터 Word·Excel·PowerPoint(docx·docm·doc·xlsx·xlsm·xls·pptx·pptm·ppt), HWP는 S4)로 정하고, 최종 판정은 **서버 응답**(`unsupported` 등 → 뷰어 안 `unavailable`)이 한다. 만료 카드에는 버튼이 없다(탭 정류장 0, §2-13 만료 행 그대로).
 - 시각: 버튼은 배경·테두리 없이 카드와 같은 모양, hover = 파일명 밑줄 + 커서 pointer, 포커스 = 2px `--focus-ring` 2px 오프셋(카드 안쪽 반경 `--radius-md`). 카드 크기·배치(D §6-5) 불변.
 - 사람·봇 문서 같은 동작(UI-D9 유지). 이미지 첨부(CMP-29)·오디오(CMP-28)는 범위 밖(기존 확대·플레이어 유지).
 
