@@ -75,6 +75,29 @@ describe('FR-OPS-10 csvTable — 상한·숫자 열', () => {
     expect(table.numeric).toEqual([false, true, true, false]);
   });
 
+  it('FR-OPS-10 숫자 열 판정은 숫자 100,000개 + 문자 칸에서도 선형 시간이다(정규식 역추적 회귀, 50ms 안)', () => {
+    // 상한 50ms는 넉넉한 값이다: 수정 후에는 칸 길이 상한으로 정규식을 건너뛰고 파싱은 입력 길이에 선형이라 수 ms,
+    // 수정 전(겹치는 수량자)은 숫자 n개에 약 n²/2 단계라 n=100,000이면 수 초 이상 걸린다.
+    const text = `a\n${'1'.repeat(100_000)}x\n`;
+    const started = performance.now();
+    const table = csvTable(text, false);
+    const elapsed = performance.now() - started;
+    expect(table.numeric).toEqual([false]);
+    expect(elapsed).toBeLessThan(50);
+  });
+
+  it('FR-OPS-10 숫자 꼴 판정: 천 단위 쉼표·소수·퍼센트·부호는 숫자, 빈 칸·부호만·기호만·너무 긴 칸은 숫자가 아니다', () => {
+    const numeric = (cell: string) => csvTable(`h\n"${cell}"\n`, false).numeric[0];
+    for (const cell of ['0', '42', '-3', '+0.5', '1,200', '12,345,678.25', '12.5%', '-7%', '.5', '3.']) {
+      expect(numeric(cell), cell).toBe(cell !== '3.');
+    }
+    for (const cell of ['+', '-', '%', '.', '+%', '-.%', '1,2', '12,34', '1,,000', 'x1', '1e5']) {
+      expect(numeric(cell), cell).toBe(false);
+    }
+    expect(numeric('1'.repeat(32))).toBe(true);
+    expect(numeric('1'.repeat(33))).toBe(false);
+  });
+
   it('빈 입력은 머리글·행 0', () => {
     expect(csvTable('', false)).toMatchObject({ header: [], body: [], truncatedRows: false, truncatedCols: false });
   });
