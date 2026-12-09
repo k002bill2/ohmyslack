@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 변환 전용 LibreOffice 잠금 설정(TRD §6-1-2 (3) 「LibreOffice 설정」, THREAT_MODEL TM-ATT-07). 공유 계층(share/registry)에 finalized로 굽는다 —
+     문서·tmpfs 사용자 프로필(/work/profile)이 덮어쓸 수 없다. 키 경로는 LibreOffice 7.4.7 기본 registry/main.xcd 스키마에서 확인(버전 고정, 업그레이드 시 재확인).
+     ① 매크로: MacroSecurityLevel=3(최고)·DisableMacrosExecution=true ② VBA 가져오기·실행 끔(Writer·Calc·Impress) ③ 링크 갱신 안 함
+     (Writer Update/Link 0=never·1=요청 시·2=항상 / Calc Update/Link 0=항상·1=never·2=요청 시 — Impress에는 이 키가 없다) ④ BlockUntrustedRefererLinks=true. -->
+<oor:data xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:oor="http://openoffice.org/2001/registry">
+<dependency file="main"/>
+<oor:component-data oor:package="org.openoffice.Office" oor:name="Common">
+ <node oor:name="Security">
+  <node oor:name="Scripting">
+   <prop oor:name="MacroSecurityLevel" oor:finalized="true"><value>3</value></prop>
+   <prop oor:name="DisableMacrosExecution" oor:finalized="true"><value>true</value></prop>
+   <prop oor:name="BlockUntrustedRefererLinks" oor:finalized="true"><value>true</value></prop>
+  </node>
+ </node>
+</oor:component-data>
+<oor:component-data oor:package="org.openoffice.Office" oor:name="Writer">
+ <node oor:name="Content">
+  <node oor:name="Update">
+   <prop oor:name="Link" oor:finalized="true"><value>0</value></prop>
+  </node>
+ </node>
+ <node oor:name="Filter">
+  <node oor:name="Import">
+   <node oor:name="VBA">
+    <prop oor:name="Load" oor:finalized="true"><value>false</value></prop>
+    <prop oor:name="Executable" oor:finalized="true"><value>false</value></prop>
+   </node>
+  </node>
+ </node>
+</oor:component-data>
+<oor:component-data oor:package="org.openoffice.Office" oor:name="Calc">
+ <node oor:name="Content">
+  <node oor:name="Update">
+   <prop oor:name="Link" oor:finalized="true"><value>1</value></prop>
+  </node>
+ </node>
+ <node oor:name="Filter">
+  <node oor:name="Import">
+   <node oor:name="VBA">
+    <prop oor:name="Load" oor:finalized="true"><value>false</value></prop>
+    <prop oor:name="Executable" oor:finalized="true"><value>false</value></prop>
+   </node>
+  </node>
+ </node>
+</oor:component-data>
+<oor:component-data oor:package="org.openoffice.Office" oor:name="Impress">
+ <node oor:name="Filter">
+  <node oor:name="Import">
+   <node oor:name="VBA">
+    <prop oor:name="Load" oor:finalized="true"><value>false</value></prop>
+   </node>
+  </node>
+ </node>
+</oor:component-data>
+</oor:data>

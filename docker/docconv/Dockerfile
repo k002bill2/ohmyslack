@@ -1,13 +1,25 @@
-# 첨부 미리보기 변환 이미지 S2(poppler만) — ADR-005 §2-2, TRD §6-1-2 (3), DEV_DESIGN 6-8-2.
-# LibreOffice·글꼴은 S3, JRE·H2Orestart는 S4에서 더한다. 레지스트리에 push하지 않는다(로컬 전용, 서버는 고정 digest로만 참조).
+# 첨부 미리보기 변환 이미지 S3(poppler + LibreOffice 7.4.7) — ADR-005 §2-2, TRD §6-1-2 (3), DEV_DESIGN 6-8-2.
+# JRE·H2Orestart는 S4에서 더한다. 레지스트리에 push하지 않는다(로컬 전용, 서버는 고정 digest로만 참조).
 # 버전 고정(SEC F-02): 기반 이미지 digest + Debian 패키지 리비전. 월 1회·보안 공지(DSA·DLA) 시 다시 빌드하고 digest를 교체한다.
+# 리비전이 미러에서 빠지면(새 보안 리비전 공개) apt가 실패한다 — 의도한 정지: 새 리비전으로 올리고 매크로·실변환 실측을 다시 통과시킨다(README).
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 ARG POPPLER_REVISION=22.12.0-2+deb12u3
+ARG LIBREOFFICE_REVISION=4:7.4.7-1+deb12u14
+ARG NOTO_CJK_REVISION=1:20220127+repack1-1
 RUN apt-get update \
- && apt-get install -y --no-install-recommends poppler-utils=${POPPLER_REVISION} libpoppler126=${POPPLER_REVISION} \
+ && apt-get install -y --no-install-recommends \
+      poppler-utils=${POPPLER_REVISION} libpoppler126=${POPPLER_REVISION} \
+      libreoffice-writer=${LIBREOFFICE_REVISION} libreoffice-calc=${LIBREOFFICE_REVISION} libreoffice-impress=${LIBREOFFICE_REVISION} \
+      libreoffice-core=${LIBREOFFICE_REVISION} libreoffice-common=${LIBREOFFICE_REVISION} \
+      fonts-noto-cjk=${NOTO_CJK_REVISION} \
  && rm -rf /var/lib/apt/lists/* \
- && useradd -u 10001 -M -d /nonexistent -s /usr/sbin/nologin conv
+ && useradd -u 10001 -M -d /nonexistent -s /usr/sbin/nologin conv \
+ && install -d -o root -g root -m 0755 /opt/docconv /opt/docconv/profile /opt/docconv/profile/user
+# COPY --chmod는 없는 상위 디렉터리에도 같은 모드를 준다(0644면 통과 불가) — 디렉터리는 위에서 0755로 먼저 만든다.
+# 잠금 설정은 공유 계층에 finalized로(사용자 프로필이 덮어쓸 수 없음). 사용자 프로필 틀은 요청마다 tmpfs로 복사한다.
+COPY --chown=root:root --chmod=0644 lockdown.xcd /usr/lib/libreoffice/share/registry/zz-ohmyslack-lockdown.xcd
+COPY --chown=root:root --chmod=0644 registrymodifications.xcu /opt/docconv/profile/user/registrymodifications.xcu
 COPY --chown=root:root --chmod=0755 preview.sh /opt/docconv/preview.sh
 USER 10001:10001
 WORKDIR /work

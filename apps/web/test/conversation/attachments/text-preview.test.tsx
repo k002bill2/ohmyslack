@@ -267,9 +267,17 @@ describe('FR-OPS-10 카드 진입(UI_STATES §2-21-1)', () => {
     ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'b.docx'],
     ['application/vnd.ms-excel', 'c.xls'],
     ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'd.pptx'],
+  ] as const)('%s(%s) 카드에는 S3부터 미리보기 버튼이 있고 「받기」는 버튼 밖 형제다', (mime, filename) => {
+    render(<DocumentAttachment attachment={doc({ mime, filename })} />);
+    const button = screen.getByRole('button');
+    expect(button.classList.contains('doc-preview-open')).toBe(true);
+    expect(button.contains(screen.getByRole('link'))).toBe(false);
+  });
+
+  it.each([
     ['application/x-hwp', 'e.hwp'],
     ['application/hwp+zip', 'f.hwpx'],
-  ] as const)('%s(%s) 카드에는 S3·S4 전까지 미리보기 버튼이 없다', (mime, filename) => {
+  ] as const)('%s(%s) 카드에는 S4 전까지 미리보기 버튼이 없다', (mime, filename) => {
     render(<DocumentAttachment attachment={doc({ mime, filename })} />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByRole('link')).toBeTruthy();

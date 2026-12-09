@@ -335,8 +335,8 @@ describe('FR-OPS-09 메시지 안 문서 행', () => {
     const link = within(item).getByRole('link', { name: '분기 보고서.docx 받기, Word, 2.4MB' });
     expect(link.textContent).toContain(ATTACHMENT_COPY.download);
     expect(within(item).getByTitle('분기 보고서.docx')).toBeTruthy();
-    // 키보드: 행 안 탭 정류장은 「받기」 하나.
-    expect(item.querySelectorAll('a[href], button, [tabindex]')).toHaveLength(1);
+    // 키보드: 행 안 탭 정류장은 미리보기 버튼(S3 — Word는 미리보기 대상, UI_STATES §2-21-1)과 「받기」 2개.
+    expect(item.querySelectorAll('a[href], button, [tabindex]')).toHaveLength(2);
     link.focus();
     expect(document.activeElement).toBe(link);
   });
@@ -361,17 +361,17 @@ describe('FR-OPS-09 메시지 안 문서 행', () => {
     expect(screen.getByRole('link', { name: '예산.xlsm 받기, Excel, 1.2MB, 매크로 포함' })).toBeTruthy();
   });
 
-  it('카드 구조: [타일(장식)] [파일명 / 형식 · 크기] [받기 아이콘 — 글자는 스크린리더 전용]', () => {
+  it('카드 구조(미리보기 대상 — S3 Excel): [미리보기 버튼 = 타일(장식) + 파일명] [형식 · 크기] [받기 아이콘 — 글자는 스크린리더 전용]', () => {
     const { container } = render(<AttachmentList attachments={[doc({ mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename: '예산.xlsx', byte_size: 1.2 * 1024 * 1024 })]} />);
     const card = container.querySelector('.doc-attachment') as HTMLElement;
     const children = [...card.children].map((c) => c.className);
-    expect(children).toEqual(['file-kind-tile file-tile-green', 'doc-main', 'doc-download']);
+    expect(children).toEqual(['doc-preview-open', 'doc-meta', 'doc-download']);
     const tile = card.querySelector('.file-kind-tile') as HTMLElement;
     expect(tile.textContent).toBe('XLSX');
     expect(tile.getAttribute('aria-hidden')).toBe('true');
-    const main = card.querySelector('.doc-main') as HTMLElement;
-    expect([...main.children].map((c) => c.className)).toEqual(['doc-name', 'doc-meta']);
-    const meta = main.querySelector('.doc-meta') as HTMLElement;
+    const button = card.querySelector('.doc-preview-open') as HTMLElement;
+    expect([...button.children].map((c) => c.className)).toEqual(['file-kind-tile file-tile-green', 'doc-name']);
+    const meta = card.querySelector('.doc-meta') as HTMLElement;
     expect([...meta.children].map((c) => c.className)).toEqual(['doc-kind', 'doc-sep', 'doc-size', 'doc-share-status']);
     expect(meta.querySelector('.doc-sep')?.getAttribute('aria-hidden')).toBe('true');
     expect(meta.textContent).toBe(`${DOCUMENT_KIND_COPY.excel}·1.2MB`);
@@ -380,6 +380,15 @@ describe('FR-OPS-09 메시지 안 문서 행', () => {
     expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(link.querySelector('.visually-hidden')?.textContent).toBe(ATTACHMENT_COPY.download);
     expect([...link.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE)).toHaveLength(0);
+  });
+
+  it('카드 구조(미리보기 대상 아님 — S4 전 HWP): [타일(장식)] [파일명 / 형식 · 크기] [받기]', () => {
+    const { container } = render(<AttachmentList attachments={[doc({ mime: 'application/x-hwp', filename: '공문.hwp' })]} />);
+    const card = container.querySelector('.doc-attachment') as HTMLElement;
+    expect([...card.children].map((c) => c.className)).toEqual(['file-kind-tile file-tile-cyan', 'doc-main', 'doc-download']);
+    const main = card.querySelector('.doc-main') as HTMLElement;
+    expect([...main.children].map((c) => c.className)).toEqual(['doc-name', 'doc-meta']);
+    expect(card.querySelector('button')).toBeNull();
   });
 
   it('카드 타일은 서버 판정 mime 기준(파일명 확장자와 무관)', () => {

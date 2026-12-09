@@ -166,7 +166,7 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
     expect(statusCalls()).toBe(2);
   });
 
-  it('UI-PV-1 PDF 카드만 미리보기 버튼(웹 대상 목록 상수 하나로 판정) — Office·HWP는 버튼 0이고 목록에 한 줄 추가하면 같은 판정을 탄다', () => {
+  it('UI-PV-1 PDF·Office 카드만 미리보기 버튼(웹 대상 목록 상수 하나로 판정, S3) — HWP는 버튼 0이고 목록에 한 줄 추가하면 같은 판정을 탄다', () => {
     for (const mime of ATTACHMENT_DOC_MIMES) {
       const listed = (PREVIEW_PAGE_MIMES as readonly string[]).includes(mime);
       expect(previewKindOf(mime)).toBe(listed ? 'pages' : null);
@@ -174,7 +174,9 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
       expect(screen.queryAllByRole('button').filter((b) => b.classList.contains('doc-preview-open'))).toHaveLength(listed ? 1 : 0);
       cleanup();
     }
-    expect(PREVIEW_PAGE_MIMES).toEqual(['application/pdf']);
+    // S3: 문서 9종(12 MIME) 중 HWP 2종(S4)을 뺀 전부 — PDF + Word·Excel·PowerPoint(OOXML·매크로 OOXML·OLE).
+    const hwp: readonly string[] = ['application/hwp+zip', 'application/x-hwp'];
+    expect([...PREVIEW_PAGE_MIMES].sort()).toEqual(ATTACHMENT_DOC_MIMES.filter((mime) => !hwp.includes(mime)).sort());
     render(<DocumentAttachment attachment={pdf()} />);
     const button = previewButton();
     expect(button.getAttribute('aria-label')).toBe('운용보고서.pdf 미리보기, PDF, 3.6MB');
@@ -183,6 +185,14 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
     cleanup();
     render(<DocumentAttachment attachment={pdf({ expired: true })} />);
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('FR-OPS-10 Office 매크로 문서(S3) — 카드에서 열면 같은 페이지 뷰로 ready 쪽 이미지를 그리고 뷰어 머리에 「매크로 포함」 표지가 붙는다', async () => {
+    replies = [ready(2)];
+    await openPdf(attachment({ mime: 'application/vnd.ms-word.document.macroEnabled.12', filename: '결재.docm', has_macros: true, byte_size: 120_000 }));
+    expect(state()).toBe('ready');
+    expect(imgs()).toHaveLength(1);
+    expect(dialog().querySelector('.doc-macros')?.textContent).toBe(ATTACHMENT_COPY.macros);
   });
 
   it('UI-PV-10 pending 2회 → role=status 텍스트 변경 1회(G-180), 이어 ready → G-193 1회 — 상태 요소는 열 때부터 빈 채로 마운트', async () => {
