@@ -4,11 +4,12 @@ import { PREVIEW_DEADLINE_MS, PREVIEW_KILL_GRACE_MS } from '../../shared.js';
 
 /**
  * 미리보기 변환 설정(정본: TRD §6-1-2 (3)·(4) R3.20, ADR-005 §6). 이미지는 태그가 아니라 고정 digest로만 참조한다.
- * digest 갱신: `sh docker/docconv/build.sh` 마지막 줄 → 아래 상수(사람이 운영 기록에 남기고 교체, SEC F-02).
+ * digest = 실행 플랫폼 이미지 매니페스트(attestation index 아님, QA2 P2 — `build.sh`가 `--provenance=false --sbom=false`로 만든다).
+ * 갱신: `sh docker/docconv/build.sh`가 상수와 다르면 비영 종료하며 새 값을 출력 → 사람이 운영 기록에 남기고 교체(SEC F-02, docker/docconv/README.md).
  */
 export const PREVIEW_IMAGE_REPOSITORY = 'ohmyslack-docconv';
-/** S2 이미지(debian:bookworm-slim@sha256:e67eeead… + poppler-utils 22.12.0-2+deb12u3). */
-export const PREVIEW_IMAGE_DIGEST = 'sha256:6f4d99d91f235bc0e8e1479a43471d530060e21cb507bbf31ef32f2f4fdaf044';
+/** S2 이미지(debian:bookworm-slim@sha256:e67eeead… + poppler-utils 22.12.0-2+deb12u3), linux/arm64 매니페스트. */
+export const PREVIEW_IMAGE_DIGEST = 'sha256:3066a51e61be896411775d19bd84024f9b71f9d8208342d688e4ce9ffd18d2e1';
 /** docker CLI 절대 경로 기본값(Docker Desktop for Mac이 설치하는 링크). PATH 탐색 0(SEC F-04). */
 export const PREVIEW_DOCKER_BIN_DEFAULT = '/usr/local/bin/docker';
 /** 시작 시 잔여 임시 디렉터리 정리 대상의 최소 경과 시간(진행 중 작업 최대 수명 = 실행 마감 + 2차 마감보다 넉넉히). */
