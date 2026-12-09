@@ -29,14 +29,21 @@ describe('medium 스레드 오버레이 포커스 트랩(디자인 §7-3, WCAG 2
   it('Tab은 마지막에서 첫 요소로, Shift+Tab은 첫 요소에서 마지막으로 순환해 오버레이 밖으로 나가지 않는다', async () => {
     const { user, dialog, close, textbox } = await openMediumThread();
     expect(document.activeElement).toBe(textbox);
-    // 입력 없음 → 전송 버튼 disabled → 마지막 포커스 가능 요소는 작성기.
+    // 입력 없음 → 전송 버튼 disabled → 마지막 포커스 가능 요소는 「코드 블록」 도구 버튼.
+    const codeTool = within(dialog).getByRole('button', { name: '코드 블록' });
+    await user.tab();
+    expect(document.activeElement).toBe(codeTool);
     await user.tab();
     expect(document.activeElement).toBe(close);
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(codeTool);
     await user.tab({ shift: true });
     expect(document.activeElement).toBe(textbox);
 
     // 입력 있음 → 전송 버튼이 마지막.
     await user.type(textbox, '초안');
+    await user.tab();
+    expect(document.activeElement).toBe(codeTool);
     await user.tab();
     const send = within(dialog).getByRole('button', { name: '전송' });
     expect(document.activeElement).toBe(send);
