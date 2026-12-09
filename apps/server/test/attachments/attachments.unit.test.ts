@@ -257,7 +257,7 @@ describe('repo(SQL 순서)', () => {
     expect(hit.log.at(-1)?.text).toContain('DELETE FROM attachment_blobs');
   });
 
-  it('pg store: insert는 메타·blob을 한 트랜잭션으로, 실패는 ROLLBACK, retain은 세 문장', async () => {
+  it('pg store: insert는 메타·blob을 한 트랜잭션으로, 실패는 ROLLBACK, retain은 ①·②(트랜잭션: UPDATE … RETURNING 뒤 별도 DELETE)·③', async () => {
     const row = { id: 'a', conversation_id: 'c1', uploader_id: 'u1', message_id: null, mime: 'image/png', byte_size: 1, duration_ms: null, width: 1, height: 1, created_at: new Date(0), expires_at: new Date(1), deleted_at: null };
     const ok = fakeDb((sql) => (sql.startsWith('INSERT INTO attachments') ? { rows: [row], rowCount: 1 } : { rows: [], rowCount: 1 }));
     const pool = { connect: async () => ok.client, query: ok.client.query };
@@ -273,7 +273,14 @@ describe('repo(SQL 순서)', () => {
     expect(bad.log.at(-1)?.text).toBe('ROLLBACK');
     expect(await store.get('a')).toBeUndefined();
     expect(await store.bytes('a')).toBeUndefined();
-    expect(await store.retain(new Date(0), new Date(0))).toEqual({ unboundDeleted: 1, blobsDeleted: 2 });
+    // UPDATE가 행을 돌려주지 않으면 ②의 삭제 문장은 없고 ③ 안전망만 센다.
+    expect(await store.retain(new Date(0), new Date(0))).toEqual({ unboundDeleted: 1, blobsDeleted: 1 });
+    const gone = fakeDb((sql) => (sql.startsWith('UPDATE attachments') ? { rows: [{ id: 'a' }], rowCount: 1 } : { rows: [], rowCount: 1 }));
+    const s3 = createPgAttachmentsStore({ connect: async () => gone.client, query: gone.client.query } as never);
+    expect(await s3.retain(new Date(0), new Date(0))).toEqual({ unboundDeleted: 1, blobsDeleted: 2 });
+    expect(gone.log.map((q) => q.text.trim().split(/\s+/).slice(0, 3).join(' '))).toEqual([
+      'DELETE FROM attachments', 'BEGIN', 'UPDATE attachments a', 'DELETE FROM attachment_previews', 'DELETE FROM attachment_blobs', 'COMMIT', 'WITH pv AS',
+    ]);
     const empty = fakeDb((sql) => (sql.startsWith('INSERT INTO attachments') ? { rows: [], rowCount: 0 } : { rows: [], rowCount: 0 }));
     await expect(createPgAttachmentsStore({ connect: async () => empty.client, query: empty.client.query } as never).insert(input)).rejects.toThrow();
     const found = fakeDb((sql) => (sql.includes('FROM attachments WHERE id') ? { rows: [row], rowCount: 1 } : { rows: [{ bytes: png() }], rowCount: 1 }));
