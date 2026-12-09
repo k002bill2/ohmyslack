@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_TEXT_MAX_BYTES, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import { createLatestRequests, type ActionFailure } from '../../../data/index.js';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
-import { Dialog, tabStops } from '../../../ui/Dialog.js';
+import { Dialog } from '../../../ui/Dialog.js';
 import { isRetryable, prefixedFailureText } from '../../spaces/index.js';
 import { attachmentUrl } from './attachment-url.js';
 import { formatBytes } from './composer-upload.js';
 import { csvTable, type CsvTable } from './csv-parse.js';
 import { DownloadIcon } from './DownloadIcon.js';
-import { isAttachmentGone } from './expiry-check.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
-import { decodePreviewText, fetchPreviewBytes, previewKindOf, renderUrl, type PreviewBytes, type PreviewKind } from './preview-load.js';
+import { decodePreviewText, fetchPreviewBytes, previewKindOf, type PreviewBytes, type PreviewKind } from './preview-load.js';
 import { downloadLabel, useDocumentDownload } from './use-document-download.js';
 import './doc-preview.css';
 
@@ -21,8 +20,7 @@ export type UnavailableCode = keyof typeof DOCUMENT_PREVIEW_COPY.unavailable;
 
 export type PreviewContent =
   | { readonly kind: 'text'; readonly text: string }
-  | { readonly kind: 'csv'; readonly table: CsvTable; readonly bytesTruncated: boolean }
-  | { readonly kind: 'html' };
+  | { readonly kind: 'csv'; readonly table: CsvTable; readonly bytesTruncated: boolean };
 
 /**
  * CMP-42 상태(`.doc-preview[data-state]` = `name`, UI_STATES §2-21-3). S1이 만드는 상태: loading·ready·partial·failed·expired.
@@ -75,11 +73,8 @@ function contentState(result: PreviewBytes, kind: PreviewKind, byteSize: number)
   return { name: bytesTruncated ? 'partial' : 'ready', content: { kind: 'text', text } };
 }
 
-const HTML_READY: PreviewState = { name: 'ready', content: { kind: 'html' } };
-
 /**
- * 미리보기 상태 훅: 텍스트·CSV는 앞 바이트를 받아 상태로 바꾸고, HTML은 본문을 받지 않고 HEAD로 만료만 먼저 확인한 뒤 iframe(ready)
- * — 만료(404)면 iframe을 그리기 전에 expired(텍스트 경로의 gone과 같은 결과, P3-1). HEAD 실패·시간 초과는 기존대로 iframe.
+ * 미리보기 상태 훅: 앞 바이트를 받아 상태로 바꾼다(HTML도 S1에서는 텍스트 — ADR-005 §7, 렌더는 S2 정화 후).
  * 늦은 응답은 `createLatestRequests`로 버리고(REVIEW 3.13 — 「다시 시도」·닫기 뒤 이전 응답), 닫으면 진행 중 요청을 끊는다.
  */
 export function useDocumentPreview(attachment: AttachmentView) {
@@ -90,10 +85,6 @@ export function useDocumentPreview(attachment: AttachmentView) {
   const load = useCallback(() => {
     const request = requests.start('load');
     setState({ name: 'loading' });
-    if (kind === 'html') {
-      void isAttachmentGone(attachmentUrl(id)).then((gone) => request.settle(() => setState(gone ? { name: 'expired' } : HTML_READY)));
-      return;
-    }
     void fetchPreviewBytes(attachmentUrl(id), request.signal).then(
       (result) => request.settle(() => setState(contentState(result, kind, byteSize))),
       () => undefined,
@@ -108,29 +99,6 @@ export function useDocumentPreview(attachment: AttachmentView) {
     setState({ name: 'expired' });
   }, [requests]);
   return { state, retry: load, markGone };
-}
-
-/** iframe 뒤 포커스 가드(§2-21-2): iframe 안에서 앞으로 Tab해 나오면 상자의 첫 정류장으로 — 트랩 밖(inert 배경)으로 새지 않게. */
-function onGuardFocus(e: FocusEvent<HTMLSpanElement>): void {
-  const box = e.currentTarget.closest<HTMLElement>('[role="dialog"]');
-  if (box !== null) tabStops(box)[0]?.focus();
-}
-
-function HtmlView({ attachment, name }: { readonly attachment: AttachmentView; readonly name: string }) {
-  return (
-    <>
-      <p className="doc-preview-html-notice">{DOCUMENT_PREVIEW_COPY.htmlNotice}</p>
-      <iframe
-        className="doc-preview-frame"
-        src={renderUrl(attachment.id)}
-        sandbox=""
-        referrerPolicy="no-referrer"
-        loading="lazy"
-        title={DOCUMENT_PREVIEW_COPY.region(name)}
-      />
-      <span className="doc-preview-guard" tabIndex={0} data-focus-guard="" aria-hidden="true" onFocus={onGuardFocus} />
-    </>
-  );
 }
 
 function CsvView({ table, bytesTruncated }: { readonly table: CsvTable; readonly bytesTruncated: boolean }) {
@@ -175,9 +143,8 @@ function CsvView({ table, bytesTruncated }: { readonly table: CsvTable; readonly
   );
 }
 
-function ContentView({ attachment, name, state }: { readonly attachment: AttachmentView; readonly name: string; readonly state: Extract<PreviewState, { readonly content: PreviewContent }> }) {
+function ContentView({ state }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }> }) {
   const { content } = state;
-  if (content.kind === 'html') return <HtmlView attachment={attachment} name={name} />;
   if (content.kind === 'csv') return <CsvView table={content.table} bytesTruncated={content.bytesTruncated} />;
   return (
     <>
@@ -249,7 +216,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         );
       case 'ready':
       case 'partial':
-        return <ContentView attachment={attachment} name={name} state={state} />;
+        return <ContentView state={state} />;
       case 'unavailable': {
         const [cause, hint] = DOCUMENT_PREVIEW_COPY.unavailable[state.code];
         return (

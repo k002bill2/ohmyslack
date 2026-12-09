@@ -1,6 +1,5 @@
 /**
  * Dialog viewer 확장(UI_STATES §2-21-8): `size`·`headerStart`·`headerActions`·`initialFocus` — 기본값이면 기존 9용도와 DOM·포커스가 같다.
- * HTML 미리보기 iframe은 탭 정류장이고, iframe 뒤 포커스 가드(`data-focus-guard`)는 순환 첫/끝 계산에서 빠진다(§2-21-2, Codex r2 P2).
  * 참고 출처: 일반 관념(APG modal dialog).
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -26,7 +25,7 @@ function Plain() {
   );
 }
 
-function Viewer({ guard = true }: { readonly guard?: boolean }) {
+function Viewer() {
   const [open, setOpen] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   return (
@@ -43,10 +42,7 @@ function Viewer({ guard = true }: { readonly guard?: boolean }) {
           headerActions={<a href="/x">받기</a>}
           initialFocus={body}
         >
-          <div ref={body} tabIndex={0} data-testid="body">
-            <iframe title="미리보기" sandbox="" />
-            {guard && <span tabIndex={0} data-focus-guard="" aria-hidden="true" />}
-          </div>
+          <div ref={body} tabIndex={0} data-testid="body" />
         </Dialog>
       )}
     </>
@@ -90,24 +86,5 @@ describe('FR-OPS-10 Dialog — viewer 변형', () => {
     fireEvent.keyDown(screen.getByTestId('body'), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(trigger);
-  });
-
-  it('iframe은 탭 정류장이고 포커스 가드는 순환 끝에서 빠진다 — 첫 정류장에서 Shift+Tab은 iframe으로', () => {
-    render(<Viewer />);
-    open();
-    const download = screen.getByRole('link', { name: '받기' });
-    download.focus();
-    fireEvent.keyDown(download, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement?.tagName).toBe('IFRAME');
-  });
-
-  it('iframe이 마지막 정류장이면 Tab은 첫 정류장으로 순환한다(트랩 밖 0)', () => {
-    render(<Viewer guard={false} />);
-    open();
-    const frame = screen.getByTitle('미리보기');
-    frame.focus();
-    expect(document.activeElement).toBe(frame);
-    fireEvent.keyDown(frame, { key: 'Tab' });
-    expect(document.activeElement).toBe(screen.getByRole('link', { name: '받기' }));
   });
 });

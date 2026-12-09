@@ -3,20 +3,14 @@ import { REQUEST_TIMEOUT_MS } from '../../../data/api.js';
 import type { ActionFailure } from '../../../data/index.js';
 
 /**
- * 첨부 미리보기 S1 형식 판정(TRD §6-1-2 (1)): 텍스트 계열 → 고정폭 텍스트, `text/csv` → 표, `text/html` → sandbox iframe.
+ * 첨부 미리보기 S1 형식 판정(TRD §6-1-2 (1)): 텍스트 계열(`text/html` 포함 — 원문 텍스트, 렌더는 S2 정화 후 ADR-005 §7) → 고정폭 텍스트, `text/csv` → 표.
  * 그 밖(PDF·Office·HWP)은 S2 이후라 null — 카드에 미리보기 진입을 두지 않는다. 진입 여부는 이 함수 하나로만 정한다.
  */
-export type PreviewKind = 'text' | 'csv' | 'html';
+export type PreviewKind = 'text' | 'csv';
 
 export function previewKindOf(mime: string): PreviewKind | null {
   if (!isAttachmentTextMime(mime)) return null;
-  if (mime === 'text/html') return 'html';
   return mime === 'text/csv' ? 'csv' : 'text';
-}
-
-/** HTML 렌더 경로(TRD §6-1-2 (2) `/render`, 같은 출처). */
-export function renderUrl(id: string): string {
-  return `/api/attachments/${encodeURIComponent(id)}/render`;
 }
 
 /** 앞 바이트 받기 결과. `gone` = 404(만료·삭제·접근 상실, 존재 은폐). */

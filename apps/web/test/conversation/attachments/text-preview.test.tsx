@@ -1,6 +1,6 @@
 /**
  * FR-OPS-10 S1 웹(UI_STATES §2-21, COPY_GAPS G-179–G-193, TRD §6-1-2 (6)(7)): 문서 카드 미리보기 진입 → CMP-42 뷰어.
- * 텍스트 계열은 같은 출처 다운로드를 Range(앞 PREVIEW_TEXT_MAX_BYTES)로 받아 textContent로만, CSV는 표(상한 안 텍스트 셀), HTML은 sandbox iframe.
+ * 텍스트 계열은 같은 출처 다운로드를 Range(앞 PREVIEW_TEXT_MAX_BYTES)로 받아 textContent로만, CSV는 표(상한 안 텍스트 셀), HTML도 원문 텍스트(S1 — iframe 렌더는 S2 정화 후, ADR-005 §7).
  * PDF·Office·HWP 카드는 S1에서 진입 버튼 0(S2 이후).
  * 참고 출처: 일반 관념(파일 미리보기 뷰어·RFC 4180).
  */
@@ -211,54 +211,32 @@ describe('FR-OPS-10 뷰어가 열린 동안 카드 만료(P3-2)', () => {
   });
 });
 
-describe('FR-OPS-10 HTML 미리보기 iframe', () => {
-  it('iframe은 sandbox=""·referrerpolicy=no-referrer·/render 경로·title G-190이고 위에 고지 1줄, 바이트를 JS로 받지 않는다(만료 HEAD 1회만)', async () => {
-    const fetchSpy = respond(200, 'x');
-    vi.stubGlobal('fetch', fetchSpy);
-    const view = doc({ filename: 'page.html', mime: 'text/html' });
+describe('FR-OPS-10 HTML 미리보기 = 원문 텍스트(S1, 렌더는 S2 정화 후)', () => {
+  it('FR-OPS-10 HTML 첨부는 다운로드 Range 1건으로 받아 태그 문자열 그대로 pre에 표시하고 iframe은 0이다', async () => {
+    const html = '<!doctype html><link rel="preconnect" href="https://probe.example"><a href="https://probe.example/x">링크</a><iframe src="https://probe.example/f"></iframe>';
+    vi.stubGlobal('fetch', respond(206, html));
+    const view = doc({ filename: 'page.html', mime: 'text/html', byte_size: html.length });
     await openPreview(view);
     await waitFor(() => expect(state()).toBe('ready'));
-    const frame = region().querySelector('iframe') as HTMLIFrameElement;
-    expect(frame.getAttribute('sandbox')).toBe('');
-    expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
-    expect(frame.getAttribute('src')).toBe(`/api/attachments/${view.id}/render`);
-    expect(frame.getAttribute('title')).toBe(DOCUMENT_PREVIEW_COPY.region('page.html'));
-    expect(region().querySelector('.doc-preview-html-notice')?.textContent).toBe(DOCUMENT_PREVIEW_COPY.htmlNotice);
-    expect(calls.map((c) => [c.init?.method, c.url])).toEqual([['HEAD', `/api/attachments/${view.id}`]]);
+    expect(dialog().querySelector('iframe')).toBeNull();
+    expect(region().querySelector('a, link')).toBeNull();
+    expect(region().querySelector('pre.doc-preview-text')?.textContent).toBe(html);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(`/api/attachments/${view.id}`);
+    expect(calls[0]?.init?.method ?? 'GET').toBe('GET');
+    expect(new Headers(calls[0]?.init?.headers).get('range')).toBe(`bytes=0-${PREVIEW_TEXT_MAX_BYTES - 1}`);
   });
 
-  it('FR-OPS-10 HTML 뷰어를 열 때 HEAD가 404(만료)면 iframe을 그리지 않고 expired 상태다(텍스트 경로와 동형)', async () => {
-    let release!: (r: Response) => void;
-    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      return new Promise<Response>((r) => (release = r));
-    }));
+  it('FR-OPS-10 1MiB를 넘는 HTML은 텍스트와 같이 일부만 표시이고 404면 expired다', async () => {
+    vi.stubGlobal('fetch', respond(206, '<p>x</p>'));
+    await openPreview(doc({ filename: 'big.htm', mime: 'text/html', byte_size: PREVIEW_TEXT_MAX_BYTES + 1 }));
+    await waitFor(() => expect(state()).toBe('partial'));
+    expect(within(region()).getByRole('note').textContent).toBe(DOCUMENT_PREVIEW_COPY.truncatedText);
+    cleanup();
+    vi.stubGlobal('fetch', respond(404));
     await openPreview(doc({ filename: 'gone.html', mime: 'text/html' }));
-    expect(state()).toBe('loading');
-    expect(region().querySelector('iframe')).toBeNull();
-    await act(async () => {
-      release(new Response(null, { status: 404 }));
-    });
     await waitFor(() => expect(state()).toBe('expired'));
-    expect(region().querySelector('iframe')).toBeNull();
-    expect(region().textContent).toContain(ATTACHMENT_COPY.expired);
-    expect(dialog().querySelector('.dialog-header a[download]')).toBeNull();
-    expect(calls.map((c) => c.init?.method)).toEqual(['HEAD']);
-  });
-
-  it('탭 순서: 본문 영역 → iframe → (가드) → 「받기」, 가드가 포커스를 받으면 첫 정류장으로 옮긴다', async () => {
-    vi.stubGlobal('fetch', respond(200));
-    await openPreview(doc({ filename: 'page.htm', mime: 'text/html' }));
-    await waitFor(() => expect(state()).toBe('ready'));
-    expect(document.activeElement).toBe(region());
-    const frame = region().querySelector('iframe') as HTMLIFrameElement;
-    const guard = region().querySelector('[data-focus-guard]') as HTMLElement;
-    expect(guard.getAttribute('aria-hidden')).toBe('true');
-    guard.focus();
-    const download = dialog().querySelector('.dialog-header a[download]') as HTMLElement;
-    expect(document.activeElement).toBe(download);
-    fireEvent.keyDown(download, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement).toBe(frame);
+    expect(dialog().querySelector('iframe')).toBeNull();
   });
 });
 

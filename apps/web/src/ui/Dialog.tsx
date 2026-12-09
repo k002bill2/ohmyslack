@@ -23,15 +23,14 @@ export interface DialogProps {
 }
 
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * 상자 안 Tab 정지점 — 음수 tabindex(roving tabindex의 비선택 탭 등)는 브라우저 Tab 순서에 없으므로
- * 순환 첫/끝·초기 포커스 후보에서 뺀다(Codex P1-2). iframe 뒤 포커스 가드(`data-focus-guard`)도 순환 끝이 되면
- * Shift+Tab이 가드에 갇히므로 뺀다(UI_STATES §2-21-2, Codex r2 P2).
+ * 순환 첫/끝·초기 포커스 후보에서 뺀다(Codex P1-2).
  */
-export function tabStops(box: HTMLElement): HTMLElement[] {
-  return [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && !el.hasAttribute('data-focus-guard'));
+function tabStops(box: HTMLElement): HTMLElement[] {
+  return [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0);
 }
 
 /** Esc가 IME 조합 확정용이면 닫지 않는다(UI_STATES §4-3 — 조합 중 키는 IME가 먼저). */

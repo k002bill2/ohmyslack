@@ -1,6 +1,6 @@
 /*
  * CMP-42 DocumentPreview(UI_STATES §2-21-2·§2-21-5·§2-21-6) — 새 색·크기 토큰 0, 인라인 style 0(CSP style-src 'self').
- * 60rem·52rem은 D §6-7 레이아웃 값(토큰 아님). 다크에서도 HTML iframe 내용은 반전하지 않는다(문서 원래 색).
+ * 60rem·52rem은 D §6-7 레이아웃 값(토큰 아님).
  */
 .dialog.dialog-viewer {
   display: flex;
@@ -78,10 +78,6 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
-.doc-preview[data-state='ready'] .doc-preview-body:has(> .doc-preview-frame) {
-  padding: 0;
-  overflow: hidden;
-}
 .doc-preview-skeleton {
   width: 100%;
   max-width: 52rem;
@@ -138,26 +134,6 @@
 .doc-preview-table .doc-preview-num {
   text-align: right;
   font-variant-numeric: tabular-nums;
-}
-.doc-preview-html-notice {
-  margin: 0;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.doc-preview-frame {
-  flex: 1 1 auto;
-  width: 100%;
-  min-height: 0;
-  border: 0;
-}
-.doc-preview-guard {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
 }
 .doc-preview-center {
   display: flex;
