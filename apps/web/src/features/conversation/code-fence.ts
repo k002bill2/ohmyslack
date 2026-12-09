@@ -12,9 +12,13 @@ const MARK = '```';
 export function wrapCodeFence(text: string, start: number, end: number): FenceEdit {
   const before = text.slice(0, start);
   const after = text.slice(end);
-  if (start === end) return { text: `${before}${MARK}${MARK}${after}`, caret: start + MARK.length };
+  const lead = before !== '' && !before.endsWith('\n') ? '\n' : '';
+  const trail = after !== '' && !after.startsWith('\n') ? '\n' : '';
+  if (start === end) {
+    return { text: `${before}${lead}${MARK}${MARK}${trail}${after}`, caret: start + lead.length + MARK.length };
+  }
   const selected = text.slice(start, end);
   const inner = selected.includes('\n') ? `\n${selected}\n` : selected;
-  const wrapped = `${MARK}${inner}${MARK}`;
+  const wrapped = `${lead}${MARK}${inner}${MARK}${trail}`;
   return { text: `${before}${wrapped}${after}`, caret: start + wrapped.length };
 }

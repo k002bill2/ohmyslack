@@ -29,7 +29,7 @@ describe('작성기 「코드 블록」 버튼', () => {
     const { user, box, init } = setup('a dl b', [2, 4]);
     await init();
     await user.click(screen.getByRole('button', { name: '코드 블록' }));
-    expect(box.value).toBe('a ```dl``` b');
+    expect(box.value).toBe('a \n```dl```\n b');
   });
 
   it('여러 줄 선택: 앞뒤 줄바꿈을 넣은 여러 줄 fence', async () => {

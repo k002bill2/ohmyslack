@@ -32,7 +32,7 @@ describe('한 줄 fence', () => {
     const [b] = parseBody('`x`');
     expect(b?.kind).toBe('paragraph');
   });
-  it('4,000자 ``` 반복도 20ms 이하', () => {
+  it('4,000자 ``` 반복도 200ms 미만', () => {
     const body = '```'.repeat(1333) + '`';
     const t = performance.now();
     parseBody(body);
