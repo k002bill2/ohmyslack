@@ -36,10 +36,10 @@
 1. **렌더 방식(★):** Office·HWP → (격리 컨테이너 LibreOffice headless) PDF → (같은 컨테이너 poppler `pdftoppm`) PNG 페이지. PDF 첨부도 같은 컨테이너에서 `pdftoppm`으로 PNG 페이지. 브라우저는 기존 `img-src 'self'` 경로로 `<img>`만 표시한다.
    - 근거: 신뢰할 수 없는 PDF/Office/HWP 파서를 사용자 브라우저·서버 프로세스가 아닌 **네트워크 없는 일회용 컨테이너 안에서만** 돌린다. PDF.js 번들·`'wasm-unsafe-eval'` 같은 CSP 변경이 없다.
    - 대안: PDF.js 클라이언트 렌더(아래 §3-1).
-2. **격리(★):** `docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit <!-- SPIKE: pids 상한(★256) --> --memory <!-- SPIKE: 메모리 상한(★1g) --> --cpus <!-- SPIKE: CPU 상한(★1) -->`, 비루트 사용자(고정 UID), `--tmpfs` 작업 디렉터리, 입력은 호스트 임시 디렉터리(0700)의 고정 파일명 `in.bin`(0600)을 읽기 전용 bind로만, 출력은 별도 디렉터리. 사용자 입력(파일명·MIME 문자열)은 인자·경로에 들어가지 않는다(`spawn` 인자 배열, `shell:false` — ADR-003과 같은 원칙). LibreOffice는 매크로 실행 금지(매크로 보안 최고 + 문서 매크로 비활성)·외부 링크·OLE 갱신 금지 설정을 이미지에 굽는다. 이미지는 태그가 아니라 **고정 digest**로 참조한다.
+2. **격리(★):** `docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit <!-- SPIKE: pids 상한(★256) --> --memory <!-- SPIKE: 메모리 상한(★1g) --> --cpus <!-- SPIKE: CPU 상한(★1) -->`, 비루트 사용자(고정 UID), `--tmpfs` 작업 디렉터리, 입력은 호스트 임시 디렉터리(0700)의 고정 파일명 `in.bin`(0600)을 읽기 전용 bind로만, 출력은 별도 디렉터리. 사용자 입력(파일명·MIME 문자열)은 인자·경로에 들어가지 않는다(`spawn` 인자 배열, `shell:false` — ADR-003과 같은 원칙). LibreOffice는 매크로 실행 금지(매크로 보안 최고 + 문서 매크로 비활성)·외부 링크·OLE 갱신 금지 설정을 이미지의 공유 설정 계층에 finalized로 굽고(문서·프로필이 덮어쓸 수 없음), 사용자 프로필은 읽기 전용 루트 대신 tmpfs에 매번 새로 만든다. 이미지는 태그가 아니라 **고정 digest**로 참조한다.
    - 근거: ADR-003의 「요청마다 자식 프로세스 + 인자 배열 + 0700 임시 디렉터리 + 시간·동시성 상한」 경계를 그대로 확장하고, 파서 취약점의 폭발 반경을 컨테이너(네트워크 0·쓰기 0·권한 0)로 줄인다.
    - 대안: 호스트 LibreOffice + `sandbox-exec`(§3-3).
-3. **생성 시점(★):** 업로드 경로·지연은 그대로 두고 **최초 미리보기 요청 시(lazy) 변환 + 결과 캐시**. 전역 변환 슬롯 1 + 대기열 ★2, 초과 시 503 `preview_busy`. 요청 도착부터의 전체 마감 <!-- SPIKE: p95 변환 시간 × 3 --> 초과 시 컨테이너 강제 종료(`docker kill`) + 504 `preview_timeout`.
+3. **생성 시점(★):** 업로드 경로·지연은 그대로 두고 **최초 미리보기 요청 시(lazy) 변환 + 결과 캐시**. 모든 `GET /preview`는 즉시 응답하는 폴링 모델(캐시 200 · 작업 중 202 · 대기열 초과 503 `preview_busy`). 전역 변환 슬롯 1 + 대기열 ★2. 작업 생성(첫 요청 도착)부터의 전체 마감 <!-- SPIKE: p95 변환 시간 × 3 --> 초과 시 컨테이너 강제 종료(`docker kill`), 그 종료 상태를 메모리에만 ★10분 기억해 그동안의 재조회는 504 `preview_timeout`(재변환 0, DB 미저장).
    - 근거: 미리보기를 열지 않는 첨부(대부분의 봇 브리핑 문서)에 변환 비용 0. 업로드 경로 계약(TRD §6-1-1 (2))을 건드리지 않는다.
    - 대안: 업로드 직후 백그라운드 변환(첫 열람 지연 0, 대신 모든 문서에 변환 비용·저장량).
 4. **저장(★):** 새 테이블 `attachment_previews`(상태·페이지 수·잘림 여부) + `attachment_preview_pages`(PNG `bytea`) — 원본 `attachment_blobs`처럼 바이트 분리(B10). 원본 바이트 삭제(보존 만료·메시지 삭제)와 같은 문장/트랜잭션에서 함께 삭제. 실패도 캐시(재변환 폭주 방지), 단 `preview_busy`·timeout은 캐시하지 않음. 마이그레이션 `0015`(현재 최대 `0014_message_reminders.sql`).
@@ -77,7 +77,7 @@
 | 위험 | 완화 | 잔여 |
 |---|---|---|
 | 변환기(LibreOffice·poppler) 파서 취약점 | 일회용 컨테이너·네트워크 0·읽기 전용·권한 0·비루트·digest 고정 + 정기 이미지 갱신 | 컨테이너 탈출 취약점(커널·런타임)은 남음 — Docker Desktop VM 경계가 추가 완화 |
-| 자원 고갈(zip bomb·페이지 폭탄·거대 이미지) | 슬롯 1·대기열 2·전체 마감·메모리/CPU/pids 상한·페이지 상한 ★20·해상도 ★1600px | timeout은 캐시하지 않으므로 같은 파일을 반복 요청하면 매번 마감까지 슬롯을 점유(DECISIONS 질문: 쿨다운) |
+| 자원 고갈(zip bomb·페이지 폭탄·거대 이미지) | 슬롯 1·대기열 2·전체 마감·메모리/CPU/pids 상한·페이지 상한 ★20·해상도 ★1600px | timeout은 DB에 캐시하지 않으므로 메모리 기억(★10분)이 지나거나 서버가 재시작되면 같은 병적 파일이 다시 마감까지 슬롯을 점유(기억 기간 값은 DECISIONS) |
 | 변환 결과(PNG)에 원본 민감정보가 별도 사본으로 남음 | 원본 바이트 삭제와 같은 문장/트랜잭션에서 삭제, 변환 저장 시 원본 생존 재확인 | 백업에는 보존 기간 동안 함께 남음(원본과 같은 수준) |
 | HTML 렌더 경로의 CSP 우회·클릭재킹 | 응답 CSP sandbox + iframe sandbox 이중, `frame-ancestors 'self'`, 스크립트·외부 요청 0 | 사용자가 iframe 안 링크를 누르면 iframe이 외부 페이지로 이동(사용자 동작 한정) |
 | Docker 데몬 의존(가용성) | 미리보기만 꺼지고 다운로드·메시지 경로 영향 0 | Docker Desktop 정지 시 미리보기 불가 |
