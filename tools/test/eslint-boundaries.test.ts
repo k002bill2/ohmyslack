@@ -18,6 +18,8 @@ async function ruleIds(rel: string, code: string): Promise<string[]> {
   return (result?.messages ?? []).map((m) => m.ruleId ?? 'parse-error');
 }
 
+const BYPASS_RULES = ['no-restricted-imports', 'no-restricted-syntax', 'no-eval', 'no-implied-eval', 'no-new-func'];
+
 describe('eslint boundary rules (DEV_DESIGN §2-2)', () => {
   it('B1: module code may not import another module repo, only its own', async () => {
     const file = 'apps/server/src/modules/messages/service.ts';
@@ -72,11 +74,18 @@ describe('eslint boundary rules (DEV_DESIGN §2-2)', () => {
       ['cluster-bare', "import cluster from 'cluster';\nexport const f = () => cluster.fork();\n"],
       ['dynamic-module', "export const f = () => import('node:module');\n"],
       ['getBuiltinModule', "export const cp = process.getBuiltinModule('node:child_process');\n"],
+      // sec2-02·review2 P3-1: 계산 멤버·구조 분해·process.binding·eval/new Function
+      ['getBuiltinModule-computed', "export const cp = process['getBuiltinModule']('node:child_process');\n"],
+      ['getBuiltinModule-destructure', "const { getBuiltinModule: g } = process;\nexport const cp = g('node:child_process');\n"],
+      ['process-binding', "export const sp = process.binding('spawn_sync');\n"],
+      ['eval', "export const f = () => eval(\"import('node:child_process')\");\n"],
+      ['new-Function', "export const f = new Function(\"return import('node:child_process')\");\n"],
+      ['implied-eval', "setTimeout(\"import('node:child_process')\", 0);\n"],
     ];
     const missed: string[] = [];
     for (const file of ['apps/server/src/modules/attachments/service.ts', 'apps/server/src/app.ts']) {
       for (const [label, code] of bypasses) {
-        if (!(await ruleIds(file, code)).some((id) => id === 'no-restricted-imports' || id === 'no-restricted-syntax')) missed.push(`${file} ${label}`);
+        if (!(await ruleIds(file, code)).some((id) => BYPASS_RULES.includes(id))) missed.push(`${file} ${label}`);
       }
     }
     expect(missed).toEqual([]);
