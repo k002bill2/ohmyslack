@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * 스크롤 막대 동적 표시(마우스 환경): 평소 thumb 투명 → 그 스크롤 영역에 포인터가 있거나 키보드 포커스가 안에 있을 때만 `--border` 색.
+ * 스크롤 막대 동적 표시(마우스 환경): 평소 thumb 투명 → 그 스크롤 영역에 포인터가 있거나 키보드 포커스(:focus-visible)가 안에 있을 때만 `--border` 색.
  * 폭은 상태와 무관하게 고정(색만 전환)이라 hover로 레이아웃이 움직이지 않는다. 터치(hover: none)·강제 색상 모드는 시스템 기본.
  * jsdom은 레이아웃·스크롤 막대가 없어 base.css 소스 규칙만 고정한다(composer-focus-css.test.ts와 같은 방식).
  */
@@ -46,7 +46,7 @@ const rules = (source: string): Rule[] =>
 const MOUSE = '@media (hover: hover) and (pointer: fine)';
 const mouse = blockBody(css, MOUSE);
 const mouseRules = rules(mouse);
-const isState = (s: string) => /:hover|:focus-within/.test(s);
+const isState = (s: string) => /:hover|:focus-visible/.test(s);
 const stateRules = mouseRules.filter((r) => r.selectors.some(isState));
 
 describe('스크롤 막대 동적 표시(마우스 환경)', () => {
@@ -63,7 +63,9 @@ describe('스크롤 막대 동적 표시(마우스 환경)', () => {
     const shown = stateRules.filter((r) => r.decls.get('scrollbar-color') === 'var(--border) transparent');
     const sel = shown.flatMap((r) => r.selectors);
     expect(sel.some((s) => s.includes(':hover'))).toBe(true);
-    expect(sel.some((s) => s.includes(':focus-within'))).toBe(true);
+    expect(sel.some((s) => s.includes(':has(:focus-visible)'))).toBe(true);
+    // 앱이 스크립트로 옮긴 포커스(스레드 패널 등)에는 막대가 보이면 안 된다 — :focus-within은 그것까지 잡는다.
+    expect(mouse).not.toMatch(/(?<![\w-]):focus-within/);
   });
 
   it('막대 폭은 상태와 무관하게 고정이고 상태 규칙은 색만 바꾼다(AC4)', () => {
@@ -84,7 +86,7 @@ describe('스크롤 막대 동적 표시(마우스 환경)', () => {
     expect(thumb?.decls.get('background')).toBe('transparent');
     const shownSel = fallback.filter((r) => r.decls.get('background') === 'var(--border)').flatMap((r) => r.selectors);
     expect(shownSel.some((s) => /:hover.*::-webkit-scrollbar-thumb$/.test(s))).toBe(true);
-    expect(shownSel.some((s) => /:focus-within.*::-webkit-scrollbar-thumb$/.test(s))).toBe(true);
+    expect(shownSel.some((s) => /:has\(:focus-visible\).*::-webkit-scrollbar-thumb$/.test(s))).toBe(true);
   });
 
   it('강제 색상 모드에서는 시스템 기본 막대로 되돌린다(AC5)', () => {
