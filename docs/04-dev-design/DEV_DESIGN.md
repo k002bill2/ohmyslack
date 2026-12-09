@@ -467,6 +467,50 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 
 레인 분할(★): 서버 1(W-34) → 웹 1(W-35). 서버는 W-32와 같은 `push` 모듈을 고치므로 3a 병합 뒤 시작. 배포는 웹(SW) 먼저, 서버 나중.
 
+### 6-8. 첨부 미리보기 설계·테스트 목록 (docprev-adr **제안**, 2026-12-09, ADR-005·TRD §6-1-2·PRD FR-OPS-10)
+
+6-6에 넣지 않은 이유는 6-7과 같다: 6-6은 `check:fr-coverage`가 읽는 표라 지정 테스트 없이 행을 넣으면 판정 모드에서 새 실패가 된다. 각 구현 레인이 테스트와 **같은 PR에서** 아래 이름으로 6-6 행을 추가한다. 채택(영환님 승인 → Jarvis 확정) 전에는 B10·2-4·WBS를 바꾸지 않는다(아래 「채택 시 개정」).
+
+#### 6-8-1. 모듈 구성 (서버 `modules/attachments/` 안 — B10 유지)
+
+| 파일(제안) | 책임 | 경계 |
+|---|---|---|
+| `preview-routes.ts` | `GET /api/attachments/{id}/preview`·`/preview/pages/{n}`·`/render` 등록(메인 리스너만), `access: attachment` 메타, 라우트 onSend CSP(`ATTACHMENT_CSP`·`RENDER_CSP`) | 봇 리스너 등록 0. 레지스트리 테스트가 새 3개 라우트를 자동 수집 |
+| `preview-service.ts` | 상태 판정(캐시 조회 → 대상 형식 판정 → 작업 합류/대기열 투입), 202·503·504 매핑, 결과 저장 전 원본 생존 재확인 | 접근은 기존 `resolveAccess` → `assertAccess(read)` 하나 |
+| `preview-worker.ts` | 변환 워커: 임시 디렉터리 0700·`in.bin` 0600 작성, `spawn('docker', 고정 인자, {shell:false})`, 마감 시 `docker kill`, `finally` 정리, 시작 시 잔여 정리 | 사용자 입력이 인자·경로에 들어가지 않음. STT `runner.ts` 패턴 |
+| `preview-gate.ts`(또는 공용 게이트) | 전역 슬롯 1 + 대기열 ★2 + AbortSignal(마감) | STT `createSttGate`를 범용 게이트로 추출해 재사용할지 구현 레인이 판단(추출 시 STT 테스트 회귀 0) |
+| `preview-repo.ts` | `attachment_previews`·`attachment_preview_pages` 읽기·쓰기 | 다른 모듈 import 금지(B1) |
+| `repo.ts`(기존 수정) | `retain` 만료 CTE·안전망 단계와 `purgeMessageBlobsInTx`에 미리보기 삭제 추가 | 원본 바이트 삭제와 같은 문장/트랜잭션 |
+| 웹 `features/conversation/attachments/preview/`(제안) | 미리보기 뷰(PNG 페이지 목록·텍스트 `<pre>`·CSV 표·HTML iframe)·202 재조회(`createLatestRequests`로 늦은 응답 무시, REVIEW 3.13)·「일부만 표시」·매크로 표지 | 바이트는 메모리만(B7). 화면 명세는 `docs/07-ui-spec/`(Designer 레인) 확정 후 |
+| shared `attachments.ts`(추가) | `PREVIEW_*` 상수·`attachmentPreviewResponseSchema` | B5 단일 정의 |
+
+#### 6-8-2. 단계 분할 (ADR-002 §5-6 — 단계별 서버 계약 축 1개)
+
+| 단계 | 범위 | 계약 축(1개) | 선행 | 종료 조건(요지) |
+|---|---|---|---|---|
+| **S1** 텍스트·CSV·HTML | 웹 텍스트·CSV 뷰, HTML iframe, 서버 `/render` 라우트 1개 | `/render` 라우트(+S6-1 CSP 예외). DB 변경 0 | ADR-005 채택, UI 명세 | 아래 S1 테스트, ego-browser 1280·390 확인 |
+| **S2** 변환 파이프라인 + PDF | `/preview`·`/preview/pages/{n}`, 마이그레이션 ★`0015`, 워커·게이트·저장·삭제 결합, 변환 이미지(poppler만) | `/preview` 계약 + 테이블 2개 | S1, **S2 스파이크**(PDF p95 변환 시간·PNG 크기·메모리) | S2 테스트, 스파이크 값으로 `<!-- SPIKE -->` 치환 |
+| **S3** Office | 변환 이미지에 LibreOffice·글꼴 추가, 형식 판정 확장(서비스 내부) | 변환 이미지(API·DB 불변) | S2, **S3 스파이크**(Office 9종 p95·매크로 설정 실측) | S3 테스트 |
+| **S4** HWP | HWP 필터 활성 | 변환 대상 형식 목록(API·DB 불변) | S3, **S4 품질 스파이크**(합성 HWP·HWPX 표본) | 통과 시 S4 테스트, 실패 시 `unsupported` 유지 결정 기록 |
+
+#### 6-8-3. 지정 테스트 `it` 제목 (제안 — 구현 레인이 6-6 행으로 이관)
+
+| 단계 | 지정 테스트 이름(제안) | 계층·파일(제안) | 보조(제안) |
+|---|---|---|---|
+| S1 | `FR-OPS-10 텍스트 계열은 앞 1MiB만 Range로 받아 textContent로만 표시하고 넘치면 일부만 표시이며 CSV는 행·열 상한 안에서 셀을 텍스트로만 그린다` | 웹 컴포넌트 `apps/web/test/conversation/attachments/text-preview.test.tsx` | 단위 `csv-parse.test.ts`(RFC 4180 따옴표·CRLF·빈 셀), `check:no-persist-cache` |
+| S1 | `FR-OPS-10 HTML 렌더 경로는 판정 MIME이 text/html일 때만 200이고 sandbox CSP·frame-ancestors self·nosniff·no-store로 응답하며 비참여자는 404이고 봇 리스너에는 없다` | 통합 `apps/server/test/attachments/html-render.int.test.ts` | 통합 `access-matrix.int.test.ts`(새 라우트 × 비참여자·미인증·봇 토큰), 웹 iframe `sandbox=""`·`referrerpolicy` 속성 테스트 |
+| S2 | `FR-OPS-10 PDF 미리보기는 첫 요청에 202 이후 ready와 페이지 목록을 돌려주고 페이지 상한 초과는 truncated이며 암호 PDF는 encrypted로 캐시된다` | 통합 `apps/server/test/attachments/preview.int.test.ts`(가짜 변환기) | 단위 `preview-worker.unit.test.ts`(인자 배열·`--network none` 등 플래그 고정·사용자 입력 미포함·마감 kill·임시 디렉터리 0700·정리), 실변환 `PREVIEW_REAL=1`만(CI 제외) |
+| S2 | `FR-OPS-10 미리보기는 대기열 초과 503 preview_busy·마감 504 preview_timeout을 캐시하지 않고 원본 만료·메시지 삭제 때 같은 문장·트랜잭션에서 지워지며 변환 중 삭제된 원본의 결과는 저장되지 않는다` | 통합 `apps/server/test/attachments/preview-lifecycle.int.test.ts` | 통합 `migrate-cli.int.test.ts`(0015 추가형), 페이지 라우트 헤더(`image/png`·`inline`·sandbox CSP) |
+| S3 | `FR-OPS-10 Office 문서는 매크로를 실행하지 않고 PNG 페이지로 변환되며 has_macros 문서도 미리보기에 매크로 표지가 붙는다` | 통합 `apps/server/test/attachments/preview-office.int.test.ts`(가짜 변환기) + 실변환 `PREVIEW_REAL=1`(합성 매크로 문서 — 실행 흔적 0) | 웹 표지 컴포넌트 테스트 |
+| S4 | `FR-OPS-10 한글 문서는 스파이크 통과 형식만 미리보기하고 그 밖은 unsupported로 다운로드만 남는다` | 통합 `apps/server/test/attachments/preview-hwp.int.test.ts` | — |
+
+#### 6-8-4. 채택 시 개정 (이 레인은 바꾸지 않음)
+
+- B10: 「서버 어디서도 압축 해제·XML 파싱·변환 0」 → 「서버 **프로세스 안에서** 0, 변환은 격리 컨테이너(ADR-005)에서만」.
+- 2-4 `attachment` 행: 새 라우트 3개(`/preview`·`/preview/pages/{n}`·`/render`) 추가 — 레지스트리 테스트가 등록된 전체 라우트를 수집하므로 구현 PR에서 메타 누락 시 실패한다.
+- WBS: W-36(S1)·W-37(S2)·W-38(S3)·W-39(S4) 행 추가(번호 제안).
+- REVIEW.md §3.9(이 레인 수정 금지 파일): 「서버에서 압축 해제·XML 파싱·변환 금지」의 범위를 「서버 프로세스 안」으로 좁힘 — 확인 필요(Jarvis).
+
 ## 7. 위험
 
 | ID | 위험 | 영향 | 대응 | 상태 |
@@ -547,6 +591,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | R3.10 (sec-low-docs) | 2026-12-06 | 보안 Low 수정 #139–#141 반영: 2-4 `attachment` 행에 사람 업로드 가드 순서(onRequest: 세션·동시 → `Content-Length`(411) → 25 MiB(413) → 대화 write → 미결속·분·일 상한(429), 정본 TRD §6-1-1 (2)) 기록. 코드 변경 없음(문서 정합) |
 | R3.11 (thread-mute-web) | 2026-12-07 | W-33 웹 구현: WBS W-33 상태 제안 → 구현, 6-7-1 웹 행에 지정 컴포넌트 테스트·데이터 계층 테스트 경로. 6-2·6-6·P0 42개 불변 |
 | R3.12 (reminders-web) | 2026-12-07 | W-35 웹 구현: WBS W-35 상태 제안 → 구현, 6-7-2 웹 행에 컴포넌트·시각 계산·데이터 계층·SW 테스트 경로. 6-2·6-6·P0 42개 불변 |
+| R3.13 (docprev-adr, **제안**) | 2026-12-09 | 첨부 미리보기 설계(ADR-005 제안, TRD R3.18 제안, PRD FR-OPS-10 제안): 새 절 6-8(모듈 구성·단계 S1–S4 축 1개씩·지정 테스트 제목 제안·채택 시 개정 목록). 6-2·6-6·B10·2-4·WBS·P0 42개 불변 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).

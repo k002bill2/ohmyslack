@@ -67,6 +67,8 @@ UUID는 공개 개체 ID, `timestamptz`는 UTC 시각입니다. 아래는 구현
 | `bot_tokens` | `id uuid PK`, `bot_user_id uuid NOT NULL` FK users `ON DELETE CASCADE`, `token_hash text UNIQUE NOT NULL`(SHA-256), `label text NOT NULL`, `created_at`, nullable `last_used_at`, nullable `revoked_at`; 부분 unique: 봇당 미폐기 토큰 **최대 2개**(회전 겹침용, 서비스 검사) | 봇 인증(§5-2). 원문 미저장 |
 | `attachments` | `id uuid PK`, `conversation_id uuid NOT NULL`, `uploader_id uuid NOT NULL`, nullable `message_id uuid`(결속 전 NULL), `mime text CHECK (mime IN ('audio/mpeg','image/png','image/jpeg','image/webp'))`, `byte_size integer CHECK (byte_size BETWEEN 1 AND 10485760)`, `sha256 text NOT NULL`, nullable `duration_ms`/`width`/`height`, `created_at`, `expires_at timestamptz NOT NULL`, nullable `deleted_at` | 첨부 메타데이터(§6-1). `(conversation_id,message_id)`→messages 복합 FK `RESTRICT`. 문서 확장(`filename`·`has_macros`·MIME 12종 = 문서 9 + 텍스트 3·상한 26,214,400)은 §6-1-1 마이그레이션 `0005`(1b 구현 시 반영). 텍스트 계열 7종 확장(R3.12)은 마이그레이션 `0010`. nullable `bind_order smallint`(R3.7, 마이그레이션 `0007`): 결속 때 요청 `attachment_ids`에서의 0부터 위치. 0007 이전에 결속된 행은 NULL(백필 없음) |
 | `attachment_blobs` | `attachment_id uuid PK` FK `ON DELETE CASCADE`, `bytes bytea NOT NULL` | 바이트 분리 저장(목록 조회가 bytea를 읽지 않게). 보존 만료·메시지 삭제 시 행 삭제 |
+| `attachment_previews` (R3.18 **제안**, ADR-005) | `attachment_id uuid PK` FK attachments `ON DELETE CASCADE`, `status text CHECK (status IN ('ready','failed'))`, nullable `failure_code text CHECK (failure_code IN ('unsupported','encrypted','conversion_failed'))`(`status='failed'`일 때만 NOT NULL), nullable `page_count smallint`(`ready`면 1..`PREVIEW_MAX_PAGES`), `truncated boolean NOT NULL DEFAULT false`, `created_at timestamptz NOT NULL` | 첨부 미리보기 캐시(§6-1-2, 마이그레이션 ★`0015` 추가형). 일시 상태(busy·timeout·unavailable)는 저장하지 않음. 원본 바이트 삭제(만료 CTE·메시지 삭제 트랜잭션·안전망)와 같은 문장/트랜잭션에서 삭제 |
+| `attachment_preview_pages` (R3.18 **제안**) | `(attachment_id, page_no)` PK, `attachment_id` FK attachment_previews `ON DELETE CASCADE`, `page_no smallint CHECK (page_no >= 1)`, `png bytea NOT NULL`, `width smallint NOT NULL`, `height smallint NOT NULL`, `byte_size integer NOT NULL` | PNG 페이지 바이트 분리 저장(B10, `attachment_blobs`와 같은 이유). 상태 행 삭제 시 CASCADE |
 | `push_subscriptions` | `id uuid PK`, `user_id uuid NOT NULL` FK `CASCADE`, `session_id uuid` FK sessions `CASCADE`, `endpoint text UNIQUE NOT NULL`, `p256dh text NOT NULL`, `auth text NOT NULL`, `vapid_key_id text NOT NULL`, `created_at`, nullable `last_success_at` | 기기(세션)별 구독(§6-2). 로그아웃·세션 폐기 시 함께 삭제 |
 | `metric_daily` | `day date`, `event text`, `dims jsonb`(검증된 allowlist 필드만), `count integer` — PK `(day, event, dims)` | 로컬 계측 일 단위 집계(PRD §10, 마이그레이션 0009). 식별자·본문 열 없음. 일자는 UTC, 오늘 포함 7일 밖 행은 기동 시·24시간마다 삭제. 서버는 프로세스 메모리에서 합산한 뒤 주기 flush(`METRIC_FLUSH_INTERVAL_MS`)로 행마다 `count + n`을 올리고, 종료 시 마지막 flush를 시도한다(실패분은 다음 flush에 재합산하는 최선 노력, 버퍼 키 상한 `METRIC_MAX_KEYS`). 저장 호출 1회는 쓰기 상한 `METRIC_WRITE_TIMEOUT_MS`(flush 주기보다 짧음)로 끊어 실패·재합산하고, 계측 쿼리는 트랜잭션 로컬 서버측 `statement_timeout`(`METRIC_STATEMENT_TIMEOUT_MS` < 쓰기 상한)으로 DB에서 취소된다(pool 전역 설정 불변). 포기했지만 정착하지 않은 저장 호출이 `METRIC_MAX_ABANDONED`(2)개면 그 주기 저장을 건너뛴다(계측이 쥐는 연결·대기 자리 기록기 단독 ≤ 2·retention 겹침 시 ≤ 3, 정착하지 않으면 정지하되 주기마다 `metric_write_failed`). 상한(연결 대기 포함)이 COMMIT 왕복과 겹치면 그 flush의 1행이 과대 집계될 수 있다(상한 초과 flush마다 최대 1행) |
 
@@ -128,6 +130,9 @@ UUID는 공개 개체 ID, `timestamptz`는 UTC 시각입니다. 아래는 구현
 | `POST /api/stt` | R3.15, P1 FR-MSG-13. `access: account`, 쿠키 세션 + Origin·CSRF(다른 상태 변경과 동일). 본문 = 원시 오디오 바이트 + `Content-Type`(§6-3 허용표). 200 `{text}`(shared `sttTranscriptResponseSchema`; 앞뒤 공백 제거, 무음·비발화 토큰만이면 `""`). 오류: 400 `invalid_request`(빈 본문) · 413 `stt_too_large` · 415 `stt_unsupported_media` · 429 `stt_rate_limited`(+`Retry-After`) · 503 `stt_unavailable`(비활성·파일 없음) · 503 `stt_busy`(대기열 초과) · 504 `stt_timeout` · 500 `stt_failed`. 검사 순서: 세션·CSRF(본문 수신 전) → 가용성 503 → 계정별 동시 1 초과 429 `stt_rate_limited`(본문 수신 전) → 크기 413 → 빈 본문 400·형식 415 → 계정 속도 429 → 대기열 503. 메인 리스너 전용 |
 | `POST /api/attachments?conversation_id=` | conversation write. 원시 바이트 body + `Content-Type`; 미결속 `attachment_id` 반환(§6-1). 문서·텍스트는 `X-Attachment-Filename` 필수(§6-1-1). 웹 클라이언트의 이 요청은 웹 요청 20초 상한(`REQUEST_TIMEOUT_MS`, `apps/web/src/data/api.ts:44`, PR #31 `55ac812`)에서 **면제**됩니다(원시 바이트 요청은 마감 없이 보냄 — `api.ts:89`). 업로드 취소는 사용자의 「첨부 제거」(요청 abort)뿐입니다(UI-D4, UI_STATES §2-13). 본문 전(onRequest) 판정 순서와 사람 상한은 §6-1-1 (2): 411 `length_required`·413·404·429 `rate_limited`(분·일 `retry-after`) |
 | `GET /api/attachments/{id}` | `access: attachment`(첨부의 대화 read 검사). HTTP Range(206) 지원, 응답 헤더는 §6-1 |
+| `GET /api/attachments/{id}/preview` | **R3.18 제안**(ADR-005, FR-OPS-10). `access: attachment`. 200 `ready`·202 `pending`·200 `unavailable`+`code`, 503 `preview_busy`·`preview_unavailable`, 504 `preview_timeout`(§6-1-2 (2)). 메인 리스너 전용 |
+| `GET /api/attachments/{id}/preview/pages/{n}` | **R3.18 제안**. `access: attachment`. `image/png` + `inline` + `nosniff` + `no-store` + 첨부 sandbox CSP(§6-1-2 (2)). 메인 리스너 전용 |
+| `GET /api/attachments/{id}/render` | **R3.18 제안**. `access: attachment`, 사람 세션만. 판정 MIME `text/html`만 200 `text/html; charset=utf-8` + 렌더 전용 CSP(§5-1 S6-1, §6-1-2 (7)). 메인 리스너 전용 |
 | `GET /api/push/vapid-public-key` | account. VAPID 공개키; push 비활성 시 404(§6-2) |
 | `POST /api/push/subscriptions`, `DELETE /api/push/subscriptions/{id}` | account. 현재 세션 기기의 구독 등록·해제(§6-2). 구독 상한 세션당 1·사용자당 5, 다른 사용자 소유 endpoint 재등록은 새 구독 ID로 소유 이전 |
 
@@ -218,6 +223,7 @@ cursor 만료 시 410 snapshot 절차를 사용하고 완료 전 최신 상태�
 | S4 | 자격 증명 복구 | 로컬 전용 명령 `apps/server/bin/reset-password.ts`(비노출 입력). 성공 시 대상 계정 **전 세션 revoke + WS 5초 내 close** | §6 #4, NC-21 |
 | S5 | HTTP 캐시 | `/api/**` 모든 응답 `Cache-Control: no-store` | §6 #5, NC-02 |
 | S6 | 보안 헤더(정본 이동) | 모든 HTML·API 응답: `Content-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. 디자인 §6의 `Referrer-Policy`는 이 행을 인용. 첨부 오디오는 `default-src 'self'`(media-src 폴백)로 허용하며, 첨부 다운로드 응답에만 `Content-Security-Policy: sandbox; default-src 'none'`을 씁니다(§6-1, R3.3) | §6 #6, NC-13 |
+| S6-1 (R3.18 **제안**, ADR-005) | 첨부 HTML 렌더 경로 CSP 예외 | `GET /api/attachments/{id}/render` 응답에서만 전역 CSP를 `sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'`로 대체합니다 — 전역 `frame-ancestors 'none'`이 이 경로에서만 `'self'`가 되고(같은 출처 iframe 삽입 허용), 스크립트 0·외부 요청 0·opaque origin. `nosniff`·`Referrer-Policy: no-referrer`·`no-store` 유지. 미리보기 PNG(`…/preview/pages/{n}`)는 기존 첨부 sandbox CSP 그대로이고, 메인 페이지 CSP(S6)는 바뀌지 않습니다(`default-src 'self'`가 같은 출처 frame 허용) | ADR-005 §2-6, THREAT_MODEL TM-ATT-17·18 |
 | S7 | 세션 만료와 WS | 만료 시각 도달 시 열린 WS를 close(1008). WS 트래픽은 세션을 연장하지 않음(HTTP 인증 요청만 연장) | §6 #7, NC-10 |
 | S8 | 세션 절대 상한 | sliding 30일 + **절대 90일** | §6 #9 |
 | S9 | 비밀번호 해시·정책 | Node 26 내장 `crypto.argon2`(argon2id), memory 19456 KiB·passes 2·parallelism 1·tag 32바이트·salt 16바이트, PHC 문자열로 저장. 길이 12–128자(code point), 그 외 조합 규칙 없음 | §6 #13, NC-20 |
@@ -322,7 +328,7 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 | YAML (R3.12) | `.yaml`·`.yml` | `application/yaml`(봇 응답 `application/yaml; charset=utf-8`) | 텍스트 판정 + 확장자 `.yaml`·`.yml` |
 
 - 텍스트 계열 7종의 응답 `Content-Type`(R3.12): 사람 다운로드는 아래 (6)대로 모두 `application/octet-stream`, 위 표의 「봇 응답」은 봇 경로 값입니다. 확장자 목록 정본은 shared `ATTACHMENT_TEXT_EXTENSIONS`(MIME 목록은 `ATTACHMENT_TEXT_MIMES`).
-- **읽는 범위(불변식):** ZIP은 EOCD·중앙 디렉터리 **목록만**, OLE는 헤더·FAT/DIFAT·디렉터리 엔트리 **목록만** 읽습니다. 예외는 두 곳의 고정 길이 읽기뿐입니다: HWPX `mimetype`(무압축 저장 엔트리 19바이트), HWP `FileHeader` 첫 32바이트(미니 스트림 경유 가능). **압축 해제·XML 파싱·형식 변환·미리보기·썸네일·텍스트 추출은 서버에서 0입니다**(ADR-002 §5-7).
+- **읽는 범위(불변식):** ZIP은 EOCD·중앙 디렉터리 **목록만**, OLE는 헤더·FAT/DIFAT·디렉터리 엔트리 **목록만** 읽습니다. 예외는 두 곳의 고정 길이 읽기뿐입니다: HWPX `mimetype`(무압축 저장 엔트리 19바이트), HWP `FileHeader` 첫 32바이트(미니 스트림 경유 가능). **압축 해제·XML 파싱·형식 변환·미리보기·썸네일·텍스트 추출은 서버에서 0입니다**(ADR-002 §5-7). (주석 2026-12-09: 미리보기·변환 부분은 ADR-005(제안)로 개정 예정 — 판정기 불변식은 유지하고 변환은 판정기 밖 격리 컨테이너에서만, §6-1-2)
 - **ZIP 컨테이너 규칙:** 오프셋 0이 로컬 헤더 `PK\x03\x04`. EOCD(`PK\x05\x06`)는 파일 끝에서 22+주석 길이 위치에 정확히 하나이고 그 뒤 잔여 바이트 0. `cd_offset + cd_size = EOCD 오프셋`. 분할(다중 디스크)·ZIP64(`PK\x06\x06`/`PK\x06\x07`)·암호화 플래그(general purpose bit 0) 엔트리는 415. 엔트리 이름 중복·NUL 포함은 415.
 - **OLE 컨테이너 규칙:** 오프셋 0이 `D0 CF 11 E0 A1 B1 1A E1`, 바이트 순서 `FE FF`, 메이저 버전 3(섹터 512B) 또는 4(섹터 4,096B)만. 섹터 번호는 파일 섹터 수 미만이어야 하고 체인 순환은 방문 표식으로 즉시 415. 루트에 `EncryptionInfo`·`EncryptedPackage`가 있으면(암호 걸린 OOXML) 415.
 - **단일 일치 규칙(폴리글랏 차단):** 모든 이진 판정기(§6-1 미디어 4종 + 위 문서 9종)를 돌려 **정확히 하나**만 일치해야 저장합니다(텍스트 판정은 아래처럼 이 집합 밖의 마지막 단계). 0개 또는 2개 이상(예: ZIP 안에 `word/document.xml`과 `xl/workbook.xml` 동시 존재)은 415입니다. ZIP 판정은 오프셋 0 `PK\x03\x04`를 요구하므로 `%PDF-`로 시작하고 끝에 ZIP을 붙인 파일은 PDF 행의 EOCD 서명 검사로 415가 됩니다.
@@ -399,6 +405,86 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 - **사람 → 봇:** 웹 업로드 → 메시지 결속 → 어댑터가 owner 작성 메시지(TM-BOT-04 allowlist)의 문서 첨부만 `GET /api/bot/v1/attachments/{id}`로 받습니다(상한 25 MiB, 만료·삭제 첨부는 건너뜀) → Hermes 문서 캐시에 저장 → 세션에는 파일 경로 안내만 전달합니다.
 - **어댑터 문서 캐시 경계:** 현재 어댑터 인바운드는 이미지만 넘깁니다(`adapter.py:545-569`). Hermes 문서 캐시 디렉터리(0700, `~/.hermes/hermes-agent/gateway/platforms/base.py:567-598`·`:724`)만 사용하고 어댑터 자체 디렉터리를 만들지 않습니다. 파일 이름은 Hermes가 붙이는 무작위 접두사 + 정규화 파일명이며(`base.py:1417-1430`; 이 함수는 크기 검사를 하지 않으므로 어댑터 상한이 유일한 크기 통제) 서버가 정한 확장자를 씁니다. 삭제 시점은 Hermes 미디어 캐시 정리(약 24시간 + 정리 주기, `~/.hermes/hermes-agent/agent/provider_media.py:25`)이고, ★ 어댑터는 같은 메시지가 삭제(`message.deleted`)되면 해당 캐시 파일을 즉시 지웁니다. 캐시 파일은 서버 90일 보존보다 짧아야 합니다.
 - **Hermes 측 처리:** 받은 문서는 텍스트 추출만 하고 Office 앱 실행·매크로 실행·형식 변환을 하지 않습니다. 추출 입력 상한 = 25 MiB. HWP/HWPX 추출기는 현재 없음(Hermes 코드 검색 기준, 확인 필요 — 경로 안내만). Hermes 추출 경로가 추출 패키지를 실행 시점에 설치할 수 있으므로(`~/.hermes/hermes-agent/tools/read_extract.py:59-90`) 인바운드 문서 처리 전 설치 상태를 고정하는지 확인 필요입니다. 추출 텍스트는 신뢰할 수 없는 입력으로 다룹니다(THREAT_MODEL TM-ATT-09).
+
+### 6-1-2. 문서 미리보기 (R3.18 **제안**, ADR-005(제안), PRD FR-OPS-10(제안) — 채택 전, 구현 대기)
+
+> 상태: **제안**. 채택(영환님 승인 → Jarvis 확정) 전까지 §6-1-1의 「미리보기 0」 문장이 유효합니다. 이 절의 「미리보기」는 첨부 내용 미리보기이며 push 알림 본문 미리보기(§3 `GET /api/messages/{id}/preview`, R3.9)와 무관합니다. `<!-- SPIKE: … -->` 표식이 붙은 값은 S2·S3 스파이크 측정으로 확정하며, 그 전까지 ★값을 씁니다.
+
+**(1) 형식별 경로**
+
+| 형식(판정 MIME, §6-1-1 (1)) | 미리보기 경로 | 서버 변환 | 단계 |
+|---|---|---|---|
+| 텍스트 계열 `text/plain`·`text/markdown`·`application/json`·`application/xml`·`application/yaml` | 웹이 다운로드 바이트를 받아 고정폭 텍스트로 표시 | 없음 | S1 |
+| `text/csv` | 웹이 표로 표시(RFC 4180) | 없음 | S1 |
+| `text/html`(.html·.htm) | `GET /api/attachments/{id}/render` → sandbox iframe | 없음(바이트 그대로) | S1 |
+| PDF | 격리 컨테이너 `pdftoppm` → PNG 페이지 | 있음 | S2 |
+| Word·Excel·PowerPoint(OOXML·매크로 OOXML·OLE 9종 중 Office) | 격리 컨테이너 LibreOffice → PDF → `pdftoppm` → PNG 페이지 | 있음 | S3 |
+| 한글 `hwp`·`hwpx` | S3와 같은 파이프라인(HWP 필터) — **스파이크 통과 시만**. 실패 시 `unavailable`/`unsupported`, 다운로드만 | 있음(조건부) | S4 |
+| 미디어(mp3·png·jpeg·webp) | 범위 밖 — 기존 `inline` 표시(§6-1) | — | — |
+
+**(2) API (제안, 메인 리스너 전용 — 봇 리스너 미등록)**
+
+| 라우트 | 계약 |
+|---|---|
+| `GET /api/attachments/{id}/preview` | `access: attachment`(원본 다운로드와 같은 `assertAccess(read)`, 비참여자·없는 ID·미결속 남의 첨부 404 — 존재 은닉, 미인증 401). 응답(shared ★`attachmentPreviewResponseSchema`): 200 `{status:"ready", page_count, truncated, pages:[{page_no, width, height}]}` · 202 `{status:"pending"}`(변환 중 — 웹은 ★1초 간격으로 재조회, `Retry-After: 1`) · 200 `{status:"unavailable", code}`. `code` ∈ `unsupported`(텍스트·HTML·미디어·스파이크 실패 HWP 등 서버 변환 대상 아님) · `encrypted`(암호 PDF) · `conversion_failed` · `expired`(원본 바이트 만료·삭제). 페이지 수가 상한을 넘으면 `unavailable`이 아니라 `ready` + `truncated:true`(앞 `PREVIEW_MAX_PAGES`쪽만). 오류: 503 `preview_busy`(대기열 초과, `Retry-After`) · 503 `preview_unavailable`(기능 꺼짐·Docker 불가) · 504 `preview_timeout`. `Cache-Control: no-store` |
+| `GET /api/attachments/{id}/preview/pages/{n}` | `access: attachment`. `n`은 1..`page_count` 정수(밖이면 404). `Content-Type: image/png`, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, 첨부 sandbox CSP(`sandbox; default-src 'none'`) 유지. 미리보기가 `ready`가 아니면 404 |
+| `GET /api/attachments/{id}/render` | `access: attachment`. **사람 세션만**. 판정 MIME이 `text/html`일 때만 200, 그 밖 404. `Content-Type: text/html; charset=utf-8`, 본문 = 저장 바이트의 앞 `PREVIEW_TEXT_MAX_BYTES`(UTF-8 경계에서 자름, 서버는 HTML을 파싱·수정하지 않음). 응답 CSP = `sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'`(라우트 onSend가 전역 CSP를 덮어씀 — 기존 `ATTACHMENT_CSP`와 같은 방식, §5-1 S6-1), `nosniff`, `no-store`, `Referrer-Policy: no-referrer`, `Content-Disposition: inline`. 봇 경로 `/api/bot/v1/attachments/{id}`는 기존대로 `text/plain; charset=utf-8` |
+
+- GET이라 Origin·CSRF 검사 대상이 아닙니다. `/preview` GET이 변환을 대기열에 넣으므로 **슬롯·대기열 상한이 이 경로의 유일한 자원 통제**입니다(THREAT_MODEL TM-ATT-15). 계정별 상한은 S2에서 측정 후 결정(확인 필요).
+- 원본 다운로드 `GET /api/attachments/{id}`의 헤더·`attachment` 규칙(§6-1-1 (6))은 바뀌지 않습니다.
+
+**(3) 변환 파이프라인·격리 (S2·S3)**
+
+- 실행: `spawn('docker', [고정 인자 배열], {shell:false})` — `run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit <!-- SPIKE: pids 상한 --> --memory <!-- SPIKE: 메모리 상한(★1g) --> --cpus <!-- SPIKE: CPU 상한(★1) --> --user <고정 비루트 UID> --tmpfs /work --mount type=bind,src=<임시>/in,dst=/in,readonly --mount type=bind,src=<임시>/out,dst=/out <이미지>@sha256:<고정 digest> <고정 명령>`. 사용자 입력(파일명·MIME 문자열·ID)은 인자·경로·컨테이너 이름에 들어가지 않습니다(컨테이너 이름은 서버가 만든 무작위 값).
+- 입출력: 호스트 `mkdtemp(os.tmpdir()/ohmyslack-preview-)` 0700 아래 `in/in.bin`(0600, `wx`, 원본 바이트)과 빈 `out/`. 확장자는 판정 MIME에서 서버가 정한 고정 필터 이름으로만 넘깁니다(파일명 미사용). 성공·실패·마감 모두 `finally`에서 컨테이너 `kill` → 임시 디렉터리 재귀 삭제, 서버 시작 시 남은 `ohmyslack-preview-*` 정리(STT `sweepSttTempDirs`와 같은 방식).
+- 명령: Office·HWP는 `soffice --headless --norestore --nologo --convert-to pdf --outdir /work/pdf /in/in.bin`(이미지 안 고정 사용자 프로필), 이어서 `pdftoppm -png -r <!-- SPIKE: DPI(★96) --> -scale-to ${PREVIEW_MAX_EDGE_PX} -f 1 -l ${PREVIEW_MAX_PAGES} <pdf> /out/p`. PDF 첨부는 `pdftoppm`만. 페이지 수는 `pdfinfo`로 먼저 읽어 `truncated`를 정합니다.
+- LibreOffice 설정(이미지에 굽고 S3 스파이크에서 실측 확인): 매크로 보안 최고(`MacroSecurityLevel` 최고 단계)·문서 매크로 실행 비활성, 외부 링크·OLE 객체 갱신 「안 함」, 원격 그래픽·외부 데이터 원본 갱신 금지. 네트워크가 0이라 설정이 빠져도 외부 요청은 실패하지만, 설정은 매크로 실행 자체를 막는 1차 통제입니다.
+- 이미지: 고정 digest(태그 참조 금지), 내용 = LibreOffice·poppler-utils·한글 글꼴(오픈 라이선스만, 목록은 S3에서 기록). 갱신은 사람이 새 digest를 운영 기록에 남기고 교체(ADR-003 「운영」 절과 같은 방식).
+- 동시성·마감: 전역 변환 슬롯 1 + 대기열 ★2(초과 즉시 503 `preview_busy`), 전체 마감 `PREVIEW_DEADLINE_MS` <!-- SPIKE: p95 변환 시간 × 3 --> 는 **요청 도착부터**(대기열 대기 포함). 대기 중 초과 → 실행 없이 504, 실행 중 초과 → `docker kill` + 504. 기다리던 요청이 연결을 끊어도 이미 시작한 변환은 끝까지 돌려 결과를 캐시합니다(다음 요청이 `ready`를 받게) — 단 마감은 그대로 적용. 같은 첨부의 동시 요청은 진행 중 작업 하나에 합류(`pending`).
+- 가용성: 서버 시작 시 1회 `docker image inspect <digest>` 성공 여부로 판정·캐시. 실패면 `/preview`는 503 `preview_unavailable`(캐시하지 않음). STT의 `available:false`와 같은 원칙 — 서버 기동은 계속.
+
+**(4) 상한·상수 (이름 제안 — 값의 정본은 채택 후 `packages/shared/src/attachments.ts`)**
+
+| 상수(제안) | ★값 | 비고 |
+|---|---|---|
+| `PREVIEW_MAX_PAGES` | ★20 <!-- SPIKE: 페이지 상한(★20) --> | 초과분은 `truncated:true` |
+| `PREVIEW_MAX_EDGE_PX` | ★1600 <!-- SPIKE: 긴 변 픽셀(★1600px) --> | PNG 긴 변 |
+| `PREVIEW_PAGE_MAX_BYTES` | ★ <!-- SPIKE: PNG 1쪽 최대 바이트(★4 MiB) --> | 초과 페이지는 실패(`conversion_failed`) |
+| `PREVIEW_DEADLINE_MS` | <!-- SPIKE: p95 변환 시간 × 3 --> | 요청 도착부터 |
+| `PREVIEW_CONCURRENCY` / `PREVIEW_QUEUE_MAX` | 1 / ★2 | 서버 설정(STT `createSttGate`와 같은 형태의 범용 게이트로 추출 후 재사용 — 구현 레인 판단) |
+| `PREVIEW_TEXT_MAX_BYTES` | ★1,048,576(1 MiB) | 텍스트·CSV 미리보기·`/render` 본문 상한 |
+| `PREVIEW_CSV_MAX_ROWS` / `PREVIEW_CSV_MAX_COLS` | ★500 / ★50 | 넘는 행·열은 표시하지 않고 「일부만 표시」 |
+| `PREVIEW_POLL_INTERVAL_MS` | ★1,000 | 202 재조회 간격(웹) |
+
+**(5) 저장·삭제 (마이그레이션 ★`0015_attachment_previews.sql`, 추가형)**
+
+- `attachment_previews` / `attachment_preview_pages` 스키마는 §2 표. 둘 다 `attachments` 모듈만 읽고 씁니다(B10).
+- **캐시 규칙:** `ready`와 `failed`(`encrypted`·`conversion_failed`·`unsupported`)는 저장합니다 — 같은 파일 재변환 폭주 방지. `preview_busy`·`preview_timeout`·`preview_unavailable`은 저장하지 않습니다(일시 상태). 원본은 불변이라 캐시 무효화는 없습니다.
+- **원본과 함께 삭제(필수):** 보존 스위퍼(`attachments/repo.ts` `retain`)는 트랜잭션이 아니라 문장 단위이고, 만료는 `attachments` 행을 지우지 않고 `deleted_at`만 찍으므로 FK CASCADE가 발화하지 않습니다. 따라서 ① 만료 단계: `deleted_at`을 찍고 `attachment_blobs`를 지우는 **같은 CTE 문장**에서 `attachment_previews`도 지움(페이지는 `attachment_previews` FK CASCADE) ② 메시지 삭제: `purgeMessageBlobsInTx`가 호출자 트랜잭션 안에서 함께 지움 ③ 안전망 단계: `deleted_at`이 있는데 남은 미리보기 행도 지움 ④ 미결속 1시간 행 삭제는 `attachments` 행 삭제라 CASCADE로 처리.
+- **변환·삭제 경합:** 변환이 도는 동안 원본이 만료·삭제될 수 있습니다. 결과 저장 트랜잭션은 `attachments` 행을 `FOR UPDATE`로 잡고 `deleted_at IS NULL AND expires_at > now()`·`attachment_blobs` 존재를 재확인한 뒤에만 넣고, 아니면 결과를 버립니다(삭제된 메시지의 PNG가 남지 않게).
+- 백업·복원 드릴(FR-OPS-02) 측정 항목에 `attachment_preview_pages` 바이트 합 추가(기록만).
+
+**(6) 텍스트 계열 웹 렌더 (S1)**
+
+- 바이트: 웹이 같은 출처 `GET /api/attachments/{id}`를 `Range: bytes=0-<PREVIEW_TEXT_MAX_BYTES-1>`로 받아(206, §6-1) 메모리에서만 씁니다 — 브라우저 저장소 0(B7, §6-1-1 (6) iOS 공유 경로와 같은 선례). 응답이 octet-stream이어도 판정 MIME은 projection `mime`으로 압니다. `byte_size > PREVIEW_TEXT_MAX_BYTES`면 「일부만 표시」.
+- 디코드: `TextDecoder('utf-8', {fatal:false})`, 잘림 지점의 불완전 다중 바이트는 버립니다. 선두 BOM 제거.
+- txt·코드·json·xml·yaml·md: 고정폭 `<pre>`에 `textContent`만(★md도 원문 텍스트 — 대안: 기존 메시지 렌더러 `MessageBody`/`parseBody` 재사용, DECISIONS). `innerHTML`·`dangerouslySetInnerHTML`·JSON/XML/YAML 파싱·구문 강조 0.
+- csv: 웹 자체 RFC 4180 파서(새 의존성 0, 저장소에 기존 CSV 파서 없음), 따옴표·이스케이프·CRLF 처리, 행 ★500·열 ★50 상한, 셀은 텍스트 노드로만(수식 해석 0 — `=`로 시작해도 그대로 문자).
+
+**(7) HTML 렌더 (S1)**
+
+- 웹: `<iframe src="/api/attachments/{id}/render" sandbox="" referrerpolicy="no-referrer" loading="lazy">`(allow-* 0). 메인 페이지 CSP는 `default-src 'self'`가 같은 출처 frame을 이미 허용하므로 바뀌지 않습니다.
+- 응답 CSP의 `sandbox`(allow-* 없음)와 iframe `sandbox=""` 이중 차단: 스크립트·폼 제출·팝업·최상위 이동·플러그인 0, opaque origin이라 쿠키·같은 출처 API 접근 0. `default-src 'none'` + `img-src data:`라 외부 이미지·글꼴·CSS `url()`·프리페치 요청 0.
+- 잔여: 사용자가 iframe 안 링크를 직접 누르면 그 iframe만 외부 주소로 이동할 수 있습니다(최상위 이동은 차단). THREAT_MODEL TM-ATT-18.
+
+**(8) 매크로·봇·Hermes**
+
+- `has_macros=true` 문서는 미리보기 화면에도 같은 「매크로 포함」 텍스트 표지(문구는 UI 명세·COPY_GAPS 소관). 변환은 매크로를 실행하지 않습니다((3) 설정 + 네트워크 0 + 일회용 컨테이너).
+- 봇 리스너에는 미리보기·렌더 라우트가 없습니다. Hermes 플러그인·봇 계약(TRD §5-2, §6-1-1 (8)) 변경 0.
+
+**(9) 로그·계측**
+
+- 한 줄 `preview_result`에 `status_code`·`error_code`·`duration_ms`·`page_count`·`byte_size`만(ops 로거 허용 필드 — 추가는 구현 레인이 PRD §10 절차로). 파일명·첨부 ID·변환기 stderr 원문 0(B6).
 
 ### 6-3. 음성 입력 — 로컬 받아쓰기 (R3.15, ADR-003, PRD FR-MSG-13)
 
@@ -508,6 +594,7 @@ SQL migration은 순서형 파일로 관리하고 시작 시 암묵 변경하지
 | R3.15 (voice-input-server) | 2026-12-03 | 음성 입력(P1 FR-MSG-13, 영환님 요청, ADR-003): §3 `GET /api/stt/status`·`POST /api/stt`와 오류 코드 7종(`stt_*`), §6-3 로컬 whisper.cpp 받아쓰기(허용 형식·매직 판정·상수·자식 프로세스 인자·임시 파일·비발화 토큰 정규화·외부 전송 0). DB 변경 없음. 정본 상수 shared `STT_MAX_BYTES`·`STT_MAX_SECONDS`. fix1(2026-12-03): VAD(`STT_VAD_MODEL_PATH`), `STT_TIMEOUT_MS`를 요청 도착 기준 전체 기한으로, `application/octet-stream` 허용(매직 판정만). fix3: 본문 수신 중 기한 경과도 즉시 504. fix4: 입력 파일화(non-faststart mp4)·ffmpeg 프로토콜/코덱 화이트리스트·계정별 동시 1·연결 종료 중단·정리 대기·홈 기준 모델 경로 |
 | R3.16 (msg-next-spec → stage3a-server 확정) | 2026-12-06 | 스레드 알림 끄기(P1 FR-MSG-15 제안, ADR-002 §3 3단계 3a): §2 `thread_mutes`(마이그레이션 `0013` 추가형, SQL 초안 DEV_DESIGN 6-7), §3 `PUT/DELETE /api/threads/{root_id}/mute`·`GET /api/threads/muted`·409 `thread_mute_limit`·`GET /api/conversations` `unread_threads` 필터, §5 상한, §6-2 푸시 대상 필터(멘션·결정 요청 예외). 새 WS 프레임·payload 변화 0 — 계약 축 = 푸시(대상 필터). 정본 상수 shared `THREAD_MUTE_MAX_PER_USER`·`THREAD_MUTE_WRITES_PER_MINUTE`. 2026-12-06 승인(D1-1)·서버 구현(W-32)으로 확정 — 판정 순서는 404 → 400(답글, 버킷 미소비) → 429 → 409, 응답 스키마 shared `threadMuteWriteResponseSchema`·`threadMutedResponseSchema`, 원문 삭제 시 행 유지 |
 | R3.17 (msg-next-spec → reminders-server 서버 확정) | 2026-12-06 | 나중에 알림(P1 FR-MSG-16 제안, ADR-002 §3 3단계 3b): §2 `message_reminders`(마이그레이션 `0014` 추가형, SQL 초안 DEV_DESIGN 6-7), §3 `PUT/DELETE /api/messages/{id}/reminder`·`GET /api/reminders`·400 `invalid_reminder_time`·409 `reminder_limit`, §5 상한·시각 범위·스캔 상수, §6-2 payload `kind:"reminder"`(Topic·묶음·SW tag 분리), §6-4 스케줄러(DB 정본·한 문장 선점·최대 1회·12시간 늦은 발송 상한). 새 WS 프레임 0 — 계약 축 = 푸시(payload). 2026-12-07 승인(D1-1 3a→3b)·서버 구현(W-34)으로 서버 범위 확정 — 판정 순서 404 → 400 `invalid_reminder_time`(버킷 미소비) → 429 → 409, 목록 항목 스키마 shared `reminderItemSchema`, 재확인은 선점한 그 행만(다시 걸린 행은 보내지 않음). SW(`toPushPayload`·`notificationFor`)는 W-35 |
+| R3.18 (docprev-adr, **제안**) | 2026-12-09 | 첨부 문서 미리보기(영환님 결정 — 업로드 가능한 전 형식, ADR-005 제안): §6-1-2 신설(형식별 경로·`/preview`·`/preview/pages/{n}`·`/render` API·격리 컨테이너 변환·상수 이름·저장·원본과 함께 삭제·텍스트/CSV/HTML 웹 렌더·매크로 표지·봇 미등록), §2 `attachment_previews`·`attachment_preview_pages`(마이그레이션 ★`0015` 추가형), §3 라우트 3행, §5-1 S6-1 렌더 경로 CSP 예외, §6-1-1 (1) 「미리보기 0」 문장에 개정 예정 주석. 채택 전 — §6-1-1 문장이 유효. 스파이크 값은 `<!-- SPIKE -->` 표식 |
 
 ## 리뷰 반영 기록
 
