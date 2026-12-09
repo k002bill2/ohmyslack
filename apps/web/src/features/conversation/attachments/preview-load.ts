@@ -38,8 +38,34 @@ function timer(ms: number): { readonly done: Promise<typeof TIMED_OUT>; readonly
 }
 
 /**
+ * 응답 본문을 앞 `max`바이트까지만 읽는다: 넘으면 읽기를 멈추고 스트림을 취소하며, 결과는 상한 크기의 새 버퍼다(Security S1-02 —
+ * 서버가 Range를 무시하고 200 전체를 줘도 메모리는 상한 안). 참고 출처: 일반 관념(Streams API).
+ */
+async function readCapped(res: Response, max: number): Promise<Uint8Array> {
+  if (res.body === null) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (size < max) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.length;
+  }
+  if (size >= max) await reader.cancel();
+  const out = new Uint8Array(Math.min(size, max));
+  let offset = 0;
+  for (const chunk of chunks) {
+    const part = chunk.subarray(0, out.length - offset);
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/**
  * 같은 출처 다운로드를 `Range: bytes=0-<PREVIEW_TEXT_MAX_BYTES-1>`로 받는다(TRD §6-1-2 (6), 서버 단일 범위 206 지원 — routes.ts parseRange).
- * 서버가 Range를 무시하고 200 전체를 주면 앞 상한만 쓴다. 빈 파일은 416(시작 0 ≥ 크기 0)이라 빈 바이트로 본다.
+ * 서버가 Range를 무시하고 200 전체를 주면 앞 상한까지만 읽고 멈춘다(`readCapped`). 빈 파일은 416(시작 0 ≥ 크기 0)이라 빈 바이트로 본다.
  * 바이트는 호출자 메모리에만 둔다(B7). 중단(signal)은 그대로 던지고, 시간 상한(REQUEST_TIMEOUT_MS)은 결과 미확인 실패다.
  */
 export async function fetchPreviewBytes(url: string, signal: AbortSignal, fetchFn: PreviewFetch = (u, i) => fetch(u, i)): Promise<PreviewBytes> {
@@ -50,14 +76,14 @@ export async function fetchPreviewBytes(url: string, signal: AbortSignal, fetchF
       cache: 'no-store',
       headers: { range: `bytes=0-${PREVIEW_TEXT_MAX_BYTES - 1}` },
       signal,
-    }).then(async (res) => ({ res, body: res.ok ? new Uint8Array(await res.arrayBuffer()) : new Uint8Array(0) }));
+    }).then(async (res) => ({ res, body: res.ok ? await readCapped(res, PREVIEW_TEXT_MAX_BYTES) : new Uint8Array(0) }));
     const outcome = await Promise.race([request, limit.done]);
     if (outcome === TIMED_OUT) return { kind: 'failed', failure: { status: 'network', timedOut: true } };
     const { res, body } = outcome;
     if (res.status === 404) return { kind: 'gone' };
     if (res.status === 416) return { kind: 'bytes', bytes: new Uint8Array(0) };
     if (!res.ok) return { kind: 'failed', failure: { status: res.status } };
-    return { kind: 'bytes', bytes: body.subarray(0, PREVIEW_TEXT_MAX_BYTES) };
+    return { kind: 'bytes', bytes: body };
   } catch (err) {
     if (signal.aborted) throw err;
     return { kind: 'failed', failure: { status: 'network' } };
