@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { listenLoopback, parsePort, resolveListenHost } from './bind.js';
 import { appPoolConfig, createPool } from './db/pool.js';
+import { assertSchemaMigrated, SchemaNotMigratedError } from './db/schema-check.js';
 import {
   createDockerConverter,
   createPgAttachmentsStore,
@@ -42,6 +43,13 @@ const logger = createOpsLogger();
 // 'error' 처리기 포함: 유휴 연결이 끊겨도(57P01 등) 프로세스를 유지하고 다음 요청은 새 연결을 쓴다.
 // 상한(db/pool.ts): 연결 대기·접속 5초, 서버측 idle_in_transaction 30초, TCP keepalive. 전역 statement_timeout 없음.
 const pool = createPool(appPoolConfig({ connectionString: required('DATABASE_URL') }), logger);
+// 기동 스키마 확인(S2-SEC3-01, TRD §5-2): 최신 마이그레이션 미적용이면 타이머·리스너를 열기 전에 기동 거부(exit ≠ 0).
+// 로그 줄은 코드만(B6), 마이그레이션 이름은 오류 문장에만 — 비밀 없음.
+await assertSchemaMigrated(pool).catch(async (error: unknown) => {
+  if (error instanceof SchemaNotMigratedError) logger.log({ event: 'startup_refused', error_code: 'schema_not_migrated' });
+  await pool.end();
+  throw error;
+});
 const syncStore = createPgSyncStore(pool);
 // PUSH_VAPID_KEY_FILE·PUSH_VAPID_SUBJECT 미설정·형식 위반이면 push만 비활성(기동 계속, TRD §6-2).
 const pushConfig = loadPushConfig(process.env, logger);
