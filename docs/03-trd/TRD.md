@@ -525,20 +525,22 @@ PWA manifest는 승인된 배포 이름, `start_url=/`, `scope=/`, `display=stan
 
 **(11) S4 실측(R3.27, docprev-s4 — 2026-12-10, Apple M1 Max·Docker Desktop arm64, 운영 실행 줄 그대로 `createDockerConverter`, `PREVIEW_REAL=1`)**
 
-- 이미지: `ohmyslack-docconv@sha256:4905a6fcde3e088d1169cdb076702ece3487cee73d044bd2ae50e390d409a508`(고정 태그 `:s4`, `build.sh` 연속 2회 같은 digest·EXIT 0) = S3 구성((10)) + `default-jre-headless=2:1.17-74`·`openjdk-17-jre-headless=17.0.21.1+2-1~deb12u1`·`libreoffice-java-common=4:7.4.7-1+deb12u14`·`ure-java=4:7.4.7-1+deb12u14` + H2Orestart 0.9.0(`ADD --checksum=sha256:3d7e14753931e3d775e6b6bb2346dcf6c79386cf7eaf6360d12825cb58514708` — GitHub 릴리스 API 자산 digest와 일치 확인, `unopkg add --shared` — `.oxt` 안 13개 파일 sha256이 스파이크 이미지 설치본·S4 설치본과 모두 일치). 디스크 1.25 GB / 콘텐츠 353 MB.
-- 형식별(마감·메모리·CPU·슬롯은 (4) 값 그대로 — HWP·HWPX 표본 모두 35초·1 GiB 안. 시간은 초 단위 기록을 ms로 옮긴 근삿값):
+- 이미지: `ohmyslack-docconv@sha256:72d84ae765a08c2c95095e445b1d61e3258042bf3c95c4fc93ecb65b05c728ad`(고정 태그 `:s4`, `build.sh` 연속 2회 같은 digest·EXIT 0 — 첫 S4 digest `4905a6fc…`는 `preview.sh` 주석 정정으로 교체) = S3 구성((10)) + `default-jre-headless=2:1.17-74`·`openjdk-17-jre-headless=17.0.21.1+2-1~deb12u1`·`libreoffice-java-common=4:7.4.7-1+deb12u14`·`ure-java=4:7.4.7-1+deb12u14` + H2Orestart 0.9.0(`ADD --checksum=sha256:3d7e14753931e3d775e6b6bb2346dcf6c79386cf7eaf6360d12825cb58514708` — GitHub 릴리스 API 자산 digest와 일치 확인, `unopkg add --shared` — `.oxt` 안 13개 파일 sha256이 스파이크 이미지 설치본·S4 설치본과 모두 일치). 디스크 1.25 GB / 콘텐츠 353 MB.
+- 형식별(마감·메모리·CPU·슬롯은 (4) 값 그대로 — HWP·HWPX·HTML 표본 모두 35초·1 GiB 안(JVM 기동 포함 최장 6.4초), `preview-hwp-html-real.unit.test.ts`):
 
 | 표본 | 상태 | 쪽 | 시간(ms) | 쪽당 최대 PNG 바이트 |
 |---|---|---|---|---|
-| HWPX 생성 표본(2문단) | ready | 1 | ≈1,700 | 미기록 |
-| HWPX 긴 문서 | ready | 20(truncated) | ≈6,500 | 263,595 |
-| HWP 5.x `target.hwp`(`Scripts/DefaultJScript` 저장소 포함) | ready | 1 | ≈1,500 | 미기록 |
-| HWP 5.x `footnote.hwp` | ready | 1 | ≈1,400 | 미기록 |
-| 암호 비트 HWP · 잘린 HWP · 잘린 HWPX | conversion_failed | — | ≈1,300–1,400 | — |
-⟪S4:HTML_ROWS⟫
+| HWPX 생성 표본(2문단, `fixtures/hwpx-builder.ts`) | ready | 1 | 1,444 | 17,172 |
+| HWPX 생성 긴 문서(문단 400) | ready | 20(truncated) | 6,410 | 263,595 |
+| HWP 5.x `target.hwp`(hwplib Apache-2.0, `Scripts/DefaultJScript` 저장소 포함) | ready | 1 | 1,465 | 13,911 |
+| HWP 5.x `footnote.hwp`(hwplib, 각주·미주) | ready | 1 | 1,454 | 10,456 |
+| 암호 설정 비트 HWP / 잘린 HWP / 잘린 HWPX | conversion_failed | — | 1,269 / 1,275 / 1,189 | — |
+| HTML 외부 리소스·스크립트(preconnect·stylesheet·meta refresh·`<script>`·StarBasic·img·iframe) | ready | 1 | 1,222 | 35,791 |
+| HTML EUC-KR 선언 | ready | 1 | 1,232 | 13,230 |
+| HTML UTF-8 BOM | ready | 1 | 1,291 | 14,367 |
 
-- Office 회귀(S3 표본·매크로·VBA 게이트를 S4 이미지로 다시 — DEV_DESIGN 6-8-3 T-11 「JRE 포함 이미지에서도 T-08 재통과」): ⟪S4:OFFICE_REGRESSION⟫
-- 보안 — **HTML**(StarBasic `<script>` 표식·`file://` 참조·외부 URL): StarBasic `<script>` + `onload` 표본 — S4 변환·위험 사용자 프로필 「열기」 모두 표식 0, 잠금 없는 대조 이미지(spike-base)에서도 변환 모드 표식 0 → 「막혔다」와 「실행 기회가 없었다」를 구별하지 못함 — 실행 경로 대조 **needs_validation**(docm과 같음). `file://`·외부 URL 참조: ⟪S4:HTML_FILE_REF⟫
+- Office 회귀(S3 표본·매크로·VBA 게이트를 S4 이미지로 다시 — DEV_DESIGN 6-8-3 T-11 「JRE 포함 이미지에서도 T-08 재통과」): S4 이미지로 같은 결과 — 열기 이벤트 Basic 매크로 변환 ready 1쪽·표식 0, 위험 프로필 열기 0 / VBA 게이트 xlsm·docm 변환·위험 프로필 열기 표식 0, ods Basic 모듈 `Rem` 주석·docm odt Basic 0 / 대조(spike-base) Basic 매크로·xlsm 실행·ods `Option VBASupport 1`·docm odt Basic 적재 / 외부 링크 ready·네트워크 `lo`뿐·라우팅 0·DNS 실패 / 압축 폭탄 `conversion_failed` 1.3초·고정 패턴 200 KB `timeout` 30.2초·10,000쪽 PDF ready 20쪽 1.2초·암호 OOXML `conversion_failed` 1.3초, 매 건 잔여 0 / PDF 실측(preview-real) 통과. 형식별 소·중·대 표(`PREVIEW_OFFICE_SAMPLES`)는 스파이크 표본 소실로 skipped — 재측정 시 표본 재확보 필요
+- 보안 — **HTML**(StarBasic `<script>` 표식·`file://` 참조·외부 URL): StarBasic `<script>` + `onload` 표본 — S4 변환·위험 사용자 프로필 「열기」 모두 표식 0, 잠금 없는 대조 이미지(spike-base)에서도 변환 모드 표식 0 → 「막혔다」와 「실행 기회가 없었다」를 구별하지 못함 — 실행 경로 대조 **needs_validation**(docm과 같음). `file://`·외부 URL 참조(수동 실측 — 같은 실행 줄의 컨테이너에서 `preview.sh html`): `<iframe src="file:///etc/os-release">`는 빈 객체 자리(「Object 1」)만 그려지고 내용 0, `<img src="file://<이미지 안 PNG>">`는 PDF 이미지 0(`pdfimages -list` 빈 목록), 외부 `http(s)` 이미지·iframe도 빈칸, 변환 중 네트워크 장치 `lo`뿐·라우팅 0·DNS 실패(외부 연결 경로 0)
 - 보안 — **JRE 스크립트 제공자**(JRE가 매크로·스크립트 실행 경로 — Java 기반 스크립트 제공자 — 를 늘리는지, 공통 매크로 잠금 아래 표식): JRE가 `ScriptProviderForJava.jar`·`share/Scripts/java` 예제(HelloWorld 등)를 더한다 → Java 스크립트 실행 경로가 이미지에 생김. Java 예제 스크립트를 열기 이벤트에 묶은 fodt 변환 — S4 운영·위험 프로필 모두 실행 0, 잠금 없는 JRE 대조 이미지(`spike:20261209`)도 변환 모드 0 → 실행 경로 대조 **needs_validation**(docm과 같음)
 - 보안 — **HWP `Scripts` 저장소**(HWP 5.x JScript — H2Orestart가 실행하지 않음 확인): `target.hwp`(`Scripts/DefaultJScript` 포함) ready 1쪽 1.5초, H2Orestart jar에 스크립트 엔진·`Scripts` 참조 0(정적 확인, L2) → HWP JScript 실행 경로 없음
 
