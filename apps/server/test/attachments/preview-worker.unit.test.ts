@@ -3,9 +3,9 @@ import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PREVIEW_MAX_EDGE_PX, PREVIEW_MAX_PAGES, PREVIEW_OUTPUT_MAX_BYTES, PREVIEW_PAGE_MAX_BYTES } from '../../src/shared.js';
-import { loadPreviewConfig, PREVIEW_DOCKER_BIN_DEFAULT, PREVIEW_IMAGE_DIGEST, PREVIEW_STALE_DIR_MS, type PreviewConfig } from '../../src/modules/attachments/preview-config.js';
+import { loadPreviewConfig, PREVIEW_DOCKER_BIN_DEFAULT, PREVIEW_IMAGE_DIGEST, PREVIEW_STALE_DIR_MS, PREVIEW_SWEEP_INTERVAL_MS, type PreviewConfig } from '../../src/modules/attachments/preview-config.js';
 import { parseConverterOutput } from '../../src/modules/attachments/preview-output.js';
 import {
   childEnv,
@@ -13,6 +13,7 @@ import {
   dockerRunArgs,
   isPreviewContainerName,
   probePreviewAvailable,
+  startPreviewSweeper,
   sweepPreviewContainers,
   sweepPreviewTempDirs,
   type SpawnFn,
@@ -396,5 +397,43 @@ describe('preview-worker 잔여 컨테이너 정리(SEC R-4)', () => {
     const docker = fakeDocker(() => undefined, { psOut: lines.join('\n') + '\n' });
     await sweepPreviewContainers(config, { spawn: docker.spawn, now: NOW });
     expect(docker.calls.filter((c) => c.args[0] === 'rm').map((c) => c.args[2])).toEqual([name('3'), name('4'), name('7')]);
+  });
+});
+
+describe('preview-worker 주기 정리(QA2 P3)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('주기마다 잔여 정리를 1회씩 돌리고, 앞 실행이 끝나지 않았으면 건너뛰며, 정지 뒤에는 돌리지 않는다', async () => {
+    vi.useFakeTimers();
+    const config = loadPreviewConfig({});
+    const seen: Array<{ config: PreviewConfig; now: number }> = [];
+    let finish: () => void = () => undefined;
+    const sweep = (c: PreviewConfig, now: number) => {
+      seen.push({ config: c, now });
+      return new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    };
+    const stop = startPreviewSweeper(config, PREVIEW_SWEEP_INTERVAL_MS, sweep);
+    await vi.advanceTimersByTimeAsync(PREVIEW_SWEEP_INTERVAL_MS - 1);
+    expect(seen).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.config).toBe(config);
+    await vi.advanceTimersByTimeAsync(PREVIEW_SWEEP_INTERVAL_MS);
+    expect(seen).toHaveLength(1);
+    finish();
+    await vi.advanceTimersByTimeAsync(PREVIEW_SWEEP_INTERVAL_MS);
+    expect(seen).toHaveLength(2);
+    finish();
+    stop();
+    await vi.advanceTimersByTimeAsync(3 * PREVIEW_SWEEP_INTERVAL_MS);
+    expect(seen).toHaveLength(2);
+  });
+
+  it('주기는 보존 스위퍼와 같은 5분이다', () => {
+    expect(PREVIEW_SWEEP_INTERVAL_MS).toBe(5 * 60 * 1000);
   });
 });

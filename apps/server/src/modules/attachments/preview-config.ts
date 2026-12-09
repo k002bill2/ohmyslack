@@ -13,6 +13,8 @@ export const PREVIEW_IMAGE_DIGEST = 'sha256:6f4d99d91f235bc0e8e1479a43471d530060
 export const PREVIEW_DOCKER_BIN_DEFAULT = '/usr/local/bin/docker';
 /** 시작 시 잔여 임시 디렉터리 정리 대상의 최소 경과 시간(진행 중 작업 최대 수명 = 실행 마감 + 2차 마감보다 넉넉히). */
 export const PREVIEW_STALE_DIR_MS = 2 * (PREVIEW_DEADLINE_MS + PREVIEW_KILL_GRACE_MS);
+/** 잔여 임시 디렉터리·컨테이너 주기 정리 간격(첨부 보존 스위퍼와 같은 5분, QA2 P3). 대상 나이 규칙은 PREVIEW_STALE_DIR_MS. */
+export const PREVIEW_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 

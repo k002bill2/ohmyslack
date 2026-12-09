@@ -353,7 +353,36 @@ export async function sweepPreviewContainers(
   }).catch(() => undefined);
 }
 
-/** 서버 시작 시 남은 `ohmyslack-preview-*`를 지운다(STT sweepSttTempDirs와 같은 조건: 본인 소유·0700·링크 아님·오래된 것만). */
+/** 잔여 임시 디렉터리 + 잔여 컨테이너 정리(둘 다 PREVIEW_STALE_DIR_MS 나이 규칙). 기동 시 1회 + startPreviewSweeper 주기마다. */
+export async function sweepPreviewLeftovers(config: PreviewConfig, now: number = Date.now()): Promise<void> {
+  await sweepPreviewTempDirs(config.tmpRoot, now);
+  await sweepPreviewContainers(config, { now });
+}
+
+/**
+ * 주기 정리(QA2 P3): 비정상 종료가 남긴 임시 디렉터리(원본 사본)·컨테이너를 다음 재기동까지 두지 않는다. startRetentionTimer와 같은 모양 —
+ * 앞 실행이 끝나지 않았으면 건너뛰고, 타이머는 unref, 반환한 함수로 멈춘다(shutdown).
+ */
+export function startPreviewSweeper(
+  config: PreviewConfig,
+  intervalMs: number,
+  sweep: (config: PreviewConfig, now: number) => Promise<void> = sweepPreviewLeftovers,
+): () => void {
+  let running = false;
+  const timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    sweep(config, Date.now())
+      .catch(() => undefined)
+      .finally(() => {
+        running = false;
+      });
+  }, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+/** 남은 `ohmyslack-preview-*`를 지운다(STT sweepSttTempDirs와 같은 조건: 본인 소유·0700·링크 아님·오래된 것만). 기동 시·주기 정리에서 부른다. */
 export async function sweepPreviewTempDirs(root: string = tmpdir(), now: number = Date.now()): Promise<void> {
   const uid = process.getuid?.();
   const names = await readdir(root).catch(() => [] as string[]);

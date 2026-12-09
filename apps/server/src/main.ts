@@ -5,10 +5,11 @@ import {
   createDockerConverter,
   createPgAttachmentsStore,
   loadPreviewConfig,
+  PREVIEW_SWEEP_INTERVAL_MS,
   probePreviewAvailable,
+  startPreviewSweeper,
   startRetentionTimer,
-  sweepPreviewContainers,
-  sweepPreviewTempDirs,
+  sweepPreviewLeftovers,
 } from './modules/attachments/index.js';
 import { createPgAuthStore } from './modules/auth/index.js';
 import { buildBotApp, createBotEvents, createBotService, listenBot, resolveBotPort } from './modules/bots/index.js';
@@ -51,9 +52,10 @@ const stopMetricRetention = startMetricRetention(metricsStore, Date.now, () => l
 await sweepSttTempDirs();
 // 첨부 미리보기(TRD §6-1-2): 기동 시 1회 가용성 판정(docker 절대 경로 + 고정 digest 이미지). 불가면 미리보기만 503, 기동은 계속.
 const previewConfig = loadPreviewConfig(process.env);
-await sweepPreviewTempDirs(previewConfig.tmpRoot);
-// 이전 실행이 남긴 「생성만 되고 시작 안 된」 미리보기 컨테이너(실행 중이 아닌 것만, 이름 전체 일치) 정리 — 시간 상한이 있고 실패해도 기동은 계속.
-await sweepPreviewContainers(previewConfig);
+// 이전 실행이 남긴 임시 디렉터리·비실행 미리보기 컨테이너(이름 전체 일치, 생성 후 PREVIEW_STALE_DIR_MS 경과분만) 정리 — 기동 시 1회 + 5분 주기
+// (shutdown에서 멈춘다). 시간 상한이 있고 실패해도 기동은 계속.
+await sweepPreviewLeftovers(previewConfig);
+const stopPreviewSweeper = startPreviewSweeper(previewConfig, PREVIEW_SWEEP_INTERVAL_MS);
 const previewAvailable = await probePreviewAvailable(previewConfig);
 const messagesStore = createPgMessagesStore(pool);
 const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: createPgAuthStore(pool),
@@ -118,6 +120,7 @@ async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
   stopRetention?.();
+  stopPreviewSweeper();
   stopMetricRetention();
   // 순서(TRD §6-4): 스캔 정지·진행 중 스캔 완료 대기 → app.close()(push drain) → pool 종료. 스캔이 drain 뒤에 발송 작업을 더하지 않게.
   await stopReminders?.();
