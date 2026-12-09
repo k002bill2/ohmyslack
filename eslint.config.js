@@ -86,16 +86,33 @@ function persistRules(names) {
   };
 }
 
-/** @param {string} own */
-function serverModuleBlock(own) {
-  const regex = `(?:^|/)(?!${own}/)(?!\\.\\.?/)[^/.][^/]*/repo[^/]*$`;
+/**
+ * REVIEW 3.9·DEV_DESIGN 6-8-1(SEC F-07): 서버 프로세스에서 자식 프로세스를 띄우는 곳은 두 파일뿐이다 — STT 실행기와 미리보기 격리 워커.
+ * 그 밖의 서버 소스는 `child_process`를 정적·동적 import할 수 없다(새 호출 위치는 규칙 실패). 이 규칙은 같은 `no-restricted-imports`를 쓰는
+ * B1 블록에 합쳐 둔다(flat config는 뒤 블록의 같은 규칙 옵션이 앞 블록을 덮어쓴다).
+ */
+const CHILD_PROCESS_ALLOWED = ['apps/server/src/modules/stt/runner.ts', 'apps/server/src/modules/attachments/preview-worker.ts'];
+const CHILD_PROCESS_MESSAGE =
+  'REVIEW 3.9: 서버에서 자식 프로세스는 modules/stt/runner.ts·modules/attachments/preview-worker.ts에서만 띄웁니다 — 외부 도구는 그 두 경계(인자 배열·env allowlist·마감)를 거치세요.';
+const CHILD_PROCESS_PATHS = ['node:child_process', 'child_process'].map((name) => ({ name, message: CHILD_PROCESS_MESSAGE }));
+const CHILD_PROCESS_DYNAMIC = { selector: 'ImportExpression > Literal.source[value=/^(?:node:)?child_process$/]', message: CHILD_PROCESS_MESSAGE };
+
+/** @param {string} regex @param {string} message @param {boolean} banChild */
+function serverRules(regex, message, banChild) {
   return {
-    files: [`apps/server/src/modules/${own}/**/*.ts`],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: [{ regex, message: B1_MODULE_MESSAGE }] }],
-      'no-restricted-syntax': ['error', dynamicImport(regex, B1_MODULE_MESSAGE)],
-    },
+    'no-restricted-imports': ['error', { ...(banChild ? { paths: CHILD_PROCESS_PATHS } : {}), patterns: [{ regex, message }] }],
+    'no-restricted-syntax': ['error', dynamicImport(regex, message), ...(banChild ? [CHILD_PROCESS_DYNAMIC] : [])],
   };
+}
+
+/** @param {string} own */
+function serverModuleBlocks(own) {
+  const regex = `(?:^|/)(?!${own}/)(?!\\.\\.?/)[^/.][^/]*/repo[^/]*$`;
+  const allowed = CHILD_PROCESS_ALLOWED.filter((file) => file.startsWith(`apps/server/src/modules/${own}/`));
+  return [
+    { files: [`apps/server/src/modules/${own}/**/*.ts`], ignores: allowed, rules: serverRules(regex, B1_MODULE_MESSAGE, true) },
+    ...(allowed.length === 0 ? [] : [{ files: allowed, rules: serverRules(regex, B1_MODULE_MESSAGE, false) }]),
+  ];
 }
 
 /** @param {string} own */
@@ -124,12 +141,9 @@ export default tseslint.config(
   {
     files: ['apps/server/src/**/*.ts'],
     ignores: ['apps/server/src/modules/**'],
-    rules: {
-      'no-restricted-imports': ['error', { patterns: [{ regex: B1_OUTSIDE_REGEX, message: B1_OUTSIDE_MESSAGE }] }],
-      'no-restricted-syntax': ['error', dynamicImport(B1_OUTSIDE_REGEX, B1_OUTSIDE_MESSAGE)],
-    },
+    rules: serverRules(B1_OUTSIDE_REGEX, B1_OUTSIDE_MESSAGE, true),
   },
-  ...SERVER_MODULES.map(serverModuleBlock),
+  ...SERVER_MODULES.flatMap(serverModuleBlocks),
   {
     files: [WEB_SRC],
     /** 웹 소스는 인라인 `eslint-disable`로 경계·3.7·3.13 규칙을 끌 수 없다(QA P3-2). 예외는 래칫(eslint-suppressions.json)으로만. */
