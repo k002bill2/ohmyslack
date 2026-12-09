@@ -155,7 +155,10 @@ export const PREVIEW_CSV_MAX_COLS = 50;
 export const PREVIEW_MAX_PAGES = 20;
 /** PNG 긴 변(`pdftoppm -scale-to`). 각 PNG IHDR 폭·높이 상한도 이 값. */
 export const PREVIEW_MAX_EDGE_PX = 1600;
-/** 페이지 PNG 1개 상한(4 MiB). 넘으면 작업 전체 `conversion_failed`. */
+/**
+ * 페이지 PNG 1개 상한(4 MiB). 넘으면 작업 전체 `conversion_failed`. ★ = min(4 MiB, 실측 최대 × 1.25를 0.5 MiB 단위로 올림)(SEC-01,
+ * 2026-12-09 PREVIEW_REAL 실측: 일반 텍스트 A4 0.61 MiB · RGB 잡음 A4 5.14 MiB → 6.5 MiB > 4 MiB라 4 MiB). 잡음 같은 고엔트로피 쪽은 실패한다.
+ */
 export const PREVIEW_PAGE_MAX_BYTES = 4 * 1024 * 1024;
 /** 실행 마감 — 호스트 타이머가 슬롯 획득 시점부터 잰다(컨테이너 기동 포함). 만료 시 `docker kill`. */
 export const PREVIEW_DEADLINE_MS = 35_000;
@@ -185,7 +188,13 @@ export const PREVIEW_POLL_INTERVAL_MS = 1000;
 export const PREVIEW_UNAVAILABLE_CODES = Object.freeze(['unsupported', 'encrypted', 'conversion_failed', 'expired'] as const);
 export type PreviewUnavailableCode = (typeof PREVIEW_UNAVAILABLE_CODES)[number];
 /** 미리보기 오류 code(503·504 본문 `error.code`). */
-export const PREVIEW_ERROR_CODES = Object.freeze(['preview_busy', 'preview_unavailable', 'preview_timeout'] as const);
+export const PREVIEW_ERROR_CODES = Object.freeze(['preview_busy', 'preview_unavailable', 'preview_timeout', 'preview_quota_exceeded'] as const);
+/**
+ * 사용자별 미리보기 생성 바이트 상한(저장한 PNG 합, SEC-01) = 업로드 일 바이트와 같은 500 MiB·같은 24시간 이동 창. 넘으면 새 작업 없이
+ * 429 `preview_quota_exceeded` + Retry-After(가장 오래된 기록이 창을 벗어날 때까지). 캐시 조회·합류는 상한과 무관. 판정은 작업 생성 전,
+ * 기록은 저장 후라 진행 중 작업만큼(사용자당 최대 2건) 넘을 수 있다.
+ */
+export const PREVIEW_DAILY_BYTES_PER_USER = 500 * 1024 * 1024;
 
 export const attachmentPreviewPageSchema = z.object({
   page_no: z.number().int().min(1).max(PREVIEW_MAX_PAGES),

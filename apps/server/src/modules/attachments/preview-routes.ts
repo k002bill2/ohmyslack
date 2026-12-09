@@ -7,7 +7,7 @@ import type { AuthService } from '../auth/service.js';
 import type { AttachmentMeta } from './repo.js';
 import { attachmentCspOnSend, attachmentGuard } from './routes.js';
 import type { AttachmentsService } from './service.js';
-import { PREVIEW_BUSY_RETRY_AFTER_S, PreviewBusyError, type PreviewService } from './preview-service.js';
+import { PREVIEW_BUSY_RETRY_AFTER_S, PreviewBusyError, PreviewQuotaError, type PreviewService } from './preview-service.js';
 
 /**
  * 미리보기 라우트(정본: TRD §3 R3.18·§6-1-2 (2), DEV_DESIGN 6-8-1). 메인 리스너(사람 세션)에만 등록한다 — 봇 리스너 0.
@@ -46,6 +46,7 @@ export function registerPreviewRoutes(app: FastifyInstance, deps: PreviewRouteDe
       return result.body;
     } catch (error) {
       if (error instanceof PreviewBusyError) reply.header('retry-after', String(PREVIEW_BUSY_RETRY_AFTER_S));
+      if (error instanceof PreviewQuotaError) reply.header('retry-after', String(error.retryAfterSeconds));
       throw error;
     }
   });

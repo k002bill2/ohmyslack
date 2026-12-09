@@ -1,16 +1,17 @@
 import { HttpError } from '../../http/errors.js';
-import { PREVIEW_DEADLINE_MS, type AttachmentPreviewResponse } from '../../shared.js';
+import { PREVIEW_DAILY_BYTES_PER_USER, PREVIEW_DEADLINE_MS, type AttachmentPreviewResponse } from '../../shared.js';
 import type { OpsLogger } from '../ops/logger.js';
 import type { AttachmentMeta } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
 import type { JobOutcome, PreviewGate } from './preview-gate.js';
 import type { PreviewStore } from './preview-repo.js';
 import type { ConversionResult, PreviewConverter, PreviewFilter } from './preview-worker.js';
+import { createByteWindow, HUMAN_UPLOAD_BYTES_WINDOW_MS } from './upload-limits.js';
 
 /**
  * 미리보기 상태 판정(정본: TRD §6-1-2 (2)·(3)·(5), DEV_DESIGN 6-8-1). 모든 요청은 즉시 응답한다(폴링 모델).
  * 순서: 기능 꺼짐(503) → 원본 만료 → 대상 형식 → DB 캐시 → 가용성(503) → 작업 중(202) → 실행 마감 기억(504) → docker 불가 기억(503)
- * → 새 작업(202)·혼잡(503). 캐시가 가용성보다 먼저라 Docker 장애 중에도 이미 만든 결과는 보인다(QA P3). 꺼짐은 캐시보다 먼저다(SEC-02).
+ * → 일일 생성 바이트 상한(429) → 새 작업(202)·혼잡(503). 캐시가 가용성보다 먼저라 Docker 장애 중에도 이미 만든 결과는 보인다(QA P3). 꺼짐은 캐시보다 먼저다(SEC-02).
  * `unsupported`·`expired`는 매 요청 계산하고 저장하지 않는다(S3·S4에서 대상 형식이 늘어도 캐시 무효화가 필요 없게).
  */
 export interface PreviewServiceDeps {
@@ -24,6 +25,8 @@ export interface PreviewServiceDeps {
   readonly available: boolean;
   readonly clock: () => number;
   readonly logger?: OpsLogger;
+  /** 사용자별 일일 생성 바이트 상한(기본 PREVIEW_DAILY_BYTES_PER_USER, 테스트만 덮는다). */
+  readonly dailyBytesPerUser?: number;
 }
 
 export interface PreviewReply {
@@ -57,13 +60,21 @@ export class PreviewBusyError extends HttpError {
   }
 }
 
+/** 429 `preview_quota_exceeded` — 라우트가 Retry-After를 붙인다. */
+export class PreviewQuotaError extends HttpError {
+  constructor(readonly retryAfterSeconds: number) {
+    super(429, 'preview_quota_exceeded');
+  }
+}
+
 export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const { attachments, store, gate, converter, clock } = deps;
+  const quota = createByteWindow(deps.dailyBytesPerUser ?? PREVIEW_DAILY_BYTES_PER_USER, HUMAN_UPLOAD_BYTES_WINDOW_MS);
 
   const log = (result: ConversionResult['kind'] | 'encrypted' | 'conversion_failed' | 'discarded', started: number, byteSize: number): void =>
     deps.logger?.log({ event: 'preview_result', error_code: result, duration_ms: Math.max(0, clock() - started), byte_size: byteSize });
 
-  const job = (meta: AttachmentMeta, filter: PreviewFilter) => async (signal: AbortSignal): Promise<JobOutcome> => {
+  const job = (meta: AttachmentMeta, filter: PreviewFilter, userId: string) => async (signal: AbortSignal): Promise<JobOutcome> => {
     const started = clock();
     let bytes: Buffer;
     try {
@@ -83,6 +94,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
         : { status: 'failed', code: result.code },
       new Date(clock()),
     );
+    // 저장한 PNG 바이트만 작업을 만든 사용자의 일일 상한에 기록한다(합류자는 세지 않음).
+    if (saved && result.kind === 'ready') quota.record(userId, result.pages.reduce((sum, p) => sum + p.png.length, 0), clock());
     log(!saved ? 'discarded' : result.kind === 'ready' ? 'ready' : result.code, started, bytes.length);
     return 'done';
   };
@@ -104,7 +117,9 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       if (state === 'pending') return PENDING;
       if (state === 'timeout') throw new HttpError(504, 'preview_timeout');
       if (state === 'unavailable') throw previewUnavailable();
-      if (gate.submit(meta.id, userId, job(meta, filter)) === 'busy') throw new PreviewBusyError();
+      const allowed = quota.check(userId, 1, clock());
+      if (!allowed.ok) throw new PreviewQuotaError(allowed.retryAfterSeconds);
+      if (gate.submit(meta.id, userId, job(meta, filter, userId)) === 'busy') throw new PreviewBusyError();
       return PENDING;
     },
     async page(meta, pageNo) {

@@ -120,6 +120,8 @@ export interface PreviewOptions {
   readonly available?: boolean;
   /** 게이트 상한·시계 주입(테스트). 기본은 shared PREVIEW_* 상수. */
   readonly gate?: PreviewGateOptions;
+  /** 사용자별 일일 생성 바이트 상한(테스트). 기본 shared PREVIEW_DAILY_BYTES_PER_USER. */
+  readonly dailyBytesPerUser?: number;
 }
 
 const unavailableConverter: PreviewConverter = async () => ({ kind: 'unavailable' });
@@ -286,6 +288,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
                 available: options.preview?.available ?? false,
                 clock,
                 logger,
+                ...(options.preview?.dailyBytesPerUser === undefined ? {} : { dailyBytesPerUser: options.preview.dailyBytesPerUser }),
               });
               // 종료 시 실행 중 변환에 마감 신호를 보내고 끝날 때까지 기다린다(pool 종료 전).
               scope.addHook('onClose', async () => preview.close());

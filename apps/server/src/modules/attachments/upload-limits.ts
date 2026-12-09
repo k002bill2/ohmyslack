@@ -32,36 +32,54 @@ const retryAfter = (oldest: number, windowMs: number, now: number): UploadDecisi
   retryAfterSeconds: Math.max(1, Math.ceil((oldest + windowMs - now) / 1000)),
 });
 
+/**
+ * 사용자별 바이트 이동 창(업로드 일 바이트와 미리보기 일 생성 바이트가 같은 규칙을 쓴다). `check`는 기록하지 않고, 넘으면 가장 오래된
+ * 기록이 창을 벗어나는 시각까지의 Retry-After를 준다. 메모리 상태(단일 프로세스).
+ */
+export interface ByteWindow {
+  check(userId: string, bytes: number, now: number): UploadDecision;
+  record(userId: string, bytes: number, now: number): void;
+}
+
+export function createByteWindow(limit: number, windowMs: number): ByteWindow {
+  const windows = new Map<string, readonly ByteEntry[]>();
+  const recent = (userId: string, now: number): readonly ByteEntry[] => {
+    const used = (windows.get(userId) ?? []).filter((e) => now - e.at < windowMs);
+    if (used.length === 0) windows.delete(userId);
+    else windows.set(userId, used);
+    return used;
+  };
+  return {
+    check(userId, bytes, now) {
+      const used = recent(userId, now);
+      const total = used.reduce((sum, e) => sum + e.bytes, 0);
+      if (total + bytes <= limit) return { ok: true };
+      return retryAfter(used[0]?.at ?? now, windowMs, now);
+    },
+    record(userId, bytes, now) {
+      windows.set(userId, [...recent(userId, now), { at: now, bytes }]);
+    },
+  };
+}
+
 export function createHumanUploadLimiter(clock: () => number = Date.now): HumanUploadLimiter {
   const counts = new Map<string, readonly number[]>();
-  const byteWindows = new Map<string, readonly ByteEntry[]>();
+  const byteWindow = createByteWindow(HUMAN_UPLOAD_BYTES_PER_DAY, HUMAN_UPLOAD_BYTES_WINDOW_MS);
   const recentCounts = (userId: string, now: number): readonly number[] => {
     const recent = (counts.get(userId) ?? []).filter((at) => now - at < HUMAN_UPLOAD_WINDOW_MS);
     if (recent.length === 0) counts.delete(userId);
     else counts.set(userId, recent);
     return recent;
   };
-  const recentBytes = (userId: string, now: number): readonly ByteEntry[] => {
-    const used = (byteWindows.get(userId) ?? []).filter((e) => now - e.at < HUMAN_UPLOAD_BYTES_WINDOW_MS);
-    if (used.length === 0) byteWindows.delete(userId);
-    else byteWindows.set(userId, used);
-    return used;
-  };
-  const byteDecision = (used: readonly ByteEntry[], bytes: number, now: number): UploadDecision => {
-    const total = used.reduce((sum, e) => sum + e.bytes, 0);
-    if (total + bytes <= HUMAN_UPLOAD_BYTES_PER_DAY) return { ok: true };
-    return retryAfter(used[0]?.at ?? now, HUMAN_UPLOAD_BYTES_WINDOW_MS, now);
-  };
   return {
     take(userId, bytes) {
       const now = clock();
       const recent = recentCounts(userId, now);
       if (recent.length >= HUMAN_UPLOADS_PER_MINUTE) return retryAfter(recent[0] ?? now, HUMAN_UPLOAD_WINDOW_MS, now);
-      const used = recentBytes(userId, now);
-      const sized = byteDecision(used, bytes, now);
+      const sized = byteWindow.check(userId, bytes, now);
       if (!sized.ok) return sized;
       counts.set(userId, [...recent, now]);
-      byteWindows.set(userId, [...used, { at: now, bytes }]);
+      byteWindow.record(userId, bytes, now);
       return { ok: true };
     },
   };
