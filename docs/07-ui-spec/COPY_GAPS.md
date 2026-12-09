@@ -1607,6 +1607,8 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 
 ## 23. 문서 미리보기 (CMP-42 `DocumentPreview`, U §2-21, docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2)
 
+- 개정 2026-12-09(docprev-s1-fix3): S1 HTML = 원문 텍스트(ADR-005 §7 D1) — G-189·G-190(iframe `title`) 「S2 예정」 표시.
+
 - 상태: **★ Designer 초안**(2026-12-09). 구현 시 `apps/web/src/ui/copy.ts` `DOCUMENT_PREVIEW_COPY`(새 상수)와 `ATTACHMENT_COPY.preview`에 넣는다(정본 = 이 항목 + 상수 모듈, DEV_DESIGN §8-9).
 - 재사용: 「받기」·접근 이름(G-62), 「매크로 포함」(G-60), 「만료된 첨부입니다」(G-61), 「다시 시도」(`ATTACHMENT_COPY.retry`), 원인 문장 `ERROR_COPY`(G-19), 「닫기」(`DIALOG_CLOSE_LABEL`).
 - 수치 표기: 1 MiB는 G-55와 같이 「1MB」로 쓴다(값은 MiB).
@@ -1681,15 +1683,17 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 - 대안: 원인 없이 접두만 — 다시 시도할지 판단할 근거가 없다.
 - ★: 권장. 참고 출처: 일반 관념(파일 미리보기 뷰어).
 
-### G-189 HTML 고지 ★
-- 위치: HTML 뷰어 iframe 위 1줄. 키 `DOCUMENT_PREVIEW_COPY.htmlNotice`.
+### G-189 HTML 고지 ★ (S2 예정)
+- 상태: **S2 예정**(2026-12-09 docprev-s1-fix3 — S1 HTML은 원문 텍스트라 고지 없음, ADR-005 §7 D1). 키는 `copy.ts`에 남기고 S1 사용처 0.
+- 위치: (S2) HTML 뷰어 iframe 위 1줄. 키 `DOCUMENT_PREVIEW_COPY.htmlNotice`.
 - 확정안: 「스크립트와 외부 리소스는 차단된 상태로 표시합니다」
 - 근거: 브리프 확정 문구. 화면이 원본과 다르게 보일 수 있는 이유를 미리 알린다. 한 줄 안내라 마침표 없음.
 - 대안: 「안전 모드로 표시합니다」 — 무엇이 빠졌는지 알 수 없다.
 - ★: 권장. 참고 출처: 일반 관념(파일 미리보기 뷰어).
 
 ### G-190 본문 영역·표·iframe 이름 ★
-- 위치: `.doc-preview-body` `aria-label`, CSV 표 영역·HTML iframe `title`. 키 `DOCUMENT_PREVIEW_COPY.region(name)`.
+- 상태: 본문 영역 이름은 S1 사용, **HTML iframe `title`은 S2 예정**(2026-12-09 docprev-s1-fix3, ADR-005 §7 D1).
+- 위치: `.doc-preview-body` `aria-label`, CSV 표 영역·HTML iframe `title`(S2). 키 `DOCUMENT_PREVIEW_COPY.region(name)`.
 - 확정안: 「{파일명} 미리보기」(본문 영역·iframe 공통). 표는 본문 영역 이름을 그대로 쓰고 별도 이름 없음.
 - 근거: 대화상자 제목(파일명)과 영역 이름이 같으면 낭독이 겹치므로 「미리보기」를 붙여 역할을 말한다.
 - 대안: 「페이지 영역」 — 텍스트·CSV에서는 페이지가 아니다.

@@ -55,7 +55,7 @@
 | CMP-32 | `DocumentAttachment` | 메시지 안 문서 행(형식 표지·파일명·크기·「매크로 포함」·「받기」) + 작성기 문서 칩(ADR-002 1b) | §2-13 | D §6-2, §6-5, P FR-OPS-09 |
 | CMP-36 | `MessageReactions` · `ReactionPicker` | 메시지 반응 칩 행(이모지 + 개수, 토글) + 반응 선택기(grid popover / compact 시트 안 화면) | §2-15 | rx-design 2026-12-01, COPY_GAPS G-80–G-92 |
 | CMP-37 | `SavedItems` | 「저장된 항목」 화면(사이드바 고정 행 → 메인 목록·「더 보기」·「저장 취소」) + 메시지 「저장됨」 표지·메뉴 「저장」/「저장 취소」 | §2-16 | saved-design 2026-12-02, P FR-MSG-12, COPY_GAPS G-93–G-106 |
-| CMP-42 | `DocumentPreview` | 문서 카드에서 여는 미리보기 뷰어 — 큰 모달(compact 전체 화면 시트), 서버 PNG 페이지·텍스트·CSV 표·sandbox HTML, 상태 8종 | §2-21 | docprev-design 2026-12-09, COPY_GAPS G-179–G-193 |
+| CMP-42 | `DocumentPreview` | 문서 카드에서 여는 미리보기 뷰어 — 큰 모달(compact 전체 화면 시트), 서버 PNG 페이지·텍스트·CSV 표·HTML(S1 원문 텍스트, S2 정화 sandbox iframe), 상태 8종 | §2-21 | docprev-design 2026-12-09, COPY_GAPS G-179–G-193 |
 
 - CMP-31은 2단계 `ProcessingStatus`(Jarvis 처리 상태, Claude-Fable §5-1 후보 ID) 자리로 비워 둔다. Claude-Fable §5-1의 후보 CMP-33 `SessionList`는 쓰지 않고 기존 CMP-22를 구체화한다(REPORT UI-D1).
 
@@ -1338,9 +1338,10 @@
 
 - 개정 2026-12-09(docprev-docs): ADR-005 채택 정합 — 서버 상태·code 이름을 TRD §6-1-2 (2)와 대조해 정본(TRD)에 맞춤(503 `preview_unavailable`·504 `preview_timeout` 판정 추가, `timeout`은 `unavailable` code가 아니라 504), HTML 뷰어 경로 `/render` 명시, 「받기」 용어 확정, §2-21-10 정리.
 - 개정 2026-12-09(docprev-docs-fix): Security 리뷰 정합 — 서버 계약 줄의 503 `preview_busy`·504 `preview_timeout` 사유를 TRD R3.20에 맞춤(대기 상한 초과는 busy, timeout은 실행 마감만 — 웹 상태 분기 변경 0), UI-PV-17에 `referrerpolicy="no-referrer"` 단언 추가(SEC D-04). 웹 재조회 중단 시점 수치는 TRD §6-1-2 (3)이 정본(이 문서는 수치를 만들지 않음).
+- 개정 2026-12-09(docprev-s1-fix3): 영환님 결정(ADR-005 §7 D1, QA docprev-s1 D-1·D-2) — S1 HTML 뷰어 = 텍스트 뷰(`<pre>` 원문), iframe 뷰·G-189 고지·포커스 가드·`Dialog` iframe 탭 정류장은 S2(격리 컨테이너 정화 후). UI-PV-17은 S2로 표시.
 
 CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(G-62)는 그대로 두고, 받지 않고도 내용을 확인하는 길을 하나 더 연다. 웹 구현 레인은 이 절을 따른다.
-- **전제(바꾸지 않음, 브리프 §2):** PDF·Word·Excel·PowerPoint·한글(H2Orestart 확장으로 변환) → **서버가 만든 PNG 페이지 이미지**를 세로로 나열(PDF.js 없음). 텍스트 계열(txt·코드·json·xml·yaml·md) → 고정폭 원문 텍스트(md도 렌더하지 않고 원문 ★). csv → 표(행 500·열 50 상한). HTML → `sandbox` iframe(스크립트 없음). 텍스트 계열은 1 MiB 초과분을 잘라 보여 준다.
+- **전제(바꾸지 않음, 브리프 §2):** PDF·Word·Excel·PowerPoint·한글(H2Orestart 확장으로 변환) → **서버가 만든 PNG 페이지 이미지**를 세로로 나열(PDF.js 없음). 텍스트 계열(txt·코드·json·xml·yaml·md) → 고정폭 원문 텍스트(md도 렌더하지 않고 원문 ★). csv → 표(행 500·열 50 상한). HTML → **S1은 원문 텍스트**(텍스트 계열과 같은 `<pre>`, 2026-12-09 docprev-s1-fix3 — ADR-005 §7 D1), S2부터 격리 컨테이너가 정화한 산출물만 `sandbox` iframe(스크립트 없음). 텍스트 계열은 1 MiB 초과분을 잘라 보여 준다.
 - **서버 계약(이름만 — 정본 ADR-005·TRD §6-1-2 (2), 값은 그 문서):** `GET /api/attachments/{id}/preview` → 200 `ready`(`page_count`, `truncated`, 페이지별 `width`·`height`) / 202 `pending`(변환 중, 재조회) / 200 `unavailable`(`code`: `unsupported`·`encrypted`·`conversion_failed`·`expired`) / 503 `preview_busy`(대기열·사용자당 상한·대기 상한 초과 — 혼잡, 기억 0) / 503 `preview_unavailable`(기능 꺼짐·변환 환경 없음, 캐시 0) / 504 `preview_timeout`(실행 마감 초과만, 서버가 10분 기억). 503 두 코드는 응답 본문 `code`로 구분한다. 재조회 간격·최대 대기 수치는 이 문서가 정하지 않는다 — 서버 `Retry-After`, 없으면 TRD §6-1-2 (4) 값(§2-21-10 1).
 - 참고 출처: 일반 관념(파일 미리보기 뷰어 — 모달 안 페이지 세로 스크롤). 상용 메신저·문서 도구의 화면·문구·아이콘 참고 없음(CLEANROOM §3).
 - 재사용: CMP-18 `Dialog`(포커스 트랩·Esc·닫힌 뒤 트리거 복귀), CMP-32 형식 타일 `FileKindTile`·파일명 `FileName`(이름부 말줄임 + 확장자 고정)·「매크로 포함」 표지(G-60)·「받기」 접근 이름(G-62), 공용 `.skeleton`(§2-1), `prefixedFailureText`·`isRetryable`(`features/spaces` `index.ts` 공개 API, B8). **새 색·크기 토큰 0, 새 아이콘 0**(`download`만 재사용, D §3-4).
@@ -1376,7 +1377,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 끝 안내 | `<p role="note">` | G-183(이미지 `truncated`)·G-184(텍스트 1 MiB) | 마지막 페이지·텍스트 아래, 본문 최대 폭과 같은 폭, `--bg-app` + `--border-subtle`, `--text-sm` |
 | 텍스트 뷰어 | `<pre class="doc-preview-text">` | 서버가 준 원문(UTF-8 디코딩 결과) | `--font-mono` `--text-sm` `--leading-body`, `white-space: pre`(줄바꿈 토글 없음 ★ — 대안: `pre-wrap` 토글), 줄번호 없음 ★, `tab-size: 4`. **스크롤은 본문 영역 하나**(`pre`에 별도 tabindex 없음 — 탭 정류장 1개) |
 | CSV 표 | `<table>` | 첫 행 = 머리글 ★(대안: 머리글 없음 판정), 최대 500행·50열 | `thead th` `position: sticky; top: 0`(바탕 `--bg-sidebar`, 아래 1px `--border`), 셀 `white-space: nowrap` 말줄임 없음 → 본문 영역 가로 스크롤. **숫자 열**(머리글 뺀 비지 않은 칸이 모두 숫자 꼴 `^[-+]?[\d,]*\.?\d+%?$`)은 오른쪽 정렬 + `tabular-nums`, 값은 원문 그대로(재포맷·부호 색 없음 — 원천 데이터의 의미를 모름). 상한 초과면 표 **위**에 G-192 `role="note"` |
-| HTML 뷰어 | `<iframe sandbox="">` | `GET /api/attachments/{id}/render`(같은 출처, 응답 CSP `sandbox` — TRD §6-1-2 (7)) | 위에 고지 1줄 G-189(`--text-sm` `--text-muted`, 아래 1px `--border-subtle`), iframe은 남은 높이 전체, `title`=G-190. `sandbox` 값은 빈 문자열(스크립트·폼·팝업·같은 출처 모두 차단). iframe 자체가 스크롤·포커스 대상. **탭 정류장:** 기존 `Dialog` `FOCUSABLE`에는 `iframe`이 없어 Tab이 iframe을 건너뛰고 「받기」로 순환한다 → `Dialog` `FOCUSABLE`에 `iframe`을 추가하고(§2-21-8), iframe **바로 뒤에 포커스 가드**(`tabindex="0"` + `data-focus-guard`, 보이지 않음, `aria-hidden`)를 둔다. 가드는 `Dialog` `tabStops`(순환 첫/끝 계산)에서 **제외**한다 — 그래서 「받기」에서 Shift+Tab이면 `trapTab`의 끝 정류장 = iframe으로 간다(가드에 갇히지 않음, Codex r2 P2). 가드가 포커스를 받는 경우는 iframe 안에서 앞으로 Tab해 나온 경우뿐이며, 그때 즉시 첫 정류장 「받기」로 옮긴다 — iframe 안 마지막 요소에서 Tab을 누르면 포커스가 부모 문서의 다음 요소로 나오는데, 그 다음 요소가 상자 밖(inert 배경)이면 트랩을 벗어나기 때문. Shift+Tab으로 iframe 앞(본문 영역)으로 나오는 것은 기본 동작 |
+| HTML 뷰어(**S2** — S1에서는 위 텍스트 뷰어와 같은 `<pre>` 원문, G-189 고지·iframe·포커스 가드 0) | `<iframe sandbox="">` | `GET /api/attachments/{id}/render`(S2 정화 산출물)(같은 출처, 응답 CSP `sandbox` — TRD §6-1-2 (7)) | 위에 고지 1줄 G-189(`--text-sm` `--text-muted`, 아래 1px `--border-subtle`), iframe은 남은 높이 전체, `title`=G-190. `sandbox` 값은 빈 문자열(스크립트·폼·팝업·같은 출처 모두 차단). iframe 자체가 스크롤·포커스 대상. **탭 정류장:** 기존 `Dialog` `FOCUSABLE`에는 `iframe`이 없어 Tab이 iframe을 건너뛰고 「받기」로 순환한다 → `Dialog` `FOCUSABLE`에 `iframe`을 추가하고(§2-21-8), iframe **바로 뒤에 포커스 가드**(`tabindex="0"` + `data-focus-guard`, 보이지 않음, `aria-hidden`)를 둔다. 가드는 `Dialog` `tabStops`(순환 첫/끝 계산)에서 **제외**한다 — 그래서 「받기」에서 Shift+Tab이면 `trapTab`의 끝 정류장 = iframe으로 간다(가드에 갇히지 않음, Codex r2 P2). 가드가 포커스를 받는 경우는 iframe 안에서 앞으로 Tab해 나온 경우뿐이며, 그때 즉시 첫 정류장 「받기」로 옮긴다 — iframe 안 마지막 요소에서 Tab을 누르면 포커스가 부모 문서의 다음 요소로 나오는데, 그 다음 요소가 상자 밖(inert 배경)이면 트랩을 벗어나기 때문. Shift+Tab으로 iframe 앞(본문 영역)으로 나오는 것은 기본 동작 |
 
 - **페이지 지연 로드:** 처음엔 1쪽만 요청, 이후 본문 영역 기준 `IntersectionObserver`(`rootMargin` = 위아래 화면 1장)에 들어온 페이지만 요청. 화면 밖 페이지는 A4 비율 `.skeleton` 자리(장식, `aria-hidden`). 한 페이지 이미지 실패 → 그 자리만 G-191 + 「다시 시도」(그 페이지만 재요청). 동시 요청 상한은 서버 계약 값 → §2-21-10 확인 필요 2.
 - **페이지 n / N:** 본문 영역에서 보이는 면적이 가장 큰 페이지가 n. 스크롤 중 갱신, 낭독 없음. N = `page_count`(`truncated`면 표시 페이지 수가 아니라 `page_count` 그대로 쓰고 끝 안내가 차이를 말한다).
@@ -1408,7 +1409,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | Tab / Shift+Tab | 뷰어 안 | 순서: 「받기」 → 「닫기」 → 본문 영역 → 본문 안 버튼(「다시 시도」·「원본 받기」·페이지 「다시 시도」) → 다시 「받기」(트랩, 기존 `Dialog`) |
 | ↑ ↓ / PageUp PageDown / Home End / Space | 본문 영역 | 브라우저 기본 스크롤(`tabindex="0"` 스크롤 영역). 가로는 ← → |
 | Esc | 뷰어 어디서나(IME 조합 중 제외 — 기존 `Dialog`) | 닫기 → 카드 미리보기 버튼으로 포커스 복귀(기존 `Dialog` 트리거 복귀). `expired`로 끝났으면 §2-21-3 만료 행 규칙 |
-| Tab (iframe 안) | HTML 뷰어 | 순서: … 본문 영역 → iframe(안의 링크 등) → 포커스 가드 → 「받기」(트랩 유지). iframe이 포커스를 가지면 Esc가 상위 문서에 닿지 않는다(다른 문서) → Tab으로 iframe을 나온 뒤 Esc. 스크립트 없는 sandbox라 iframe 안 키 가로채기 없음 |
+| Tab (iframe 안, S2) | HTML 뷰어(S2) | 순서: … 본문 영역 → iframe(안의 링크 등) → 포커스 가드 → 「받기」(트랩 유지). iframe이 포커스를 가지면 Esc가 상위 문서에 닿지 않는다(다른 문서) → Tab으로 iframe을 나온 뒤 Esc. 스크립트 없는 sandbox라 iframe 안 키 가로채기 없음 |
 
 - 포커스 링: 본문 영역 `:focus-visible` = 2px `--focus-ring` 안쪽(`outline-offset: -2px`, 모달 가장자리에서 잘리지 않게).
 
@@ -1422,7 +1423,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 - 모든 폭에서 페이지 수준 가로 스크롤 0(`documentElement.scrollWidth ≤ innerWidth`). 가로 스크롤은 본문 영역 안에서만(텍스트·CSV).
 - `pointer: coarse`(태블릿 포함)는 폭과 무관하게 머리 버튼 44px(D §6-5 「받기」 규칙과 같음).
-- 다크: 셸·머리·본문 바탕·텍스트/CSV 뷰어는 토큰을 따라 바뀌고, **페이지 이미지·HTML iframe 내용은 반전하지 않는다**(문서 원래 색).
+- 다크: 셸·머리·본문 바탕·텍스트/CSV 뷰어는 토큰을 따라 바뀌고, **페이지 이미지·HTML iframe 내용(S2)은 반전하지 않는다**(문서 원래 색).
 
 #### 2-21-6. 토큰 요약 (새 토큰 0)
 색 `--bg-app`(머리·텍스트/CSV 판)·`--bg-elevated`(본문 바탕)·`--bg-sidebar`(CSV 머리글)·`--border-subtle`(머리 구분선·페이지 테두리)·`--border`(CSV 머리글 아래·버튼)·`--text`/`--text-muted`·`--accent-text`(「받기」 아이콘)·`--accent-strong`/`--on-accent-strong`(「원본 받기」)·`--warning-text`/`--warning-bg`(매크로)·`--focus-ring`. 글자 크기(영역당 4개 이하): 머리 `--text-lg`·`--text-sm`(+타일 기존 크기), 본문 `--text-md`(상태 원인)·`--text-sm`(보조·안내·텍스트·CSV). 간격 `--space-2/3/4/6/10`, 반경 `--radius-sm/md`(+ 기존 `.dialog`), 모션은 진행 원 회전만(`prefers-reduced-motion`에서 정지). 레이아웃 수치 60rem·52rem은 D §6-5 「행 최대 30rem」과 같은 **레이아웃 값**(토큰 아님) — D §6-7.
@@ -1434,10 +1435,10 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 #### 2-21-8. Developer 구현 파일 제안
 | 파일 | 변경 |
 |---|---|
-| `apps/web/src/ui/Dialog.tsx` | `FOCUSABLE`에 `iframe` 추가(HTML 뷰어 탭 정류장, §2-21-2 — 기존 용도엔 iframe이 없어 영향 0) + `tabStops`에서 `[data-focus-guard]` 제외 + prop 3개 추가(기본값이면 현재 동작 그대로): `size?: 'default' \| 'viewer'`(클래스 `dialog-viewer`), `headerStart?`·`headerActions?: ReactNode`(제목 앞·「닫기」 앞 슬롯), `initialFocus?: RefObject<HTMLElement>` |
+| `apps/web/src/ui/Dialog.tsx` | (S2) `FOCUSABLE`에 `iframe` 추가(HTML 뷰어 탭 정류장, §2-21-2) + `tabStops`에서 `[data-focus-guard]` 제외 — S1에서는 사용처 0이라 넣지 않는다(docprev-s1-fix3에서 되돌림). (S1) prop 4개 추가(기본값이면 현재 동작 그대로): `size?: 'default' \| 'viewer'`(클래스 `dialog-viewer`), `headerStart?`·`headerActions?: ReactNode`(제목 앞·「닫기」 앞 슬롯), `initialFocus?: RefObject<HTMLElement>` |
 | `apps/web/src/features/conversation/attachments/DocumentPreview.tsx` (신규, CMP-42) | 머리·본문·상태 렌더, `data-state`·`data-code` |
 | `…/attachments/use-document-preview.ts` (신규) | 상태 조회·재조회(`Retry-After`)·「다시 시도」·닫기 시 중단, `createLatestRequests`(REVIEW 3.13) |
-| `…/attachments/PreviewPages.tsx`·`PreviewText.tsx`·`PreviewCsv.tsx`·`PreviewHtml.tsx` (신규) | 형식별 본문(지연 로드·n/N, pre, 표, iframe) |
+| `…/attachments/PreviewPages.tsx`·`PreviewText.tsx`·`PreviewCsv.tsx`·`PreviewHtml.tsx`(S2) (신규) | 형식별 본문(지연 로드·n/N, pre, 표, iframe(S2)) |
 | `…/attachments/doc-preview.css` (신규) | §2-21-5·§2-21-6 값(토큰만, CSP `style-src 'self'` — 인라인 style 금지) |
 | `…/attachments/DocumentAttachment.tsx` | 미리보기 버튼(형제 구조, §2-21-1)·뷰어 마운트·만료 전환 |
 | `apps/web/src/ui/copy.ts` | `DOCUMENT_PREVIEW_COPY`(G-180–G-193), `ATTACHMENT_COPY.preview`, 함수 `documentPreviewName`(G-179) |
@@ -1475,7 +1476,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | UI-PV-14 | 늦은 응답: 「다시 시도」 뒤 이전 요청 응답이 늦게 와도 상태 불변. 닫은 뒤 재조회 요청 0 | 컴포넌트(가짜 타이머) |
 | UI-PV-15 | 텍스트: `pre` `white-space: pre`, 탭 정류장은 본문 영역 1개, 포커스 후 → 키로 `scrollLeft` 증가 | 컴포넌트 + ego-browser |
 | UI-PV-16 | CSV: 본문을 200px 스크롤해도 `thead th` 위쪽 = 본문 영역 위쪽 ±1px, 숫자 열 `text-align: right`, 501행 입력 → 500행 + G-192 | ego-browser DOM 측정 + 컴포넌트 |
-| UI-PV-17 | HTML: `iframe`의 `sandbox` 속성 값 `""`, `referrerpolicy` 속성 값 `"no-referrer"`, 위에 G-189 1줄, `title` G-190. Tab 순서 본문 영역 → iframe → (가드) → 「받기」, Shift+Tab 역순, 트랩 밖으로 0회 | 컴포넌트 + ego-browser 키보드 |
+| UI-PV-17 | **(S2로 이동 — ADR-005 §7 D1)** S1: HTML 첨부 = `<pre>` 원문(태그 문자열 그대로)·iframe 0·요청 다운로드 Range 1건. S2: HTML: `iframe`의 `sandbox` 속성 값 `""`, `referrerpolicy` 속성 값 `"no-referrer"`, 위에 G-189 1줄, `title` G-190. Tab 순서 본문 영역 → iframe → (가드) → 「받기」, Shift+Tab 역순, 트랩 밖으로 0회 | 컴포넌트 + ego-browser 키보드 |
 | UI-PV-18 | 상태 8종 각각 `.doc-preview[data-state]` 값이 §2-21-3 첫 열과 일치 | 컴포넌트(상태별 스냅샷) |
 | UI-PV-19 | 라이트·다크 1280 캡처: 새 색 토큰 0(`check:design-tokens` 통과), 매크로 표지·「원본 받기」·본문 텍스트 대비 AA(토큰 린트 쌍), 본문 영역 포커스 링 2px 보임 | `pnpm check:design-tokens` + 캡처 |
 | UI-PV-20 | `prefers-reduced-motion: reduce` → 진행 원 `animation-name: none`(계산값) | ego-browser 미디어 에뮬레이션 |
