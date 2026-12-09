@@ -10,13 +10,17 @@ import type { ActionFailure } from '../../../data/index.js';
 export const PREVIEW_PAGE_MIMES: readonly AttachmentDocMime[] = ATTACHMENT_DOC_MIMES;
 
 /**
- * 첨부 미리보기 형식 판정(TRD §6-1-2 (1)): 텍스트 계열(`text/html` 포함 — 원문 텍스트, 렌더는 S2-b 정화 후 ADR-005 §7) → 고정폭 텍스트,
- * `text/csv` → 표, `PREVIEW_PAGE_MIMES` → 서버 PNG 페이지. 그 밖은 null — 카드에 미리보기 진입을 두지 않는다. 진입 여부는 이 함수 하나로만 정한다.
+ * 첨부 미리보기 형식 판정(TRD §6-1-2 (1)): `PREVIEW_PAGE_MIMES` → 서버 PNG 페이지, `text/html` → html(「미리보기」 = 서버 격리 PNG 페이지 ·
+ * 「원문」 = 고정폭 텍스트 전환, ADR-005 §7 D1 개정), `text/csv` → 표, 그 밖 텍스트 계열 → 고정폭 텍스트. 그 밖은 null — 카드에 미리보기 진입을
+ * 두지 않는다. 진입 여부는 이 함수 하나로만 정한다.
  */
-export type PreviewKind = 'text' | 'csv' | 'pages';
+export type PreviewKind = 'text' | 'csv' | 'pages' | 'html';
+/** HTML 보기 방식(UI_STATES §2-21-2 HTML 행, G-196): `render` = 서버 PNG 페이지(기본), `source` = 원문 텍스트(S1 뷰어). */
+export type HtmlViewMode = 'render' | 'source';
 
 export function previewKindOf(mime: string): PreviewKind | null {
   if ((PREVIEW_PAGE_MIMES as readonly string[]).includes(mime)) return 'pages';
+  if (mime === 'text/html') return 'html';
   if (!isAttachmentTextMime(mime)) return null;
   return mime === 'text/csv' ? 'csv' : 'text';
 }

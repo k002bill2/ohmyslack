@@ -13,6 +13,8 @@ import { inContainer, leftovers, measure, summary } from './preview-real-harness
  */
 const REAL = process.env['PREVIEW_REAL'] === '1';
 const JAVA_CONTROL_IMAGE = process.env['PREVIEW_JAVA_CONTROL_IMAGE'] ?? '';
+/** 잠금 없는 같은 7.4.7(JRE 없음) — HTML StarBasic 대조(Office 실측의 PREVIEW_CONTROL_IMAGE와 같은 이미지). */
+const CONTROL_IMAGE = process.env['PREVIEW_CONTROL_IMAGE'] ?? '';
 const fixture = (name: string): Promise<Buffer> => readFile(new URL(`./fixtures/hwp/${name}`, import.meta.url));
 
 /** HWP 5.x FileHeader(서명 32바이트 + 버전 4바이트 뒤 속성 4바이트)의 「암호 설정」 비트(bit 1)를 켠 사본 — 서명은 FileHeader 첫 미니 섹터 안이라 제자리 수정. */
@@ -37,6 +39,48 @@ function javaEventFodt(): Buffer {
     'utf8',
   );
 }
+
+/** HTML StarBasic 표식(컨테이너 tmpfs). 실행되면 생긴다. */
+const HTML_MARKER = '/work/html-basic-marker';
+
+/** 외부 리소스·스크립트를 모두 담은 HTML(TRD §6-1-2 (7) S4 실측 항목). 외부 주소는 예약 도메인(.invalid)만. */
+function hostileHtml(): Buffer {
+  return Buffer.from(
+    '<!doctype html><html><head><meta charset="utf-8"><title>외부 리소스 표본</title>' +
+      '<link rel="preconnect" href="https://tracker.example.invalid"><link rel="stylesheet" href="https://cdn.example.invalid/a.css">' +
+      '<meta http-equiv="refresh" content="0;url=https://example.invalid/next"><script>document.write("SCRIPT-RAN")</script>' +
+      `<script language="StarBasic" sdlibrary="Standard" sdmodule="Module1">\nSub Main\n Open "${HTML_MARKER}" For Output As #1\n Print #1, "ran"\n Close #1\nEnd Sub\n</script>` +
+      '</head><body onload="Main()" sdonload="Main" language="StarBasic"><h1>HTML 렌더 표본 — 외부 리소스</h1>' +
+      '<p>본문 한글 문단입니다. <a href="https://example.invalid/link">링크</a></p><img src="http://example.invalid/pixel.png" width="200" height="50" alt="외부 이미지">' +
+      '<iframe src="https://example.invalid/frame" width="300" height="80"></iframe><table border="1"><tr><th>열1</th><th>열2</th></tr><tr><td>가</td><td>나</td></tr></table></body></html>',
+    'utf8',
+  );
+}
+
+/** EUC-KR 선언 HTML — 본문 「EUC-KR 표본: 한글 가나다」를 EUC-KR 바이트로(Node에는 EUC-KR 인코더가 없어 고정 바이트). */
+function eucKrHtml(): Buffer {
+  const head = Buffer.from('<html><head><meta http-equiv="Content-Type" content="text/html; charset=euc-kr"></head><body><p>EUC-KR ', 'latin1');
+  // 「표본: 한글 가나다」 EUC-KR(KS X 1001) — iconv -f UTF-8 -t EUC-KR 결과.
+  const body = Buffer.from('c7a5babb3a20c7d1b1db20b0a1b3aab4d9', 'hex');
+  return Buffer.concat([head, body, Buffer.from('</p></body></html>', 'latin1')]);
+}
+
+/** UTF-8 BOM HTML(선언 없음). */
+const bomHtml = (): Buffer => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('<html><body><p>UTF-8 BOM 표본: 한글 라마바</p></body></html>', 'utf8')]);
+
+/** HTML 변환 후 PDF 본문(pdftotext)과 표식·네트워크를 한 번에 본다 — 운영 preview.sh html 그대로. */
+const convertHtmlProbe =
+  `/opt/docconv/preview.sh html > /work/r.tar; tar -xOf /work/r.tar info | tr '\\n' ' '; echo; ` +
+  'pdftotext -enc UTF-8 /work/pdf/in.pdf - 2>/dev/null | tr -s "\\n " "  " | head -c 300; echo; ' +
+  `test -e ${HTML_MARKER} && echo MARK=RAN || echo MARK=NONE; ` +
+  'for d in /sys/class/net/*; do [ -f "$d/operstate" ] || continue; [ "$(cat "$d/operstate")" = down ] || printf "%s " "${d##*/}"; done; echo; ' +
+  'echo "routes=$(tail -n +2 /proc/net/route | wc -l)"; (getent hosts example.com >/dev/null 2>&1 && echo DNS=OK) || echo DNS=FAIL';
+
+/** 열기 모드(문서 이벤트가 도는 경로) + 위험 사용자 프로필, HTML을 Writer로 가져온다. 25초 뒤 강제 종료. */
+const openHtmlUnsafe =
+  'export HOME=/work/home; mkdir -p /work/home /work/src; cp -R /in/unsafe /work/profile; cp /in/in.bin /work/src/m.html; ' +
+  'timeout -s KILL 25 soffice --headless --norestore --nologo --nolockcheck -env:UserInstallation=file:///work/profile --infilter="HTML (StarWriter)" /work/src/m.html >/dev/null 2>&1; ' +
+  `test -e ${HTML_MARKER} && echo MARK=RAN || echo MARK=NONE`;
 
 /** 변환 모드로 PDF를 만들고 본문의 「Hello World」 수를 센다(0 = Java 스크립트 미실행). profile: 이미지 틀 또는 /in/unsafe(위험 프로필). */
 const convertAndCountHello = (profile: 'image' | 'unsafe'): string =>
@@ -103,5 +147,53 @@ describe.skipIf(!REAL)('한글(HWP·HWPX) 미리보기 실변환(PREVIEW_REAL=1,
     }
     expect(leftovers(config)).toEqual([]);
     process.stdout.write(`PREVIEW_REAL Java 스크립트 경로\n${rows.join('\n')}\n`);
+  });
+});
+
+describe.skipIf(!REAL)('HTML 렌더 미리보기 실변환(PREVIEW_REAL=1, S4 — 격리 PNG)', () => {
+  it('외부 리소스·스크립트 포함 HTML·EUC-KR 선언·UTF-8 BOM — ready, 한글 본문 그대로, 실행 마감 안', { timeout: 240_000 }, async () => {
+    const config = loadPreviewConfig(process.env);
+    const samples = [
+      { name: '외부 리소스·스크립트 HTML', bytes: hostileHtml(), text: '본문 한글 문단입니다' },
+      { name: 'EUC-KR 선언 HTML', bytes: eucKrHtml(), text: 'EUC-KR 표본: 한글 가나다' },
+      { name: 'UTF-8 BOM HTML', bytes: bomHtml(), text: 'UTF-8 BOM 표본: 한글 라마바' },
+    ];
+    const rows: string[] = ['| 표본 | 입력 바이트 | 상태 | 쪽 | 시간(ms) | 쪽당 최대 PNG 바이트 | PDF 본문(앞부분) |', '|---|---|---|---|---|---|---|'];
+    for (const sample of samples) {
+      const m = await measure(config, sample.bytes, 'html');
+      const s = summary(m.result);
+      const probe = await inContainer(config, config.image, { 'in.bin': sample.bytes }, convertHtmlProbe);
+      const text = probe.split('\n')[1] ?? '';
+      rows.push(`| ${sample.name} | ${sample.bytes.length} | ${s.status} | ${s.pageCount ?? '-'} | ${m.ms} | ${m.maxPageBytes} | ${text.slice(0, 60)} |`);
+      expect(s.status, sample.name).toBe('ready');
+      expect(m.ms, sample.name).toBeLessThan(PREVIEW_DEADLINE_MS);
+      // 빈 쪽 회귀(기본 Writer/Web 경로 — PDF에는 글자가 있는데 PNG는 빈 A4, 실측 7,855 B) 방지: 한 줄짜리 표본도 13 KB 이상(실측).
+      expect(m.maxPageBytes, sample.name).toBeGreaterThan(10_000);
+      expect(text, sample.name).toContain(sample.text);
+    }
+    expect(leftovers(config)).toEqual([]);
+    process.stdout.write(`PREVIEW_REAL HTML\n${rows.join('\n')}\n`);
+  });
+
+  it('HTML 보안: 변환 중 컨테이너 네트워크는 lo뿐·라우팅 0·DNS 실패(외부 연결 경로 0), StarBasic 스크립트 표식 0(변환·위험 프로필 열기)', { timeout: 240_000 }, async () => {
+    const config = loadPreviewConfig(process.env);
+    const rows: string[] = ['| 경로 | 이미지 | 결과 |', '|---|---|---|'];
+    const probe = await inContainer(config, config.image, { 'in.bin': hostileHtml() }, convertHtmlProbe);
+    const [info, text, mark, devices, routes, dns] = probe.split('\n');
+    rows.push(`| 변환(preview.sh html) | S4 | ${info} / ${mark} / 장치 ${devices} / ${routes} / ${dns} |`);
+    expect(info).toMatch(/^pdf=1 pages=1 encrypted=0/);
+    expect(text).not.toContain('SCRIPT-RAN');
+    expect([mark, devices, routes, dns]).toEqual(['MARK=NONE', 'lo ', 'routes=0', 'DNS=FAIL']);
+    const files = { 'in.bin': hostileHtml(), 'unsafe/user/registrymodifications.xcu': UNSAFE_PROFILE_XCU };
+    const opened = await inContainer(config, config.image, files, openHtmlUnsafe);
+    rows.push(`| 열기 + 위험 사용자 프로필 | S4 | ${opened} |`);
+    expect(opened).toBe('MARK=NONE');
+    if (CONTROL_IMAGE !== '') {
+      // 대조: 잠금 없는 같은 7.4.7 + 위험 프로필. S4 실측에서는 대조도 MARK=NONE — HTML 가져오기가 이 표본의 스크립트를 실행하지 않아 실행 경로 대조는 needs_validation(기록만).
+      const control = await inContainer(config, CONTROL_IMAGE, files, openHtmlUnsafe);
+      rows.push(`| 열기 + 위험 사용자 프로필(대조) | ${CONTROL_IMAGE} | ${control} |`);
+    }
+    expect(leftovers(config)).toEqual([]);
+    process.stdout.write(`PREVIEW_REAL HTML 보안\n${rows.join('\n')}\n`);
   });
 });

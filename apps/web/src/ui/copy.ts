@@ -653,8 +653,8 @@ export const DOCUMENT_PREVIEW_COPY = {
   busyHint: '잠시 후 다시 시도해 주세요. 원본은 지금 받을 수 있습니다.',
   failed: '미리보기를 열지 못했습니다.',
   unconfirmed: '미리보기 결과를 확인하지 못했습니다.',
-  /** G-189 — S2 예정(HTML 렌더는 S2 정화 후, ADR-005 §7). S1 웹 사용처 0. */
-  htmlNotice: '스크립트와 외부 리소스는 차단된 상태로 표시합니다',
+  /** G-196(문구 승인 필요): HTML 보기 전환 — 「미리보기」 = 서버 격리 PNG 페이지(기본), 「원문」 = 원문 텍스트. G-189 고지는 /render 폐기로 함께 폐기(ADR-005 §7 D1 개정). */
+  viewMode: { group: '보기 방식', render: '미리보기', source: '원문' },
   region: (name: string) => `${name} 미리보기`,
   pageFailed: (n: number) => `${n}쪽을 불러오지 못했습니다`,
   /** G-192: 1MB(바이트)·행·열 중 잘린 쪽만 이 순서로 말한다 — 바이트만 잘렸으면 G-184와 같은 문장. */

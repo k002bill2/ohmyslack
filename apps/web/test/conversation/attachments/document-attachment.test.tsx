@@ -382,13 +382,13 @@ describe('FR-OPS-09 메시지 안 문서 행', () => {
     expect([...link.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE)).toHaveLength(0);
   });
 
-  it('카드 구조(미리보기 대상 아님 — S4 전 HWP): [타일(장식)] [파일명 / 형식 · 크기] [받기]', () => {
+  it('카드 구조(HWP — S4부터 미리보기 대상, 문서 9종 전부): [미리보기 버튼(타일 + 파일명)] 메타 줄·[받기]는 버튼 밖', () => {
     const { container } = render(<AttachmentList attachments={[doc({ mime: 'application/x-hwp', filename: '공문.hwp' })]} />);
     const card = container.querySelector('.doc-attachment') as HTMLElement;
-    expect([...card.children].map((c) => c.className)).toEqual(['file-kind-tile file-tile-cyan', 'doc-main', 'doc-download']);
-    const main = card.querySelector('.doc-main') as HTMLElement;
-    expect([...main.children].map((c) => c.className)).toEqual(['doc-name', 'doc-meta']);
-    expect(card.querySelector('button')).toBeNull();
+    const button = card.querySelector('button.doc-preview-open') as HTMLElement;
+    expect(button.querySelector('.file-kind-tile.file-tile-cyan')).not.toBeNull();
+    expect(button.contains(card.querySelector('.doc-download'))).toBe(false);
+    expect(button.contains(card.querySelector('.doc-meta'))).toBe(false);
   });
 
   it('카드 타일은 서버 판정 mime 기준(파일명 확장자와 무관)', () => {

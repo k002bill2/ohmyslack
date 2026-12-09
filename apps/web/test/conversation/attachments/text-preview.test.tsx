@@ -1,7 +1,7 @@
 /**
  * FR-OPS-10 S1 웹(UI_STATES §2-21, COPY_GAPS G-179–G-193, TRD §6-1-2 (6)(7)): 문서 카드 미리보기 진입 → CMP-42 뷰어.
- * 텍스트 계열은 같은 출처 다운로드를 Range(앞 PREVIEW_TEXT_MAX_BYTES)로 받아 textContent로만, CSV는 표(상한 안 텍스트 셀), HTML도 원문 텍스트(S1 — iframe 렌더는 S2 정화 후, ADR-005 §7).
- * Office·HWP 카드는 진입 버튼 0(S3·S4 이후). PDF는 S2 페이지 뷰(pdf-preview.test.tsx).
+ * 텍스트 계열은 같은 출처 다운로드를 Range(앞 PREVIEW_TEXT_MAX_BYTES)로 받아 textContent로만, CSV는 표(상한 안 텍스트 셀).
+ * HTML은 S4부터 「미리보기」(격리 PNG)·「원문」 전환(html-preview.test.tsx, ADR-005 §7 D1 개정). PDF·Office·HWP는 페이지 뷰(pdf-preview.test.tsx).
  * 참고 출처: 일반 관념(파일 미리보기 뷰어·RFC 4180).
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -223,35 +223,6 @@ describe('FR-OPS-10 뷰어가 열린 동안 카드 만료(P3-2)', () => {
   });
 });
 
-describe('FR-OPS-10 HTML 미리보기 = 원문 텍스트(S1, 렌더는 S2 정화 후)', () => {
-  it('FR-OPS-10 HTML 첨부는 다운로드 Range 1건으로 받아 태그 문자열 그대로 pre에 표시하고 iframe은 0이다', async () => {
-    const html = '<!doctype html><link rel="preconnect" href="https://probe.example"><a href="https://probe.example/x">링크</a><iframe src="https://probe.example/f"></iframe>';
-    vi.stubGlobal('fetch', respond(206, html));
-    const view = doc({ filename: 'page.html', mime: 'text/html', byte_size: html.length });
-    await openPreview(view);
-    await waitFor(() => expect(state()).toBe('ready'));
-    expect(dialog().querySelector('iframe')).toBeNull();
-    expect(region().querySelector('a, link')).toBeNull();
-    expect(region().querySelector('pre.doc-preview-text')?.textContent).toBe(html);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe(`/api/attachments/${view.id}`);
-    expect(calls[0]?.init?.method ?? 'GET').toBe('GET');
-    expect(new Headers(calls[0]?.init?.headers).get('range')).toBe(`bytes=0-${PREVIEW_TEXT_MAX_BYTES - 1}`);
-  });
-
-  it('FR-OPS-10 1MiB를 넘는 HTML은 텍스트와 같이 일부만 표시이고 404면 expired다', async () => {
-    vi.stubGlobal('fetch', respond(206, '<p>x</p>'));
-    await openPreview(doc({ filename: 'big.htm', mime: 'text/html', byte_size: PREVIEW_TEXT_MAX_BYTES + 1 }));
-    await waitFor(() => expect(state()).toBe('partial'));
-    expect(within(region()).getByRole('note').textContent).toBe(DOCUMENT_PREVIEW_COPY.truncatedText);
-    cleanup();
-    vi.stubGlobal('fetch', respond(404));
-    await openPreview(doc({ filename: 'gone.html', mime: 'text/html' }));
-    await waitFor(() => expect(state()).toBe('expired'));
-    expect(dialog().querySelector('iframe')).toBeNull();
-  });
-});
-
 describe('FR-OPS-10 카드 진입(UI_STATES §2-21-1)', () => {
   it('텍스트 계열 카드: 미리보기 버튼(G-179) → 「받기」 순 탭 정류장, 버튼 안 role=status 0, 받기는 버튼 밖', () => {
     render(<DocumentAttachment attachment={doc({ filename: '회의록.txt', byte_size: 1200, has_macros: false })} />);
@@ -267,20 +238,13 @@ describe('FR-OPS-10 카드 진입(UI_STATES §2-21-1)', () => {
     ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'b.docx'],
     ['application/vnd.ms-excel', 'c.xls'],
     ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'd.pptx'],
-  ] as const)('%s(%s) 카드에는 S3부터 미리보기 버튼이 있고 「받기」는 버튼 밖 형제다', (mime, filename) => {
+    ['application/x-hwp', 'e.hwp'],
+    ['application/hwp+zip', 'f.hwpx'],
+  ] as const)('%s(%s) 카드에는 미리보기 버튼이 있고(Office S3·HWP S4) 「받기」는 버튼 밖 형제다', (mime, filename) => {
     render(<DocumentAttachment attachment={doc({ mime, filename })} />);
     const button = screen.getByRole('button');
     expect(button.classList.contains('doc-preview-open')).toBe(true);
     expect(button.contains(screen.getByRole('link'))).toBe(false);
-  });
-
-  it.each([
-    ['application/x-hwp', 'e.hwp'],
-    ['application/hwp+zip', 'f.hwpx'],
-  ] as const)('%s(%s) 카드에는 S4 전까지 미리보기 버튼이 없다', (mime, filename) => {
-    render(<DocumentAttachment attachment={doc({ mime, filename })} />);
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByRole('link')).toBeTruthy();
   });
 
   it('만료 카드에는 미리보기 버튼이 없다', () => {
