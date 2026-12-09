@@ -12,7 +12,7 @@
    pnpm --filter @ohmyslack/server migrate --dry-run   # 예: S2는 0015_attachment_previews.sql 이 pending
    ```
 3. **적용** — `pnpm --filter @ohmyslack/server migrate` → 마지막 줄 `MIGRATE OK applied=<n> total=<m>`. 실패(`MIGRATE FAILED <code>`)면 멈추고 원인부터.
-4. **변환 이미지(S2 미리보기)** — `sh docker/docconv/build.sh` → **EXIT 0**(마지막 줄 digest = `PREVIEW_IMAGE_DIGEST`). EXIT 1이면 `docker/docconv/README.md` 절차. 이미지 정리(prune·rmi) 때 `ohmyslack-docconv:s2` 태그는 보존.
+4. **변환 이미지(S2 미리보기)** — `sh docker/docconv/build.sh` → **EXIT 0**(마지막 줄 digest = `PREVIEW_IMAGE_DIGEST`). EXIT ≠ 0이면 멈추고 `docker/docconv/README.md` 절차(EXIT 2 = `PREVIEW_IMAGE_DIGEST`를 읽지 못함 등). 이미지 정리(prune·rmi) 때 `ohmyslack-docconv:s2` 태그는 보존.
 5. **Docker 소켓 대상 확인** — `ls -la /var/run/docker.sock` 이 의도한 데몬(Docker Desktop이면 `~/.docker/run/docker.sock`)을 가리키는지 확인. 아니면 미리보기만 503(기동은 계속).
 6. **서버 재시작** — 운영 방식대로 재시작. 로그 첫 부분 `startup_refused`의 `error_code`로 구분:
    - `schema_not_migrated` → 2–3단계가 빠짐. migrate 후 다시 시작.
