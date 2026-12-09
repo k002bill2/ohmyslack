@@ -3,7 +3,7 @@
  * 표 상한(PREVIEW_CSV_MAX_ROWS 데이터 행 · PREVIEW_CSV_MAX_COLS 열)·숫자 열 판정.
  * 참고 출처: 일반 관념(RFC 4180).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PREVIEW_CSV_MAX_COLS, PREVIEW_CSV_MAX_ROWS } from '../../../../../packages/shared/src/index.js';
 import { csvTable, parseCsv } from '../../../src/features/conversation/attachments/csv-parse.js';
 
@@ -85,15 +85,51 @@ describe('FR-OPS-10 csvTable — 상한·숫자 열', () => {
     expect(table.numeric).toEqual([false, true, true, false]);
   });
 
-  it('FR-OPS-10 숫자 열 판정은 숫자 100,000개 + 문자 칸에서도 선형 시간이다(정규식 역추적 회귀, 50ms 안)', () => {
-    // 상한 50ms는 넉넉한 값이다: 수정 후에는 칸 길이 상한으로 정규식을 건너뛰고 파싱은 입력 길이에 선형이라 수 ms,
-    // 수정 전(겹치는 수량자)은 숫자 n개에 약 n²/2 단계라 n=100,000이면 수 초 이상 걸린다.
-    const text = `a\n${'1'.repeat(100_000)}x\n`;
-    const started = performance.now();
-    const table = csvTable(text, false);
-    const elapsed = performance.now() - started;
-    expect(table.numeric).toEqual([false]);
-    expect(elapsed).toBeLessThan(50);
+  // 32자 이하 최악 칸(정규식 실패 분기에서 역추적이 가장 긴 꼴) — 열마다 마지막 행에 하나씩 둔다(앞 칸이 숫자라 every가 끝까지 간다).
+  const WORST = ['1'.repeat(31) + 'x', ','.repeat(30) + '1x', '1,'.repeat(15) + 'x', '-' + '1'.repeat(30) + '.'];
+  const cols = PREVIEW_CSV_MAX_COLS;
+  /** 데이터 rows행 × 상한 열: 32자 숫자 칸들 + 마지막 행 최악 칸, 0열 첫 칸은 길이 longLen의 숫자 + 문자(길이 상한 밖). */
+  const worstCsv = (rows: number, longLen: number) => {
+    const head = Array.from({ length: cols }, (_, c) => `h${c}`).join(',');
+    const num = Array.from({ length: cols }, () => '1'.repeat(32));
+    const long = [`${'1'.repeat(longLen)}x`, ...num.slice(1)].join(',');
+    const last = Array.from({ length: cols }, (_, c) => `"${WORST[c % WORST.length]}"`).join(',');
+    return [head, long, ...Array.from({ length: rows - 2 }, () => num.join(',')), last].join('\n');
+  };
+
+  it('FR-OPS-10 숫자 열 판정: 32자 이하 최악 칸은 정규식을 실제로 거치고, 32자 초과 칸은 정규식에 넣지 않는다', () => {
+    const seen: number[] = [];
+    const original = RegExp.prototype.test;
+    const spy = vi.spyOn(RegExp.prototype, 'test').mockImplementation(function (this: RegExp, s: string) {
+      seen.push(s.length);
+      return original.call(this, s);
+    });
+    try {
+      const table = csvTable(worstCsv(10, 2_000), false);
+      expect(table.numeric).toEqual(Array.from({ length: cols }, () => false));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(Math.max(...seen)).toBeLessThanOrEqual(32);
+    // 0열은 첫 칸(길이 상한 밖)에서 끝나고, 나머지 열은 숫자 칸 9개 + 최악 칸 1개를 모두 판정한다.
+    expect(seen).toHaveLength((cols - 1) * 10);
+  });
+
+  it('FR-OPS-10 숫자 열 판정 시간은 입력에 선형이다 — N과 4N 입력(최악 칸·긴 칸 포함)의 시간 비 ≤ 8(정규식 역추적 회귀)', () => {
+    // 절대 시간 대신 비율: 선형이면 ≈4, 길이 상한이 없으면 긴 칸(40N자)이 제곱 비용이라 ≈16.
+    const fastest = (text: string) =>
+      Math.min(
+        ...Array.from({ length: 5 }, () => {
+          const started = performance.now();
+          csvTable(text, false);
+          return performance.now() - started;
+        }),
+      );
+    const n = 120;
+    const small = worstCsv(n, 40 * n);
+    const large = worstCsv(4 * n, 160 * n);
+    fastest(small);
+    expect(fastest(large) / fastest(small)).toBeLessThanOrEqual(8);
   });
 
   it('FR-OPS-10 숫자 꼴 판정(UI_STATES §2-21-2 정본 꼴): 쉼표 위치는 보지 않고, 빈 칸·부호만·기호만·32자 초과 칸은 숫자가 아니다', () => {
