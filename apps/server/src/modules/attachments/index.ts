@@ -26,4 +26,11 @@ export { createPreviewGate, type PreviewGate, type PreviewGateOptions } from './
 export { createPreviewService, type PreviewService } from './preview-service.js';
 export { registerPreviewRoutes } from './preview-routes.js';
 export { loadPreviewConfig, type PreviewConfig } from './preview-config.js';
-export { createDockerConverter, probePreviewAvailable, sweepPreviewTempDirs, type ConversionResult, type PreviewConverter } from './preview-worker.js';
+export {
+  createDockerConverter,
+  probePreviewAvailable,
+  sweepPreviewContainers,
+  sweepPreviewTempDirs,
+  type ConversionResult,
+  type PreviewConverter,
+} from './preview-worker.js';

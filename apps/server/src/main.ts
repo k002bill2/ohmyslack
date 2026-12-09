@@ -7,6 +7,7 @@ import {
   loadPreviewConfig,
   probePreviewAvailable,
   startRetentionTimer,
+  sweepPreviewContainers,
   sweepPreviewTempDirs,
 } from './modules/attachments/index.js';
 import { createPgAuthStore } from './modules/auth/index.js';
@@ -51,6 +52,8 @@ await sweepSttTempDirs();
 // 첨부 미리보기(TRD §6-1-2): 기동 시 1회 가용성 판정(docker 절대 경로 + 고정 digest 이미지). 불가면 미리보기만 503, 기동은 계속.
 const previewConfig = loadPreviewConfig(process.env);
 await sweepPreviewTempDirs(previewConfig.tmpRoot);
+// 이전 실행이 남긴 「생성만 되고 시작 안 된」 미리보기 컨테이너(실행 중이 아닌 것만, 이름 전체 일치) 정리 — 시간 상한이 있고 실패해도 기동은 계속.
+await sweepPreviewContainers(previewConfig);
 const previewAvailable = await probePreviewAvailable(previewConfig);
 const messagesStore = createPgMessagesStore(pool);
 const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: createPgAuthStore(pool),

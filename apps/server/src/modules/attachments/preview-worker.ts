@@ -2,7 +2,7 @@ import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:c
 import { randomBytes } from 'node:crypto';
 import { accessSync, constants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PREVIEW_INNER_TIMEOUT_MS, PREVIEW_KILL_GRACE_MS, PREVIEW_OUTPUT_MAX_BYTES, PREVIEW_STDERR_MAX_BYTES } from '../../shared.js';
 import { dockerBinUsable, PREVIEW_STALE_DIR_MS, type PreviewConfig } from './preview-config.js';
@@ -41,15 +41,26 @@ export interface WorkerDeps {
   readonly killGraceMs?: number;
 }
 
-/** 자식 env allowlist(SEC F-04): PATH 고정값 + HOME(Docker CLI 컨텍스트)만. 서버 env(DATABASE_URL 등)를 물려주지 않는다. */
-export function childEnv(home: string = homedir()): Readonly<Record<string, string>> {
-  return Object.freeze({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home });
+/**
+ * 자식 env allowlist(SEC F-04·R-2): PATH 고정값 + HOME·DOCKER_CONFIG = 서버가 만든 빈 0700 디렉터리. 서버 env(DATABASE_URL 등)와
+ * 사용자 `~/.docker/config.json`(proxies → 컨테이너 env 주입, currentContext → 다른 데몬)을 물려주지 않는다 — CLI는 기본 컨텍스트
+ * (`/var/run/docker.sock`)로 붙는다. 검사·실행·kill·rm·정리 모두 같은 형태의 env를 쓴다.
+ */
+export function childEnv(home: string): Readonly<Record<string, string>> {
+  return Object.freeze({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, DOCKER_CONFIG: home });
 }
 
 /** bind 경로 허용 문자(`--mount` CSV 문법 보호). 통과하지 못하면 실행 0. */
 const SAFE_BIND_PATH = /^[A-Za-z0-9/_.-]+$/;
-const CONTAINER_NAME = /^[0-9a-f]{32}$/;
+/** 컨테이너 이름 = 고정 접두 + CSPRNG 16바이트 hex. 접두에 hex가 아닌 글자가 있어 컨테이너 ID 접두로 해석될 수 없다(SEC R-4). */
+const CONTAINER_PREFIX = 'ohmyslack-preview-';
+const CONTAINER_NAME = /^ohmyslack-preview-[0-9a-f]{32}$/;
 const TEMP_PREFIX = 'ohmyslack-preview-';
+
+/** 이 워커가 만든 컨테이너 이름인지(전체 일치). 정리는 이 판정을 통과한 이름만 지운다 — 공용 인프라 컨테이너는 매치되지 않는다. */
+export function isPreviewContainerName(name: string): boolean {
+  return CONTAINER_NAME.test(name);
+}
 
 export class PreviewArgsError extends Error {
   override readonly name = 'PreviewArgsError';
@@ -66,8 +77,11 @@ export function dockerRunArgs(input: { readonly name: string; readonly inputDir:
     'run', '--rm', '--pull', 'never',
     '--network', 'none',
     '--read-only',
-    '--tmpfs', '/work:rw,size=512m,mode=1777',
-    '--tmpfs', '/tmp:rw,size=64m,mode=1777',
+    // 렌더 결과(stdout tar)·stderr를 데몬 로그(VM 디스크)에 남기지 않는다(SEC-03). attach stdout은 로그 드라이버와 별개다.
+    '--log-driver', 'none',
+    // tmpfs 옵션 명시(R-5): 실행·setuid·장치 파일 0. mode 1777 = 컨테이너 uid 10001이 쓸 수 있게.
+    '--tmpfs', '/work:rw,noexec,nosuid,nodev,size=512m,mode=1777',
+    '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777',
     '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges',
     '--pids-limit', '256',
@@ -82,7 +96,7 @@ export function dockerRunArgs(input: { readonly name: string; readonly inputDir:
   ]);
 }
 
-const randomName = (): string => randomBytes(16).toString('hex');
+const randomName = (): string => CONTAINER_PREFIX + randomBytes(16).toString('hex');
 
 interface RunOutcome {
   readonly code: number | null;
@@ -102,11 +116,11 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-/** `docker kill <이름>`. 끝나거나 grace가 지나면 resolve(실패·무응답이어도 슬롯을 묶지 않는다). */
-function killContainer(spawn: SpawnFn, config: PreviewConfig, name: string, graceMs: number): Promise<void> {
+/** 짧은 docker 명령(`kill`·`rm -f`). 끝나거나 grace가 지나면 resolve(실패·무응답이어도 슬롯을 묶지 않는다). */
+function dockerQuick(spawn: SpawnFn, config: PreviewConfig, env: Readonly<Record<string, string>>, args: readonly string[], graceMs: number): Promise<void> {
   const done = new Promise<void>((resolve) => {
     try {
-      const child = spawn(config.dockerBin, ['kill', name], { shell: false, env: childEnv(), stdio: 'ignore' });
+      const child = spawn(config.dockerBin, [...args], { shell: false, env, stdio: 'ignore' });
       child.once('error', () => resolve());
       child.once('close', () => resolve());
     } catch {
@@ -116,10 +130,16 @@ function killContainer(spawn: SpawnFn, config: PreviewConfig, name: string, grac
   return Promise.race([done, delay(graceMs)]);
 }
 
-function runDocker(spawn: SpawnFn, config: PreviewConfig, args: readonly string[], onOverflow: () => void): { child?: ChildProcess; done: Promise<RunOutcome> } {
+function runDocker(
+  spawn: SpawnFn,
+  config: PreviewConfig,
+  env: Readonly<Record<string, string>>,
+  args: readonly string[],
+  onOverflow: () => void,
+): { child?: ChildProcess; done: Promise<RunOutcome> } {
   let child: ChildProcess;
   try {
-    child = spawn(config.dockerBin, [...args], { shell: false, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(config.dockerBin, [...args], { shell: false, env, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch {
     return { done: Promise.resolve({ code: null, stdout: Buffer.alloc(0), overflow: false, spawnFailed: true }) };
   }
@@ -167,6 +187,7 @@ async function prepareInput(root: string, bytes: Buffer): Promise<string> {
   try {
     await chmod(dir, 0o700);
     await mkdir(join(dir, 'in'), { mode: 0o700 });
+    await mkdir(join(dir, 'home'), { mode: 0o700 });
     await writeFile(join(dir, 'in', 'in.bin'), bytes, { mode: 0o600, flag: 'wx' });
     return dir;
   } catch (error) {
@@ -178,7 +199,8 @@ async function prepareInput(root: string, bytes: Buffer): Promise<string> {
 /**
  * 변환 1건. 임시 디렉터리(0700) 아래 `in/in.bin`(0600)만 두고 `in/`을 읽기 전용 bind로 넘긴다(호스트 쓰기 bind 0).
  * 실행 마감(signal)이면 `docker kill` → 최대 grace 대기 → timeout. stdout 상한 초과면 즉시 kill → conversion_failed.
- * 성공·실패·마감 모두 finally에서 컨테이너 kill(이미 끝났으면 무해) → 임시 디렉터리 재귀 삭제.
+ * 마감·상한 초과는 kill 뒤 `docker rm -f <이름>`(create 뒤 start 전에 끊겨 `--rm`이 듣지 않는 Created 잔여 제거, SEC R-4).
+ * 성공·실패·마감 모두 finally에서 컨테이너 kill(이미 끝났으면 무해) → 임시 디렉터리 재귀 삭제. docker CLI env의 HOME은 `<임시>/home`(빈 디렉터리).
  */
 export function createDockerConverter(config: PreviewConfig, deps: WorkerDeps = {}): PreviewConverter {
   const spawn = deps.spawn ?? (nodeSpawn as SpawnFn);
@@ -188,18 +210,22 @@ export function createDockerConverter(config: PreviewConfig, deps: WorkerDeps = 
     if (signal.aborted) return { kind: 'timeout' };
     const name = (deps.name ?? randomName)();
     const dir = await prepareInput(config.tmpRoot, input.bytes);
+    const env = childEnv(join(dir, 'home'));
     let killed: Promise<void> | undefined;
-    const kill = (): Promise<void> => (killed ??= killContainer(spawn, config, name, graceMs));
+    let removed: Promise<void> | undefined;
+    const kill = (): Promise<void> => (killed ??= dockerQuick(spawn, config, env, ['kill', name], graceMs));
+    const killAndRemove = (): Promise<void> => (removed ??= kill().then(() => dockerQuick(spawn, config, env, ['rm', '-f', name], graceMs)));
     let onAbort: () => void = () => undefined;
     try {
       const args = dockerRunArgs({ name, inputDir: join(dir, 'in'), image: config.image, filter: input.filter });
-      const run = runDocker(spawn, config, args, () => {
-        void kill();
+      const run = runDocker(spawn, config, env, args, () => {
+        void killAndRemove();
         run.child?.kill('SIGKILL');
       });
       const timedOut = new Promise<ConversionResult>((resolve) => {
         onAbort = () => {
           run.child?.kill('SIGKILL');
+          void killAndRemove();
           void kill().then(() => resolve({ kind: 'timeout' }));
         };
         if (signal.aborted) onAbort();
@@ -211,7 +237,7 @@ export function createDockerConverter(config: PreviewConfig, deps: WorkerDeps = 
       throw error;
     } finally {
       signal.removeEventListener('abort', onAbort);
-      await kill();
+      await (removed ?? kill());
       await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     }
   };
@@ -235,16 +261,70 @@ const canExecute: ExecCheck = (path) => {
 export async function probePreviewAvailable(config: PreviewConfig, deps: { readonly spawn?: SpawnFn; readonly canExecute?: ExecCheck; readonly timeoutMs?: number } = {}): Promise<boolean> {
   if (!dockerBinUsable(config) || !(deps.canExecute ?? canExecute)(config.dockerBin)) return false;
   const spawn = deps.spawn ?? (nodeSpawn as SpawnFn);
-  const inspected = new Promise<boolean>((resolve) => {
+  return withScratchHome(config.tmpRoot, false, (env) => {
+    const inspected = new Promise<boolean>((resolve) => {
+      try {
+        const child = spawn(config.dockerBin, ['image', 'inspect', '--format', '{{.Id}}', config.image], { shell: false, env, stdio: 'ignore' });
+        child.once('error', () => resolve(false));
+        child.once('close', (code) => resolve(code === 0));
+      } catch {
+        resolve(false);
+      }
+    });
+    return Promise.race([inspected, delay(deps.timeoutMs ?? PROBE_TIMEOUT_MS).then(() => false)]);
+  });
+}
+
+const PROBE_TIMEOUT_MS = 10_000;
+const LIST_MAX_BYTES = 64 * 1024;
+
+/** 빈 0700 임시 디렉터리를 HOME·DOCKER_CONFIG로 쓰는 docker 호출(작업 밖: 가용성 검사·시작 시 정리). 끝나면 지운다. 준비 실패면 fallback. */
+async function withScratchHome<T>(root: string, fallback: T, work: (env: Readonly<Record<string, string>>) => Promise<T>): Promise<T> {
+  let dir: string;
+  try {
+    dir = await mkdtemp(join(root, TEMP_PREFIX));
+    await chmod(dir, 0o700);
+  } catch {
+    return fallback;
+  }
+  try {
+    return await work(childEnv(dir));
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+  }
+}
+
+/** `docker ps` 출력(이름 줄)을 상한까지만 읽는다. 실패·무응답이면 빈 목록. */
+function listNames(spawn: SpawnFn, config: PreviewConfig, env: Readonly<Record<string, string>>, args: readonly string[], timeoutMs: number): Promise<string[]> {
+  const listed = new Promise<string[]>((resolve) => {
     try {
-      const child = spawn(config.dockerBin, ['image', 'inspect', '--format', '{{.Id}}', config.image], { shell: false, env: childEnv(), stdio: 'ignore' });
-      child.once('error', () => resolve(false));
-      child.once('close', (code) => resolve(code === 0));
+      const child = spawn(config.dockerBin, [...args], { shell: false, env, stdio: ['ignore', 'pipe', 'ignore'] });
+      let out = '';
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (out.length < LIST_MAX_BYTES) out += chunk.toString('utf8');
+      });
+      child.once('error', () => resolve([]));
+      child.once('close', (code) => resolve(code === 0 ? out.split('\n') : []));
     } catch {
-      resolve(false);
+      resolve([]);
     }
   });
-  return Promise.race([inspected, delay(deps.timeoutMs ?? 10_000).then(() => false)]);
+  return Promise.race([listed, delay(timeoutMs).then(() => [] as string[])]);
+}
+
+/**
+ * 서버 시작 시 남은 미리보기 컨테이너 정리(SEC R-4): 이름 접두 필터 + **실행 중이 아닌 상태만**(created·exited·dead — 다른 서버 프로세스의
+ * 진행 중 변환은 건드리지 않는다) 목록을 받고, 각 이름을 다시 전체 일치(isPreviewContainerName)로 확인한 것만 `rm -f`. 실패해도 기동은 계속.
+ */
+export async function sweepPreviewContainers(config: PreviewConfig, deps: { readonly spawn?: SpawnFn; readonly timeoutMs?: number; readonly graceMs?: number } = {}): Promise<void> {
+  if (!dockerBinUsable(config)) return;
+  const spawn = deps.spawn ?? (nodeSpawn as SpawnFn);
+  const args = ['ps', '-a', '--no-trunc', '--filter', `name=${CONTAINER_PREFIX}`, '--filter', 'status=created', '--filter', 'status=exited', '--filter', 'status=dead', '--format', '{{.Names}}'];
+  await withScratchHome(config.tmpRoot, undefined, async (env) => {
+    const names = (await listNames(spawn, config, env, args, deps.timeoutMs ?? PROBE_TIMEOUT_MS)).filter(isPreviewContainerName);
+    for (const name of names) await dockerQuick(spawn, config, env, ['rm', '-f', name], deps.graceMs ?? PREVIEW_KILL_GRACE_MS);
+    return undefined;
+  }).catch(() => undefined);
 }
 
 /** 서버 시작 시 남은 `ohmyslack-preview-*`를 지운다(STT sweepSttTempDirs와 같은 조건: 본인 소유·0700·링크 아님·오래된 것만). */

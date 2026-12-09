@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,7 +11,9 @@ import {
   childEnv,
   createDockerConverter,
   dockerRunArgs,
+  isPreviewContainerName,
   probePreviewAvailable,
+  sweepPreviewContainers,
   sweepPreviewTempDirs,
   type SpawnFn,
 } from '../../src/modules/attachments/preview-worker.js';
@@ -46,23 +48,33 @@ function fakeChild(): FakeChild {
 
 type RunScript = (child: FakeChild, call: Call) => void;
 
-function fakeDocker(run: RunScript, opts: { readonly killHangs?: boolean } = {}): { spawn: SpawnFn; calls: Call[]; children: FakeChild[]; snapshots: { dirMode?: number; fileMode?: number }[] } {
+function fakeDocker(run: RunScript, opts: { readonly killHangs?: boolean; readonly psOut?: string } = {}): { spawn: SpawnFn; calls: Call[]; children: FakeChild[]; snapshots: { dirMode?: number; fileMode?: number; homeEntries?: number }[] } {
   const calls: Call[] = [];
   const children: FakeChild[] = [];
-  const snapshots: { dirMode?: number; fileMode?: number }[] = [];
+  const snapshots: { dirMode?: number; fileMode?: number; homeEntries?: number }[] = [];
   const spawn = ((command: string, args: readonly string[], options: { env?: Record<string, string> }) => {
     const call = { command, args: [...args], env: { ...(options.env ?? {}) } };
     calls.push(call);
     const child = fakeChild();
     children.push(child);
-    if (args[0] === 'kill') {
+    if (args[0] === 'kill' || args[0] === 'rm') {
       if (opts.killHangs !== true) setImmediate(() => child.emit('close', 0));
+      return child;
+    }
+    if (args[0] === 'ps') {
+      setImmediate(() => {
+        child.stdout.end(opts.psOut ?? '');
+        setImmediate(() => child.emit('close', 0));
+      });
       return child;
     }
     if (args[0] === 'run') {
       const mount = args[args.indexOf('--mount') + 1] ?? '';
       const src = /src=([^,]+)/.exec(mount)?.[1] ?? '';
-      void Promise.all([stat(dirname(src)), stat(join(src, 'in.bin'))]).then(([d, f]) => snapshots.push({ dirMode: d.mode & 0o777, fileMode: f.mode & 0o777 }));
+      const home = call.env['HOME'] ?? '';
+      void Promise.all([stat(dirname(src)), stat(join(src, 'in.bin')), readdir(home).catch(() => ['missing'])]).then(([d, f, h]) =>
+        snapshots.push({ dirMode: d.mode & 0o777, fileMode: f.mode & 0o777, homeEntries: h.length }),
+      );
       setImmediate(() => run(child, call));
     }
     return child;
@@ -102,14 +114,14 @@ describe('preview-worker 인자·env(T-01·T-02)', () => {
     expect(run?.command).toBe(PREVIEW_DOCKER_BIN_DEFAULT);
     const args = run?.args ?? [];
     const name = args[args.indexOf('--name') + 1] ?? '';
-    expect(name).toMatch(/^[0-9a-f]{32}$/);
+    expect(name).toMatch(/^ohmyslack-preview-[0-9a-f]{32}$/);
     const src = /^type=bind,src=(.+),dst=\/in,readonly$/.exec(args[args.indexOf('--mount') + 1] ?? '')?.[1] ?? '';
     expect(src.startsWith(join(root, 'ohmyslack-preview-'))).toBe(true);
     expect(src.endsWith('/in')).toBe(true);
     // 정확한 스냅샷(이름·임시 경로만 자리표시).
     expect(args.map((a) => a.replace(name, '<name>').replace(src, '<in>'))).toEqual([
-      'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
-      '--tmpfs', '/work:rw,size=512m,mode=1777', '--tmpfs', '/tmp:rw,size=64m,mode=1777',
+      'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only', '--log-driver', 'none',
+      '--tmpfs', '/work:rw,noexec,nosuid,nodev,size=512m,mode=1777', '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777',
       '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '256',
       '--memory', '1g', '--memory-swap', '1g', '--cpus', '2', '--user', '10001:10001',
       '--name', '<name>', '--mount', 'type=bind,src=<in>,dst=/in,readonly',
@@ -127,18 +139,22 @@ describe('preview-worker 인자·env(T-01·T-02)', () => {
     expect(new Set(names).size).toBe(2);
   });
 
-  it('T-02 자식 env는 PATH·HOME allowlist뿐이라 DATABASE_URL 카나리아가 없고 docker는 절대 경로 상수로만 부른다', async () => {
+  it('T-02 자식 env는 PATH·HOME·DOCKER_CONFIG allowlist뿐이라 DATABASE_URL 카나리아가 없고 docker는 절대 경로 상수로만 부른다', async () => {
     const saved = process.env['DATABASE_URL'];
     process.env['DATABASE_URL'] = 'postgres://canary-preview-worker';
     try {
       const docker = fakeDocker(finish(converterOutput(1)));
       await createDockerConverter(config, { spawn: docker.spawn })(pdf, NEVER);
       for (const call of docker.calls) {
-        expect(Object.keys(call.env).sort()).toEqual(['HOME', 'PATH']);
+        expect(Object.keys(call.env).sort()).toEqual(['DOCKER_CONFIG', 'HOME', 'PATH']);
+        // 사용자 ~/.docker/config.json(proxies·currentContext)을 읽지 않게 HOME·DOCKER_CONFIG는 작업 임시 디렉터리 안의 빈 디렉터리(SEC R-2).
+        expect(call.env['HOME']).not.toBe(homedir());
+        expect(call.env['DOCKER_CONFIG']).toBe(call.env['HOME']);
+        expect(call.env['HOME']?.startsWith(join(root, 'ohmyslack-preview-'))).toBe(true);
         expect(JSON.stringify(call.env)).not.toContain('canary');
         expect(call.command).toBe(PREVIEW_DOCKER_BIN_DEFAULT);
       }
-      expect(childEnv('/h')).toEqual({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: '/h' });
+      expect(childEnv('/h')).toEqual({ PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: '/h', DOCKER_CONFIG: '/h' });
     } finally {
       if (saved === undefined) delete process.env['DATABASE_URL'];
       else process.env['DATABASE_URL'] = saved;
@@ -176,7 +192,7 @@ describe('preview-worker 인자·env(T-01·T-02)', () => {
     const docker = fakeDocker(finish(converterOutput(2)));
     const r = await createDockerConverter(config, { spawn: docker.spawn })(pdf, NEVER);
     expect(r.kind).toBe('ready');
-    expect(docker.snapshots).toEqual([{ dirMode: 0o700, fileMode: 0o600 }]);
+    expect(docker.snapshots).toEqual([{ dirMode: 0o700, fileMode: 0o600, homeEntries: 0 }]);
     const { readdir } = await import('node:fs/promises');
     expect(await readdir(root)).toEqual([]);
   });
@@ -240,6 +256,10 @@ describe('preview-worker 성공 판정·출력 불신(T-03·T-04)', () => {
     expect(runChild?.killed).toContain('SIGKILL');
     const name = docker.calls[0]?.args[docker.calls[0].args.indexOf('--name') + 1];
     expect(docker.calls.some((c) => c.args[0] === 'kill' && c.args[1] === name)).toBe(true);
+    // kill 뒤 rm -f <이름>(생성만 되고 시작 전에 끊긴 Created 잔여 제거, SEC R-4).
+    const kinds = docker.calls.map((c) => c.args.slice(0, 2).join(' '));
+    expect(kinds.indexOf(`rm -f`)).toBeGreaterThan(kinds.indexOf(`kill ${name}`));
+    expect(docker.calls.find((c) => c.args[0] === 'rm')?.args).toEqual(['rm', '-f', name]);
   });
 
   it('T-04 보고 Pages 0·음수·문자열은 실패, 32768은 받은 PNG 수로 자르고 truncated, IHDR 폭·높이는 1..1600', () => {
@@ -269,7 +289,7 @@ describe('preview-worker 마감·가용성', () => {
     expect(await pending).toEqual({ kind: 'timeout' });
     expect(docker.children[0]?.killed).toContain('SIGKILL');
     expect(docker.calls.filter((c) => c.args[0] === 'kill')).toHaveLength(1);
-    const { readdir } = await import('node:fs/promises');
+    expect(docker.calls.filter((c) => c.args[0] === 'rm' && c.args[1] === '-f')).toHaveLength(1);
     expect(await readdir(root)).toEqual([]);
   });
 
@@ -325,5 +345,32 @@ describe('preview-worker 마감·가용성', () => {
     await utimes(other, past, past);
     await sweepPreviewTempDirs(root);
     expect((await readdir(root)).sort()).toEqual(['ohmyslack-preview-new', 'other-dir']);
+  });
+});
+
+describe('preview-worker 잔여 컨테이너 정리(SEC R-4)', () => {
+  const INFRA = ['shared-postgres', 'shared-redis', 'open-webui', 'image-maker-backend', 'image-maker-frontend', 'youtube-maker-n8n-1'];
+  const hex = 'a'.repeat(32);
+
+  it('이름 판정은 고정 접두 + 32hex 전체 일치만 — 공용 인프라·변형 이름은 절대 매치되지 않는다', () => {
+    expect(isPreviewContainerName(`ohmyslack-preview-${hex}`)).toBe(true);
+    for (const name of [...INFRA, `x-ohmyslack-preview-${hex}`, `ohmyslack-preview-${hex.slice(1)}`, `ohmyslack-preview-${hex.toUpperCase()}`, `ohmyslack-preview-${hex}-x`, `ohmyslack-preview-${hex}\n`, 'ohmyslack-preview-', hex, '']) {
+      expect(isPreviewContainerName(name), JSON.stringify(name)).toBe(false);
+    }
+  });
+
+  it('시작 시 정리: 실행 중이 아닌(created·exited·dead) 미리보기 컨테이너만 rm -f, 목록에 섞인 다른 이름은 건드리지 않는다', async () => {
+    const mine = `ohmyslack-preview-${'0123456789abcdef'.repeat(2)}`;
+    const docker = fakeDocker(() => undefined, { psOut: [...INFRA, mine, `x-${mine}`, `${mine}-copy`].join('\n') + '\n' });
+    await sweepPreviewContainers(config, { spawn: docker.spawn });
+    const ps = docker.calls.find((c) => c.args[0] === 'ps');
+    expect(ps?.args).toEqual(['ps', '-a', '--no-trunc', '--filter', 'name=ohmyslack-preview-', '--filter', 'status=created', '--filter', 'status=exited', '--filter', 'status=dead', '--format', '{{.Names}}']);
+    expect(docker.calls.filter((c) => c.args[0] === 'rm').map((c) => c.args)).toEqual([['rm', '-f', mine]]);
+    for (const call of docker.calls) expect(Object.keys(call.env).sort()).toEqual(['DOCKER_CONFIG', 'HOME', 'PATH']);
+    expect(await readdir(root)).toEqual([]);
+    // 꺼진 설정이면 docker를 부르지 않는다.
+    const off = fakeDocker(() => undefined, { psOut: mine });
+    await sweepPreviewContainers({ ...config, enabled: false }, { spawn: off.spawn });
+    expect(off.calls).toHaveLength(0);
   });
 });
