@@ -1,39 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_TEXT_MAX_BYTES, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
-import { createLatestRequests, type ActionFailure } from '../../../data/index.js';
+import { ATTACHMENT_FILENAME_FALLBACK_STEM, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
+import type { ActionFailure } from '../../../data/index.js';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
 import { Dialog } from '../../../ui/Dialog.js';
 import { isRetryable, prefixedFailureText } from '../../spaces/index.js';
-import { attachmentUrl } from './attachment-url.js';
 import { formatBytes } from './composer-upload.js';
-import { csvTable, type CsvTable } from './csv-parse.js';
+import type { CsvTable } from './csv-parse.js';
 import { DownloadIcon } from './DownloadIcon.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
-import { decodePreviewText, fetchPreviewBytes, previewKindOf, type PreviewBytes, type PreviewKind } from './preview-load.js';
+import type { PreviewContent, PreviewState } from './preview-state.js';
+import { useDocumentPreview } from './use-document-preview.js';
 import { downloadLabel, useDocumentDownload } from './use-document-download.js';
 import './doc-preview.css';
 
-/** 미리보기 불가 코드(UI_STATES §2-21-3, S2 서버 계약 자리 — S1 웹은 만들지 않는다). */
-export type UnavailableCode = keyof typeof DOCUMENT_PREVIEW_COPY.unavailable;
-
-export type PreviewContent =
-  | { readonly kind: 'text'; readonly text: string }
-  | { readonly kind: 'csv'; readonly table: CsvTable; readonly bytesTruncated: boolean };
-
-/**
- * CMP-42 상태(`.doc-preview[data-state]` = `name`, UI_STATES §2-21-3). S1이 만드는 상태: loading·ready·partial·failed·expired.
- * converting·unavailable·busy는 S2 `/preview` 계약이 붙을 자리 — 렌더 분기는 명세대로 두고 서버 연결은 없다.
- */
-export type PreviewState =
-  | { readonly name: 'loading' }
-  | { readonly name: 'converting' }
-  | { readonly name: 'ready' | 'partial'; readonly content: PreviewContent }
-  | { readonly name: 'unavailable'; readonly code: UnavailableCode }
-  | { readonly name: 'expired' }
-  | { readonly name: 'busy' }
-  | { readonly name: 'failed'; readonly failure: ActionFailure };
+export type { PreviewContent, PreviewState, UnavailableCode } from './preview-state.js';
 
 function failedText(failure: ActionFailure): string {
   return prefixedFailureText(DOCUMENT_PREVIEW_COPY.failed, DOCUMENT_PREVIEW_COPY.unconfirmed, failure);
@@ -58,47 +40,6 @@ export function previewAnnouncement(state: PreviewState, viaConverting: boolean)
     default:
       return '';
   }
-}
-
-function contentState(result: PreviewBytes, kind: PreviewKind, byteSize: number): PreviewState {
-  if (result.kind === 'gone') return { name: 'expired' };
-  if (result.kind === 'failed') return { name: 'failed', failure: result.failure };
-  const bytesTruncated = byteSize > PREVIEW_TEXT_MAX_BYTES;
-  const text = decodePreviewText(result.bytes, bytesTruncated);
-  if (kind === 'csv') {
-    const table = csvTable(text, bytesTruncated);
-    const partial = bytesTruncated || table.truncatedRows || table.truncatedCols;
-    return { name: partial ? 'partial' : 'ready', content: { kind: 'csv', table, bytesTruncated } };
-  }
-  return { name: bytesTruncated ? 'partial' : 'ready', content: { kind: 'text', text } };
-}
-
-/**
- * 미리보기 상태 훅: 앞 바이트를 받아 상태로 바꾼다(HTML도 S1에서는 텍스트 — ADR-005 §7, 렌더는 S2 정화 후).
- * 늦은 응답은 `createLatestRequests`로 버리고(REVIEW 3.13 — 「다시 시도」·닫기 뒤 이전 응답), 닫으면 진행 중 요청을 끊는다.
- */
-export function useDocumentPreview(attachment: AttachmentView) {
-  const kind = previewKindOf(attachment.mime) ?? 'text';
-  const [state, setState] = useState<PreviewState>({ name: 'loading' });
-  const [requests] = useState(() => createLatestRequests<'load'>());
-  const { id, byte_size: byteSize } = attachment;
-  const load = useCallback(() => {
-    const request = requests.start('load');
-    setState({ name: 'loading' });
-    void fetchPreviewBytes(attachmentUrl(id), request.signal).then(
-      (result) => request.settle(() => setState(contentState(result, kind, byteSize))),
-      () => undefined,
-    );
-  }, [id, byteSize, kind, requests]);
-  useEffect(() => {
-    load();
-    return () => requests.abortAll();
-  }, [load, requests]);
-  const markGone = useCallback(() => {
-    requests.abortAll();
-    setState({ name: 'expired' });
-  }, [requests]);
-  return { state, retry: load, markGone };
 }
 
 function CsvView({ table, bytesTruncated }: { readonly table: CsvTable; readonly bytesTruncated: boolean }) {
@@ -138,9 +79,18 @@ function CsvView({ table, bytesTruncated }: { readonly table: CsvTable; readonly
   );
 }
 
-function ContentView({ state }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }> }) {
+interface PagesHooks {
+  readonly attachmentId: string;
+  readonly name: string;
+  readonly root: RefObject<HTMLElement | null>;
+  readonly onCurrent: (n: number) => void;
+  readonly onFailures: (count: number) => void;
+}
+
+function ContentView({ state }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }>; readonly pages: PagesHooks }) {
   const { content } = state;
   if (content.kind === 'csv') return <CsvView table={content.table} bytesTruncated={content.bytesTruncated} />;
+  if (content.kind === 'pages') return null;
   return (
     <>
       <pre className="doc-preview-text">{content.text}</pre>
@@ -185,6 +135,12 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
   const size = formatBytes(attachment.byte_size);
   const macros = attachment.has_macros === true;
   const download = useDocumentDownload(attachment, onGone ?? (() => undefined));
+  const [currentPage, setCurrentPage] = useState(1);
+  const [failedPages, setFailedPages] = useState(0);
+  const pageCount = 'content' in state && state.content.kind === 'pages' ? state.content.pageCount : null;
+  // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
+  const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
+  const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages };
   const retry = () => {
     body.current?.focus();
     onRetry();
@@ -211,7 +167,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         );
       case 'ready':
       case 'partial':
-        return <ContentView state={state} />;
+        return <ContentView state={state} pages={pagesHooks} />;
       case 'unavailable': {
         const [cause, hint] = DOCUMENT_PREVIEW_COPY.unavailable[state.code];
         return (
@@ -248,6 +204,14 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
             <span aria-hidden="true">·</span>
             <span>{size}</span>
             {macros && <span className="doc-macros">{ATTACHMENT_COPY.macros}</span>}
+            {pageCount !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="doc-preview-page-of" aria-live="off">
+                  {DOCUMENT_PREVIEW_COPY.pageOf(currentPage, pageCount)}
+                </span>
+              </>
+            )}
           </span>
           {state.name !== 'expired' && (
             <a
@@ -264,7 +228,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         </>
       }
     >
-      <div className="doc-preview" data-state={state.name} data-code={state.name === 'unavailable' ? state.code : undefined}>
+      <div className="doc-preview" data-state={shownState} data-code={state.name === 'unavailable' ? state.code : undefined}>
         <p className="visually-hidden" role="status">
           {announce}
         </p>

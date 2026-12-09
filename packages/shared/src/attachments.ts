@@ -189,6 +189,7 @@ export const PREVIEW_UNAVAILABLE_CODES = Object.freeze(['unsupported', 'encrypte
 export type PreviewUnavailableCode = (typeof PREVIEW_UNAVAILABLE_CODES)[number];
 /** 미리보기 오류 code(503·504 본문 `error.code`). */
 export const PREVIEW_ERROR_CODES = Object.freeze(['preview_busy', 'preview_unavailable', 'preview_timeout', 'preview_quota_exceeded'] as const);
+export type PreviewErrorCode = (typeof PREVIEW_ERROR_CODES)[number];
 /**
  * 사용자별 미리보기 생성 바이트 상한(저장한 PNG 합, SEC-01) = 업로드 일 바이트와 같은 500 MiB·같은 24시간 이동 창. 넘으면 새 작업 없이
  * 429 `preview_quota_exceeded` + Retry-After(가장 오래된 기록이 창을 벗어날 때까지). 캐시 조회·합류는 상한과 무관. 판정은 작업 생성 전,

@@ -635,13 +635,16 @@ export const DOCUMENT_PREVIEW_COPY = {
   convertingHint: '문서 크기에 따라 시간이 걸릴 수 있습니다. 기다리는 동안 원본을 받을 수 있습니다.',
   pageOf: (n: number, total: number) => `페이지 ${n} / ${total}`,
   pageAlt: (name: string, n: number) => `${name} ${n}쪽`,
-  truncatedPages: (n: number) => `처음 ${n}쪽만 표시합니다 — 전체는 다운로드`,
-  truncatedText: '처음 1MB만 표시합니다 — 전체는 다운로드',
+  truncatedPages: (n: number) => `처음 ${n}쪽만 표시합니다 — 전체는 원본을 받아 확인해 주세요`,
+  truncatedText: '처음 1MB만 표시합니다 — 전체는 원본을 받아 확인해 주세요',
   unavailable: {
     unsupported: ['이 형식은 미리 볼 수 없습니다.', '원본을 받아 열어 주세요.'],
     encrypted: ['암호가 걸린 문서라 미리 볼 수 없습니다.', '원본을 받아 암호를 넣고 열어 주세요.'],
     conversion_failed: ['미리보기를 만들지 못했습니다.', '원본을 받아 열어 주세요.'],
     timeout: ['미리보기를 만드는 시간이 너무 오래 걸려 멈췄습니다.', '원본을 받아 열어 주세요.'],
+    preview_unavailable: ['지금은 미리보기를 쓸 수 없습니다.', '원본을 받아 열어 주세요.'],
+    /** G-194(429 `preview_quota_exceeded`): 사용자별 생성 상한 — 「다시 시도」 없이 원본 받기(Retry-After가 길 수 있음). */
+    quota_exceeded: ['하루 동안 만들 수 있는 미리보기 양을 넘었습니다.', '원본을 받아 열어 주세요. 시간이 지나면 다시 미리 볼 수 있습니다.'],
   },
   downloadOriginal: '원본 받기',
   busy: '미리보기를 만드는 요청이 많아 지금은 열 수 없습니다.',
@@ -654,7 +657,7 @@ export const DOCUMENT_PREVIEW_COPY = {
   pageFailed: (n: number) => `${n}쪽을 불러오지 못했습니다`,
   /** G-192: 1MB(바이트)·행·열 중 잘린 쪽만 이 순서로 말한다 — 바이트만 잘렸으면 G-184와 같은 문장. */
   truncatedTable: (rows: boolean, cols: boolean, bytes = false) =>
-    `처음 ${[bytes ? '1MB' : '', rows ? '500행' : '', cols ? '50열' : ''].filter((s) => s !== '').join('·')}만 표시합니다 — 전체는 다운로드`,
+    `처음 ${[bytes ? '1MB' : '', rows ? '500행' : '', cols ? '50열' : ''].filter((s) => s !== '').join('·')}만 표시합니다 — 전체는 원본을 받아 확인해 주세요`,
   ready: '미리보기가 준비되었습니다',
 } as const;
 

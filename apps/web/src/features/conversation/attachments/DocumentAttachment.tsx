@@ -20,8 +20,8 @@ import type { ShareDownloadState } from './use-share-download.js';
  * 서버는 사람 다운로드의 문서·텍스트를 octet-stream으로 보내 창 안에서 열리지 않게 하지만(실기 r3), iOS 홈 화면 앱은 그 다운로드 화면이
  * 앱 창 전체를 차지하고 돌아오면 페이지가 다시 로드된다(Jarvis 실기 프로브 2026-12-07). 그래서 홈 화면 앱(standalone)에서
  * 파일 공유가 되면 같은 URL을 메모리로 받아 공유 시트로 연다(`useShareDownload`, UI_STATES §2-13 「받기 · 홈 화면 앱 공유」, TRD §6-1-1 (6)).
- * 미리보기(FR-OPS-10 S1, UI_STATES §2-21-1): 텍스트 계열·CSV·HTML 카드만 [형식 타일 + 파일명]이 미리보기 버튼(CMP-42 열기),
- * 메타 줄은 버튼 밖, 「받기」는 형제. PDF·Office·HWP는 S2 이후라 버튼 없음(`previewKindOf` 하나로 분기).
+ * 미리보기(FR-OPS-10 S1·S2, UI_STATES §2-21-1): 텍스트 계열·CSV·HTML·PDF(`PREVIEW_PAGE_MIMES`) 카드만 [형식 타일 + 파일명]이 미리보기 버튼(CMP-42 열기),
+ * 메타 줄은 버튼 밖, 「받기」는 형제. Office·HWP는 S3·S4 이후라 버튼 없음(`previewKindOf` 하나로 분기).
  */
 
 /**

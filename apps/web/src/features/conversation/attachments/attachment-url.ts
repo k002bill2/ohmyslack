@@ -5,6 +5,16 @@ export function attachmentUrl(id: string): string {
   return `/api/attachments/${encodeURIComponent(id)}`;
 }
 
+/** 미리보기 상태(TRD §3 `GET /api/attachments/{id}/preview`). */
+export function previewStatusUrl(id: string): string {
+  return `${attachmentUrl(id)}/preview`;
+}
+
+/** 미리보기 페이지 PNG(TRD §3 `…/preview/pages/{n}`). `<img src>`로 직접 쓴다(B7). */
+export function previewPageUrl(id: string, pageNo: number): string {
+  return `${attachmentUrl(id)}/preview/pages/${pageNo}`;
+}
+
 export function isAudio(attachment: AttachmentView): boolean {
   return attachment.mime.startsWith('audio/');
 }
