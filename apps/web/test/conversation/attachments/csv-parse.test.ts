@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { PREVIEW_CSV_MAX_COLS, PREVIEW_CSV_MAX_ROWS } from '../../../../../packages/shared/src/index.js';
 import { csvTable, parseCsv } from '../../../src/features/conversation/attachments/csv-parse.js';
 
-describe('parseCsv — RFC 4180', () => {
+describe('FR-OPS-10 parseCsv — RFC 4180', () => {
   it('쉼표·LF·CRLF로 칸과 행을 나누고 끝 줄바꿈은 빈 행을 만들지 않는다', () => {
     expect(parseCsv('a,b\r\nc,d\ne,f\n')).toEqual([
       ['a', 'b'],
@@ -40,7 +40,7 @@ describe('parseCsv — RFC 4180', () => {
   });
 });
 
-describe('csvTable — 상한·숫자 열', () => {
+describe('FR-OPS-10 csvTable — 상한·숫자 열', () => {
   it('첫 행은 머리글이고 데이터 행은 상한까지만, 넘치면 truncatedRows', () => {
     const lines = ['h1,h2', ...Array.from({ length: PREVIEW_CSV_MAX_ROWS + 1 }, (_, i) => `r${i},${i}`)];
     const table = csvTable(lines.join('\n'), false);

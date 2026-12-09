@@ -60,7 +60,7 @@ function open() {
   return trigger;
 }
 
-describe('Dialog — 기본값은 기존 동작 그대로', () => {
+describe('FR-OPS-10 Dialog — 기본값은 기존 동작 그대로', () => {
   it('size·슬롯·initialFocus가 없으면 클래스는 dialog 하나, 머리는 제목+닫기, 초기 포커스는 첫 탭 정류장', () => {
     render(<Plain />);
     open();
@@ -72,7 +72,7 @@ describe('Dialog — 기본값은 기존 동작 그대로', () => {
   });
 });
 
-describe('Dialog — viewer 변형', () => {
+describe('FR-OPS-10 Dialog — viewer 변형', () => {
   it('size="viewer"는 dialog-viewer 클래스, headerStart는 제목 앞·headerActions는 닫기 앞에 놓인다', () => {
     render(<Viewer />);
     open();
