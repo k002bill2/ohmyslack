@@ -130,16 +130,24 @@ export async function boundIdsOf(db: Queryable, messageId: string): Promise<stri
 }
 
 /**
+ * deleted_at을 찍은 첨부(UPDATE … RETURNING id)의 미리보기·바이트 삭제. **UPDATE와 다른 문장**이어야 한다 — READ COMMITTED에서
+ * UPDATE가 저장 트랜잭션의 행 잠금(FOR UPDATE)을 기다렸다 진행해도 같은 문장의 CTE는 문장 시작 스냅샷이라 그 사이 커밋된 미리보기를
+ * 보지 못한다. 새 문장은 새 스냅샷이라 보인다(review P2-2, TRD §6-1-2 (5) ②, 페이지는 FK CASCADE). 반환: 지운 바이트 행 수.
+ */
+async function purgeGoneInTx(client: pg.PoolClient, ids: readonly string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  await client.query('DELETE FROM attachment_previews WHERE attachment_id = ANY($1::uuid[])', [[...ids]]);
+  const blobs = await client.query('DELETE FROM attachment_blobs WHERE attachment_id = ANY($1::uuid[])', [[...ids]]);
+  return blobs.rowCount ?? 0;
+}
+
+/**
  * 메시지 삭제 시 즉시 바이트 삭제(TRD §6-1). 메타는 남기고 deleted_at을 찍는다(만료 자리표시자). 같은 트랜잭션에서 호출한다.
- * 미리보기(PNG 사본)도 같은 문장에서 지운다(TRD §6-1-2 (5) ②, 페이지는 FK CASCADE).
+ * 미리보기(PNG 사본)도 같은 트랜잭션의 별도 문장에서 지운다(purgeGoneInTx).
  */
 export async function purgeMessageBlobsInTx(client: pg.PoolClient, messageId: string, at: Date): Promise<void> {
-  await client.query(
-    `WITH gone AS (UPDATE attachments SET deleted_at = COALESCE(deleted_at, $2) WHERE message_id = $1 RETURNING id),
-       pv AS (DELETE FROM attachment_previews WHERE attachment_id IN (SELECT id FROM gone))
-     DELETE FROM attachment_blobs WHERE attachment_id IN (SELECT id FROM gone)`,
-    [messageId, at],
-  );
+  const gone = await client.query<{ id: string }>('UPDATE attachments SET deleted_at = COALESCE(deleted_at, $2) WHERE message_id = $1 RETURNING id', [messageId, at]);
+  await purgeGoneInTx(client, gone.rows.map((r) => r.id));
 }
 
 export interface RetentionResult {
@@ -219,28 +227,29 @@ async function insertTx(pool: pg.Pool, a: NewAttachment, check: InTxCheck | unde
 }
 
 /**
- * 보존 삭제(TRD §6-1). 각 문장은 단일 문장 원자성으로 동작한다:
- * ① 미결속 유예 경과 → 행 삭제(바이트는 CASCADE). 동시 결속이 잠근 행은 잠금 해제 후 WHERE를 다시 평가해 결속됐으면 건너뛴다.
- * ② 보존 기한 경과·메시지가 삭제된 결속 첨부 → deleted_at + 바이트 삭제(메타 유지) + 미리보기 삭제(같은 문장, TRD §6-1-2 (5) ①).
+ * 보존 삭제(TRD §6-1):
+ * ① 미결속 유예 경과 → 행 삭제(바이트는 CASCADE, 단일 문장). 동시 결속이 잠근 행은 잠금 해제 후 WHERE를 다시 평가해 결속됐으면 건너뛴다.
+ * ② 보존 기한 경과·메시지가 삭제된 결속 첨부 → deleted_at(UPDATE … RETURNING) 뒤 별도 문장으로 미리보기·바이트 삭제(메타 유지),
+ *    한 트랜잭션(TRD §6-1-2 (5) ①, review P2-2 — purgeGoneInTx 참조).
  */
 async function retain(pool: pg.Pool, now: Date, unboundBefore: Date): Promise<RetentionResult> {
   const unbound = await pool.query('DELETE FROM attachments WHERE message_id IS NULL AND created_at <= $1', [unboundBefore]);
-  const expired = await pool.query(
-    `WITH gone AS (
-       UPDATE attachments a SET deleted_at = $1
+  const expiredBlobs = await withTransaction(pool, async (client) => {
+    const gone = await client.query<{ id: string }>(
+      `UPDATE attachments a SET deleted_at = $1
        WHERE a.deleted_at IS NULL AND a.message_id IS NOT NULL
          AND (a.expires_at <= $1 OR EXISTS (SELECT 1 FROM messages m WHERE m.id = a.message_id AND m.deleted_at IS NOT NULL))
-       RETURNING a.id),
-       pv AS (DELETE FROM attachment_previews WHERE attachment_id IN (SELECT id FROM gone))
-     DELETE FROM attachment_blobs WHERE attachment_id IN (SELECT id FROM gone)`,
-    [now],
-  );
-  // ③ 안전망: deleted_at이 찍혔는데 남은 바이트·미리보기(이전 실행 중단, 변환 저장과 삭제가 겹친 경합 등)도 같은 문장에서 지운다.
+       RETURNING a.id`,
+      [now],
+    );
+    return { commit: true, value: await purgeGoneInTx(client, gone.rows.map((r) => r.id)) };
+  });
+  // ③ 안전망: deleted_at이 찍혔는데 남은 바이트·미리보기(이전 실행 중단 등)도 지운다.
   const orphan = await pool.query(
     `WITH pv AS (DELETE FROM attachment_previews p USING attachments a WHERE a.id = p.attachment_id AND a.deleted_at IS NOT NULL)
      DELETE FROM attachment_blobs b USING attachments a WHERE a.id = b.attachment_id AND a.deleted_at IS NOT NULL`,
   );
-  return { unboundDeleted: unbound.rowCount ?? 0, blobsDeleted: (expired.rowCount ?? 0) + (orphan.rowCount ?? 0) };
+  return { unboundDeleted: unbound.rowCount ?? 0, blobsDeleted: expiredBlobs + (orphan.rowCount ?? 0) };
 }
 
 export function createPgAttachmentsStore(pool: pg.Pool): AttachmentsStore {
