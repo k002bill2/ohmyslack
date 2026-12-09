@@ -1339,6 +1339,7 @@
 - 개정 2026-12-09(docprev-docs): ADR-005 채택 정합 — 서버 상태·code 이름을 TRD §6-1-2 (2)와 대조해 정본(TRD)에 맞춤(503 `preview_unavailable`·504 `preview_timeout` 판정 추가, `timeout`은 `unavailable` code가 아니라 504), HTML 뷰어 경로 `/render` 명시, 「받기」 용어 확정, §2-21-10 정리.
 - 개정 2026-12-09(docprev-docs-fix): Security 리뷰 정합 — 서버 계약 줄의 503 `preview_busy`·504 `preview_timeout` 사유를 TRD R3.20에 맞춤(대기 상한 초과는 busy, timeout은 실행 마감만 — 웹 상태 분기 변경 0), UI-PV-17에 `referrerpolicy="no-referrer"` 단언 추가(SEC D-04). 웹 재조회 중단 시점 수치는 TRD §6-1-2 (3)이 정본(이 문서는 수치를 만들지 않음).
 - 개정 2026-12-09(docprev-s1-fix3): 영환님 결정(ADR-005 §7 D1, QA docprev-s1 D-1·D-2) — S1 HTML 뷰어 = 텍스트 뷰(`<pre>` 원문), iframe 뷰·G-189 고지·포커스 가드·`Dialog` iframe 탭 정류장은 S2(격리 컨테이너 정화 후). UI-PV-17은 S2로 표시.
+- 개정 2026-12-09(docprev-s2-webfix): §2-21-1 표시 조건을 「버튼 노출 = 웹 대상 형식 상수, 최종 판정 = 서버 응답」으로 정합. §2-21-3 만료 행 — 페이지 이미지 오류 시 `/preview` 1회 재확인(404·`expired` → `expired`, 그 밖 → 쪽 자리 G-191).
 - 개정 2026-12-09(docprev-s2-web): S2 웹 확정 — 429 `preview_quota_exceeded` → `unavailable` `data-code="quota_exceeded"`(G-194, 「다시 시도」 없음), 그 밖 429는 `failed` 그대로. 202 재조회 중단 시점을 넘긴 `pending` → `failed`(G-188 미확인). 페이지 대상 형식은 웹 상수 `PREVIEW_PAGE_MIMES`(S2 = PDF)로 판정 — §2-21-1 「형식별 가능 여부는 서버가 판정」은 텍스트·CSV·HTML·PDF 밖 문서 카드에 버튼을 두지 않는 것으로 좁힘(Office·HWP는 S3·S4에서 목록에 추가).
 - 개정 2026-12-09(docprev-s1-fix4): review2 P2 — CSV 숫자 꼴 정규식을 이 절 정본으로 되돌림(쉼표 위치 무관), 칸 길이 32자 초과는 판정 안 함(성능 상한 `NUMERIC_CELL_MAX_LENGTH`). review2 P3 — CSV가 1 MiB에서 잘리면 행·열 상한과 겹쳐도 표 위 G-192 한 줄에 「1MB」를 병기(G-184 별도 줄 0).
 
@@ -1364,7 +1365,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - **미리보기 버튼:** 카드의 [형식 타일 + 파일명] 영역을 `<button type="button" class="doc-preview-open">`으로 감싼다. 메타 줄(`.doc-meta`, 안에 `role="status"` 공유 상태가 있음)은 **버튼 밖**에 둔다(버튼 안 live region 금지). 「받기」 링크는 버튼의 **형제**로 그대로 둔다(중첩 금지).
 - 탭 정류장: 카드당 2개 — ① 미리보기 버튼 ② 「받기」. 클릭·탭·Enter·Space = 미리보기 열기, 「받기」 = 지금처럼 다운로드(§2-13 HEAD 확인·홈 화면 앱 공유 경로 그대로).
 - 접근 이름: G-179 「{전체 파일명} 미리보기, {형식}, {크기}」(+「, 매크로 포함」). `title`(정밀 포인터) = 전체 파일명(기존 `FileName` 규칙).
-- 표시 조건: `expired = false`이고 문서·텍스트 mime(`isAttachmentFileMime`)일 때 모두 — 형식별 미리보기 가능 여부는 **서버가 판정**한다(`unsupported` → 뷰어 안 `unavailable`). 만료 카드에는 버튼이 없다(탭 정류장 0, §2-13 만료 행 그대로).
+- 표시 조건: `expired = false`이고 문서·텍스트 mime(`isAttachmentFileMime`)이고 미리보기 대상 형식일 때 — 버튼 노출은 **웹 대상 형식 상수**(텍스트·CSV·HTML + 페이지형 `PREVIEW_PAGE_MIMES`, S2 = PDF)로 정하고, 최종 판정은 **서버 응답**(`unsupported` 등 → 뷰어 안 `unavailable`)이 한다. 만료 카드에는 버튼이 없다(탭 정류장 0, §2-13 만료 행 그대로).
 - 시각: 버튼은 배경·테두리 없이 카드와 같은 모양, hover = 파일명 밑줄 + 커서 pointer, 포커스 = 2px `--focus-ring` 2px 오프셋(카드 안쪽 반경 `--radius-md`). 카드 크기·배치(D §6-5) 불변.
 - 사람·봇 문서 같은 동작(UI-D9 유지). 이미지 첨부(CMP-29)·오디오(CMP-28)는 범위 밖(기존 확대·플레이어 유지).
 
@@ -1394,12 +1395,12 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 준비 `ready` | `ready` + `truncated=false`, 또는 텍스트 1 MiB 이하 | 이미지형: 페이지 세로 나열 / 텍스트·CSV·HTML 뷰어(§2-21-2) | 있음 | 본문 영역 유지(같은 요소) | `converting`을 거쳤을 때만 G-193 1번 | — |
 | 부분 `partial` | `truncated=true`, 텍스트 1 MiB 초과, CSV 상한 초과, 또는 페이지 이미지 일부 실패 | `ready`와 같고 + 끝 안내 G-183/G-184(텍스트)·표 위 G-192(CSV — 1 MiB 잘림·행·열 상한이 겹치면 한 줄에 「1MB·500행·50열」 중 해당 것만 병기, 안내 1줄)·실패 페이지 자리 G-191 + 「다시 시도」 | 있음 | 본문 영역 유지. 페이지 「다시 시도」를 누르면 그 페이지 자리(`tabindex=-1`)로 | 없음(안내는 `role="note"`, 읽는 순서에 있음) | 페이지 재시도 성공 → 그 자리만 이미지 |
 | 미리보기 불가 `unavailable` (+`data-code`) | `unavailable` + `code` ∈ `unsupported`·`encrypted`·`conversion_failed`, 504 `preview_timeout`(→ `data-code="timeout"`), 503 + `code` = `preview_unavailable`(→ `data-code="preview_unavailable"`), 429 + `code` = `preview_quota_exceeded`(→ `data-code="quota_exceeded"`, G-194 — 「다시 시도」 없음), 모르는 code = `conversion_failed`. 504·503 `preview_unavailable`·429 `preview_quota_exceeded`는 아래 `failed`의 「그 밖 5xx·429」보다 먼저 판정(본문 `code`가 없거나 status가 다르면 `failed`) | 가운데 원인 1문장(굵게) + 조치 1문장(G-185 코드별·G-194) + 「원본 받기」 버튼 모양 링크(G-186, 기본 버튼 스타일, 「받기」와 같은 링크 동작) | 있음 | 본문 영역 유지 | 비동기로 도착하므로 같은 `role="status"`에 G-185 원인 문장 1번(첫 응답이든 `converting` 뒤든) | 닫기 |
-| 만료 `expired` | `unavailable` + `code=expired`, 또는 미리보기·페이지 요청 **404**(만료·삭제·접근 상실 — 존재 은폐, §2-0) | 가운데 「만료된 첨부입니다」(재사용 G-61) 한 문장, 버튼 없음 | **숨김**(받아도 실패) | 본문 영역 유지 | `role="status"`에 G-61 1번 | 닫기 → 카드가 「만료 자리표시자」로 바뀜(§2-13). 사라진 트리거 대신 포커스는 그 대화의 작성기 입력란(스레드 안 카드면 스레드 답글 작성기) — `body` 금지 |
+| 만료 `expired` | `unavailable` + `code=expired`, 또는 미리보기 요청 **404**(만료·삭제·접근 상실 — 존재 은폐, §2-0). 페이지 이미지 오류는 `<img>`가 상태 코드를 모르므로 그 뷰어에서 **한 번만**(진행 중이면 합류) `/preview`를 다시 물어 404·`code=expired`면 `expired`, 그 밖이면 쪽 자리 G-191 유지(닫기·「다시 시도」 뒤 늦은 응답은 버림) | 가운데 「만료된 첨부입니다」(재사용 G-61) 한 문장, 버튼 없음 | **숨김**(받아도 실패) | 본문 영역 유지 | `role="status"`에 G-61 1번 | 닫기 → 카드가 「만료 자리표시자」로 바뀜(§2-13). 사라진 트리거 대신 포커스는 그 대화의 작성기 입력란(스레드 안 카드면 스레드 답글 작성기) — `body` 금지 |
 | 바쁨 `busy` | 503 + 본문 `code` = `preview_busy` | 가운데 G-187 원인·조치 + 「다시 시도」(재사용) | 있음 | 본문 영역 유지. 「다시 시도」 → `loading`이 되며 버튼이 사라지므로 포커스를 **본문 영역으로 옮긴다**(상자·`body` 금지) | `role="status"`에 G-187 원인 문장 1번(「다시 시도」 뒤 다시 503이면 텍스트를 지웠다 다시 넣어 1번 더) | 「다시 시도」 → `loading` |
 | 실패 `failed` | 네트워크 오류·요청 시간 초과·그 밖 429(위 `preview_quota_exceeded` 제외)·그 밖 5xx(위 503·504 코드 제외)·400·403·`pending`이 웹 재조회 중단 시점(TRD §6-1-2 (3))을 넘김(→ G-188 미확인 문장) | `prefixedFailureText(G-188 접두, G-188 미확인 문장, failure)` — 네트워크·5xx·429는 + 「다시 시도」(`isRetryable`), 400·403은 버튼 없이 문장만 + 「원본 받기」(G-186) | 있음 | `busy`와 같음 | `role="status"`에 G-188 문장 1번(재시도 뒤 같은 실패면 `busy`와 같은 규칙) | 「다시 시도」 → `loading` |
 
 - **연결 끊김(§5, CMP-15):** 뷰어는 끊김을 따로 표시하지 않는다. 이미 받은 페이지는 그대로 보이고, 새 요청이 실패하면 그 단위(뷰어 전체 `failed` 또는 페이지 G-191)로 표시한다.
-- **오래된 데이터:** 해당 없음 — 첨부는 불변이라 미리보기도 바뀌지 않는다. 뷰어를 연 채 만료되면 다음 요청의 404에서 `expired`.
+- **오래된 데이터:** 해당 없음 — 첨부는 불변이라 미리보기도 바뀌지 않는다. 뷰어를 연 채 만료되면 다음 `/preview` 요청의 404, 또는 페이지 이미지 오류 뒤 1회 재확인(§2-21-3 만료 행)에서 `expired`.
 - **늦은 응답(REVIEW 3.13):** 변환 재조회·「다시 시도」·뷰어 닫기·다른 카드로 다시 열기 뒤 도착한 이전 응답은 버린다(`createLatestRequests`). 닫으면 진행 중 요청·재조회 타이머를 모두 끊는다.
 - **긴 값·극단값:** 파일명 200자 → 이름부 말줄임 + 확장자 고정(전체는 제목 텍스트·`title`·「받기」 이름). 1,000쪽 → 「페이지 1 / 1000」(`tabular-nums`, 메타 줄 줄바꿈 허용). 가로형 페이지(가로 > 세로) → 같은 최대 폭 52rem에 비율대로 낮아짐. 아주 작은 페이지(명함 등) → 최대 폭까지 확대하지 않고 원래 픽셀 폭 상한(`max-width: min(52rem, 이미지 원래 폭)`). CSV 한 칸 1만 자 → 말줄임 없이 가로 스크롤(브리프 기본값). 텍스트 한 줄 1 MiB → 가로 스크롤.
 
