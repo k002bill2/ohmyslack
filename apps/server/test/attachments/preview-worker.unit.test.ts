@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PREVIEW_MAX_EDGE_PX, PREVIEW_MAX_PAGES, PREVIEW_OUTPUT_MAX_BYTES, PREVIEW_PAGE_MAX_BYTES } from '../../src/shared.js';
-import { loadPreviewConfig, PREVIEW_DOCKER_BIN_DEFAULT, PREVIEW_IMAGE_DIGEST, type PreviewConfig } from '../../src/modules/attachments/preview-config.js';
+import { loadPreviewConfig, PREVIEW_DOCKER_BIN_DEFAULT, PREVIEW_IMAGE_DIGEST, PREVIEW_STALE_DIR_MS, type PreviewConfig } from '../../src/modules/attachments/preview-config.js';
 import { parseConverterOutput } from '../../src/modules/attachments/preview-output.js';
 import {
   childEnv,
@@ -359,12 +359,16 @@ describe('preview-worker 잔여 컨테이너 정리(SEC R-4)', () => {
     }
   });
 
+  /** docker ps `{{.CreatedAt}}` 형식(실측: `2026-12-01 21:42:16 +0900 KST`). */
+  const NOW = Date.parse('2026-12-09T20:20:13+09:00');
+  const OLD_AT = '2026-12-09 20:10:13 +0900 KST';
+
   it('시작 시 정리: 실행 중이 아닌(created·exited·dead) 미리보기 컨테이너만 rm -f, 목록에 섞인 다른 이름은 건드리지 않는다', async () => {
     const mine = `ohmyslack-preview-${'0123456789abcdef'.repeat(2)}`;
-    const docker = fakeDocker(() => undefined, { psOut: [...INFRA, mine, `x-${mine}`, `${mine}-copy`].join('\n') + '\n' });
-    await sweepPreviewContainers(config, { spawn: docker.spawn });
+    const docker = fakeDocker(() => undefined, { psOut: [...INFRA, mine, `x-${mine}`, `${mine}-copy`].map((n) => `${n}\t${OLD_AT}`).join('\n') + '\n' });
+    await sweepPreviewContainers(config, { spawn: docker.spawn, now: NOW });
     const ps = docker.calls.find((c) => c.args[0] === 'ps');
-    expect(ps?.args).toEqual(['ps', '-a', '--no-trunc', '--filter', 'name=ohmyslack-preview-', '--filter', 'status=created', '--filter', 'status=exited', '--filter', 'status=dead', '--format', '{{.Names}}']);
+    expect(ps?.args).toEqual(['ps', '-a', '--no-trunc', '--filter', 'name=ohmyslack-preview-', '--filter', 'status=created', '--filter', 'status=exited', '--filter', 'status=dead', '--format', '{{.Names}}\t{{.CreatedAt}}']);
     expect(docker.calls.filter((c) => c.args[0] === 'rm').map((c) => c.args)).toEqual([['rm', '-f', mine]]);
     for (const call of docker.calls) expect(Object.keys(call.env).sort()).toEqual(['DOCKER_CONFIG', 'HOME', 'PATH']);
     expect(await readdir(root)).toEqual([]);
@@ -372,5 +376,25 @@ describe('preview-worker 잔여 컨테이너 정리(SEC R-4)', () => {
     const off = fakeDocker(() => undefined, { psOut: mine });
     await sweepPreviewContainers({ ...config, enabled: false }, { spawn: off.spawn });
     expect(off.calls).toHaveLength(0);
+  });
+
+  it('sec2-01: 생성 후 PREVIEW_STALE_DIR_MS 이상 지난 것만 지운다 — 방금 created된 것(다른 인스턴스의 create~start 사이)·시각을 못 읽은 것은 남긴다', async () => {
+    const name = (c: string) => `ohmyslack-preview-${c.repeat(32)}`;
+    const at = (ms: number) => {
+      const d = new Date(ms + 9 * 60 * 60 * 1000).toISOString();
+      return `${d.slice(0, 10)} ${d.slice(11, 19)} +0900 KST`;
+    };
+    const lines = [
+      `${name('1')}\t${at(NOW - 1000)}`,
+      `${name('2')}\t${at(NOW - PREVIEW_STALE_DIR_MS + 1000)}`,
+      `${name('3')}\t${at(NOW - PREVIEW_STALE_DIR_MS - 1000)}`,
+      `${name('4')}\t${at(NOW - 60 * 60 * 1000)}`,
+      `${name('5')}\tnot-a-time`,
+      `${name('6')}`,
+      `${name('7')}\t2026-12-09 11:10:13 +0000 UTC`,
+    ];
+    const docker = fakeDocker(() => undefined, { psOut: lines.join('\n') + '\n' });
+    await sweepPreviewContainers(config, { spawn: docker.spawn, now: NOW });
+    expect(docker.calls.filter((c) => c.args[0] === 'rm').map((c) => c.args[2])).toEqual([name('3'), name('4'), name('7')]);
   });
 });

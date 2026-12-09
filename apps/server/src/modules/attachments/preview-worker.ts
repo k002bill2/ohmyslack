@@ -294,7 +294,7 @@ async function withScratchHome<T>(root: string, fallback: T, work: (env: Readonl
   }
 }
 
-/** `docker ps` 출력(이름 줄)을 상한까지만 읽는다. 실패·무응답이면 빈 목록. */
+/** `docker ps` 출력(줄 단위)을 상한까지만 읽는다. 실패·무응답이면 빈 목록. */
 function listNames(spawn: SpawnFn, config: PreviewConfig, env: Readonly<Record<string, string>>, args: readonly string[], timeoutMs: number): Promise<string[]> {
   const listed = new Promise<string[]>((resolve) => {
     try {
@@ -312,16 +312,42 @@ function listNames(spawn: SpawnFn, config: PreviewConfig, env: Readonly<Record<s
   return Promise.race([listed, delay(timeoutMs).then(() => [] as string[])]);
 }
 
+/** `docker ps` `{{.CreatedAt}}`(예: `2026-12-09 20:20:13 +0900 KST`) → epoch ms. 형식이 다르면 undefined — 그 컨테이너는 지우지 않는다. */
+const CREATED_AT = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?:\.\d+)? ([+-]\d{2})(\d{2})(?: [A-Za-z0-9+-]+)?$/;
+
+function parseCreatedAt(text: string): number | undefined {
+  const m = CREATED_AT.exec(text.trim());
+  if (m === null) return undefined;
+  const ms = Date.parse(`${m[1]}T${m[2]}${m[3]}:${m[4]}`);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+/** 목록 한 줄(`이름\t생성 시각`)이 지울 대상인지: 이름 전체 일치 + 생성 후 PREVIEW_STALE_DIR_MS 이상 경과(sec2-01). */
+function staleContainerName(line: string, now: number): string | undefined {
+  const tab = line.indexOf('\t');
+  if (tab < 0) return undefined;
+  const name = line.slice(0, tab);
+  const created = parseCreatedAt(line.slice(tab + 1));
+  if (!isPreviewContainerName(name) || created === undefined || now - created < PREVIEW_STALE_DIR_MS) return undefined;
+  return name;
+}
+
 /**
- * 서버 시작 시 남은 미리보기 컨테이너 정리(SEC R-4): 이름 접두 필터 + **실행 중이 아닌 상태만**(created·exited·dead — 다른 서버 프로세스의
- * 진행 중 변환은 건드리지 않는다) 목록을 받고, 각 이름을 다시 전체 일치(isPreviewContainerName)로 확인한 것만 `rm -f`. 실패해도 기동은 계속.
+ * 남은 미리보기 컨테이너 정리(SEC R-4·sec2-01): 이름 접두 필터 + **실행 중이 아닌 상태만**(created·exited·dead) 목록을 받고, 이름 전체 일치
+ * (isPreviewContainerName)이면서 **생성 후 PREVIEW_STALE_DIR_MS 이상 지난 것만** `rm -f` — 같은 데몬을 쓰는 다른 인스턴스(운영 포함)의 create~start
+ * 사이·`--rm` 제거 전 컨테이너는 그 나이에 이르지 않는다(임시 디렉터리 정리와 같은 규칙). 생성 시각을 못 읽으면 남긴다. 실패해도 기동은 계속.
  */
-export async function sweepPreviewContainers(config: PreviewConfig, deps: { readonly spawn?: SpawnFn; readonly timeoutMs?: number; readonly graceMs?: number } = {}): Promise<void> {
+export async function sweepPreviewContainers(
+  config: PreviewConfig,
+  deps: { readonly spawn?: SpawnFn; readonly timeoutMs?: number; readonly graceMs?: number; readonly now?: number } = {},
+): Promise<void> {
   if (!dockerBinUsable(config)) return;
   const spawn = deps.spawn ?? (nodeSpawn as SpawnFn);
-  const args = ['ps', '-a', '--no-trunc', '--filter', `name=${CONTAINER_PREFIX}`, '--filter', 'status=created', '--filter', 'status=exited', '--filter', 'status=dead', '--format', '{{.Names}}'];
+  const now = deps.now ?? Date.now();
+  const args = ['ps', '-a', '--no-trunc', '--filter', `name=${CONTAINER_PREFIX}`, '--filter', 'status=created', '--filter', 'status=exited', '--filter', 'status=dead', '--format', '{{.Names}}\t{{.CreatedAt}}'];
   await withScratchHome(config.tmpRoot, undefined, async (env) => {
-    const names = (await listNames(spawn, config, env, args, deps.timeoutMs ?? PROBE_TIMEOUT_MS)).filter(isPreviewContainerName);
+    const lines = await listNames(spawn, config, env, args, deps.timeoutMs ?? PROBE_TIMEOUT_MS);
+    const names = lines.map((line) => staleContainerName(line, now)).filter((name): name is string => name !== undefined);
     for (const name of names) await dockerQuick(spawn, config, env, ['rm', '-f', name], deps.graceMs ?? PREVIEW_KILL_GRACE_MS);
     return undefined;
   }).catch(() => undefined);

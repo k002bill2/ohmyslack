@@ -2,7 +2,7 @@ import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { describe, expect, it } from 'vitest';
-import { loadPreviewConfig } from '../../src/modules/attachments/preview-config.js';
+import { loadPreviewConfig, PREVIEW_STALE_DIR_MS } from '../../src/modules/attachments/preview-config.js';
 import { createDockerConverter, probePreviewAvailable, sweepPreviewContainers, type ConversionResult, type SpawnFn } from '../../src/modules/attachments/preview-worker.js';
 import { PREVIEW_MAX_PAGES } from '../../src/shared.js';
 import { corruptPdf, noisePdf, pdfOf, textPdf } from './preview-fixtures.js';
@@ -46,16 +46,22 @@ describe.skipIf(!REAL)('미리보기 실변환(PREVIEW_REAL=1)', () => {
     process.stdout.write(`PREVIEW_REAL 결과\n${rows.join('\n')}\n`);
   });
 
-  it('SEC R-4 실측: 생성만 되고 시작 안 된 미리보기 컨테이너는 시작 시 정리가 지우고 실행 중 공용 컨테이너는 그대로다', { timeout: 60_000 }, async () => {
+  it('SEC R-4·sec2-01 실측: 생성만 된 미리보기 컨테이너는 방금 만든 것이면 남고, PREVIEW_STALE_DIR_MS가 지난 시점의 정리는 지운다. 실행 중 공용 컨테이너는 그대로다', { timeout: 60_000 }, async () => {
     const config = loadPreviewConfig(process.env);
     const docker = (args: string[]): string => execFileSync(config.dockerBin, args, { encoding: 'utf8' });
     const before = docker(['ps', '--format', '{{.Names}}']).split('\n').filter(Boolean).sort();
     const name = `ohmyslack-preview-${randomBytes(16).toString('hex')}`;
     docker(['create', '--network', 'none', '--log-driver', 'none', '--name', name, config.image, 'true']);
-    expect(docker(['ps', '-a', '--filter', `name=${name}`, '--format', '{{.Status}}'])).toMatch(/Created/);
-    await sweepPreviewContainers(config);
-    expect(docker(['ps', '-a', '--filter', `name=${name}`, '--format', '{{.Names}}']).trim()).toBe('');
-    expect(docker(['ps', '--format', '{{.Names}}']).split('\n').filter(Boolean).sort()).toEqual(before);
+    try {
+      expect(docker(['ps', '-a', '--filter', `name=${name}`, '--format', '{{.Status}}'])).toMatch(/Created/);
+      await sweepPreviewContainers(config);
+      expect(docker(['ps', '-a', '--filter', `name=${name}`, '--format', '{{.Names}}']).trim()).toBe(name);
+      await sweepPreviewContainers(config, { now: Date.now() + PREVIEW_STALE_DIR_MS + 5_000 });
+      expect(docker(['ps', '-a', '--filter', `name=${name}`, '--format', '{{.Names}}']).trim()).toBe('');
+      expect(docker(['ps', '--format', '{{.Names}}']).split('\n').filter(Boolean).sort()).toEqual(before);
+    } finally {
+      docker(['rm', '-f', name]);
+    }
   });
 
   it('SEC-01 실측: 일반·고엔트로피·암호·손상·25쪽 표본의 상태·쪽 수·쪽당 PNG 크기(파서 상한 전, tar 머리에서 읽음)·시간', { timeout: 300_000 }, async () => {
