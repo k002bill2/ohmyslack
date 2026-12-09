@@ -1,7 +1,7 @@
 /**
  * FR-OPS-10 S1 웹(UI_STATES §2-21, COPY_GAPS G-179–G-193, TRD §6-1-2 (6)(7)): 문서 카드 미리보기 진입 → CMP-42 뷰어.
  * 텍스트 계열은 같은 출처 다운로드를 Range(앞 PREVIEW_TEXT_MAX_BYTES)로 받아 textContent로만, CSV는 표(상한 안 텍스트 셀), HTML도 원문 텍스트(S1 — iframe 렌더는 S2 정화 후, ADR-005 §7).
- * PDF·Office·HWP 카드는 S1에서 진입 버튼 0(S2 이후).
+ * Office·HWP 카드는 진입 버튼 0(S3·S4 이후). PDF는 S2 페이지 뷰(pdf-preview.test.tsx).
  * 참고 출처: 일반 관념(파일 미리보기 뷰어·RFC 4180).
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -107,12 +107,12 @@ describe('FR-OPS-10 텍스트·CSV 미리보기', () => {
       return texts;
     };
     // (바이트, 열, 행 아님)
-    expect(await notesOf(`${wide}\n${wide}\n${wide}\n`, PREVIEW_TEXT_MAX_BYTES + 1)).toEqual(['처음 1MB·50열만 표시합니다 — 전체는 다운로드']);
+    expect(await notesOf(`${wide}\n${wide}\n${wide}\n`, PREVIEW_TEXT_MAX_BYTES + 1)).toEqual(['처음 1MB·50열만 표시합니다 — 전체는 원본을 받아 확인해 주세요']);
     // (바이트, 열 아님, 행 아님)
-    expect(await notesOf('h\n1\n2\n', PREVIEW_TEXT_MAX_BYTES + 1)).toEqual(['처음 1MB만 표시합니다 — 전체는 다운로드']);
+    expect(await notesOf('h\n1\n2\n', PREVIEW_TEXT_MAX_BYTES + 1)).toEqual(['처음 1MB만 표시합니다 — 전체는 원본을 받아 확인해 주세요']);
     // (바이트 아님, 열, 행)
     const many = Array.from({ length: PREVIEW_CSV_MAX_ROWS + 1 }, () => wide);
-    expect(await notesOf([wide, ...many].join('\n'), 1000)).toEqual(['처음 500행·50열만 표시합니다 — 전체는 다운로드']);
+    expect(await notesOf([wide, ...many].join('\n'), 1000)).toEqual(['처음 500행·50열만 표시합니다 — 전체는 원본을 받아 확인해 주세요']);
     // 문구 정본은 copy 함수 하나 — 바이트만 잘린 꼴은 텍스트 잘림(G-184)과 같은 문장.
     expect(DOCUMENT_PREVIEW_COPY.truncatedTable(false, false, true)).toBe(DOCUMENT_PREVIEW_COPY.truncatedText);
   });
@@ -264,13 +264,12 @@ describe('FR-OPS-10 카드 진입(UI_STATES §2-21-1)', () => {
   });
 
   it.each([
-    ['application/pdf', 'a.pdf'],
     ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'b.docx'],
     ['application/vnd.ms-excel', 'c.xls'],
     ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'd.pptx'],
     ['application/x-hwp', 'e.hwp'],
     ['application/hwp+zip', 'f.hwpx'],
-  ] as const)('%s(%s) 카드에는 S1에서 미리보기 버튼이 없다', (mime, filename) => {
+  ] as const)('%s(%s) 카드에는 S3·S4 전까지 미리보기 버튼이 없다', (mime, filename) => {
     render(<DocumentAttachment attachment={doc({ mime, filename })} />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByRole('link')).toBeTruthy();

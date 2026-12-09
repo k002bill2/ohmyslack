@@ -1,14 +1,21 @@
-import { PREVIEW_TEXT_MAX_BYTES, isAttachmentTextMime } from '../../../../../../packages/shared/src/index.js';
+import { PREVIEW_TEXT_MAX_BYTES, isAttachmentTextMime, type AttachmentDocMime } from '../../../../../../packages/shared/src/index.js';
 import { REQUEST_TIMEOUT_MS } from '../../../data/api.js';
 import type { ActionFailure } from '../../../data/index.js';
 
 /**
- * 첨부 미리보기 S1 형식 판정(TRD §6-1-2 (1)): 텍스트 계열(`text/html` 포함 — 원문 텍스트, 렌더는 S2 정화 후 ADR-005 §7) → 고정폭 텍스트, `text/csv` → 표.
- * 그 밖(PDF·Office·HWP)은 S2 이후라 null — 카드에 미리보기 진입을 두지 않는다. 진입 여부는 이 함수 하나로만 정한다.
+ * 서버가 PNG 페이지로 변환하는 웹 대상 형식(TRD §6-1-2 (1) 단계표). S2 = PDF만 — Office(S3)·HWP(S4)는 그 단계에서 이 목록에 한 줄씩 더한다.
+ * 형식 판정을 서버 `unsupported` 응답에 맡기지 않는 이유: 대상이 아닌 카드에 버튼을 두면 열자마자 「미리 볼 수 없습니다」만 보인다.
  */
-export type PreviewKind = 'text' | 'csv';
+export const PREVIEW_PAGE_MIMES: readonly AttachmentDocMime[] = Object.freeze(['application/pdf']);
+
+/**
+ * 첨부 미리보기 형식 판정(TRD §6-1-2 (1)): 텍스트 계열(`text/html` 포함 — 원문 텍스트, 렌더는 S2-b 정화 후 ADR-005 §7) → 고정폭 텍스트,
+ * `text/csv` → 표, `PREVIEW_PAGE_MIMES` → 서버 PNG 페이지. 그 밖은 null — 카드에 미리보기 진입을 두지 않는다. 진입 여부는 이 함수 하나로만 정한다.
+ */
+export type PreviewKind = 'text' | 'csv' | 'pages';
 
 export function previewKindOf(mime: string): PreviewKind | null {
+  if ((PREVIEW_PAGE_MIMES as readonly string[]).includes(mime)) return 'pages';
   if (!isAttachmentTextMime(mime)) return null;
   return mime === 'text/csv' ? 'csv' : 'text';
 }
@@ -21,9 +28,10 @@ export type PreviewBytes =
 
 type PreviewFetch = (url: string, init: RequestInit) => Promise<Response>;
 
-const TIMED_OUT = Symbol('timeout');
+export const TIMED_OUT = Symbol('timeout');
 
-function timer(ms: number): { readonly done: Promise<typeof TIMED_OUT>; readonly clear: () => void } {
+/** 요청 시간 상한 타이머(`REQUEST_TIMEOUT_MS`) — `Promise.race`로 응답과 겨룬다. */
+export function timer(ms: number): { readonly done: Promise<typeof TIMED_OUT>; readonly clear: () => void } {
   let id: ReturnType<typeof setTimeout> | undefined;
   const done = new Promise<typeof TIMED_OUT>((resolve) => {
     id = setTimeout(() => resolve(TIMED_OUT), ms);
