@@ -85,7 +85,8 @@ export function csvTable(text: string, bytesTruncated: boolean): CsvTable {
   const records = bytesTruncated ? all.slice(0, -1) : all;
   const [head = [], ...rest] = records;
   const truncatedRows = rest.length > PREVIEW_CSV_MAX_ROWS;
-  const truncatedCols = records.some((r) => r.length > PREVIEW_CSV_MAX_COLS);
+  // 열 잘림은 보이는 행(머리글 + 상한까지 데이터 행)만 본다 — 숨은 행이 넓다고 「50열만 표시」를 내지 않는다.
+  const truncatedCols = [head, ...rest.slice(0, PREVIEW_CSV_MAX_ROWS)].some((r) => r.length > PREVIEW_CSV_MAX_COLS);
   const header = head.slice(0, PREVIEW_CSV_MAX_COLS);
   const body = rest.slice(0, PREVIEW_CSV_MAX_ROWS).map((r) => r.slice(0, PREVIEW_CSV_MAX_COLS));
   const width = Math.max(header.length, ...body.map((r) => r.length), 0);

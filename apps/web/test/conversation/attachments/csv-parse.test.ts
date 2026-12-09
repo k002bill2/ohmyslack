@@ -65,6 +65,16 @@ describe('FR-OPS-10 csvTable — 상한·숫자 열', () => {
     expect(table.truncatedCols).toBe(true);
   });
 
+  it('FR-OPS-10 열 잘림은 표시 행(머리글 + 상한까지 데이터 행)으로만 판정한다 — 보이지 않는 행이 넓어도 truncatedCols 아님', () => {
+    const wide = Array.from({ length: PREVIEW_CSV_MAX_COLS + 1 }, (_, i) => `w${i}`).join(',');
+    const lines = ['h1,h2', ...Array.from({ length: PREVIEW_CSV_MAX_ROWS }, (_, i) => `r${i},${i}`), wide];
+    const table = csvTable(lines.join('\n'), false);
+    expect(table.truncatedRows).toBe(true);
+    expect(table.truncatedCols).toBe(false);
+    const visibleWide = csvTable(['h1,h2', wide, ...lines.slice(1)].join('\n'), false);
+    expect(visibleWide.truncatedCols).toBe(true);
+  });
+
   it('바이트가 잘린 입력은 끝 레코드(불완전할 수 있음)를 버린다', () => {
     expect(csvTable('h\n1\n2\n3', true).body).toEqual([['1'], ['2']]);
     expect(csvTable('h\n1\n2\n3', false).body).toEqual([['1'], ['2'], ['3']]);

@@ -164,7 +164,7 @@ function CsvView({ table, bytesTruncated }: { readonly table: CsvTable; readonly
           ))}
         </tbody>
       </table>
-      {bytesTruncated && !table.truncatedRows && (
+      {bytesTruncated && !table.truncatedRows && !table.truncatedCols && (
         <p role="note" className="doc-preview-note">
           {DOCUMENT_PREVIEW_COPY.truncatedText}
         </p>

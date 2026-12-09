@@ -6,7 +6,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PREVIEW_CSV_MAX_ROWS, PREVIEW_TEXT_MAX_BYTES, type AttachmentView } from '../../../../../packages/shared/src/index.js';
+import { PREVIEW_CSV_MAX_COLS, PREVIEW_CSV_MAX_ROWS, PREVIEW_TEXT_MAX_BYTES, type AttachmentView } from '../../../../../packages/shared/src/index.js';
 import { DocumentAttachment } from '../../../src/features/conversation/attachments/DocumentAttachment.js';
 import { DocumentPreviewView, type PreviewState } from '../../../src/features/conversation/attachments/DocumentPreview.js';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, ERROR_COPY } from '../../../src/ui/copy.js';
@@ -94,6 +94,15 @@ describe('FR-OPS-10 텍스트·CSV 미리보기', () => {
     expect(note.textContent).toBe(DOCUMENT_PREVIEW_COPY.truncatedTable(true, false));
     // 표 위 안내(열 잘림이 끝에서 보이지 않으므로 — §2-21-2).
     expect(note.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('FR-OPS-10 CSV가 1MiB에서 잘리고 열만 상한을 넘으면 안내 문구는 표 위 1줄뿐이다(중복 없음)', async () => {
+    const wide = Array.from({ length: PREVIEW_CSV_MAX_COLS + 1 }, (_, i) => `c${i}`).join(',');
+    vi.stubGlobal('fetch', respond(206, `${wide}\n${wide}\n${wide}\n`));
+    await openPreview(doc({ filename: 'wide.csv', mime: 'text/csv', byte_size: PREVIEW_TEXT_MAX_BYTES + 1 }));
+    await waitFor(() => expect(state()).toBe('partial'));
+    const notes = within(region()).getAllByRole('note');
+    expect(notes.map((n) => n.textContent)).toEqual([DOCUMENT_PREVIEW_COPY.truncatedTable(false, true)]);
   });
 
   it('잘린 지점의 불완전 UTF-8 바이트는 버리고(U+FFFD 0) 선두 BOM을 지운다', async () => {
