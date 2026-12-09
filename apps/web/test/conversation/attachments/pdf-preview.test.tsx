@@ -16,6 +16,7 @@ import { DocumentPreviewView, type PreviewState } from '../../../src/features/co
 import { PREVIEW_PAGE_MIMES, previewKindOf } from '../../../src/features/conversation/attachments/preview-load.js';
 import {
   PREVIEW_POLL_GIVE_UP_MS,
+  createPreviewPoller,
   largestVisiblePage,
   previewErrorState,
 } from '../../../src/features/conversation/attachments/preview-status.js';
@@ -329,14 +330,49 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
     expect(previewErrorState(504, undefined)).toEqual({ name: 'failed', failure: { status: 504 } });
   });
 
-  it('UI-PV-14 늦은 응답: 「다시 시도」 뒤 이전 요청 응답이 늦게 와도 상태 불변, 닫은 뒤 재조회 요청 0', async () => {
+  it('UI-PV-14 「다시 시도」 뒤 이전 요청 응답이 늦게 와도 상태 불변', async () => {
+    let releaseOld!: (r: Response) => void;
+    let releaseNew!: (r: Response) => void;
+    replies = [new Promise<Response>((r) => (releaseOld = r)), new Promise<Response>((r) => (releaseNew = r))];
+    await openPdf();
+    await flush(20_000);
+    expect(state()).toBe('failed');
+    await act(async () => {
+      fireEvent.click(within(region()).getByRole('button', { name: ATTACHMENT_COPY.retry }));
+    });
+    expect(statusCalls()).toBe(2);
+    expect(state()).toBe('loading');
+    await act(async () => releaseOld(new Response(JSON.stringify({ status: 'ready', page_count: 1, truncated: false, pages: [{ page_no: 1, width: 10, height: 10 }] }), { status: 200 })));
+    await flush();
+    expect(state()).toBe('loading');
+    await act(async () => releaseNew(new Response(JSON.stringify({ status: 'pending' }), { status: 202 })));
+    await flush();
+    expect(state()).toBe('converting');
+  });
+
+  it('UI-PV-14 재조회 루프를 다시 시작하면 진행 중이던 이전 조회 응답은 onState에 닿지 않는다', async () => {
+    const releases: ((r: Response) => void)[] = [];
+    const fetchFn = vi.fn(() => new Promise<Response>((r) => releases.push(r)));
+    const seen: PreviewState[] = [];
+    const poller = createPreviewPoller('/api/attachments/a/preview', (s) => seen.push(s), fetchFn);
+    poller.start();
+    poller.start();
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    await act(async () => releases[0]?.(new Response(JSON.stringify({ status: 'unavailable', code: 'encrypted' }), { status: 200 })));
+    expect(seen).toEqual([]);
+    await act(async () => releases[1]?.(new Response(JSON.stringify({ status: 'unavailable', code: 'unsupported' }), { status: 200 })));
+    expect(seen).toEqual([{ name: 'unavailable', code: 'unsupported' }]);
+    poller.stop();
+  });
+
+  it('UI-PV-14 닫은 뒤 도착한 응답은 반영되지 않고 닫은 뒤 재조회 요청 0', async () => {
     let releaseOld!: (r: Response) => void;
     replies = [errorReply(503, 'preview_busy'), new Promise<Response>((r) => (releaseOld = r)), pending()];
     await openPdf();
     const retry = () => fireEvent.click(within(region()).getByRole('button', { name: ATTACHMENT_COPY.retry }));
     await act(async () => retry());
     expect(state()).toBe('loading');
-    // 아직 응답 전인 두 번째 요청을 「다시 시도」로 교체할 수는 없다(버튼 없음) — 대신 닫았다 다시 연 카드로 교체를 만든다.
+    // 응답 전 닫기 → 늦게 온 이전 응답은 버린다.
     fireEvent.keyDown(region(), { key: 'Escape' });
     await act(async () => releaseOld(new Response(JSON.stringify({ status: 'ready', page_count: 1, truncated: false, pages: [{ page_no: 1, width: 10, height: 10 }] }), { status: 200 })));
     expect(screen.queryByRole('dialog')).toBeNull();
