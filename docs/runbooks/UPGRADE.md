@@ -14,7 +14,9 @@
 3. **적용** — `pnpm --filter @ohmyslack/server migrate` → 마지막 줄 `MIGRATE OK applied=<n> total=<m>`. 실패(`MIGRATE FAILED <code>`)면 멈추고 원인부터.
 4. **변환 이미지(S2 미리보기)** — `sh docker/docconv/build.sh` → **EXIT 0**(마지막 줄 digest = `PREVIEW_IMAGE_DIGEST`). EXIT 1이면 `docker/docconv/README.md` 절차. 이미지 정리(prune·rmi) 때 `ohmyslack-docconv:s2` 태그는 보존.
 5. **Docker 소켓 대상 확인** — `ls -la /var/run/docker.sock` 이 의도한 데몬(Docker Desktop이면 `~/.docker/run/docker.sock`)을 가리키는지 확인. 아니면 미리보기만 503(기동은 계속).
-6. **서버 재시작** — 운영 방식대로 재시작. 로그 첫 부분에 `startup_refused`가 있으면 2–3단계가 빠진 것이니 migrate 후 다시 시작.
+6. **서버 재시작** — 운영 방식대로 재시작. 로그 첫 부분 `startup_refused`의 `error_code`로 구분:
+   - `schema_not_migrated` → 2–3단계가 빠짐. migrate 후 다시 시작.
+   - `schema_check_failed` → DB에 닿지 못함(Postgres 미가동 등, 오류 문장에 코드만). **DB가 꺼져 있으면 서버도 기동하지 않으므로** 재부팅 뒤에는 Postgres가 먼저 떠 있는지 확인하고 서버를 시작.
 7. **확인** — `curl -s http://127.0.0.1:<PORT>/api/healthz` → `{"status":"ok"}`, 그리고 앱에서 PDF 첨부 1건을 열어 미리보기 쪽이 보이는지 확인.
 
 ## 되돌리기

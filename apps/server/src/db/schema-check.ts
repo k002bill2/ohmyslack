@@ -19,15 +19,38 @@ export class SchemaNotMigratedError extends Error {
   }
 }
 
+/** DB 접속·조회 실패 — 원 오류 문장(사용자명·호스트가 들어갈 수 있음)은 버리고 코드(SQLSTATE·연결 오류 코드)만 담는다. */
+export class SchemaCheckFailedError extends Error {
+  override readonly name = 'SchemaCheckFailedError';
+  constructor(readonly code: string) {
+    super(`기동 스키마 확인 실패(DB 접속·조회 오류 ${code}) — DB가 떠 있는지 확인 후 서버를 다시 기동하세요`);
+  }
+}
+
+function errorCode(error: unknown): string {
+  const code = typeof error === 'object' && error !== null ? (error as { readonly code?: unknown }).code : undefined;
+  return typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code) ? code : 'unknown';
+}
+
+async function rowsOf(db: SchemaQuery, text: string, values?: unknown[]): Promise<readonly unknown[]> {
+  try {
+    return (await db.query(text, values)).rows;
+  } catch (error) {
+    throw new SchemaCheckFailedError(errorCode(error));
+  }
+}
+
 function isTrue(rows: readonly unknown[]): boolean {
   const row = rows[0];
   return typeof row === 'object' && row !== null && (row as { readonly ledger?: unknown }).ledger === true;
 }
 
-/** 현재 search_path 스키마의 장부에 `migration`이 있는지 확인하고, 없으면 SchemaNotMigratedError(이름만 담음)를 던진다. */
+/**
+ * 현재 search_path 스키마의 장부에 `migration`이 있는지 확인하고, 없으면 SchemaNotMigratedError(이름만 담음)를 던진다.
+ * DB에 닿지 못하거나 조회가 실패하면 SchemaCheckFailedError(코드만) — 기동 거부는 같다.
+ */
 export async function assertSchemaMigrated(db: SchemaQuery, migration: string = REQUIRED_MIGRATION): Promise<void> {
-  const ledger = await db.query("SELECT to_regclass('schema_migrations') IS NOT NULL AS ledger");
-  if (!isTrue(ledger.rows)) throw new SchemaNotMigratedError(migration);
-  const found = await db.query('SELECT 1 AS found FROM schema_migrations WHERE name = $1', [migration]);
-  if (found.rows.length === 0) throw new SchemaNotMigratedError(migration);
+  if (!isTrue(await rowsOf(db, "SELECT to_regclass('schema_migrations') IS NOT NULL AS ledger"))) throw new SchemaNotMigratedError(migration);
+  const found = await rowsOf(db, 'SELECT 1 AS found FROM schema_migrations WHERE name = $1', [migration]);
+  if (found.length === 0) throw new SchemaNotMigratedError(migration);
 }

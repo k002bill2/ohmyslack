@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MIGRATIONS_DIR, loadMigrations } from '../../src/db/migrate.js';
-import { REQUIRED_MIGRATION, SchemaNotMigratedError, assertSchemaMigrated, type SchemaQuery } from '../../src/db/schema-check.js';
+import { REQUIRED_MIGRATION, SchemaCheckFailedError, SchemaNotMigratedError, assertSchemaMigrated, type SchemaQuery } from '../../src/db/schema-check.js';
 
 /** 가짜 pool: 장부 테이블 유무와 적용된 이름 목록만 흉내 낸다. */
 function fakePool(ledger: boolean, applied: readonly string[]): SchemaQuery & { readonly sql: string[] } {
@@ -37,6 +37,18 @@ describe('기동 스키마 확인(S2-SEC3-01)', () => {
 
   it('장부에 최신 이름이 없으면(이전 마이그레이션까지만 적용) 거부한다', async () => {
     await expect(assertSchemaMigrated(fakePool(true, ['0014_message_reminders.sql']))).rejects.toBeInstanceOf(SchemaNotMigratedError);
+  });
+
+  it('DB 접속·조회 오류는 코드만 담은 오류로 바꾼다 — 원 문장(사용자명 등)은 버린다', async () => {
+    const leak = Object.assign(new Error('password authentication failed for user "secretuser"'), { code: '28P01' });
+    const error = await assertSchemaMigrated({ query: () => Promise.reject(leak) }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SchemaCheckFailedError);
+    expect((error as SchemaCheckFailedError).code).toBe('28P01');
+    expect((error as Error).message).toContain('28P01');
+    expect((error as Error).message).not.toContain('secretuser');
+    const odd = await assertSchemaMigrated({ query: () => Promise.reject(Object.assign(new Error('x secretuser'), { code: 'bad code "secretuser"' })) }).catch((e: unknown) => e);
+    expect((odd as SchemaCheckFailedError).code).toBe('unknown');
+    expect(JSON.stringify({ m: (odd as Error).message, s: String(odd) })).not.toContain('secretuser');
   });
 
   it('장부에 최신 이름이 있으면 통과한다', async () => {
