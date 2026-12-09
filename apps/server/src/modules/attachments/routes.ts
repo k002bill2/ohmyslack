@@ -26,6 +26,7 @@ import { conversationRefGuard, conversationRefOf } from '../sync/routes.js';
 import type { AttachmentMeta, InTxCheck } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
 import { attachmentDisposition } from './filename.js';
+import { registerRenderRoute } from './preview-routes.js';
 import { declaredType } from './sniff.js';
 import { createHumanUploadLimiter, type HumanUploadLimiter, type UploadDecision } from './upload-limits.js';
 
@@ -304,4 +305,5 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
     { config: { access: 'attachment' }, preHandler: [account, attachmentGuard(deps.attachments)], onSend: attachmentCspOnSend },
     (request, reply) => downloadAs(deps.attachments, guarded(request), request, reply, { opaqueFiles: true }),
   );
+  registerRenderRoute(app, { attachments: deps.attachments, preHandler: [account, attachmentGuard(deps.attachments)] });
 }
