@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_HTML_MAX_BYTES, PREVIEW_HTML_MIME, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import type { ActionFailure } from '../../../data/index.js';
@@ -11,6 +11,7 @@ import { renderUrl } from './attachment-url.js';
 import { DownloadIcon } from './DownloadIcon.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
+import { HTML_FIT_WIDTH, fitScale, useContentWidth, type HtmlFitMode } from './html-fit.js';
 import { previewKindOf, type HtmlViewMode } from './preview-load.js';
 import { PreviewPages } from './PreviewPages.js';
 import type { PreviewContent, PreviewState } from './preview-state.js';
@@ -97,11 +98,26 @@ interface PagesHooks {
  * 잘린 HTML은 그리지 않는다 — `PREVIEW_HTML_MAX_BYTES` 초과는 서버가 `too_large`(G-197)로 답한다.
  * 키보드(QA P1-1): Tab으로 들어가고 나오는 길은 `DialogFrame` 보초가 Dialog 트랩에 잇는다. iframe 안 Esc는 부모에 닿지 않으므로(플랫폼 한계)
  * 그 안내 G-198을 숨긴 설명(`aria-describedby`)으로 붙인다.
+ * 좁은 화면 맞춤 보기(UI_STATES §2-21-5, docprev-fit): `fit`이 있으면 래퍼 `data-fit` + CSS 사용자 정의 속성(`--doc-scale`·`--doc-fit-width`)을
+ * CSSOM `setProperty`로만 넣는다 — style 속성 마크업이 아니라 CSP style-src 'self'가 막지 않는다. 문서 내용·정화 결과는 건드리지 않는다.
  */
-function HtmlFrame({ attachmentId, name }: { readonly attachmentId: string; readonly name: string }) {
+function HtmlFrame({ attachmentId, name, fit }: { readonly attachmentId: string; readonly name: string; readonly fit: HtmlFit | null }) {
   const hintId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const scale = fit !== null && fit.mode === 'fit' ? fit.scale : null;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el === null) return;
+    if (scale === null) {
+      el.style.removeProperty('--doc-scale');
+      el.style.removeProperty('--doc-fit-width');
+      return;
+    }
+    el.style.setProperty('--doc-scale', String(scale));
+    el.style.setProperty('--doc-fit-width', `${HTML_FIT_WIDTH}px`);
+  }, [scale]);
   return (
-    <>
+    <div ref={box} className="doc-preview-fit" data-fit={fit?.mode}>
       <DialogFrame>
         <iframe
           className="doc-preview-frame"
@@ -116,15 +132,21 @@ function HtmlFrame({ attachmentId, name }: { readonly attachmentId: string; read
       <p id={hintId} hidden>
         {DOCUMENT_PREVIEW_COPY.frameKeyboardHint}
       </p>
-    </>
+    </div>
   );
 }
 
-function ContentView({ state, pages }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }>; readonly pages: PagesHooks }) {
+/** 좁은 화면 맞춤 보기 상태 — 본문 영역 폭이 `HTML_FIT_WIDTH` 이상이면 null(지금 동작 그대로). */
+interface HtmlFit {
+  readonly scale: number;
+  readonly mode: HtmlFitMode;
+}
+
+function ContentView({ state, pages, fit }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }>; readonly pages: PagesHooks; readonly fit: HtmlFit | null }) {
   const { content } = state;
   if (content.kind === 'csv') return <CsvView table={content.table} bytesTruncated={content.bytesTruncated} />;
   if (content.kind === 'pages') return <PreviewPages {...pages} pageCount={content.pageCount} truncated={content.truncated} pages={content.pages} />;
-  if (content.kind === 'html') return <HtmlFrame attachmentId={pages.attachmentId} name={pages.name} />;
+  if (content.kind === 'html') return <HtmlFrame attachmentId={pages.attachmentId} name={pages.name} fit={fit} />;
   return (
     <>
       <pre className="doc-preview-text">{content.text}</pre>
@@ -163,6 +185,7 @@ export interface DocumentPreviewViewProps {
 }
 
 const HTML_VIEW_MODES: readonly HtmlViewMode[] = Object.freeze(['render', 'source']);
+const HTML_FIT_MODES: readonly HtmlFitMode[] = Object.freeze(['fit', 'actual']);
 
 /** G-195 안내 종류 — LibreOffice가 다시 그린 형식(Office·HWP)과 정화 HTML(외부 자원·스크립트·링크 미표시). PDF는 원본 그대로라 null. */
 function conversionNoteOf(mime: string): string | null {
@@ -179,6 +202,27 @@ function HtmlViewToggle({ mode, onMode }: { readonly mode: HtmlViewMode; readonl
       {HTML_VIEW_MODES.map((m) => (
         <button key={m} type="button" className="doc-preview-view-btn" aria-pressed={mode === m} onClick={() => onMode(m)}>
           {DOCUMENT_PREVIEW_COPY.viewMode[m]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 좁은 화면 HTML 보기 크기 전환(UI_STATES §2-21-2·§2-21-5, G-200): 「보기 방식」과 같은 `aria-pressed` 두 버튼 묶음, 본문 영역 밖(보조 줄). */
+function HtmlFitToggle({ mode, onMode, fallbackFocus }: { readonly mode: HtmlFitMode; readonly onMode: (mode: HtmlFitMode) => void; readonly fallbackFocus: RefObject<HTMLElement | null> }) {
+  const group = useRef<HTMLDivElement>(null);
+  // W ≥ 기준 폭이 되어 전환이 사라질 때 포커스가 전환 버튼에 있었다면 BODY로 빠지지 않게 본문 영역(대화상자 안)으로 옮긴다.
+  useLayoutEffect(() => {
+    const el = group.current;
+    return () => {
+      if (el !== null && el.contains(document.activeElement)) fallbackFocus.current?.focus();
+    };
+  }, [fallbackFocus]);
+  return (
+    <div ref={group} className="doc-preview-view" role="group" aria-label={DOCUMENT_PREVIEW_COPY.fitMode.group}>
+      {HTML_FIT_MODES.map((m) => (
+        <button key={m} type="button" className="doc-preview-view-btn" aria-pressed={mode === m} onClick={() => onMode(m)}>
+          {DOCUMENT_PREVIEW_COPY.fitMode[m]}
         </button>
       ))}
     </div>
@@ -212,6 +256,11 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
   const note = loaded !== null && (loaded.kind === 'pages' || loaded.kind === 'html') ? conversionNoteOf(attachment.mime) : null;
   // G-196: 만료면 원문도 받을 수 없어 전환을 숨긴다(UI_STATES §2-21-2 보조 줄).
   const toggle = htmlMode !== undefined && state.name !== 'expired';
+  // 맞춤 보기(§2-21-5): 정화 HTML iframe이 보일 때만 본문 영역 content-box 폭을 재고, 기준 폭보다 좁을 때만 축소·「보기 크기」 전환.
+  const bodyWidth = useContentWidth(body, loaded?.kind === 'html');
+  const scale = fitScale(bodyWidth ?? HTML_FIT_WIDTH);
+  const [fitMode, setFitMode] = useState<HtmlFitMode>('fit');
+  const fit: HtmlFit | null = loaded?.kind === 'html' && scale < 1 ? { scale, mode: fitMode } : null;
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
   const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined) };
@@ -241,7 +290,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         );
       case 'ready':
       case 'partial':
-        return <ContentView state={state} pages={pagesHooks} />;
+        return <ContentView state={state} pages={pagesHooks} fit={fit} />;
       case 'unavailable': {
         const [cause, hint] = DOCUMENT_PREVIEW_COPY.unavailable[state.code];
         return (
@@ -306,10 +355,11 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         <p className="visually-hidden" role="status">
           {announce}
         </p>
-        {(toggle || note !== null) && (
+        {(toggle || note !== null || fit !== null) && (
           <div className="doc-preview-bar">
             {note !== null && <p className="doc-preview-conv-note">{note}</p>}
             {toggle && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
+            {fit !== null && <HtmlFitToggle mode={fit.mode} onMode={setFitMode} fallbackFocus={body} />}
           </div>
         )}
         <div

@@ -1336,6 +1336,7 @@
 
 ### 2-21. CMP-42 `DocumentPreview` — 문서 미리보기 뷰어 (docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2, 문구 COPY_GAPS G-179–G-197)
 
+- 개정 2026-12-10(docprev-fit, fix1): §2-21-2 보조 줄·§2-21-5 맞춤 보기·§2-21-7 낭독·§2-21-11 UI-PV-22 — 좁은 화면 HTML 「미리보기」(W < 1280)의 「보기 크기」 전환(G-200). 「화면 맞춤」 = 1280 레이아웃 축소(기본), 「실제 크기」 = 변형 없음(iframe 폭 = 본문 폭 W, 문서 자체 반응형·글자 원래 크기). 새 토큰 0.
 - 개정 2026-12-10(docprev-wide): §2-21-5 HTML 첨부만 뷰어 폭 `calc(100vw - var(--space-10))`(상한 없음, 두 모드 공통). 새 토큰 0.
 - 개정 2026-12-10(docprev-html·r2): S5 — HTML 「미리보기」를 서버 PNG(S4 — **폐기**, 현대 CSS 깨짐)에서 격리 컨테이너 정화 HTML `sandbox=""` iframe(`/render`, ADR-005 §7 D1 원안 복귀)으로 교체(§2-21-2 HTML 뷰어 행). 8 MiB(`PREVIEW_HTML_MAX_BYTES`) 초과 HTML은 「원문」 기본 + 「미리보기」 = `unavailable` `too_large`(G-197 — 승인 필요). G-195 HTML 변형을 정화 안내로(승인 필요), G-190 iframe `title` 복귀, G-189 고지는 쓰지 않음. iframe 키보드 경로는 needs_validation(UI-PV-17). UI-PV-11·17·21 정합.
 - 개정 2026-12-10(docprev-s4-fix1): HTML 방식(ADR-005 §7 D1 개정) 영환님 확정·G-195 HWP·HTML 변형·G-196 문구 승인 기록(구현 변경 0).
@@ -1380,7 +1381,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 |---|---|---|---|
 | 컨테이너 | CMP-18 `Dialog` + 변형 `size="viewer"`(신규 prop) | `role="dialog"` `aria-modal="true"` `aria-labelledby`=제목 | 루트 요소에 `class="doc-preview"` + `data-state`(§2-21-3). 기존 `.dialog` 패딩을 0으로, 머리·본문이 각자 패딩 |
 | 머리 | `Dialog` 머리 슬롯(신규 prop `headerStart`·`headerActions`) | [형식 타일(장식)] [제목 h2 = 전체 파일명(이름부 1줄 말줄임 + 확장자 고정) / 메타 줄 「{형식} · {크기}」 + 「매크로 포함」(G-60) + 「· 페이지 {n} / {N}」(G-181, 이미지형 `ready`·`partial`만)] [「받기」 아이콘 링크] [「닫기」(기존)] | 제목 `--text-lg` 600, 메타 `--text-sm` `--text-muted` `tabular-nums`. 「받기」 = 카드와 같은 `<a href download="">` + HEAD 만료 확인 + 홈 화면 앱 공유 경로(§2-13 그대로), 접근 이름 G-62. `expired`면 「받기」 숨김. 페이지 표시 `aria-live="off"`(스크롤마다 낭독 금지) |
-| 보조 줄(S4) | 신규 `.doc-preview-bar` — `Dialog` 머리 아래, 본문 영역 **밖**(스크롤해도 남음) | 왼쪽: 변환 차이 안내 G-195(`DOCUMENT_PREVIEW_COPY.conversionNote` — 형식별 문장) / 오른쪽: (HTML만) 「보기 방식」 전환 G-196 | 둘 중 하나라도 있을 때만 그린다(PDF·텍스트·CSV는 줄 0). 바탕 `--bg-app`, 아래 1px `--border-subtle`, 안쪽 `--space-2` `--space-4`, `flex-wrap`(좁으면 줄바꿈). **G-195:** `--text-sm` `--text-muted`, 줄바꿈 허용(말줄임 없음), 표시 = 페이지형 Office·HWP의 `ready`·`partial`, HTML은 「미리보기」(S5 정화 iframe) `ready`만(S5 HTML은 잘라서 그리지 않아 `partial` 없음) — 그 밖 상태·PDF·「원문」 0. HTML 문장은 S5 정화 안내(G-195 HTML 변형 — 승인 필요), 정적 텍스트(live region 아님 — 낭독 0). **G-196:** `<div role="group" aria-label="보기 방식">` 안 `<button type="button" aria-pressed>` 2개 「미리보기」·「원문」(누른 쪽 `"true"`), 줄 오른쪽 끝, `--border`·`--radius-sm` 한 묶음, 눌림 = `--bg-elevated` 바탕 + `--text` + 굵게(색만으로 구분하지 않음), 높이 ≥ 32px(compact·`pointer: coarse` ≥ 44px ★ — 머리 버튼 규칙과 같음), 새 토큰 0. `expired`에서는 전환 숨김(원문도 받을 수 없음). 위치 대안: 머리 안 「받기」 왼쪽 — compact에서 머리가 넘치고 제목 말줄임이 더 짧아져 제외 |
+| 보조 줄(S4) | 신규 `.doc-preview-bar` — `Dialog` 머리 아래, 본문 영역 **밖**(스크롤해도 남음) | 왼쪽: 변환 차이 안내 G-195(`DOCUMENT_PREVIEW_COPY.conversionNote` — 형식별 문장) / 오른쪽: (HTML만) 「보기 방식」 전환 G-196 + (HTML 「미리보기」 본문 영역 W < 1280만) 「보기 크기」 전환 G-200 | 둘 중 하나라도 있을 때만 그린다(PDF·텍스트·CSV는 줄 0). 바탕 `--bg-app`, 아래 1px `--border-subtle`, 안쪽 `--space-2` `--space-4`, `flex-wrap`(좁으면 줄바꿈). **G-195:** `--text-sm` `--text-muted`, 줄바꿈 허용(말줄임 없음), 표시 = 페이지형 Office·HWP의 `ready`·`partial`, HTML은 「미리보기」(S5 정화 iframe) `ready`만(S5 HTML은 잘라서 그리지 않아 `partial` 없음) — 그 밖 상태·PDF·「원문」 0. HTML 문장은 S5 정화 안내(G-195 HTML 변형 — 승인 필요), 정적 텍스트(live region 아님 — 낭독 0). **G-196:** `<div role="group" aria-label="보기 방식">` 안 `<button type="button" aria-pressed>` 2개 「미리보기」·「원문」(누른 쪽 `"true"`), 줄 오른쪽 끝, `--border`·`--radius-sm` 한 묶음, 눌림 = `--bg-elevated` 바탕 + `--text` + 굵게(색만으로 구분하지 않음), 높이 ≥ 32px(compact·`pointer: coarse` ≥ 44px ★ — 머리 버튼 규칙과 같음), 새 토큰 0. `expired`에서는 전환 숨김(원문도 받을 수 없음). 위치 대안: 머리 안 「받기」 왼쪽 — compact에서 머리가 넘치고 제목 말줄임이 더 짧아져 제외 |
 | 본문(스크롤 영역) | 신규 `.doc-preview-body` | 상태별 내용(§2-21-3) | **모든 상태에서 같은 요소가 유지**된다(내용만 교체 — 포커스 보존). `tabindex="0"` `role="region"` `aria-label`=G-190 「{파일명} 미리보기」, 바탕 `--bg-elevated`, 세로·가로 스크롤은 이 요소 안에서만 |
 | 페이지(이미지형) | `<img>` | `alt`=G-182 「{파일명} {n}쪽」, `loading="lazy"` `decoding="async"` | 폭 100%·최대 `52rem`, 비율은 서버 페이지 크기(있으면) 아니면 A4(794/1123) 자리 확보 후 로드 뒤 실제 비율. 1px `--border-subtle` 테두리 + `--radius-sm`, 페이지 바탕은 **문서 그대로**(다크에서도 반전하지 않음). 페이지 간격 `--space-4`(compact `--space-3`) |
 | 끝 안내 | `<p role="note">` | G-183(이미지 `truncated`)·G-184(텍스트 1 MiB) | 마지막 페이지·텍스트 아래, 본문 최대 폭과 같은 폭, `--bg-app` + `--border-subtle`, `--text-sm` |
@@ -1390,7 +1391,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 - **페이지 지연 로드:** 처음엔 1쪽만 요청, 이후 본문 영역 기준 `IntersectionObserver`(`rootMargin` = 위아래 화면 1장)에 들어온 페이지만 요청. 화면 밖 페이지는 A4 비율 `.skeleton` 자리(장식, `aria-hidden`). 한 페이지 이미지 실패 → 그 자리만 G-191 + 「다시 시도」(그 페이지만 재요청). 동시 요청 상한은 서버 계약 값 → §2-21-10 확인 필요 2.
 - **페이지 n / N:** 본문 영역에서 보이는 면적이 가장 큰 페이지가 n. 스크롤 중 갱신, 낭독 없음. N = `page_count`(`truncated`면 표시 페이지 수가 아니라 `page_count` 그대로 쓰고 끝 안내가 차이를 말한다).
-- **확대:** 뷰어 안 확대 버튼·단축키 없음 ★(대안: 맞춤/100% 토글). compact는 OS 핀치 확대, 더 크게 보려면 원본 받기. 브라우저 확대(200%)는 구간이 내려가는 것이 정상(§3-1).
+- **확대:** 뷰어 안 확대 버튼·단축키 없음 ★ — 예외: 좁은 화면 HTML 「미리보기」의 「화면 맞춤 / 실제 크기」 전환(G-200, §2-21-5 맞춤 보기). compact는 OS 핀치 확대, 더 크게 보려면 원본 받기. 브라우저 확대(200%)는 구간이 내려가는 것이 정상(§3-1).
 
 #### 2-21-3. 상태 표 (`.doc-preview[data-state]` 값 = 첫 열의 영문 이름)
 
@@ -1417,11 +1418,12 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 키 | 위치 | 동작 |
 |---|---|---|
 | Enter / Space | 카드 미리보기 버튼 | 뷰어 열기 → 초기 포커스 = 본문 영역(`Dialog` 신규 `initialFocus` prop — 기본 규칙은 첫 탭 정류장인 「받기」라서 바꿔야 함) |
-| Tab / Shift+Tab | 뷰어 안 | 순서: 「받기」 → 「닫기」 → (S4, HTML만) 보조 줄 「미리보기」 → 「원문」 → 본문 영역 → 본문 안 버튼(「다시 시도」·「원본 받기」·페이지 「다시 시도」) → 다시 「받기」(트랩, 기존 `Dialog`). DOM 순서 = 머리 → 보조 줄 → 본문. 전환 버튼은 각각 탭 정류장 ★(대안: 그룹 1정류장 + ←→ 이동(roving) — 새 키 규칙이 필요해 제외) |
+| Tab / Shift+Tab | 뷰어 안 | 순서: 「받기」 → 「닫기」 → (S4, HTML만) 보조 줄 「미리보기」 → 「원문」 → (HTML 「미리보기」 W < 1280만, G-200) 「화면 맞춤」 → 「실제 크기」 → 본문 영역 → 본문 안 버튼(「다시 시도」·「원본 받기」·페이지 「다시 시도」) → 다시 「받기」(트랩, 기존 `Dialog`). DOM 순서 = 머리 → 보조 줄 → 본문. 전환 버튼은 각각 탭 정류장 ★(대안: 그룹 1정류장 + ←→ 이동(roving) — 새 키 규칙이 필요해 제외) |
 | ↑ ↓ / PageUp PageDown / Home End / Space | 본문 영역 | 브라우저 기본 스크롤(`tabindex="0"` 스크롤 영역). 가로는 ← → |
 | Esc | 뷰어 어디서나(IME 조합 중 제외 — 기존 `Dialog`) | 닫기 → 카드 미리보기 버튼으로 포커스 복귀(기존 `Dialog` 트리거 복귀). `expired`로 끝났으면 §2-21-3 만료 행 규칙 |
-| Tab (iframe 안, S5) | HTML 뷰어 「미리보기」 | **(2026-12-10 docprev-html-fix1, QA P1-1 해소)** Tab 순서 「받기」 → 「닫기」 → 「미리보기」 → 「원문」 → 본문 영역 → **iframe**(문서 안 링크·스크롤). iframe 안 마지막 지점에서 Tab → 뒤 보초가 포커스를 받아 상자 첫 정지점(「받기」)으로, iframe 안 처음에서 Shift+Tab → 앞 보초 → iframe 이전 정지점(본문 영역)으로 — 트랩 밖 0회(ego 실측: 원시 CDP Tab·Shift+Tab 각 150회 밖 0, QA 재현 절차 Tab 45회 밖 0). 상자 안에서 Tab이 보초로 가려 하면 건너뛰고 iframe으로 들어간다. 보초 = `<span tabIndex=0>`(글자·역할·이름 0, 시각적으로 숨김 `.dialog-frame-guard`) — 포커스 가능한 요소라 `aria-hidden`을 쓰지 않고(ARIA 금지 규칙), 포커스를 받자마자 옮겨 머물지 않으므로 낭독되지 않는다(★ — 대안 `aria-hidden` 보초는 axe `aria-hidden-focus` 위반). 정화 HTML은 스크립트 0이라 iframe 안 키 가로채기 없음. **알려진 동작:** iframe이 포커스를 가지면 Esc는 상위 문서에 닿지 않는다(다른 문서 — 플랫폼 한계). 안내 G-198 「문서 안에서는 Esc로 닫히지 않습니다. Tab으로 문서를 빠져나온 뒤 Esc를 눌러 주세요.」(승인 필요)를 iframe `aria-describedby` 숨김 설명으로 단다 |
+| Tab (iframe 안, S5) | HTML 뷰어 「미리보기」 | **(2026-12-10 docprev-html-fix1, QA P1-1 해소)** Tab 순서 「받기」 → 「닫기」 → 「미리보기」 → 「원문」 → (W < 1280이면 「화면 맞춤」 → 「실제 크기」) → 본문 영역 → **iframe**(문서 안 링크·스크롤). 맞춤 보기 래퍼는 보초·iframe을 함께 감싸 보초가 iframe 바로 앞뒤 형제로 남는다(docprev-fit ego 실측: 390 맞춤에서 원시 CDP Tab·Shift+Tab 각 60회 밖 0). iframe 안 마지막 지점에서 Tab → 뒤 보초가 포커스를 받아 상자 첫 정지점(「받기」)으로, iframe 안 처음에서 Shift+Tab → 앞 보초 → iframe 이전 정지점(본문 영역)으로 — 트랩 밖 0회(ego 실측: 원시 CDP Tab·Shift+Tab 각 150회 밖 0, QA 재현 절차 Tab 45회 밖 0). 상자 안에서 Tab이 보초로 가려 하면 건너뛰고 iframe으로 들어간다. 보초 = `<span tabIndex=0>`(글자·역할·이름 0, 시각적으로 숨김 `.dialog-frame-guard`) — 포커스 가능한 요소라 `aria-hidden`을 쓰지 않고(ARIA 금지 규칙), 포커스를 받자마자 옮겨 머물지 않으므로 낭독되지 않는다(★ — 대안 `aria-hidden` 보초는 axe `aria-hidden-focus` 위반). 정화 HTML은 스크립트 0이라 iframe 안 키 가로채기 없음. **알려진 동작:** iframe이 포커스를 가지면 Esc는 상위 문서에 닿지 않는다(다른 문서 — 플랫폼 한계). 안내 G-198 「문서 안에서는 Esc로 닫히지 않습니다. Tab으로 문서를 빠져나온 뒤 Esc를 눌러 주세요.」(승인 필요)를 iframe `aria-describedby` 숨김 설명으로 단다 |
 | Enter / Space | (S4) 보조 줄 「미리보기」·「원문」 | 보기 전환(누른 버튼 `aria-pressed="true"`), 포커스는 그 버튼에 유지. 이미 눌린 버튼은 변화 0 |
+| Enter / Space | (docprev-fit) 보조 줄 「화면 맞춤」·「실제 크기」(HTML 「미리보기」 W < 1280만) | 보기 크기 전환(G-200, 같은 `aria-pressed` 규칙), 포커스는 그 버튼에 유지 |
 
 - 포커스 링: 본문 영역 `:focus-visible` = 2px `--focus-ring` 안쪽(`outline-offset: -2px`, 모달 가장자리에서 잘리지 않게).
 
@@ -1434,6 +1436,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 390 (compact) | **전체 화면 시트**: `100vw × 100dvh`, 반경 0, 테두리 0, 안쪽에 `env(safe-area-inset-*)` | 타일 숨김(공간), 제목 1줄 말줄임 ★(대안: 2줄 — §2-13 카드 규칙과 맞춤), 「받기」·「닫기」 **44×44 이상**, 「닫기」 줄바꿈 금지(`white-space: nowrap` — 실렌더에서 「닫/기」 두 줄 발견) | 안쪽 `--space-3` `--space-2`, 페이지 폭 = 화면 폭 − 16px |
 
 - **HTML 예외(docprev-wide 2026-12-10, 영환님 운영 피드백 — 1280px 이상 전제 문서가 960px에서 잘림):** HTML 첨부는 「미리보기」·「원문」 두 모드 모두 wide·medium 폭을 `calc(100vw - var(--space-10))`(상한 없음)로 넓히고 본문 좌우 안쪽을 `--space-2`로 줄인다(형식 기준 — 모드 전환에 폭 불변, `.doc-preview-html`). PDF·Office·HWP·텍스트·CSV는 60rem 그대로, compact 시트는 불변.
+- **좁은 화면 HTML 맞춤 보기(docprev-fit 2026-12-10, 영환님 모바일 피드백 — 고정 목차 `position:fixed` 248px + 본문 `margin-left` 248px 대시보드가 휴대폰에서 잘림):** HTML 「미리보기」 `ready`(iframe)에서 본문 영역 content-box 폭 W(ResizeObserver — 회전·창 크기 변경마다 다시 잼)가 **1280px(D §6-7 기준 폭) 미만**이면 「화면 맞춤」(★ 기본)이면 iframe을 래퍼 `.doc-preview-fit[data-fit='fit']` 안에서 흐름 밖(절대 위치)에 두고 **폭 1280px로 그린 뒤 배율 W/1280로 축소**한다(`transform-origin: top left`, 높이 = 남은 높이 / 배율 → 축소 뒤 본문 영역을 꽉 채움, 세로 스크롤은 iframe 안, 가로 스크롤 0 — 문서 미디어 쿼리는 데스크톱으로 판정). 문서 내용·정화 결과에는 CSS를 넣지 않는다. 배율·기준 폭은 CSS 사용자 정의 속성 `--doc-scale`·`--doc-fit-width`를 CSSOM `setProperty`로만 넣는다(style 속성 마크업 0 — CSP `style-src 'self'` 유지). 보조 줄 오른쪽(「보기 방식」 뒤)에 **「보기 크기」 전환 G-200** `<div role="group" aria-label="보기 크기">` + `aria-pressed` 버튼 「화면 맞춤」(★ 기본)·「실제 크기」 — G-196과 같은 모양·높이 규칙. 「실제 크기」 = **변경 전 동작 그대로 변형 없음**(`data-fit='actual'` — transform·고정 1280 폭 0, iframe 폭 = 본문 폭 W, 문서 자체 반응형 레이아웃·글자 원래 크기, 문서 미디어 쿼리는 W로 판정). 가로 스크롤은 문서가 W보다 넘칠 때만 iframe 안, 페이지 수준 가로 스크롤 0. 반응형 문서·글자 읽기용, 1280 전제 문서는 「화면 맞춤」. 「실제 크기」에서 W ≥ 1280이 되어 전환이 사라질 때 포커스가 전환 버튼에 있었다면 본문 영역으로 옮긴다(BODY 아님). 전환은 W < 1280일 때만 보이고, W ≥ 1280(넓은 창·회전)이면 전환·축소 모두 없음(이전 동작 그대로 — 고른 모드는 기억해 다시 좁아지면 적용). 「원문」·PDF·Office·HWP·텍스트·CSV는 맞춤 0. 전환 애니메이션 0(움직임 줄이기와 무관하게 즉시), 전환 자체는 낭독하지 않는다(`aria-pressed`). 페이지 핀치 확대는 막지 않는다(`index.html` viewport 불변). **알려진 동작(범위 밖):** compact ↔ medium 레이아웃이 바뀌는 회전(390 세로 ↔ 844 가로)에서는 뷰어가 닫힌다(대화 화면 재마운트 — 이 변경 이전부터, docprev-fit 실측) — 같은 레이아웃 안 폭 변경(390↔600, 844↔1000)은 배율만 다시 계산한다.
 - 모든 폭에서 페이지 수준 가로 스크롤 0(`documentElement.scrollWidth ≤ innerWidth`). 가로 스크롤은 본문 영역 안에서만(텍스트·CSV).
 - `pointer: coarse`(태블릿 포함)는 폭과 무관하게 머리 버튼 44px(D §6-5 「받기」 규칙과 같음).
 - 다크: 셸·머리·본문 바탕·텍스트/CSV 뷰어는 토큰을 따라 바뀌고, **페이지 이미지·S5 HTML iframe 내용은 반전하지 않는다**(문서 원래 색 — iframe은 `color-scheme: light` + 바탕 `Canvas`라 다크 테마에서도 밝은 문서 캔버스).
@@ -1444,7 +1447,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 #### 2-21-7. 스크린리더 낭독 요약
 - 카드 버튼: 「{파일명} 미리보기, PDF, 3.8MB」 → 대화상자 「{파일명}」(제목) → 본문 영역 「{파일명} 미리보기, 영역」 → 페이지 이미지 「{파일명} 1쪽」…
-- (S4) HTML 뷰어: 「보기 방식, 그룹」 → 「미리보기, 전환 버튼, 눌림」 → 「원문, 전환 버튼, 안 눌림」(보조 기술의 `aria-pressed` 낭독). G-195 보조 줄은 머리를 읽을 때 정적 텍스트로만(live region 0).
+- (S4) HTML 뷰어: 「보기 방식, 그룹」 → 「미리보기, 전환 버튼, 눌림」 → 「원문, 전환 버튼, 안 눌림」(보조 기술의 `aria-pressed` 낭독). (docprev-fit, W < 1280) 이어서 「보기 크기, 그룹」 → 「화면 맞춤, 전환 버튼, 눌림」 → 「실제 크기, 전환 버튼, 안 눌림」, 전환 자체는 live region으로 낭독하지 않는다. G-195 보조 줄은 머리를 읽을 때 정적 텍스트로만(live region 0).
 - 변환: G-180 1번 → 준비 G-193 1번. **모든 종료 상태**(불가·만료·바쁨·실패)도 응답이 비동기로 도착하므로 같은 `role="status"`(열 때 빈 채로 마운트)에 원인 문장을 1번 넣는다 — 포커스가 본문 영역에 그대로 있어 내용 교체만으로는 알 수 없기 때문(Codex r1 P2). `alert`는 쓰지 않는다(사용자가 연 화면, 원인 1문장이면 충분). 페이지 n / N은 낭독하지 않는다.
 
 #### 2-21-8. Developer 구현 파일 제안
@@ -1456,7 +1459,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `…/attachments/PreviewPages.tsx`·`PreviewText.tsx`·`PreviewCsv.tsx` (신규) | 형식별 본문(지연 로드·n/N, pre, 표). (S5) HTML 「미리보기」 = 정화 HTML iframe(`DocumentPreview.tsx` 안 — `.doc-preview-frame`, 파일 분리는 구현 레인 판단), 「원문」 = `PreviewText` 재사용 + 보조 줄 「보기 방식」 전환(G-196). S4의 「미리보기」 = `PreviewPages` 재사용은 폐기 |
 | `…/attachments/doc-preview.css` (신규) | §2-21-5·§2-21-6 값(토큰만, CSP `style-src 'self'` — 인라인 style 금지) |
 | `…/attachments/DocumentAttachment.tsx` | 미리보기 버튼(형제 구조, §2-21-1)·뷰어 마운트·만료 전환 |
-| `apps/web/src/ui/copy.ts` | `DOCUMENT_PREVIEW_COPY`(G-180–G-193), `ATTACHMENT_COPY.preview`, 함수 `documentPreviewName`(G-179). (S4) `DOCUMENT_PREVIEW_COPY.conversionNote`(G-195 — 형식별: Office·HWP·HTML), 보기 전환 G-196 `DOCUMENT_PREVIEW_COPY.viewMode`(`group`·`render`·`source`). G-189 `htmlNotice`는 사용처 0(S5도 쓰지 않음 — G-195 HTML 변형이 대신). (S5) `DOCUMENT_PREVIEW_COPY.unavailable.too_large`(G-197 — 승인 필요), `conversionNote.html` = 정화 안내(G-195 HTML 변형 — 승인 필요) |
+| `apps/web/src/ui/copy.ts` | `DOCUMENT_PREVIEW_COPY`(G-180–G-193), `ATTACHMENT_COPY.preview`, 함수 `documentPreviewName`(G-179). (S4) `DOCUMENT_PREVIEW_COPY.conversionNote`(G-195 — 형식별: Office·HWP·HTML), 보기 전환 G-196 `DOCUMENT_PREVIEW_COPY.viewMode`(`group`·`render`·`source`). (docprev-fit) 보기 크기 전환 G-200 `DOCUMENT_PREVIEW_COPY.fitMode`(`group`·`fit`·`actual`). G-189 `htmlNotice`는 사용처 0(S5도 쓰지 않음 — G-195 HTML 변형이 대신). (S5) `DOCUMENT_PREVIEW_COPY.unavailable.too_large`(G-197 — 승인 필요), `conversionNote.html` = 정화 안내(G-195 HTML 변형 — 승인 필요) |
 | `apps/web/src/data/` + `packages/shared` | 미리보기 API 응답 스키마·호출(ADR-005 채택·TRD §6-1-2 확정 2026-12-09, B5) |
 | 실패 문구 | `prefixedFailureText`·`isRetryable`은 `features/spaces` `index.ts`에서만 import(B8) |
 
@@ -1499,6 +1502,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | UI-PV-19 | 라이트·다크 1280 캡처: 새 색 토큰 0(`check:design-tokens` 통과), 매크로 표지·「원본 받기」·본문 텍스트 대비 AA(토큰 린트 쌍), 본문 영역 포커스 링 2px 보임 | `pnpm check:design-tokens` + 캡처 |
 | UI-PV-20 | `prefers-reduced-motion: reduce` → 진행 원 `animation-name: none`(계산값) | ego-browser 미디어 에뮬레이션 |
 | UI-PV-21 | (S4·S5) G-195 `conversionNote`: Office·HWP `ready`·`partial` → 보조 줄 `.doc-preview-bar` 왼쪽에 1개(형식별 문장), HTML은 「미리보기」(정화 iframe) `ready`일 때만 정화 안내(「원문」이면 0). PDF·텍스트·CSV 0, `loading`·`converting`·`unavailable`·`busy`·`failed`·`expired` 0. 그 요소와 조상에 `role=status`·`aria-live` 0(낭독 0) | 컴포넌트 |
+| UI-PV-22 | (docprev-fit) HTML 「미리보기」 본문 영역 W < 1280: 「보기 크기」 전환 2개 `aria-pressed`, 「화면 맞춤」(기본) = iframe 1280px 폭 + transform scale(W/1280)·가로 스크롤 0, 「실제 크기」 = transform 0·고정 폭 0·iframe 폭 = W(문단 글자 원래 크기 16px 계산값)·페이지 가로 스크롤 0. W ≥ 1280·「원문」 = 전환·축소 0. 「실제 크기」에서 W가 1280 이상이 되어 전환이 사라져도 `activeElement` = 대화상자 안(≠ `body`). Tab 순환 대화상자 밖 0 | 컴포넌트(`html-fit.test.tsx`) + ego-browser DOM 측정(390·1024) |
 
 ---
 
