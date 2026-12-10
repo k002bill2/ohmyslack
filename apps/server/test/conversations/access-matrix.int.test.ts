@@ -59,8 +59,8 @@ describe('접근 매트릭스', () => {
     const routes = ctx.app.accessRoutes;
     const scoped = routes.filter((r) => r.access === 'conversation' || r.access === 'message' || r.access === 'attachment');
     expect(scoped.some((r) => r.access === 'attachment')).toBe(true); // W-21 attachment 메타 행.
-    // HTML 렌더 `/render`는 폐기(ADR-005 §7 D1 개정 — HTML도 `/preview` PNG) — 레지스트리에 없다.
-    expect(routes.some((r) => r.url.endsWith('/render'))).toBe(false);
+    // HTML 정화 렌더 `/render`(ADR-005 §7 D1 원안 복귀, TRD §6-1-2 (7))도 `attachment` 메타로 레지스트리에 있다 — 아래 매트릭스가 비참여자 404를 본다.
+    expect(scoped.filter((r) => r.method === 'GET' && r.url.endsWith('/render')).map((r) => r.url)).toEqual(['/api/attachments/:id/render']);
     // T-10(FR-OPS-10 S2): 미리보기 라우트 2개도 레지스트리에서 자동 수집된다(`attachment` 메타 — 비참여자 404·비활성 401).
     expect(scoped.filter((r) => r.method === 'GET' && r.url.startsWith('/api/attachments/:id/preview')).map((r) => r.url).sort()).toEqual([
       '/api/attachments/:id/preview',
