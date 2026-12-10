@@ -14,7 +14,7 @@ export const PREVIEW_IMAGE_REPOSITORY = 'ohmyslack-docconv';
  * ·libreoffice-java-common·ure-java + H2Orestart 0.9.0 공유 확장 + python3.11 3.11.2-6+deb12u9 HTML 정화기 sanitize_html.py — r2: svg 안전 부분집합·조각 참조·입력 8 MiB, fix1: CSS 재조립 차단·고정점 정화·raw text 끝 태그 정규화), linux/arm64 매니페스트.
  * 고정 태그 :s5(docker/docconv/build.sh — S4 :s4는 운영 재기동 전까지 그대로 둔다).
  */
-export const PREVIEW_IMAGE_DIGEST = 'sha256:1c8d936f3b4cb6670751152247d92902783c2cb45fa3b179cf5e30556f938d2f';
+export const PREVIEW_IMAGE_DIGEST = 'sha256:61c94c031729380f81683d0f5c9c1aa28b659f158d43eb26457c026483fab6de';
 /** docker CLI 절대 경로 기본값(Docker Desktop for Mac이 설치하는 링크). PATH 탐색 0(SEC F-04). */
 export const PREVIEW_DOCKER_BIN_DEFAULT = '/usr/local/bin/docker';
 /** 시작 시 잔여 임시 디렉터리 정리 대상의 최소 경과 시간(진행 중 작업 최대 수명 = 실행 마감 + 2차 마감보다 넉넉히). */
