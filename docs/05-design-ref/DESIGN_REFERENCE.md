@@ -439,12 +439,12 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 ### 6-7. 문서 미리보기 뷰어 (CMP-42, docprev-design 2026-12-09)
 
-**기존 토큰만 쓴다(새 색·새 토큰 0).** 상태·구조는 `docs/07-ui-spec/UI_STATES.md` §2-21, 문구 COPY_GAPS G-179–G-193.
+**기존 토큰만 쓴다(새 색·새 토큰 0).** 상태·구조는 `docs/07-ui-spec/UI_STATES.md` §2-21, 문구 COPY_GAPS G-179–G-204.
 
 | 요소 | 토큰·값 | 규칙 |
 |---|---|---|
 | 모달 크기 — HTML 첨부(미리보기·원문 공통) | 폭 `calc(100vw - var(--space-10))`(상한 없음), 본문 좌우 안쪽 `--space-2` | 레이아웃 값. 형식 기준(`.doc-preview-html`)이라 모드 전환에 폭 불변. 그 밖 형식·compact는 아래 행 그대로 |
-| HTML 맞춤 보기 기준 폭(docprev-fit) | **1280px**(TS 상수 `HTML_FIT_WIDTH`가 정본 — CSS에는 `--doc-fit-width`로 주입) | 본문 영역 폭 W < 1280이면 정화 HTML iframe을 1280 폭으로 그려 W/1280로 축소(U §2-21-5 맞춤 보기, 「화면 맞춤」 = 이 축소(선택), 「실제 크기」 = 변형 없음(기본값으로 결정 — 실기기 확인 2026-12-10) — iframe 폭 = 본문 폭 W, 문서 자체 반응형). 1280 = 데스크톱 전제 문서(고정 목차 + 본문)가 잘리지 않는 폭(docprev-wide 피드백과 같은 기준). 레이아웃 값(토큰 아님), 새 색·토큰 0 |
+| HTML 좁은 화면 「전체 보기」(docprev-snap-impl, ADR-005 §7 D1-a) | 기준 폭 **1280px**(shared `PREVIEW_SNAPSHOT_PAGE_WIDTH_PX`가 정본 — 서버 스냅샷 쪽 폭과 같은 값), 페이지 이미지는 위·아래 「페이지 간격」 행 그대로(`PreviewPages` 재사용 — 최대 52rem, 1px `--border-subtle`, `--radius-sm`, 간격 `--space-4`/compact `--space-3`) | 본문 영역 폭 W < 1280에서만 「보기 크기」 = 「실제 크기」(★기본 — 정화 iframe, 변형 0, iframe 폭 = W, 문서 자체 반응형)·「전체 보기」(서버가 1280×1800 CSS px 쪽으로 인쇄한 페이지 PNG 1138×1600 — 문서 원래 색, 다크 반전 없음). W ≥ 1280은 정화 iframe 전폭·전환 0(U §2-21-5). 1280 = 데스크톱 전제 문서(고정 목차 + 본문)가 잘리지 않는 폭(docprev-wide 피드백과 같은 기준). 레이아웃 값(토큰 아님), 새 색·토큰 0. **폐기(이력 — docprev-fit):** 「화면 맞춤」 = 1280 폭 iframe을 `transform: scale(W/1280)`로 축소(TS 상수 `HTML_FIT_WIDTH`, CSS 사용자 정의 속성 `--doc-fit-width`·`--doc-scale`) — iOS에서 회전·핀치 시 메모리로 뷰어가 닫혀 2026-12-10 삭제 |
 | 모달 크기(wide·medium) | 폭 `min(60rem, calc(100vw - var(--space-10)))`, 높이 `calc(100dvh - var(--space-10))` | 레이아웃 값(토큰 아님, §6-5 「행 최대 30rem」과 같은 성격). compact는 `100vw × 100dvh`·반경 0 + `env(safe-area-inset-*)` |
 | 머리 | 안쪽 `--space-3`(세로)·`--space-4`(가로), 요소 간 `--space-3`, 아래 1px `--border-subtle`, 바탕 `--bg-app` | compact 안쪽 `--space-2`·`--space-3`, 요소 간 `--space-2` |
 | 본문 바탕·안쪽 | `--bg-elevated`, 안쪽 `--space-6`(세로)·`--space-4`(가로) | compact `--space-3`·`--space-2` |
@@ -751,6 +751,9 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 ### R3.5 문서 미리보기 뷰어 (2026-12-09, docprev-design Designer 초안)
 - §6-7 신설(CMP-42 뷰어 간격·크기, 기존 토큰만), §3-4 「문서 미리보기 머리 「받기」」 행(`download` 재사용, 새 아이콘 0). 상태·문구는 UI_STATES §2-21·COPY_GAPS G-179–G-193.
+
+### R3.6 좁은 화면 HTML 「전체 보기」 (2026-12-10, docprev-snap-impl — ADR-005 §7 D1-a)
+- §6-7 「HTML 맞춤 보기 기준 폭」 행을 「HTML 좁은 화면 「전체 보기」」 행으로 교체: 「화면 맞춤」(1280 iframe + `transform: scale`, `HTML_FIT_WIDTH`·`--doc-fit-width`·`--doc-scale`)은 폐기(이력), 「전체 보기」는 서버 페이지 PNG를 기존 페이지 이미지 규칙(`PreviewPages`)으로 그린다. 기준 폭 정본 = shared `PREVIEW_SNAPSHOT_PAGE_WIDTH_PX`(1280). 새 색·토큰 0. 문구 범위 G-179–G-204.
 
 ## 리뷰 반영 기록
 처리 합계: **Must-fix 9건 — 반영 9 · 거절 0 · 부분 0.** Should-fix 12건 반영. 자기 예고(`docs/06-reviews/Claude-Fable.md` §5) 4건 반영. R2 리뷰 원문은 수정하지 않았습니다. 아래 `file:line`은 이 문서(`docs/05-design-ref/DESIGN_REFERENCE.md`) R3 저장본 기준이며 저장 후 `grep -n`으로 대조했습니다.
