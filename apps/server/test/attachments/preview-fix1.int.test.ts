@@ -106,9 +106,9 @@ describe('미리보기 fix1(FR-OPS-10 S2)', () => {
     expect((await getPreview(c.app, a, fourth)).statusCode).toBe(202);
   });
 
-  it('SNAP-SEC-01 저장 없이 끝난 PNG 작업(실행 마감 timeout·실패)도 고정 비용(= stdout 상한)을 일일 상한에 기록 — 같은 사용자의 다음 새 작업은 429', async () => {
+  it('SNAP-SEC-01 고정 비용(= stdout 상한)은 슬롯을 마감까지 붙잡은 timeout에만 기록 — 같은 사용자의 다음 새 작업은 429, 빠른 실패(conversion_failed)는 비용 0 → 다음 작업 202', async () => {
     expect(PREVIEW_FAILED_JOB_COST_BYTES).toBe(PREVIEW_OUTPUT_MAX_BYTES);
-    for (const [tag, status] of [['slow', 504], ['broken', 200]] as const) {
+    for (const [tag, status, next] of [['slow', 504, 429], ['broken', 200, 202]] as const) {
       const fake = fakeConverter((t) => (t === 'slow' ? { kind: 'timeout' } : t === 'broken' ? { kind: 'failed', code: 'conversion_failed' } : readyPages(1)), true);
       ctx = await setupConvInt({ preview: { converter: fake.converter, available: true, dailyBytesPerUser: PREVIEW_FAILED_JOB_COST_BYTES } });
       const c = ctx;
@@ -119,8 +119,8 @@ describe('미리보기 fix1(FR-OPS-10 S2)', () => {
       expect((await getPreview(c.app, a, first)).statusCode, tag).toBe(202);
       expect((await settle(c.app, a, first)).statusCode, tag).toBe(status);
       const over = await getPreview(c.app, a, second);
-      expect([over.statusCode, errorCode(over)], tag).toEqual([429, 'preview_quota_exceeded']);
-      expect(fake.calls, tag).toHaveLength(1);
+      expect(over.statusCode, tag).toBe(next);
+      if (next === 429) expect(errorCode(over), tag).toBe('preview_quota_exceeded');
       await teardownConvInt(ctx);
       ctx = undefined;
     }

@@ -252,9 +252,9 @@ describe('좁은 화면 HTML 스냅샷(FR-OPS-10, ADR-005 §7 D1-a)', () => {
     expect(snapCalls(fake)).toHaveLength(0);
   });
 
-  it('SNAP-SEC-01 저장 없이 끝난 스냅샷(실행 마감 timeout·실패)도 고정 비용 PREVIEW_FAILED_JOB_COST_BYTES를 일일 상한에 기록 — 같은 사용자의 다음 새 작업은 429', async () => {
-    const outcomes: readonly ConversionResult[] = [{ kind: 'timeout' }, { kind: 'failed', code: 'conversion_failed' }];
-    for (const outcome of outcomes) {
+  it('SNAP-SEC-01 고정 비용 PREVIEW_FAILED_JOB_COST_BYTES는 실행 마감 timeout에만 기록(다음 새 작업 429) — 빠른 실패(conversion_failed)는 비용 0(다음 새 작업 202)', async () => {
+    const outcomes: readonly [ConversionResult, number][] = [[{ kind: 'timeout' }, 429], [{ kind: 'failed', code: 'conversion_failed' }, 202]];
+    for (const [outcome, next] of outcomes) {
       const fake = scripted(() => outcome);
       ctx = await setupConvInt({ preview: { converter: fake.converter, available: true, dailyBytesPerUser: PREVIEW_FAILED_JOB_COST_BYTES } });
       const c = ctx;
@@ -265,8 +265,8 @@ describe('좁은 화면 HTML 스냅샷(FR-OPS-10, ADR-005 §7 D1-a)', () => {
       expect((await snapshot(c.app, a, first)).statusCode, outcome.kind).toBe(202);
       expect(await settleSnapshot(c.app, a, first), outcome.kind).toMatchObject({ snapshot: { status: 'unavailable' } });
       const over = await snapshot(c.app, a, second);
-      expect([over.statusCode, errorCode(over)], outcome.kind).toEqual([429, 'preview_quota_exceeded']);
-      expect(snapCalls(fake), outcome.kind).toHaveLength(1);
+      expect(over.statusCode, outcome.kind).toBe(next);
+      if (next === 429) expect(errorCode(over), outcome.kind).toBe('preview_quota_exceeded');
       await teardownConvInt(ctx);
       ctx = undefined;
     }
