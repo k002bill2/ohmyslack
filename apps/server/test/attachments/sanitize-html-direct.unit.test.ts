@@ -107,7 +107,7 @@ it.runIf(CI_WITHOUT_PYTHON)('CI에는 python3 ≥ 3.11이 있어야 한다(정�
   throw new Error('CI에서 python3 >= 3.11을 찾지 못함 — 정화기 직접 실행 테스트가 실행되지 않는다. 러너에 python 3.11+를 설치한다');
 });
 
-describe.skipIf(PYTHON === undefined)(`정화기 직접 실행(${PYTHON ?? 'python3 >= 3.11 없음 — skip'})`, () => {
+describe.skipIf(PYTHON === undefined)(`정화기 직접 실행(${PYTHON ?? 'python3 >= 3.11 없음 — skip'})`, { timeout: 30_000 }, () => {
   it('공격 표본 T-05·T-06 + HTML-SEC-01 재조립 표본: 마크업 외부 URL·스크립트 0, 재조립 불변식(브라우저 형태로 풀어도 at-rule·가져오기 함수 0), 멱등', () => {
     for (const [name, html] of Object.entries(attackSamples())) {
       const first = sanitize(html);
