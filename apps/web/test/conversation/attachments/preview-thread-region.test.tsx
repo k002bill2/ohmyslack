@@ -8,9 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentView } from '../../../../../packages/shared/src/index.js';
 import { App } from '../../../src/App.js';
 import type { DataSource, Snapshot } from '../../../src/data/index.js';
-import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY } from '../../../src/ui/copy.js';
+import { ATTACHMENT_COPY } from '../../../src/ui/copy.js';
 import { T0, memory, seed } from '../../helpers/fixtures.js';
-import { installViewport, resizeTo } from '../../helpers/viewport.js';
+import { installViewport } from '../../helpers/viewport.js';
 import { attachment } from './fixtures.js';
 
 function inertBlocked(el: Element): boolean {
@@ -38,35 +38,6 @@ async function settle() {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
-
-/** 스냅숏을 바꿀 수 있는 셸(원격 삭제·항목 사라짐 흉내). */
-function mountShell(width: number, doc: AttachmentView) {
-  installViewport(width);
-  const base = memory();
-  let snap: Snapshot = seed({
-    messages: [
-      { id: 'm1', conversationId: 'c1', author: '홍길동', createdAt: T0, body: '보고서', replyCount: 0, attachments: [doc] },
-      { id: 'm2', conversationId: 'c1', author: '김철수', createdAt: T0, body: '반갑습니다', replyCount: 0 },
-    ],
-  });
-  const listeners = new Set<() => void>();
-  const ds: DataSource = {
-    ...base,
-    getSnapshot: () => snap,
-    subscribe(l) {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-  };
-  render(<App dataSource={ds} />);
-  const update = (next: (s: Snapshot) => Snapshot) =>
-    act(() => {
-      snap = next(snap);
-      listeners.forEach((l) => l());
-    });
-  return { update };
-}
-
 
 function cardButton(region: 'main' | 'thread'): HTMLElement {
   const scope = region === 'thread' ? '.thread-panel' : '.conversation-pane';
