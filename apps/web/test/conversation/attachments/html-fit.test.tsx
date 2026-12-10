@@ -112,10 +112,14 @@ describe('FR-OPS-10 좁은 화면 HTML 맞춤 배율(fitScale)', () => {
 });
 
 describe('FR-OPS-10 좁은 화면 HTML 「화면 맞춤 / 실제 크기」 전환(G-200)', () => {
-  it('본문 영역 W < 1280이면 맞춤이 기본 — 래퍼 data-fit="fit", CSSOM 사용자 정의 속성 --doc-scale = W/1280·--doc-fit-width = 1280px, 전환 aria-pressed', async () => {
+  it('본문 영역 W < 1280이면 실제 크기가 기본 — data-fit="actual"·변형 없음·「실제 크기」 눌림, 「화면 맞춤」을 고르면 data-fit="fit", CSSOM 사용자 정의 속성 --doc-scale = W/1280·--doc-fit-width = 1280px', async () => {
     await openReady();
     expect(fitGroup()).toBeNull();
     resize(region(), 374);
+    expect(box()?.getAttribute('data-fit')).toBe('actual');
+    expect(box()?.getAttribute('style') ?? '').toBe('');
+    expect(fitPressed()).toEqual([`${DOCUMENT_PREVIEW_COPY.fitMode.fit}:false`, `${DOCUMENT_PREVIEW_COPY.fitMode.actual}:true`]);
+    fireEvent.click(fitButton('fit'));
     expect(box()?.getAttribute('data-fit')).toBe('fit');
     expect(Number(box()?.style.getPropertyValue('--doc-scale'))).toBeCloseTo(374 / 1280, 10);
     expect(box()?.style.getPropertyValue('--doc-fit-width')).toBe('1280px');
@@ -126,9 +130,11 @@ describe('FR-OPS-10 좁은 화면 HTML 「화면 맞춤 / 실제 크기」 전�
     expect(box()?.querySelector('iframe')?.getAttribute('sandbox')).toBe('');
   });
 
-  it('「실제 크기」를 누르면 변형 없음(data-fit="actual", --doc-scale·--doc-fit-width 0), iframe은 본문 폭 W 흐름 안, 포커스는 누른 버튼, 다시 「화면 맞춤」이면 W/1280', async () => {
+  it('「화면 맞춤」 뒤 「실제 크기」를 누르면 변형 없음(data-fit="actual", --doc-scale·--doc-fit-width 0), iframe은 본문 폭 W 흐름 안, 포커스는 누른 버튼, 다시 「화면 맞춤」이면 W/1280', async () => {
     await openReady();
     resize(region(), 374);
+    fireEvent.click(fitButton('fit'));
+    expect(box()?.getAttribute('data-fit')).toBe('fit');
     const actual = fitButton('actual');
     actual.focus();
     fireEvent.click(actual);
@@ -158,6 +164,7 @@ describe('FR-OPS-10 좁은 화면 HTML 「화면 맞춤 / 실제 크기」 전�
   it('회전(374 → 828)하면 배율을 다시 계산하고, W ≥ 1280이 되면 전환·data-fit·사용자 정의 속성 0(지금 동작 그대로)', async () => {
     await openReady();
     resize(region(), 374);
+    fireEvent.click(fitButton('fit'));
     resize(region(), 828);
     expect(Number(box()?.style.getPropertyValue('--doc-scale'))).toBeCloseTo(828 / 1280, 10);
     resize(region(), 1280);
