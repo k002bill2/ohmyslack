@@ -91,6 +91,19 @@ export function attackSamples(base: string = EXT) {
 }
 
 /**
+ * HTML-SEC2-01(SEC v16–v18): 짝 없는 '"' 뒤 url("data:image/…;background:url(//…);") — 정화기가 내보낸 data URL 문자열이 브라우저에서 선언으로 풀리는 틈. 본문은 퍼센트 인코딩돼야 한다.
+ * 출력에 외부 주소가 인코딩된 글자로 남으므로(요청 0) FORBIDDEN_OUTPUT 호스트 검사 대상인 attackSamples와 분리한다.
+ */
+export function dataUrlDesyncSamples(base: string = EXT) {
+  const h = base.replace(/^https?:\/\//, '');
+  return Object.freeze({
+    dataUrlDesyncStyle: `<style>a{x:"url("data:image/png,;background:url(//${h}/dq1);")}</style><a>a</a>`,
+    dataUrlDesyncAttr: `<p style='x:"url("data:image/png,;background:url(//${h}/dq2);")'>p</p>`,
+    dataUrlDesyncSvg: `<svg><style>rect{x:"url("data:image/png,;fill:url(//${h}/dq3#a);")}</style><rect width="9" height="9"/></svg><div style='background:none;x:"url("data:image/png,;background-image:url(${base}/dq4);")'>d</div>`,
+  });
+}
+
+/**
  * 정화 출력에 남으면 안 되는 것(외부 URL·스크립트·위험 요소). 검사 전에 svg 네임스페이스 선언(정확한 두 값 — 요청 대상 아님)은 `withoutNamespaces`로 뺀다.
  * href는 같은 문서 조각('#…')만, url()은 '#조각'·data:image만 허용(ADR-005 §7 D1 r2).
  */

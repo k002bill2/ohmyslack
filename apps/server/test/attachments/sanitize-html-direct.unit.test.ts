@@ -3,12 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { attackSamples, dashboardLikeSample, FORBIDDEN_OUTPUT, withoutNamespaces } from './fixtures/html-samples.js';
+import { attackSamples, dashboardLikeSample, dataUrlDesyncSamples, FORBIDDEN_OUTPUT, withoutNamespaces } from './fixtures/html-samples.js';
 
 /**
  * 정화기 직접 실행(리뷰 P3 #4): Docker 없이 `docker/docconv/sanitize_html.py`를 python3 ≥ 3.11로 그대로 실행해 `pnpm verify`·CI에서도
  * 공격 표본·멱등·재조립 불변식(HTML-SEC-01)을 잡는다. 실제 이미지(3.11.2)·운영 docker 플래그 실측은 preview-html-real(PREVIEW_REAL=1) 몫.
- * python3 ≥ 3.11이 없으면 skip. 판정은 불변식만(버전마다 다를 수 있는 html.parser 경계 동작은 정확한 바이트로 단언하지 않는다).
+ * python3 ≥ 3.11이 없으면 skip(단 CI에서는 실패 — 게이트가 조용히 사라지지 않게). 판정은 불변식만(버전마다 다를 수 있는 html.parser 경계 동작은 정확한 바이트로 단언하지 않는다).
  * 참고 출처: 일반 관념(CSS 토큰화).
  */
 const SCRIPT = resolve(import.meta.dirname, '../../../../docker/docconv/sanitize_html.py');
@@ -22,6 +22,7 @@ function findPython(): string | undefined {
 }
 
 const PYTHON = findPython();
+const CI_WITHOUT_PYTHON = PYTHON === undefined && Boolean(process.env['CI']);
 const work = PYTHON === undefined ? '' : mkdtempSync(join(tmpdir(), 'sanitize-direct-'));
 let seq = 0;
 
@@ -80,9 +81,31 @@ function cssPieces(html: string): string[] {
   return pieces;
 }
 
+/** HTML-SEC2-01: 따옴표 문맥을 무시하고 훑어도 url(은 url("#…")·url("data:image/…") 시작에만 있고, data URL 본문(첫 쉼표 뒤)에는 ( ) ; 따옴표·공백이 없다. */
+function urlViolations(css: string): string[] {
+  const bad: string[] = [];
+  for (const m of css.matchAll(/url\s*\(/gi)) {
+    const rest = css.slice((m.index ?? 0) + m[0].length);
+    if (!/^"(?:#|data:image\/)/i.test(rest)) bad.push(`url( 위치: ${rest.slice(0, 40)}`);
+  }
+  for (const m of css.matchAll(/url\("data:image\/[^"]*"?/gi)) {
+    const body = m[0].slice(m[0].indexOf(',') + 1);
+    if (/[()';\s"\\]/.test(body.replace(/"$/, ''))) bad.push(`data URL 본문: ${m[0].slice(0, 60)}`);
+  }
+  return bad;
+}
+
+function urlInvariant(html: string): string[] {
+  return cssPieces(html).flatMap(urlViolations);
+}
+
 function reassembled(html: string): string[] {
   return cssPieces(html).flatMap((css) => REASSEMBLED.filter((re) => re.test(css)).map((re) => `${String(re)} ← ${css.slice(0, 120)}`));
 }
+
+it.runIf(CI_WITHOUT_PYTHON)('CI에는 python3 ≥ 3.11이 있어야 한다(정화기 직접 실행 검사를 건너뛰지 않는다)', () => {
+  throw new Error('CI에서 python3 >= 3.11을 찾지 못함 — 정화기 직접 실행 테스트가 실행되지 않는다. 러너에 python 3.11+를 설치한다');
+});
 
 describe.skipIf(PYTHON === undefined)(`정화기 직접 실행(${PYTHON ?? 'python3 >= 3.11 없음 — skip'})`, () => {
   it('공격 표본 T-05·T-06 + HTML-SEC-01 재조립 표본: 마크업 외부 URL·스크립트 0, 재조립 불변식(브라우저 형태로 풀어도 at-rule·가져오기 함수 0), 멱등', () => {
@@ -91,6 +114,7 @@ describe.skipIf(PYTHON === undefined)(`정화기 직접 실행(${PYTHON ?? 'pyth
       const hits = FORBIDDEN_OUTPUT.filter((re) => re.test(markupOf(first))).map(String);
       expect(hits, `${name}: ${first}`).toEqual([]);
       expect(reassembled(first), `${name}: ${first}`).toEqual([]);
+      expect(urlInvariant(first), `${name} url 불변식: ${first}`).toEqual([]);
       expect(sanitize(first), `${name} 멱등`).toBe(first);
     }
   });
@@ -99,6 +123,32 @@ describe.skipIf(PYTHON === undefined)(`정화기 직접 실행(${PYTHON ?? 'pyth
     const out = sanitize(`<style>@im@import ;port "http://127.0.0.1:47123/c05a";</style><style>@imp@import;ort 'http://127.0.0.1:47123/c05b';</style>`);
     expect(out).not.toMatch(/@import/i);
     expect(reassembled(out)).toEqual([]);
+    expect(sanitize(out)).toBe(out);
+  });
+
+  it('HTML-SEC2-01(SEC v16–v18): 짝 없는 따옴표 뒤 url("data:image/…;background:url(//…);") — 본문 인코딩, 따옴표 문맥 무시 스캔에서도 외부 url( 0', () => {
+    for (const name of ['dataUrlDesyncStyle', 'dataUrlDesyncAttr', 'dataUrlDesyncSvg'] as const) {
+      const out = sanitize(dataUrlDesyncSamples()[name]);
+      expect(urlInvariant(out), `${name}: ${out}`).toEqual([]);
+      expect(out, name).toMatch(/data:image\/png,%3B[^"&]*%28/);
+      expect(sanitize(out), `${name} 멱등`).toBe(out);
+    }
+  });
+
+  it('data URL 의미 유지: 정상 data:image는 그대로, 본문 특수문자만 퍼센트 인코딩(base64는 변경 없음)', () => {
+    const out = sanitize(`<style>.a{background:url(data:image/png;base64,AAAA)}.b{background:url("data:image/gif,a(b)c'd;e")}</style>`);
+    expect(out).toContain('url("data:image/png;base64,AAAA")');
+    expect(out).toContain('url("data:image/gif,a%28b%29c%27d%3Be")');
+    expect(urlInvariant(out)).toEqual([]);
+  });
+
+  it('리뷰 P3 #1: 주석은 빈 문자열로 지워 정상 CSS를 보존(.a/**/.b → .a.b, 1/**/px → 1px), 주석 재조립은 여전히 차단', () => {
+    const ok = sanitize('<style>.a/**/.b{width:1/**/px}</style>');
+    expect(ok).toContain('.a.b{width:1px}');
+    const out = sanitize('<style>@im/**/port url(http://127.0.0.1:1/x);u/**/rl(http://127.0.0.1:1/y);ur/**/l(#a)</style>');
+    expect(reassembled(out)).toEqual([]);
+    expect(urlInvariant(out)).toEqual([]);
+    expect(out).not.toMatch(/@import|http:/i);
     expect(sanitize(out)).toBe(out);
   });
 
