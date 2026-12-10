@@ -26,4 +26,19 @@ EXIT 1(불일치)이면 `:s4`와 상수는 그대로이고 새 빌드는 `:candi
 
 재측정(리비전·Dockerfile·잠금 설정이 바뀔 때마다, TRD §6-1-2 (3)): `PREVIEW_REAL=1 pnpm --filter @ohmyslack/server exec vitest run --no-file-parallelism test/attachments/preview-real.unit.test.ts test/attachments/preview-office-real.unit.test.ts test/attachments/preview-hwp-html-real.unit.test.ts`
 (`--no-file-parallelism` 필수 — 각 it이 「잔여 컨테이너 0」을 단언하므로 파일을 동시에 돌리면 다른 파일의 실행 중 컨테이너가 잡힌다, S4 실측) + 대조 이미지 `PREVIEW_CONTROL_IMAGE=ohmyslack-docconv-spike:20261209-base` **필수**(S4 Java 대조는 선택 `PREVIEW_JAVA_CONTROL_IMAGE=ohmyslack-docconv-spike:20261209`) — 없으면 「대조」 it이 skipped로 남고 그 회차는 재측정 통과로 치지 않는다(대조 없이는 S3 표식 0이 「막혔다」와 「실행 기회가 없었다」를 구별하지 못한다). 매크로 표식 미생성(위험 사용자 프로필로 열기 모드까지), **VBA 표본(xlsm `Workbook_Open`·`Auto_Open`, docm `Document_Open`·`AutoOpen` — 표식 0, 대조 이미지 xlsm 실행, Calc ods 모듈 `Rem` 주석·`Option VBASupport` 없음, docm odt 유효 zip·Basic 0 / 대조 odt Basic 적재)**, 외부 링크 문서, 폭탄 입력, 암호 문서, 형식별 실변환. LibreOffice 메이저·마이너 버전이 바뀌면 잠금 키 경로를 새 `registry/main.xcd`에서 다시 확인한다(경로가 틀린 키는 오류 없이 무시된다).
+스크립트 경로 대조 표(재측정 때마다 다시 돌린다 — docprev-s4 Security 실측, 2026-12-10). 위 vitest 대조 it과 별도로, 잠금 없는 이미지에서도 실행 기회가 생기지 않는지를 본다. 이 대조에서 표식이 0인 원인(숨김 로드는 OnLoad 계열 이벤트를 보내지 않음·변환 로드는 매크로 실행 모드를 주지 않음 — 추정)이 LibreOffice 업그레이드나 실행 모드 변경으로 바뀌면 `lockdown.xcd`가 단독 방어가 되므로, 업그레이드 회차에는 반드시 다시 돌려 결과를 운영 기록에 남긴다.
+- 대조 이미지(로컬 전용, push 금지, 끝나면 삭제): 새 S4 계열 이미지로 `docker run`(`--network none`) → 컨테이너 안에서 공유 잠금 `/usr/lib/libreoffice/share/registry/zz-ohmyslack-lockdown.xcd` 삭제 + 사용자 프로필 틀을 위험 값(`MacroSecurityLevel=0`·`DisableMacrosExecution=false`·`BlockUntrustedRefererLinks=false`·Writer 링크 항상 갱신)으로 바꿈 → `docker commit`으로 `ohmyslack-docconv-sectest:unlocked`. (`docker build --network none`으로 로컬 digest를 FROM하면 BuildKit이 레지스트리에 메타데이터를 조회하므로 쓰지 않는다.)
+- 실행: 운영과 같은 `docker run` 플래그(`preview-worker.ts` `dockerRunArgs`), 표식 = `/work/MARK_*` 파일 생성 또는 PDF 본문 표식 문자열. 표본·트리거(잠금 없는 대조 / 새 이미지 결과를 나란히 기록):
+  1. fodt + 문서 Basic(파일 쓰기) — dom:load·load-finished·print·save-to·prepare-unload·unload 등 12개 이벤트, 변환 모드
+  2. fodt + Java 공유 스크립트 HelloWorld — 같은 12개 이벤트, 변환 모드
+  3. fodt + Python 공유 스크립트 — 같은 12개 이벤트, 변환 모드(제공자 설치 여부도 기록)
+  4. fods + Basic 사용자 함수 셀(`=MARKF()`, 안에서 Java 제공자 호출) — 재계산
+  5. fodt Basic→Java invoke — 「열기」 모드(`soffice --headless <파일>`, 25초 KILL)
+  6. HTML `<script language=StarBasic>` + `sdonload`·`sdonunload` + JS `document.write`·`onload` + `<meta refresh>` — 변환·열기 모드
+- 판정: 새 이미지가 6행 모두 표식 0이어야 통과. 잠금 없는 대조에서 표식이 **처음으로 생기면**(실행 기회가 열림) 같은 표본의 새 이미지 표식 0이 잠금 효과의 양성 입증이 된다 — 그 결과를 TRD §6-1-2 (11)·THREAT_MODEL TM-ATT-07에 반영한다.
+
+HTML 배경 이미지 잔여(S4-SEC-01, 설정 차단 불가 실측 — TRD §6-1-2 HTML 통제 ②·(11)): `<body background="file://…">`는 그래픽 링크 차단을 우회해 **컨테이너 안 이미지 파일을 PNG에 그린다**(결과는 대화의 다른 참여자가 봄). 그래서 이 이미지에는 **비밀 이미지 0 불변식**을 지킨다 — 공개 배포 패키지 파일 외에 서명·로고 원본·사내 이미지 등 비공개 이미지 파일을 `COPY`·`ADD`하지 않는다. Dockerfile에 파일을 더하는 변경은 이 불변식을 리뷰 항목으로 확인하고, 재측정 회귀(`preview-hwp-html-real.unit.test.ts` 「S4-SEC-01 잔여」)를 돌린다.
+
+빌드 도구 요구(`ADD --checksum`): Dockerfile에 `# syntax=` 지시자를 두지 않는다 ★ — 두면 빌드 때 프런트엔드 이미지(`docker/dockerfile`)를 레지스트리에서 받아야 해 외부 의존·digest 고정·재현성 재검증이 늘어난다. 대신 데몬에 내장된 Dockerfile 프런트엔드를 쓰며, `ADD --checksum`은 Dockerfile 프런트엔드 **1.6.0(2023-06-13)**에서 stable이 됐다(Docker 문서 Dockerfile release notes 1.6.0). 내장 프런트엔드가 그보다 오래된 Docker면 `ADD` 줄에서 플래그 오류로 빌드가 바로 실패한다(검증을 건너뛰고 받는 경로 없음). 확인된 버전: Docker Engine 29.10.1 · buildx 0.39.0(2026-12-10, 로컬 build.sh EXIT 0). 운영 호스트 Docker 버전은 첫 빌드 때 `docker version`으로 기록한다.
+
 대조 이미지 만드는 법: 스파이크 base Dockerfile(`docprev-spike` 워크트리 `dev/active/docprev-spike/docker/Dockerfile`, 잠금 없는 같은 LibreOffice 7.4.7)로 `docker build --target base -t ohmyslack-docconv-spike:20261209-base <그 폴더>` — 로컬 전용, push 금지.
