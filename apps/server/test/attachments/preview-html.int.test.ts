@@ -3,7 +3,7 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SESSION_COOKIE } from '../../src/modules/auth/routes.js';
 import { createPgPreviewStore } from '../../src/modules/attachments/preview-repo.js';
-import { RENDER_CSP } from '../../src/modules/attachments/preview-routes.js';
+import { RENDER_CSP, RENDER_ERROR_TEXT } from '../../src/modules/attachments/preview-routes.js';
 import type { ConversionInput, ConversionResult, PreviewConverter } from '../../src/modules/attachments/preview-worker.js';
 import type { Session } from '../auth/members-int-harness.js';
 import { as, createChannel, req, setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
@@ -35,6 +35,16 @@ const htmlOrPages = (input: ConversionInput): ConversionResult =>
   input.filter === 'sanitize-html' ? { kind: 'html', html: SANITIZED } : readyPages(1);
 
 const IFRAME = { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-origin' } as const;
+
+/** /render 오류(리뷰 P3 #3): 상태 코드 그대로, 본문은 모든 오류에서 같은 사람용 한 줄 text/plain, sandbox CSP 유지. */
+function expectRenderError(res: LightMyRequestResponse, status: number, label = ''): void {
+  expect(res.statusCode, label).toBe(status);
+  expect(res.headers['content-type'], label).toBe('text/plain; charset=utf-8');
+  expect(res.body, label).toBe(RENDER_ERROR_TEXT);
+  expect(res.headers['content-security-policy'], label).toBe(RENDER_CSP);
+  expect(res.headers['cache-control'], label).toBe('no-store');
+  expect(res.headers['x-content-type-options'], label).toBe('nosniff');
+}
 
 function render(app: FastifyInstance, session: Session | undefined, id: string, fetchMeta: Record<string, string> = IFRAME): Promise<LightMyRequestResponse> {
   const headers: Record<string, string> = { host: HOST, origin: ORIGIN, ...fetchMeta };
@@ -107,7 +117,7 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     expect((await getPreview(c.app, a, id, '/pages/1')).statusCode).toBe(404);
   });
 
-  it('FR-OPS-10 /render 접근·Fetch Metadata: 미인증 401, 비참여자 404(존재 은닉), 최상위 열기·다른 출처·헤더 없음 404, HTML이 아닌 첨부 404 — 오류 응답도 sandbox CSP', async () => {
+  it('FR-OPS-10 /render 접근·Fetch Metadata: 미인증 401, 비참여자 404(존재 은닉), 최상위 열기·다른 출처·헤더 없음 404, HTML이 아닌 첨부·없는 id 404 — 오류 응답은 같은 text/plain 한 줄 + sandbox CSP', async () => {
     const fake = scripted(htmlOrPages);
     ctx = await setupConvInt({ preview: { converter: fake.converter, available: true } });
     const c = ctx;
@@ -117,16 +127,15 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     const id = await uploadHtml(c.app, a, channel);
     await getPreview(c.app, a, id);
     expect((await settle(c.app, a, id)).json()).toEqual({ status: 'rendered' });
-    expect((await render(c.app, undefined, id)).statusCode).toBe(401);
-    expect((await render(c.app, d, id)).statusCode).toBe(404);
+    expectRenderError(await render(c.app, undefined, id), 401, '미인증');
+    expectRenderError(await render(c.app, d, id), 404, '비참여자');
+    expectRenderError(await render(c.app, a, randomUUID()), 404, '없는 id');
     for (const meta of [{}, { 'sec-fetch-dest': 'document', 'sec-fetch-site': 'same-origin' }, { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-site' }, { 'sec-fetch-dest': 'iframe' }]) {
-      const res = await render(c.app, a, id, meta);
-      expect(res.statusCode, JSON.stringify(meta)).toBe(404);
-      expect(res.headers['content-security-policy'], JSON.stringify(meta)).toBe(RENDER_CSP);
+      expectRenderError(await render(c.app, a, id, meta), 404, JSON.stringify(meta));
     }
     const pdf = await uploadPdf(c.app, a, channel, taggedPdf('p'));
     expect((await settle(c.app, a, pdf)).json()).toMatchObject({ status: 'ready' });
-    expect((await render(c.app, a, pdf)).statusCode).toBe(404);
+    expectRenderError(await render(c.app, a, pdf), 404, 'HTML 아닌 첨부');
   });
 
   it('FR-OPS-10 S4가 남긴 HTML PNG 캐시 행은 읽지 않는다(/preview는 정화 작업·/pages 404), 정화 실패는 conversion_failed로 캐시, 메시지 삭제 때 정화 결과도 함께 지운다', async () => {
@@ -156,7 +165,8 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     const messageId = posted.json<{ message: { id: string } }>().message.id;
     expect((await req(c.app, 'DELETE', `/api/messages/${messageId}`, a)).statusCode).toBe(200);
     expect([await count(c, 'attachment_html_renders', legacy), await count(c, 'attachment_previews', legacy)]).toEqual([0, 0]);
-    expect((await render(c.app, a, legacy)).statusCode).toBe(404);
+    // rendered 뒤 원본이 지워지면(만료·삭제) iframe 안에는 JSON 대신 같은 한 줄(리뷰 P3 #3).
+    expectRenderError(await render(c.app, a, legacy), 404, '삭제 뒤');
   });
 
   it('FR-OPS-10 킬 스위치(PREVIEW_ENABLED=false): 정화 캐시가 있어도 /render는 503 preview_unavailable', async () => {
@@ -167,9 +177,7 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     const channel = await createChannel(c.app, a, 'html-off');
     const id = await uploadHtml(c.app, a, channel);
     expect(await createPgPreviewStore(c.schema.pool).saveHtmlIfAlive(id, { status: 'ready', html: SANITIZED }, new Date())).toBe(true);
-    const res = await render(c.app, a, id);
-    expect(res.statusCode).toBe(503);
-    expect(res.json<{ error: { code: string } }>().error.code).toBe('preview_unavailable');
+    expectRenderError(await render(c.app, a, id), 503, '킬 스위치');
     expect(fake.calls).toHaveLength(0);
   });
 });

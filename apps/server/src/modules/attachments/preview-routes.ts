@@ -37,6 +37,12 @@ function pageNoOf(request: FastifyRequest): number {
  */
 export const RENDER_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'self'";
 
+/**
+ * `/render` 오류 본문(COPY_GAPS G-199, 승인 필요): iframe 안에 그대로 보이므로 JSON 대신 사람이 읽는 한 줄(리뷰 P3 #3·QA P3-1 —
+ * rendered 뒤 만료·킬 스위치·프레임 새로고침). 상태 코드는 그대로 두고 본문은 모든 오류에서 같다(401·404 존재 은닉·503 구분 없음).
+ */
+export const RENDER_ERROR_TEXT = '미리보기를 표시할 수 없습니다. 창을 닫고 다시 열어 주세요.';
+
 export async function renderHeadersOnSend(_request: FastifyRequest, reply: FastifyReply, payload: unknown): Promise<unknown> {
   reply
     .header('content-security-policy', RENDER_CSP)
@@ -44,7 +50,9 @@ export async function renderHeadersOnSend(_request: FastifyRequest, reply: Fasti
     .header('referrer-policy', 'no-referrer')
     .header('x-dns-prefetch-control', 'off')
     .header('cache-control', 'no-store');
-  return payload;
+  if (reply.statusCode < 400) return payload;
+  reply.header('content-type', 'text/plain; charset=utf-8');
+  return RENDER_ERROR_TEXT;
 }
 
 const headerOf = (request: FastifyRequest, name: string): string | undefined => {
