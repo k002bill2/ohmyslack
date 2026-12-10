@@ -6,7 +6,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PREVIEW_CONVERTED_MIMES, PREVIEW_HTML_MIME, PREVIEW_TEXT_MAX_BYTES, type AttachmentView } from '../../../../../packages/shared/src/index.js';
+import { PREVIEW_CONVERTED_MIMES, PREVIEW_HTML_MAX_BYTES, PREVIEW_HTML_MIME, PREVIEW_TEXT_MAX_BYTES, type AttachmentView } from '../../../../../packages/shared/src/index.js';
 import { DocumentAttachment } from '../../../src/features/conversation/attachments/DocumentAttachment.js';
 import { previewKindOf } from '../../../src/features/conversation/attachments/preview-load.js';
 import { DOCUMENT_PREVIEW_COPY } from '../../../src/ui/copy.js';
@@ -32,8 +32,7 @@ const readyJson = (count: number) =>
     headers: { 'content-type': 'application/json' },
   });
 
-const renderedJson = (truncated = false) =>
-  new Response(JSON.stringify({ status: 'rendered', truncated }), { status: 200, headers: { 'content-type': 'application/json' } });
+const renderedJson = () => new Response(JSON.stringify({ status: 'rendered' }), { status: 200, headers: { 'content-type': 'application/json' } });
 const pendingJson = (retryAfter: string) =>
   new Response(JSON.stringify({ status: 'pending' }), { status: 202, headers: { 'content-type': 'application/json', 'retry-after': retryAfter } });
 
@@ -134,12 +133,33 @@ describe('FR-OPS-10 HTML 미리보기(정화 HTML sandbox iframe + 원문 전환
     expect(previewCalls()).toBe(2);
   });
 
-  it('rendered truncated면 partial + 「일부만 표시」 안내(G-184 문장), iframe은 그대로', async () => {
-    previewReplies = [() => renderedJson(true)];
+  it('원문 상한(1 MiB)을 넘어도 정화 입력 상한(PREVIEW_HTML_MAX_BYTES) 이하면 잘림 없이 ready + iframe(「일부만 표시」 안내 0)', async () => {
+    previewReplies = [() => renderedJson()];
     await open(html({ byte_size: PREVIEW_TEXT_MAX_BYTES + 1 }));
-    await waitFor(() => expect(state()).toBe('partial'));
+    await waitFor(() => expect(frame()).not.toBeNull());
+    expect(state()).toBe('ready');
+    expect(within(region()).queryByRole('note')).toBeNull();
+  });
+
+  it('PREVIEW_HTML_MAX_BYTES 초과 HTML은 「원문」으로 연다(/preview 0, Range 1건·G-184), 「미리보기」를 누르면 too_large 안내(G-197)·원본 받기·iframe 0', async () => {
+    sourceBody = '<p>큰 문서</p>';
+    previewReplies = [() => new Response(JSON.stringify({ status: 'unavailable', code: 'too_large' }), { status: 200, headers: { 'content-type': 'application/json' } })];
+    await open(html({ filename: 'huge.html', byte_size: PREVIEW_HTML_MAX_BYTES + 1 }));
+    await waitFor(() => expect(region().querySelector('pre.doc-preview-text')?.textContent).toBe('<p>큰 문서</p>'));
+    expect(pressed()).toEqual([`${DOCUMENT_PREVIEW_COPY.viewMode.render}:false`, `${DOCUMENT_PREVIEW_COPY.viewMode.source}:true`]);
+    expect(state()).toBe('partial');
     expect(within(region()).getByRole('note').textContent).toBe(DOCUMENT_PREVIEW_COPY.truncatedText);
-    expect(frame()).not.toBeNull();
+    expect(previewCalls()).toBe(0);
+    expect(sourceCalls()).toBe(1);
+    await act(async () => {
+      fireEvent.click(modeButton('render'));
+    });
+    await waitFor(() => expect(state()).toBe('unavailable'));
+    expect(dialog().querySelector('.doc-preview')?.getAttribute('data-code')).toBe('too_large');
+    expect(within(region()).getByText(DOCUMENT_PREVIEW_COPY.unavailable.too_large[0])).toBeTruthy();
+    expect(within(region()).getByText(DOCUMENT_PREVIEW_COPY.unavailable.too_large[1])).toBeTruthy();
+    expect(within(region()).getByRole('link', { name: /원본 받기/ })).toBeTruthy();
+    expect(dialog().querySelector('iframe')).toBeNull();
   });
 
   it('「원문」을 누르면 iframe을 떼고 Range 1건으로 태그 문자열을 pre에 표시, 다시 「미리보기」면 /preview 재조회 후 iframe', async () => {
@@ -199,7 +219,7 @@ describe('FR-OPS-10 HTML 미리보기(정화 HTML sandbox iframe + 원문 전환
 
   it('원문 보기는 S1 규칙 그대로 — 1MiB를 넘으면 「일부만 표시」(G-184)', async () => {
     sourceBody = '<p>x</p>';
-    previewReplies = [() => renderedJson(true)];
+    previewReplies = [() => renderedJson()];
     await open(html({ filename: 'big.htm', byte_size: PREVIEW_TEXT_MAX_BYTES + 1 }));
     await act(async () => {
       fireEvent.click(modeButton('source'));

@@ -13,7 +13,7 @@ import { createDockerConverter, dockerRunArgs, type ConversionResult, type Previ
 export function summary(result: ConversionResult): { status: string; pageCount: number | null; truncated: boolean | null } {
   if (result.kind === 'ready') return { status: 'ready', pageCount: result.pages.length, truncated: result.truncated };
   if (result.kind === 'failed') return { status: result.code, pageCount: null, truncated: null };
-  if (result.kind === 'html') return { status: 'html', pageCount: null, truncated: result.truncated };
+  if (result.kind === 'html') return { status: 'html', pageCount: null, truncated: false };
   return { status: result.kind, pageCount: null, truncated: null };
 }
 

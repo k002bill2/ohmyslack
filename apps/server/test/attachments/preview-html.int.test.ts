@@ -7,6 +7,7 @@ import { RENDER_CSP } from '../../src/modules/attachments/preview-routes.js';
 import type { ConversionInput, ConversionResult, PreviewConverter } from '../../src/modules/attachments/preview-worker.js';
 import type { Session } from '../auth/members-int-harness.js';
 import { as, createChannel, req, setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
+import { PREVIEW_HTML_MAX_BYTES } from '../../src/shared.js';
 import { HOST, ORIGIN } from '../support/auth-app.js';
 import { png } from './att-harness.js';
 import { getPreview, readyPages, settle, taggedPdf, uploadPdf } from './preview-harness.js';
@@ -31,7 +32,7 @@ function scripted(result: (input: ConversionInput) => ConversionResult): { conve
 }
 
 const htmlOrPages = (input: ConversionInput): ConversionResult =>
-  input.filter === 'sanitize-html' ? { kind: 'html', html: SANITIZED, truncated: false } : readyPages(1);
+  input.filter === 'sanitize-html' ? { kind: 'html', html: SANITIZED } : readyPages(1);
 
 const IFRAME = { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-origin' } as const;
 
@@ -48,6 +49,28 @@ const count = async (c: ConvIntContext, table: 'attachment_html_renders' | 'atta
   Number((await c.schema.pool.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${table} WHERE attachment_id = $1`, [id])).rows[0]?.n);
 
 describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
+  it('FR-OPS-10 PREVIEW_HTML_MAX_BYTES 초과 HTML은 잘라 렌더하지 않는다 — 작업 0·저장 0으로 매번 unavailable too_large, 정확히 상한이면 정화 작업', async () => {
+    const fake = scripted(htmlOrPages);
+    ctx = await setupConvInt({ preview: { converter: fake.converter, available: true } });
+    const c = ctx;
+    const a = await as(c.app, 'a');
+    const channel = await createChannel(c.app, a, 'html-big');
+    const body = (size: number): Buffer => Buffer.concat([Buffer.from('<!doctype html><p>'), Buffer.alloc(size - 18, 0x61)]);
+    const over = await uploadPdf(c.app, a, channel, body(PREVIEW_HTML_MAX_BYTES + 1), 'over.html', 'application/octet-stream');
+    for (let i = 0; i < 2; i += 1) {
+      const res = await getPreview(c.app, a, over);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ status: 'unavailable', code: 'too_large' });
+    }
+    expect(fake.calls).toHaveLength(0);
+    expect(await count(c, 'attachment_html_renders', over)).toBe(0);
+    expect((await render(c.app, a, over)).statusCode).toBe(404);
+    const exact = await uploadPdf(c.app, a, channel, body(PREVIEW_HTML_MAX_BYTES), 'exact.html', 'application/octet-stream');
+    expect((await getPreview(c.app, a, exact)).statusCode).toBe(202);
+    expect((await settle(c.app, a, exact)).json()).toEqual({ status: 'rendered' });
+    expect(fake.calls.map((call) => call.filter)).toEqual(['sanitize-html']);
+  });
+
   it('FR-OPS-10 HTML은 sanitize-html 작업 → rendered, /render는 같은 출처 iframe 요청에만 정화 바이트를 sandbox CSP·no-store·nosniff·no-referrer·DNS prefetch 끔으로 inline 응답한다', async () => {
     const fake = scripted(htmlOrPages);
     ctx = await setupConvInt({ preview: { converter: fake.converter, available: true } });
@@ -61,11 +84,11 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     expect((await getPreview(c.app, a, id)).statusCode).toBe(202);
     const done = await settle(c.app, a, id);
     expect(done.statusCode).toBe(200);
-    expect(done.json()).toEqual({ status: 'rendered', truncated: false });
+    expect(done.json()).toEqual({ status: 'rendered' });
     expect(fake.calls.map((call) => call.filter)).toEqual(['sanitize-html']);
     expect([await count(c, 'attachment_html_renders', id), await count(c, 'attachment_previews', id)]).toEqual([1, 0]);
     // 캐시: 다시 물어도 재변환 0.
-    expect((await getPreview(c.app, a, id)).json()).toEqual({ status: 'rendered', truncated: false });
+    expect((await getPreview(c.app, a, id)).json()).toEqual({ status: 'rendered' });
     expect(fake.calls).toHaveLength(1);
 
     const ok = await render(c.app, a, id);
@@ -93,7 +116,7 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     const channel = await createChannel(c.app, a, 'html-access');
     const id = await uploadHtml(c.app, a, channel);
     await getPreview(c.app, a, id);
-    expect((await settle(c.app, a, id)).json()).toEqual({ status: 'rendered', truncated: false });
+    expect((await settle(c.app, a, id)).json()).toEqual({ status: 'rendered' });
     expect((await render(c.app, undefined, id)).statusCode).toBe(401);
     expect((await render(c.app, d, id)).statusCode).toBe(404);
     for (const meta of [{}, { 'sec-fetch-dest': 'document', 'sec-fetch-site': 'same-origin' }, { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-site' }, { 'sec-fetch-dest': 'iframe' }]) {
@@ -118,7 +141,7 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     expect(await createPgPreviewStore(c.schema.pool).saveIfAlive(legacy, { status: 'ready', truncated: false, pages: [{ pageNo: 1, width: 10, height: 10, png: png(10, 10) }] }, new Date())).toBe(true);
     expect((await getPreview(c.app, a, legacy, '/pages/1')).statusCode).toBe(404);
     expect((await getPreview(c.app, a, legacy)).statusCode).toBe(202);
-    expect((await settle(c.app, a, legacy)).json()).toEqual({ status: 'rendered', truncated: false });
+    expect((await settle(c.app, a, legacy)).json()).toEqual({ status: 'rendered' });
 
     fail = true;
     const broken = await uploadHtml(c.app, a, channel);
@@ -143,7 +166,7 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     const a = await as(c.app, 'a');
     const channel = await createChannel(c.app, a, 'html-off');
     const id = await uploadHtml(c.app, a, channel);
-    expect(await createPgPreviewStore(c.schema.pool).saveHtmlIfAlive(id, { status: 'ready', truncated: false, html: SANITIZED }, new Date())).toBe(true);
+    expect(await createPgPreviewStore(c.schema.pool).saveHtmlIfAlive(id, { status: 'ready', html: SANITIZED }, new Date())).toBe(true);
     const res = await render(c.app, a, id);
     expect(res.statusCode).toBe(503);
     expect(res.json<{ error: { code: string } }>().error.code).toBe('preview_unavailable');

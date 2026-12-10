@@ -66,6 +66,14 @@ export function attackSamples(base: string = EXT) {
     images: `<img src="${b}/pixel.png"><img src="file:///etc/passwd"><img src="//tracker.example.invalid/p.png"><img srcset="${b}/1x.png 1x"><img src="rel.png"><img src="data:image/svg+xml,<svg></svg>"><img src=" data:image/png;base64,iVBORw0KGgo= "><picture><source srcset="${b}/s.png"></picture><video poster="${b}/poster.png"></video><table background="${b}/bg.png"><tr><td>표</td></tr></table>`,
     cssUrls: `<style>@import url(${b}/i.css);@import "${b}/j.css";@font-face{font-family:w;src:url(${b}/f.woff2)}.a{background:url(${b}/bg.png)}.b{background-image:image-set("${b}/a.png" 1x)}.c{background:u\\72 l(${b}/esc.png)}.d{background:URL( '${b}/up.png' )}.e{behavior:url(${b}/x.htc);-moz-binding:url(${b}/b.xml)}.f{width:expression(alert(1))}.g{background:url(data:image/png;base64,AAAA)}</style><p style="background:url(${b}/inline.png);color:red">인라인</p>`,
     svg: `<svg><script>fetch("${b}/svg")</script><a xlink:href="${b}/x"><text>svg 링크</text></a><image href="${b}/i.png"/><use href="${b}/u.svg#a"/></svg>`,
+    // 아래 svg 표본은 ADR-005 §7 D1 r2(svg 안전 부분집합) 표면 — 브리프 r2 「mXSS 방어 유지 증명」 목록.
+    svgStyle: `<svg><style>.a{background:u&#114;l(${b}/svgstyle.png)}@imp&#111;rt url(${b}/i.css);.b{fill:url(&quot;${b}/q&quot;)}</style><rect class="a" width="10" height="10"/></svg>`,
+    svgLink: `<svg><a xlink:href="javascript:fetch('${b}/svga')"><text>svg 링크</text></a><a href="${b}/svga2"><text>외부</text></a><a href="#frag"><text>조각</text></a></svg>`,
+    svgForeignObject: `<svg><foreignObject width="100" height="100"><img src="${b}/fo.png"><p>fo</p><iframe src="${b}/fo"></iframe></foreignObject></svg>`,
+    svgAnimate: `<svg><a><animate attributeName="href" values="javascript:alert(1);${b}/anim"/><text>애니메이션</text></a><set attributeName="href" to="${b}/set"/><animateTransform attributeName="transform"/><animateMotion path="M0 0"/></svg>`,
+    svgRefs: `<svg><image href="${b}/i.png"/><image xlink:href="${b}/i2.png"/><use href="${b}/u.svg#a"/><use xlink:href="#local"/><filter id="f"><feImage href="${b}/fe.png"/></filter><rect filter="url(${b}/f.svg#x)" fill="url(${b}/g.svg#p)" marker-end="url(#ok)" cursor="url(${b}/c.cur)" width="1" height="1"/></svg>`,
+    nsConfusion: `<svg><p><style><img src="${b}/ns1.png" onerror="fetch('${b}/ns1')"></style></p></svg><svg></p><style><img src=x onerror=fetch('${b}/ns2')></style></svg><svg><title><style><img src="${b}/ns3.png"></style></title><desc><img src="${b}/ns4.png"></desc></svg><svg><style>&lt;/style&gt;&lt;img src=${b}/ns5.png&gt;</style></svg><math><mi><svg><mtext><style><img src="${b}/ns6.png">`,
+    svgEntityCase: `<SVG XMLNS="http://evil.example.invalid/ns"><Path D="M0 0" FILL="url(&#x68;ttps://tracker.example.invalid/e)" STROKE="u\\72 l(${b}/esc)"/><TEXT ONCLICK="x()">대소문자</TEXT><ForeignObject><img src="${b}/fo2.png"></ForeignObject></SVG>`,
     form: `<form action="${b}/submit" method="post"><input name="q" value="v"><input type="image" src="${b}/btn.png"><button formaction="${b}/fa">보내기</button></form>`,
     caseEntityComment: `<ScRiPt>fetch("${b}/case")</sCrIpT><img sr<!-- -->c="${b}/c.png"><a hr&#x65;f="${b}/ent">엔티티 속성</a><scr<!-- x -->ipt>fetch("${b}/split")</script><<script>script>alert(1)<</script>/script>`,
     mathMxss: `<math><mtext><table><mglyph><style><!--</style><img src="${b}/mx.png" onerror="fetch('${b}/mx')">`,
@@ -74,23 +82,64 @@ export function attackSamples(base: string = EXT) {
   });
 }
 
-/** 정화 출력에 남으면 안 되는 것(외부 URL·스크립트·위험 요소). */
+/**
+ * 정화 출력에 남으면 안 되는 것(외부 URL·스크립트·위험 요소). 검사 전에 svg 네임스페이스 선언(정확한 두 값 — 요청 대상 아님)은 `withoutNamespaces`로 뺀다.
+ * href는 같은 문서 조각('#…')만, url()은 '#조각'·data:image만 허용(ADR-005 §7 D1 r2).
+ */
 export const FORBIDDEN_OUTPUT: readonly RegExp[] = Object.freeze([
   /<script/i,
   /\son[a-z]+\s*=/i,
   /javascript:/i,
   /\b(?:https?|ftp|file):/i,
   /(?:src|href|url\()\s*=?\s*["']?\s*\/\//i,
-  /\s(?:href|srcset|ping|background|poster|formaction|action|xlink:href|data)\s*=/i,
-  /<(?:link|meta\s+http-equiv|base|iframe|frame|frameset|object|embed|svg|math|form|template|noscript|title|picture|source|video)\b/i,
+  /\s(?:srcset|ping|background|poster|formaction|action|xlink:href|data|target|filter|cursor)\s*=/i,
+  /\shref\s*=\s*"(?!#)/i,
+  /<(?:link|meta\s+http-equiv|base|iframe|frame|frameset|object|embed|math|form|template|noscript|title|desc|picture|source|video|foreignobject|use|image|feimage|filter|animate\w*|set)\b/i,
   /@import/i,
   /@font-face/i,
   /image-set\(/i,
   /expression\(/i,
-  /url\((?!"data:image\/(?:png|jpeg|gif|webp)[;,])/i,
+  /url\((?!(?:"|&quot;)(?:data:image\/(?:png|jpeg|gif|webp)[;,]|#[A-Za-z0-9_.:-]+(?:"|&quot;)\)))/i,
   /tracker\.example\.invalid/i,
   /SCRIPT-RAN/,
 ]);
+
+/** svg 네임스페이스 선언(정화기가 정확한 값일 때만 남김)을 지운다 — 외부 URL 판정 전용. */
+export function withoutNamespaces(html: string): string {
+  return html.replaceAll(' xmlns="http://www.w3.org/2000/svg"', '').replaceAll(' xmlns:xlink="http://www.w3.org/1999/xlink"', '');
+}
+
+/**
+ * 실문서 유형 생성 표본(브리프 r2 — 실문서는 커밋 금지라 같은 특성을 흉내 낸다): flex·grid·position absolute/sticky·CSS 변수·@media,
+ * 인라인 svg 아이콘·도식(path·circle·rect·line·text·defs·marker) + 화살표 `marker-end="url(#…)"`, 문서 내 앵커 `href="#…"`, data:image 1개,
+ * svg 네임스페이스 선언. `minBytes`를 넘을 때까지 단락을 반복한다(기본 1 MiB 초과).
+ */
+export function dashboardLikeSample(minBytes: number = 1024 * 1024 + 1): string {
+  const head = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>위젯 대시보드</title><style>
+:root { --bg: #f8fafc; --ink: #0f172a; --line: #cbd5e1; --accent: #2563eb; --gap: 12px; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+.top { position: sticky; top: 0; display: flex; gap: var(--gap); padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--line); z-index: 2; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--gap); padding: 16px; }
+.card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.card .pin { position: absolute; top: 8px; right: 8px; }
+.diagram { display: grid; grid-template-columns: 1fr; padding: 8px; }
+@media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+@media print { .top { display: none; } }
+</style></head><body><nav class="top"><a href="#s1">요약</a><a href="#s2">도식</a><img alt="로고" src="data:image/png;base64,iVBORw0KGgo="></nav>`;
+  const icon = (i: number) =>
+    `<svg class="pin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="${4 + (i % 5)}"/><path d="M12 2v4M12 18v4"/></svg>`;
+  const diagram = (i: number) =>
+    `<figure class="diagram"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="흐름 ${i}" viewBox="0 0 320 80" width="100%" height="80" font-family="system-ui"><defs><marker id="dg-${i}-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" markerUnits="strokeWidth" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2563eb"/></marker></defs><rect x="4" y="20" width="90" height="40" rx="6" fill="#eff6ff" stroke="#2563eb"/><text x="49" y="45" text-anchor="middle" font-size="12">입력 ${i}</text><line x1="96" y1="40" x2="220" y2="40" stroke="#2563eb" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#dg-${i}-arrow)"/><rect x="224" y="20" width="90" height="40" rx="6" fill="#f0fdf4" stroke="#16a34a"/><text x="269" y="45" text-anchor="middle" font-size="12" font-weight="600">출력</text></svg><figcaption>도식 ${i}</figcaption></figure>`;
+  const parts: string[] = [head, '<main class="grid" id="s1">'];
+  let size = Buffer.byteLength(head);
+  for (let i = 0; size < minBytes; i += 1) {
+    const card = `<section class="card" id="c${i}">${icon(i)}<h3>위젯 ${i}</h3><p style="display:flex;gap:4px;color:var(--ink)">지표 <b>${i * 7}</b> · <code>id-${i}</code></p><table><tr><th>항목</th><td>값 ${i}</td></tr></table>${diagram(i)}<a href="#s1">맨 위로</a></section>`;
+    parts.push(card);
+    size += Buffer.byteLength(card);
+  }
+  parts.push('</main><section id="s2"><p>끝 표식: 마지막 단락</p></section></body></html>');
+  return parts.join('');
+}
 
 /** EUC-KR 선언 HTML — 본문 「EUC-KR 표본: 한글 가나다」(Node에는 EUC-KR 인코더가 없어 고정 바이트). */
 export function eucKrHtml(): Buffer {

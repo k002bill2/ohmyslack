@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_HTML_MIME, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
+import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_HTML_MAX_BYTES, PREVIEW_HTML_MIME, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import type { ActionFailure } from '../../../data/index.js';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
 import { Dialog } from '../../../ui/Dialog.js';
@@ -94,25 +94,18 @@ interface PagesHooks {
 /**
  * 정화 HTML 보기(ADR-005 §7 D1, TRD §6-1-2 (7)): `/render`를 같은 출처 iframe으로 — `sandbox=""`(허용 토큰 0: 스크립트·폼·팝업·같은 출처 권한 없음),
  * `referrerpolicy="no-referrer"`, 이름 G-190 「{파일명} 미리보기」. 크기·바탕은 `.doc-preview-frame`(인라인 style 0 — CSP style-src 'self').
- * 잘렸으면(원본 1 MiB 초과) G-184 안내를 iframe 위에 둔다(iframe이 본문 높이를 채워 아래면 안 보임).
+ * 잘린 HTML은 그리지 않는다 — `PREVIEW_HTML_MAX_BYTES` 초과는 서버가 `too_large`(G-197)로 답한다.
  */
-function HtmlFrame({ attachmentId, name, truncated }: { readonly attachmentId: string; readonly name: string; readonly truncated: boolean }) {
+function HtmlFrame({ attachmentId, name }: { readonly attachmentId: string; readonly name: string }) {
   return (
-    <>
-      {truncated && (
-        <p role="note" className="doc-preview-note">
-          {DOCUMENT_PREVIEW_COPY.truncatedText}
-        </p>
-      )}
-      <iframe
-        className="doc-preview-frame"
-        src={renderUrl(attachmentId)}
-        sandbox=""
-        referrerPolicy="no-referrer"
-        loading="lazy"
-        title={DOCUMENT_PREVIEW_COPY.region(name)}
-      />
-    </>
+    <iframe
+      className="doc-preview-frame"
+      src={renderUrl(attachmentId)}
+      sandbox=""
+      referrerPolicy="no-referrer"
+      loading="lazy"
+      title={DOCUMENT_PREVIEW_COPY.region(name)}
+    />
   );
 }
 
@@ -120,7 +113,7 @@ function ContentView({ state, pages }: { readonly state: Extract<PreviewState, {
   const { content } = state;
   if (content.kind === 'csv') return <CsvView table={content.table} bytesTruncated={content.bytesTruncated} />;
   if (content.kind === 'pages') return <PreviewPages {...pages} pageCount={content.pageCount} truncated={content.truncated} pages={content.pages} />;
-  if (content.kind === 'html') return <HtmlFrame attachmentId={pages.attachmentId} name={pages.name} truncated={content.truncated} />;
+  if (content.kind === 'html') return <HtmlFrame attachmentId={pages.attachmentId} name={pages.name} />;
   return (
     <>
       <pre className="doc-preview-text">{content.text}</pre>
@@ -327,7 +320,8 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
 /** CMP-42 컨테이너: 상태 훅 + 낭독. 닫을 때 만료로 끝났는지 알린다(카드가 만료 자리표시자로 바뀌고 포커스는 작성기로 — §2-21-3). */
 export function DocumentPreview({ attachment, onClose }: { readonly attachment: AttachmentView; readonly onClose: (expired: boolean) => void }) {
   const html = previewKindOf(attachment.mime) === 'html';
-  const [htmlMode, setHtmlMode] = useState<HtmlViewMode>('render');
+  // 정화 입력 상한을 넘는 HTML은 잘라 그리지 않는다 — 「원문」(앞 1 MiB)으로 열고, 「미리보기」를 누르면 서버 too_large 안내(G-197).
+  const [htmlMode, setHtmlMode] = useState<HtmlViewMode>(() => (attachment.byte_size > PREVIEW_HTML_MAX_BYTES ? 'source' : 'render'));
   const { state, retry, markGone, recheckPages } = useDocumentPreview(attachment, htmlMode);
   const [viaConverting, setViaConverting] = useState(false);
   useEffect(() => {

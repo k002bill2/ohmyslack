@@ -1,5 +1,5 @@
 import { HttpError } from '../../http/errors.js';
-import { PREVIEW_DAILY_BYTES_PER_USER, PREVIEW_DEADLINE_MS, PREVIEW_CONVERTED_MIMES, PREVIEW_HTML_MIME, type AttachmentPreviewResponse, type PreviewConvertedMime } from '../../shared.js';
+import { PREVIEW_DAILY_BYTES_PER_USER, PREVIEW_DEADLINE_MS, PREVIEW_CONVERTED_MIMES, PREVIEW_HTML_MAX_BYTES, PREVIEW_HTML_MIME, type AttachmentPreviewResponse, type PreviewConvertedMime } from '../../shared.js';
 import type { OpsLogger } from '../ops/logger.js';
 import type { AttachmentMeta } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
@@ -15,6 +15,7 @@ import { createByteWindow, HUMAN_UPLOAD_BYTES_WINDOW_MS } from './upload-limits.
  * `unsupported`·`expired`는 매 요청 계산하고 저장하지 않는다(S3·S4에서 대상 형식이 늘어도 캐시 무효화가 필요 없게).
  * HTML(ADR-005 §7 D1 원안 복귀): 같은 게이트·상한으로 `sanitize-html` 작업을 돌리고 캐시는 `attachment_html_renders`만 본다 — 완료는 200 `rendered`,
  * 본문은 `/render`(sandbox iframe 전용). S4가 남긴 HTML PNG 행(`attachment_previews`)은 `/preview`·페이지 모두 읽지 않는다.
+ * `PREVIEW_HTML_MAX_BYTES`를 넘는 HTML은 잘라 렌더하지 않는다 — 작업 없이 `too_large`(매 요청 계산, 저장 0).
  */
 export interface PreviewServiceDeps {
   readonly attachments: AttachmentsService;
@@ -77,7 +78,7 @@ function filterOf(mime: string): PreviewFilter | undefined {
 
 const notFound = (): HttpError => new HttpError(404, 'not_found');
 const previewUnavailable = (): HttpError => new HttpError(503, 'preview_unavailable');
-const unavailable = (code: 'unsupported' | 'expired' | 'encrypted' | 'conversion_failed'): PreviewReply => ({ status: 200, body: { status: 'unavailable', code } });
+const unavailable = (code: 'unsupported' | 'expired' | 'encrypted' | 'conversion_failed' | 'too_large'): PreviewReply => ({ status: 200, body: { status: 'unavailable', code } });
 const PENDING: PreviewReply = Object.freeze({ status: 202, body: Object.freeze({ status: 'pending' as const }) });
 
 export class PreviewBusyError extends HttpError {
@@ -124,7 +125,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const save = async (id: string, filter: PreviewFilter, result: Exclude<ConversionResult, { kind: 'timeout' | 'unavailable' }>, at: Date): Promise<number> => {
     if (filter === 'sanitize-html') {
       // 정화 필터가 PNG 결과를 내면 계약 위반(출력 판정이 막지만 타입상 남음) — conversion_failed로 저장한다.
-      const render = result.kind === 'html' ? { status: 'ready' as const, truncated: result.truncated, html: result.html } : { status: 'failed' as const, code: 'conversion_failed' as const };
+      const render = result.kind === 'html' ? { status: 'ready' as const, html: result.html } : { status: 'failed' as const, code: 'conversion_failed' as const };
       const saved = await store.saveHtmlIfAlive(id, render, at);
       return !saved ? -1 : render.status === 'ready' ? render.html.length : 0;
     }
@@ -143,7 +144,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     if (filter === 'sanitize-html') {
       const html = await store.getHtml(meta.id);
       if (html === undefined) return undefined;
-      return html.status === 'failed' ? unavailable(html.code) : { status: 200, body: { status: 'rendered', truncated: html.truncated } };
+      return html.status === 'failed' ? unavailable(html.code) : { status: 200, body: { status: 'rendered' } };
     }
     const cached = await store.get(meta.id);
     if (cached?.status === 'failed') return unavailable(cached.code);
@@ -160,6 +161,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       if (isExpired(meta, clock())) return unavailable('expired');
       const filter = filterOf(meta.mime);
       if (filter === undefined) return unavailable('unsupported');
+      if (filter === 'sanitize-html' && meta.byteSize > PREVIEW_HTML_MAX_BYTES) return unavailable('too_large');
       const cached = await cachedReply(meta, filter);
       if (cached !== undefined) return cached;
       if (!deps.available) throw previewUnavailable();

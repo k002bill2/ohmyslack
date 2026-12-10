@@ -15,7 +15,7 @@ import { parseConverterOutput, parseSanitizerOutput, type PreviewPage } from './
 export type ConversionResult =
   | { readonly kind: 'ready'; readonly pages: readonly PreviewPage[]; readonly truncated: boolean }
   /** `sanitize-html` 필터의 정화 HTML(UTF-8, ≤ PREVIEW_HTML_OUTPUT_MAX_BYTES). 서버는 내용을 파싱하지 않는다. */
-  | { readonly kind: 'html'; readonly html: Buffer; readonly truncated: boolean }
+  | { readonly kind: 'html'; readonly html: Buffer }
   | { readonly kind: 'failed'; readonly code: 'encrypted' | 'conversion_failed' }
   /** 실행 마감(호스트 타이머) 또는 컨테이너 안 보조 마감(rc 137 + 유효 tar 없음)으로 끝남 — 10분 메모리 기억 대상. */
   | { readonly kind: 'timeout' }

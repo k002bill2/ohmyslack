@@ -137,13 +137,13 @@ export function parseConverterOutput(tar: Buffer): ParsedOutput {
   }
 }
 
-/** 정화 HTML 출력(`preview.sh sanitize-html`): `info`(`html=1` · `truncated=<0|1>` 두 줄) + `index.html`(UTF-8). */
+/** 정화 HTML 출력(`preview.sh sanitize-html`): `info`(`html=1` 한 줄) + `index.html`(UTF-8). 잘린 입력은 정화기가 거부한다(출력 없음 → 실패). */
 export type ParsedHtmlOutput =
-  | { readonly kind: 'html'; readonly html: Buffer; readonly truncated: boolean }
+  | { readonly kind: 'html'; readonly html: Buffer }
   | { readonly kind: 'failed'; readonly code: 'conversion_failed' };
 
 export const PREVIEW_HTML_ENTRY = 'index.html';
-const HTML_INFO_LINES = /^html=1\ntruncated=([01])\n$/;
+const HTML_INFO_LINES = /^html=1\n$/;
 const HTML_FAILED: ParsedHtmlOutput = Object.freeze({ kind: 'failed', code: 'conversion_failed' });
 
 /**
@@ -156,10 +156,9 @@ export function parseSanitizerOutput(tar: Buffer): ParsedHtmlOutput {
     const info = entries.get(PREVIEW_INFO_ENTRY);
     const html = entries.get(PREVIEW_HTML_ENTRY);
     if (entries.size !== 2 || info === undefined || html === undefined || info.length > INFO_MAX_BYTES) return HTML_FAILED;
-    const match = HTML_INFO_LINES.exec(info.toString('latin1'));
-    if (match === null || html.length === 0) return HTML_FAILED;
+    if (!HTML_INFO_LINES.test(info.toString('latin1')) || html.length === 0) return HTML_FAILED;
     new TextDecoder('utf-8', { fatal: true }).decode(html);
-    return { kind: 'html', html: Buffer.from(html), truncated: match[1] === '1' };
+    return { kind: 'html', html: Buffer.from(html) };
   } catch (error) {
     if (error instanceof OutputViolation || error instanceof TypeError) return HTML_FAILED;
     throw error;

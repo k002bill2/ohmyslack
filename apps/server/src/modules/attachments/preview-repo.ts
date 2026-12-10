@@ -22,9 +22,9 @@ export type PreviewToSave =
   | { readonly status: 'failed'; readonly code: CachedFailure };
 
 /** 정화 HTML 캐시(`attachment_html_renders`, 마이그레이션 0016 — TRD §6-1-2 (5)·(7)). 실패는 `conversion_failed`만. */
-export type CachedHtml = { readonly status: 'ready'; readonly truncated: boolean; readonly byteSize: number } | { readonly status: 'failed'; readonly code: 'conversion_failed' };
+export type CachedHtml = { readonly status: 'ready'; readonly byteSize: number } | { readonly status: 'failed'; readonly code: 'conversion_failed' };
 
-export type HtmlToSave = { readonly status: 'ready'; readonly truncated: boolean; readonly html: Buffer } | { readonly status: 'failed'; readonly code: 'conversion_failed' };
+export type HtmlToSave = { readonly status: 'ready'; readonly html: Buffer } | { readonly status: 'failed'; readonly code: 'conversion_failed' };
 
 export interface PreviewStore {
   get(attachmentId: string): Promise<CachedPreview | undefined>;
@@ -95,13 +95,13 @@ async function saveIfAlive(pool: pg.Pool, attachmentId: string, preview: Preview
 }
 
 async function getHtml(pool: pg.Pool, attachmentId: string): Promise<CachedHtml | undefined> {
-  const res = await pool.query<{ status: 'ready' | 'failed'; truncated: boolean; byte_size: number | null }>(
-    'SELECT status, truncated, byte_size FROM attachment_html_renders WHERE attachment_id = $1',
+  const res = await pool.query<{ status: 'ready' | 'failed'; byte_size: number | null }>(
+    'SELECT status, byte_size FROM attachment_html_renders WHERE attachment_id = $1',
     [attachmentId],
   );
   const row = res.rows[0];
   if (row === undefined) return undefined;
-  return row.status === 'failed' ? { status: 'failed', code: 'conversion_failed' } : { status: 'ready', truncated: row.truncated, byteSize: row.byte_size ?? 0 };
+  return row.status === 'failed' ? { status: 'failed', code: 'conversion_failed' } : { status: 'ready', byteSize: row.byte_size ?? 0 };
 }
 
 async function saveHtmlIfAlive(pool: pg.Pool, attachmentId: string, render: HtmlToSave, at: Date): Promise<boolean> {
@@ -110,9 +110,9 @@ async function saveHtmlIfAlive(pool: pg.Pool, attachmentId: string, render: Html
     if ((alive.rowCount ?? 0) === 0) return { commit: false, value: false };
     const ready = render.status === 'ready';
     await client.query(
-      `INSERT INTO attachment_html_renders (attachment_id, status, failure_code, html, truncated, byte_size, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (attachment_id) DO NOTHING`,
-      [attachmentId, render.status, ready ? null : render.code, ready ? render.html : null, ready ? render.truncated : false, ready ? render.html.length : null, at],
+      `INSERT INTO attachment_html_renders (attachment_id, status, failure_code, html, byte_size, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (attachment_id) DO NOTHING`,
+      [attachmentId, render.status, ready ? null : render.code, ready ? render.html : null, ready ? render.html.length : null, at],
     );
     return { commit: true, value: true };
   });

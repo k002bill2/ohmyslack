@@ -9,7 +9,6 @@ CREATE TABLE attachment_html_renders (
   status text NOT NULL,
   failure_code text,
   html bytea,
-  truncated boolean NOT NULL DEFAULT false,
   byte_size integer,
   created_at timestamptz NOT NULL,
   CONSTRAINT attachment_html_renders_pkey PRIMARY KEY (attachment_id),
@@ -19,6 +18,6 @@ CREATE TABLE attachment_html_renders (
   -- ready일 때만 정화 HTML·바이트 수가 있고, failed일 때만 failure_code가 있다.
   CONSTRAINT attachment_html_renders_state_check CHECK (
     (status = 'ready' AND failure_code IS NULL AND html IS NOT NULL AND byte_size = octet_length(html))
-    OR (status = 'failed' AND failure_code IS NOT NULL AND html IS NULL AND byte_size IS NULL AND truncated = false)
+    OR (status = 'failed' AND failure_code IS NOT NULL AND html IS NULL AND byte_size IS NULL)
   )
 );

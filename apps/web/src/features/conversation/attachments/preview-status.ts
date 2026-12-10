@@ -77,7 +77,7 @@ function successPoll(body: unknown, retryAfter: string | null): PreviewPoll {
   const res = parsed.data;
   if (res.status === 'pending') return { kind: 'pending', retryAfterMs: retryAfterMs(retryAfter) };
   if (res.status === 'unavailable') return { kind: 'state', state: res.code === 'expired' ? { name: 'expired' } : { name: 'unavailable', code: res.code } };
-  if (res.status === 'rendered') return { kind: 'state', state: { name: res.truncated ? 'partial' : 'ready', content: { kind: 'html', truncated: res.truncated } } };
+  if (res.status === 'rendered') return { kind: 'state', state: { name: 'ready', content: { kind: 'html' } } };
   const pages = res.pages.map((p) => ({ pageNo: p.page_no, width: p.width, height: p.height }));
   const content = { kind: 'pages', pageCount: res.page_count, truncated: res.truncated, pages } as const;
   return { kind: 'state', state: { name: res.truncated ? 'partial' : 'ready', content } };

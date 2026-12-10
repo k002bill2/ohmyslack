@@ -1,19 +1,24 @@
 """첨부 HTML 허용 목록 정화기(ADR-005 §7 D1, TRD §6-1-2 (7)). 격리 컨테이너 안에서만 실행한다 — 서버 프로세스는 HTML을 파싱하지 않는다.
 
 사용: python3.11 -I -S -B sanitize_html.py <입력 파일> <출력 디렉터리>
-출력: <출력>/index.html(UTF-8 정화 HTML) + <출력>/info('html=1' · 'truncated=<0|1>' 두 줄).
+출력: <출력>/index.html(UTF-8 정화 HTML) + <출력>/info('html=1' 한 줄). 입력이 MAX_INPUT_BYTES를 넘으면 출력 없이 65.
 
-안전 보장은 파서가 아니라 직렬화에 있다(html.parser는 HTML5 토크나이저가 아님): 허용 목록 태그·속성만 다시 쓰고, 모든 텍스트·속성 값을
+안전 보장은 파서가 아니라 직렬화에 있다(html.parser는 HTML5 트리 빌더가 아님): 허용 목록 태그·속성만 다시 쓰고, 모든 텍스트·속성 값을
 이스케이프하며, 처리하지 않는 토큰(주석·PI·선언·CDATA)은 버린다. raw text 요소는 style만 내보내고 그 안의 '<'·백슬래시는 CSS 이스케이프로 쓴다.
+svg는 안전 부분집합만(도형·텍스트·그룹·정의 + 표현 속성). URL 규칙(href = 같은 문서 '#조각'만, url() = '#조각'·data:image만, src = img data:image만)은
+네임스페이스와 무관하게 같게 적용한다 — 정화기와 브라우저가 svg 안팎을 다르게 보더라도(mXSS 유형) 구조만 달라질 뿐 마크업·요청이 생기지 않는다.
+svg 안 <style>은 raw text가 아니라 브라우저가 엔티티를 푼다 → 그 안의 '&'도 CSS 이스케이프로 써서 'u&#114;l(' 같은 재조립을 막는다.
 정화 결과를 다시 정화해도 같은 바이트다(멱등 — preview-html-real.unit.test.ts).
 """
 import codecs
 import re
 import sys
+from html import unescape as html_unescape
 from html.parser import HTMLParser
 
-# 서버 PREVIEW_TEXT_MAX_BYTES(packages/shared/src/attachments.ts)와 같은 값 — preview-worker.unit.test.ts가 대조한다.
-MAX_INPUT_BYTES = 1048576
+# 서버 PREVIEW_HTML_MAX_BYTES(packages/shared/src/attachments.ts, 8 MiB)와 같은 값 — preview-worker.unit.test.ts가 대조한다.
+# 넘는 입력은 정화하지 않는다(잘린 HTML은 태그 중간 절단 위험 — 렌더 0, 비영 종료 → 서버 conversion_failed). 서버는 이 크기를 넘는 첨부에 작업을 만들지 않는다(too_large).
+MAX_INPUT_BYTES = 8388608
 REPL = chr(0xFFFD)
 
 ALLOWED_TAGS = frozenset("""
@@ -23,11 +28,33 @@ img figure figcaption main header footer nav section article aside address hgrou
 tt strike nobr wbr label button input select option optgroup textarea fieldset legend output progress meter style
 """.split())
 VOID_TAGS = frozenset("br hr img col wbr input".split())
-# 내용까지 버린다(스크립트·외부 문서·raw text/RCDATA·외래 콘텐츠). svg·math는 통째로(mXSS·xlink 외부 참조 표면 0).
+# 내용까지 버린다(스크립트·외부 문서·raw text/RCDATA·외래 콘텐츠). math는 통째로(mXSS 표면 0). svg는 아래 안전 부분집합만.
 DROP_WITH_CONTENT = frozenset("""
-script noscript title xmp plaintext noembed noframes iframe frameset object applet template svg math canvas audio video
+script noscript title xmp plaintext noembed noframes iframe frameset object applet template math canvas audio video
 picture portal fencedframe
 """.split())
+# svg 안전 부분집합(html.parser가 소문자로 준다 — 브라우저 HTML 파서가 외래 콘텐츠에서 viewBox·linearGradient 등 대소문자를 되돌린다).
+SVG_TAGS = frozenset("""
+svg g path rect circle ellipse line polyline polygon text tspan defs marker lineargradient radialgradient stop clippath mask
+pattern style
+""".split())
+# svg 안에서 내용까지 버린다: 스크립트·HTML 통합 지점(foreignObject·title·desc)·외부/내부 참조 요소(use·image·feImage·필터)·속성 변조 애니메이션.
+SVG_DROP_WITH_CONTENT = DROP_WITH_CONTENT | frozenset("""
+script foreignobject title desc use image feimage filter animate set animatetransform animatemotion animatecolor discard
+symbol switch iframe canvas video audio handler listener
+""".split())
+SVG_ATTRS = frozenset("""
+id class style lang tabindex role width height viewbox preserveaspectratio x y x1 y1 x2 y2 cx cy r rx ry d points pathlength
+fill fill-opacity fill-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset stroke-opacity
+stroke-miterlimit opacity transform transform-origin font-family font-size font-weight font-style font-variant text-anchor
+dominant-baseline alignment-baseline baseline-shift letter-spacing word-spacing text-decoration dx dy rotate textlength
+lengthadjust writing-mode marker-start marker-mid marker-end refx refy markerwidth markerheight markerunits orient offset
+stop-color stop-opacity gradientunits gradienttransform spreadmethod fx fy fr clip-path clip-rule clippathunits mask maskunits
+maskcontentunits patternunits patterncontentunits patterntransform vector-effect visibility display overflow paint-order
+shape-rendering text-rendering color focusable
+""".split())
+# 네임스페이스 선언은 이름표일 뿐 요청 대상이 아니다 — 정확히 이 값일 때만 남긴다(text/html 파서는 어차피 무시).
+SVG_NAMESPACES = {"xmlns": "http://www.w3.org/2000/svg", "xmlns:xlink": "http://www.w3.org/1999/xlink"}
 # 내용이 없는(void) 위험 요소: 태그만 버린다.
 DROP_VOID = frozenset("base link meta frame embed param source track keygen image isindex".split())
 
@@ -44,6 +71,9 @@ BUTTON_TYPES = frozenset("button submit reset".split())
 LIST_TYPES = frozenset("1 a A i I disc circle square".split())
 ATTR_NAME = re.compile(r"^(?:aria|data)-[a-z0-9][a-z0-9_.-]*$")
 
+# 같은 문서 조각 참조: CSS·svg 속성 url(#id)와 HTML a[href="#…"]. 조각 이동은 네트워크 요청이 없다(실브라우저 실측 — REPORT).
+FRAGMENT_ID = re.compile(r"^#[A-Za-z0-9_.:-]+$")
+FRAGMENT_HREF = re.compile(r"^#[^\s\"'<>\\`\x00-\x1f\x7f]*$")
 DATA_IMAGE = re.compile(r"^data:image/(?:png|jpeg|gif|webp)(?:;base64,[A-Za-z0-9+/=]*|,[A-Za-z0-9%._~!$'()*+,;=:@/?-]*)$")
 URL_WS = re.compile(r"[\t\n\r]")
 URL_TRIM = "".join(chr(c) for c in range(0x21))
@@ -120,6 +150,9 @@ def _url_keep(arg):
     v = arg.strip()
     if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
         v = v[1:-1]
+    frag = URL_WS.sub("", v).strip(URL_TRIM)
+    if FRAGMENT_ID.match(frag):
+        return 'url("' + frag + '")'
     data = clean_data_image(v)
     return 'url("' + data + '")' if data is not None else "none"
 
@@ -143,8 +176,9 @@ def _drop_blocks(css, pattern):
         pos = i
 
 
-def clean_css(css):
-    """<style> 본문·style 속성 공통. 이스케이프를 먼저 풀어(대소문자·백슬래시 우회 무력화) 판정하고, 결과의 백슬래시·'<'는 다시 이스케이프한다."""
+def clean_css(css, svg=False):
+    """<style> 본문·style 속성·svg 표현 속성 공통. 이스케이프를 먼저 풀어(대소문자·백슬래시 우회 무력화) 판정하고, 결과의 백슬래시·'<'는 다시
+    이스케이프한다. svg 안 <style> 본문(svg=True)은 '&'도 이스케이프한다(브라우저가 엔티티를 푸는 요소). HTML <style>의 '&'는 CSS 중첩 선택자라 둔다."""
     css = css.replace("\x00", REPL)
     css = CSS_ESCAPE.sub(_css_unescape, css)
     css = CSS_COMMENT.sub("", css)
@@ -153,7 +187,8 @@ def clean_css(css):
     css = _replace_calls(css, CSS_FETCH_FUNC, lambda _arg: "none")
     css = _replace_calls(css, CSS_URL_FUNC, _url_keep)
     css = CSS_BAD_PROP.sub("-ohmyslack-removed:", css)
-    return css.replace("\\", "\\5c ").replace("<", "\\3c ")
+    css = css.replace("\\", "\\5c ").replace("<", "\\3c ")
+    return css.replace("&", "\\26 ") if svg else css
 
 
 def esc_text(s):
@@ -173,15 +208,34 @@ def _type_ok(tag, value):
     return tag in ("ol", "ul", "li") and v in LIST_TYPES
 
 
-def clean_attrs(tag, attrs):
-    """허용 목록 속성만(같은 이름은 첫 번째만 — 브라우저 규칙). URL 속성은 img src의 data:image 외 전부 제거."""
+def _svg_attr(name, value):
+    """svg 속성: 표현·도형 허용 목록. 값은 CSS로 해석될 수 있어(fill·marker-end 등 url()) 모두 CSS 정화를 거친다. 네임스페이스는 정확한 값만."""
+    if name in SVG_NAMESPACES:
+        return value if value == SVG_NAMESPACES[name] else None
+    if name not in SVG_ATTRS and not ATTR_NAME.match(name):
+        return None
+    return clean_css(value).strip()
+
+
+def clean_attrs(tag, attrs, svg=False):
+    """허용 목록 속성만(같은 이름은 첫 번째만 — 브라우저 규칙). URL 속성: img src는 data:image만, a href는 같은 문서 '#조각'만, 그 밖 전부 제거."""
     out, seen = [], set()
     for name, value in attrs:
         if name in seen:
             continue
         seen.add(name)
         value = "" if value is None else value
-        if name == "src":
+        if svg:
+            value = _svg_attr(name, value)
+            if value is None:
+                continue
+            out.append(' %s="%s"' % (name, esc_attr(value)))
+            continue
+        if name == "href":
+            value = URL_WS.sub("", value).strip(URL_TRIM)
+            if tag != "a" or not FRAGMENT_HREF.match(value):
+                continue
+        elif name == "src":
             if tag != "img":
                 continue
             value = clean_data_image(value)
@@ -212,8 +266,10 @@ class Sanitizer(HTMLParser):
         self.skip_tag = None
         self.skip_depth = 0
         self.in_style = False
+        self.style_svg = False
         self.style_buf = []
         self.in_textarea = False
+        self.svg_depth = 0
 
     def handle_starttag(self, tag, attrs):
         self.started = True
@@ -223,17 +279,23 @@ class Sanitizer(HTMLParser):
             return
         if self.in_textarea or self.in_style:
             return
-        if tag in DROP_WITH_CONTENT:
+        svg = self.svg_depth > 0
+        if tag in (SVG_DROP_WITH_CONTENT if svg else DROP_WITH_CONTENT):
             self.skip_tag, self.skip_depth = tag, 1
             return
-        if tag in DROP_VOID or tag not in ALLOWED_TAGS:
+        # svg 안에서는 svg 요소만, 밖에서는 HTML 요소(+ svg 루트)만 낸다 — 그 밖 태그는 버리고 텍스트는 남긴다.
+        if svg and tag not in SVG_TAGS:
+            return
+        if not svg and (tag in DROP_VOID or (tag not in ALLOWED_TAGS and tag != "svg")):
             return
         if tag == "style":
             self.out.append("<style>")
-            self.in_style, self.style_buf = True, []
+            self.in_style, self.style_svg, self.style_buf = True, svg, []
             return
-        self.out.append("<%s%s>" % (tag, clean_attrs(tag, attrs)))
-        if tag == "textarea":
+        self.out.append("<%s%s>" % (tag, clean_attrs(tag, attrs, svg or tag == "svg")))
+        if tag == "svg":
+            self.svg_depth += 1
+        elif tag == "textarea":
             self.in_textarea = True
 
     def handle_startendtag(self, tag, attrs):
@@ -254,13 +316,26 @@ class Sanitizer(HTMLParser):
             return
         if self.in_textarea and tag != "textarea":
             return
+        if self.svg_depth > 0:
+            if tag in SVG_TAGS:
+                self.out.append("</%s>" % tag)
+                if tag == "svg":
+                    self.svg_depth -= 1
+            return
         if tag in ALLOWED_TAGS and tag not in VOID_TAGS:
             self.out.append("</%s>" % tag)
             if tag == "textarea":
                 self.in_textarea = False
 
     def flush_style(self):
-        self.out.append(clean_css("".join(self.style_buf)))
+        css = "".join(self.style_buf)
+        if self.style_svg:
+            # svg 안 <style>은 브라우저가 엔티티를 푼 뒤 CSS로 읽는다 — 같은 순서로 풀어서 판정한다('u&#114;l(' → 'url(' → none).
+            # 원본에서 이 본문은 브라우저가 마크업으로 읽는다(<svg><style><img onerror> mXSS 유형) — '<'가 있으면 CSS가 아니므로 본문을 통째로 버린다.
+            css = html_unescape(css)
+            if "<" in css:
+                css = ""
+        self.out.append(clean_css(css, self.style_svg))
         self.out.append("</style>")
         self.in_style, self.style_buf = False, []
 
@@ -299,8 +374,8 @@ LEGACY_KO = frozenset("euc-kr euc_kr ks_c_5601-1987 ksc5601 ks_c_5601 cp949 wind
 CHARSET_DECL = re.compile(rb"""charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""", re.I)
 
 
-def decode(raw, truncated):
-    """BOM → UTF-8(엄격, 잘린 끝의 불완전 다중 바이트는 버림) → 선언(meta charset·http-equiv)이 EUC-KR 계열이면 cp949 → UTF-8 대체 문자."""
+def decode(raw):
+    """BOM → UTF-8(엄격) → 선언(meta charset·http-equiv)이 EUC-KR 계열이면 cp949 → UTF-8 대체 문자."""
     if raw.startswith(codecs.BOM_UTF8):
         raw = raw[3:]
     elif raw.startswith(codecs.BOM_UTF16_LE):
@@ -308,13 +383,13 @@ def decode(raw, truncated):
     elif raw.startswith(codecs.BOM_UTF16_BE):
         return raw[2:].decode("utf-16-be", "replace")
     try:
-        return codecs.getincrementaldecoder("utf-8")("strict").decode(raw, final=not truncated)
+        return codecs.getincrementaldecoder("utf-8")("strict").decode(raw, final=True)
     except UnicodeDecodeError:
         pass
     m = CHARSET_DECL.search(raw[:1024])
     if m is not None and m.group(1).decode("ascii", "replace").lower() in LEGACY_KO:
-        return codecs.getincrementaldecoder("cp949")("replace").decode(raw, final=not truncated)
-    return codecs.getincrementaldecoder("utf-8")("replace").decode(raw, final=not truncated)
+        return codecs.getincrementaldecoder("cp949")("replace").decode(raw, final=True)
+    return codecs.getincrementaldecoder("utf-8")("replace").decode(raw, final=True)
 
 
 def sanitize(text):
@@ -329,12 +404,13 @@ def main(argv):
         return 64
     with open(argv[1], "rb") as f:
         raw = f.read(MAX_INPUT_BYTES + 1)
-    truncated = len(raw) > MAX_INPUT_BYTES
-    html = sanitize(decode(raw[:MAX_INPUT_BYTES], truncated))
+    if len(raw) > MAX_INPUT_BYTES:
+        return 65
+    html = sanitize(decode(raw))
     with open(argv[2] + "/index.html", "wb") as f:
         f.write(html.encode("utf-8", "replace"))
     with open(argv[2] + "/info", "wb") as f:
-        f.write(b"html=1\ntruncated=%d\n" % (1 if truncated else 0))
+        f.write(b"html=1\n")
     return 0
 
 
