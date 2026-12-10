@@ -653,16 +653,17 @@ export const DOCUMENT_PREVIEW_COPY = {
   busyHint: '잠시 후 다시 시도해 주세요. 원본은 지금 받을 수 있습니다.',
   failed: '미리보기를 열지 못했습니다.',
   unconfirmed: '미리보기 결과를 확인하지 못했습니다.',
-  /** G-196(승인 2026-12-10 영환님): HTML 보기 전환 — 「미리보기」 = 서버 격리 PNG 페이지(기본), 「원문」 = 원문 텍스트. G-189 고지는 /render 폐기로 함께 폐기(ADR-005 §7 D1 개정). */
+  /** G-196(승인 2026-12-10 영환님): HTML 보기 전환 — 「미리보기」 = 서버 정화 HTML sandbox iframe(기본, ADR-005 §7 D1 원안 복귀), 「원문」 = 원문 텍스트. */
   viewMode: { group: '보기 방식', render: '미리보기', source: '원문' },
   /**
-   * G-195 변환 차이 안내(머리 아래 보조 줄, 페이지 보기 ready·partial만, 낭독 0): Office·HWP·HTML 변형 모두 승인본(2026-12-10 영환님).
+   * G-195 안내(머리 아래 보조 줄, 페이지 보기·정화 HTML 보기 ready·partial만, 낭독 0): Office·HWP 변형은 승인본(2026-12-10 영환님).
+   * HTML 변형은 정화 안내로 교체 — 승인 필요(ADR-005 §7 D1 원안 복귀: HTML은 LibreOffice를 거치지 않고, 외부 자원·스크립트·링크를 빼고 그린다).
    * PDF에는 붙이지 않는다(원본 그대로 렌더).
    */
   conversionNote: {
     office: 'Office 문서는 글꼴·배치가 원본과 다를 수 있습니다',
     hwp: '한글 문서는 글꼴·배치가 원본과 다를 수 있습니다',
-    html: 'HTML은 브라우저에서 볼 때와 글꼴·배치가 다를 수 있습니다',
+    html: '외부 이미지·글꼴·스크립트·링크는 표시하지 않습니다.',
   },
   region: (name: string) => `${name} 미리보기`,
   pageFailed: (n: number) => `${n}쪽을 불러오지 못했습니다`,

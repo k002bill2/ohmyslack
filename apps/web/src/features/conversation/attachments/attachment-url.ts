@@ -10,6 +10,11 @@ export function previewStatusUrl(id: string): string {
   return `${attachmentUrl(id)}/preview`;
 }
 
+/** 정화 HTML 본문(TRD §3 `GET /api/attachments/{id}/render`). 같은 출처 sandbox iframe의 src로만 쓴다 — 최상위로 열면 서버가 404. */
+export function renderUrl(id: string): string {
+  return `${attachmentUrl(id)}/render`;
+}
+
 /** 미리보기 페이지 PNG(TRD §3 `…/preview/pages/{n}`). `<img src>`로 직접 쓴다(B7). */
 export function previewPageUrl(id: string, pageNo: number): string {
   return `${attachmentUrl(id)}/preview/pages/${pageNo}`;

@@ -77,6 +77,7 @@ function successPoll(body: unknown, retryAfter: string | null): PreviewPoll {
   const res = parsed.data;
   if (res.status === 'pending') return { kind: 'pending', retryAfterMs: retryAfterMs(retryAfter) };
   if (res.status === 'unavailable') return { kind: 'state', state: res.code === 'expired' ? { name: 'expired' } : { name: 'unavailable', code: res.code } };
+  if (res.status === 'rendered') return { kind: 'state', state: { name: res.truncated ? 'partial' : 'ready', content: { kind: 'html', truncated: res.truncated } } };
   const pages = res.pages.map((p) => ({ pageNo: p.page_no, width: p.width, height: p.height }));
   const content = { kind: 'pages', pageCount: res.page_count, truncated: res.truncated, pages } as const;
   return { kind: 'state', state: { name: res.truncated ? 'partial' : 'ready', content } };
@@ -117,6 +118,17 @@ export async function fetchPreviewStatus(url: string, signal: AbortSignal, fetch
   } finally {
     limit.clear();
   }
+}
+
+/** `/preview`가 내는 본문 종류: 문서 PNG 페이지(`pages`) 또는 정화 HTML(`html`, `PREVIEW_HTML_MIME`). */
+export type PolledContentKind = 'pages' | 'html';
+
+/**
+ * 첨부 형식이 기대하는 본문 종류와 다른 준비 응답(문서에 `rendered`, HTML에 페이지 `ready`)은 계약 불일치 — 결과 미확인 실패로 본다
+ * (스키마 불일치와 같은 분류, G-188). PDF 뷰어가 `/render` iframe을 붙이거나 HTML 뷰어가 페이지를 그리지 않게 한다.
+ */
+export function expectContent(state: PreviewState, expected: PolledContentKind): PreviewState {
+  return 'content' in state && state.content.kind !== expected ? UNCONFIRMED_STATE : state;
 }
 
 export interface PreviewPoller {

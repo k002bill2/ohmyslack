@@ -22,6 +22,7 @@ import type { ShareDownloadState } from './use-share-download.js';
  * 파일 공유가 되면 같은 URL을 메모리로 받아 공유 시트로 연다(`useShareDownload`, UI_STATES §2-13 「받기 · 홈 화면 앱 공유」, TRD §6-1-1 (6)).
  * 미리보기(FR-OPS-10 S1·S2, UI_STATES §2-21-1): 텍스트 계열·CSV·HTML·PDF(`PREVIEW_PAGE_MIMES`) 카드만 [형식 타일 + 파일명]이 미리보기 버튼(CMP-42 열기),
  * 메타 줄은 버튼 밖, 「받기」는 형제. Office는 S3·HWP는 S4부터 버튼(`PREVIEW_PAGE_MIMES`) — 진입은 `previewKindOf` 하나로 분기.
+ * HTML 「미리보기」는 서버 정화 HTML을 sandbox iframe으로, 「원문」은 텍스트로 보인다(ADR-005 §7 D1 원안 복귀).
  */
 
 /**

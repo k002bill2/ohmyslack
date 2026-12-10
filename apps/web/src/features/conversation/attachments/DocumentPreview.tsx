@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ATTACHMENT_FILENAME_FALLBACK_STEM, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
+import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_HTML_MIME, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import type { ActionFailure } from '../../../data/index.js';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
 import { Dialog } from '../../../ui/Dialog.js';
 import { isRetryable, prefixedFailureText } from '../../spaces/index.js';
 import { formatBytes } from './composer-upload.js';
 import type { CsvTable } from './csv-parse.js';
+import { renderUrl } from './attachment-url.js';
 import { DownloadIcon } from './DownloadIcon.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
@@ -90,10 +91,36 @@ interface PagesHooks {
   readonly onPageError: () => void;
 }
 
+/**
+ * 정화 HTML 보기(ADR-005 §7 D1, TRD §6-1-2 (7)): `/render`를 같은 출처 iframe으로 — `sandbox=""`(허용 토큰 0: 스크립트·폼·팝업·같은 출처 권한 없음),
+ * `referrerpolicy="no-referrer"`, 이름 G-190 「{파일명} 미리보기」. 크기·바탕은 `.doc-preview-frame`(인라인 style 0 — CSP style-src 'self').
+ * 잘렸으면(원본 1 MiB 초과) G-184 안내를 iframe 위에 둔다(iframe이 본문 높이를 채워 아래면 안 보임).
+ */
+function HtmlFrame({ attachmentId, name, truncated }: { readonly attachmentId: string; readonly name: string; readonly truncated: boolean }) {
+  return (
+    <>
+      {truncated && (
+        <p role="note" className="doc-preview-note">
+          {DOCUMENT_PREVIEW_COPY.truncatedText}
+        </p>
+      )}
+      <iframe
+        className="doc-preview-frame"
+        src={renderUrl(attachmentId)}
+        sandbox=""
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        title={DOCUMENT_PREVIEW_COPY.region(name)}
+      />
+    </>
+  );
+}
+
 function ContentView({ state, pages }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }>; readonly pages: PagesHooks }) {
   const { content } = state;
   if (content.kind === 'csv') return <CsvView table={content.table} bytesTruncated={content.bytesTruncated} />;
   if (content.kind === 'pages') return <PreviewPages {...pages} pageCount={content.pageCount} truncated={content.truncated} pages={content.pages} />;
+  if (content.kind === 'html') return <HtmlFrame attachmentId={pages.attachmentId} name={pages.name} truncated={content.truncated} />;
   return (
     <>
       <pre className="doc-preview-text">{content.text}</pre>
@@ -133,10 +160,10 @@ export interface DocumentPreviewViewProps {
 
 const HTML_VIEW_MODES: readonly HtmlViewMode[] = Object.freeze(['render', 'source']);
 
-/** G-195 안내 종류 — LibreOffice가 다시 그린 형식만(Office·HWP·HTML). PDF는 원본 그대로라 null. */
+/** G-195 안내 종류 — LibreOffice가 다시 그린 형식(Office·HWP)과 정화 HTML(외부 자원·스크립트·링크 미표시). PDF는 원본 그대로라 null. */
 function conversionNoteOf(mime: string): string | null {
   if (mime === 'application/pdf') return null;
-  if (mime === 'text/html') return DOCUMENT_PREVIEW_COPY.conversionNote.html;
+  if (mime === PREVIEW_HTML_MIME) return DOCUMENT_PREVIEW_COPY.conversionNote.html;
   if (isAttachmentHwpMime(mime)) return DOCUMENT_PREVIEW_COPY.conversionNote.hwp;
   return previewKindOf(mime) === 'pages' ? DOCUMENT_PREVIEW_COPY.conversionNote.office : null;
 }
@@ -177,8 +204,8 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
     setFailedPages(0);
   }
   const pageCount = 'content' in state && state.content.kind === 'pages' ? state.content.pageCount : null;
-  // G-195: 페이지 보기가 보일 때만(변환 중·실패·HTML 원문에는 없음).
-  const note = pageCount !== null ? conversionNoteOf(attachment.mime) : null;
+  // G-195: 페이지 보기·정화 HTML 보기가 보일 때만(변환 중·실패·HTML 원문에는 없음).
+  const note = loaded !== null && (loaded.kind === 'pages' || loaded.kind === 'html') ? conversionNoteOf(attachment.mime) : null;
   // G-196: 만료면 원문도 받을 수 없어 전환을 숨긴다(UI_STATES §2-21-2 보조 줄).
   const toggle = htmlMode !== undefined && state.name !== 'expired';
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
