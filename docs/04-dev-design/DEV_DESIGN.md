@@ -53,7 +53,7 @@ ohmyslack/
 │  └─ web/                    # React + TypeScript + Vite, PWA
 │     ├─ src/
 │     │  ├─ features/
-│     │  │  ├─ auth/  ├─ sidebar/  ├─ conversation/   # 타임라인·작성기·attachments/(첨부 표시, R3.3)
+│     │  │  ├─ auth/  ├─ sidebar/  ├─ conversation/   # 타임라인·작성기·attachments/(첨부 표시, R3.3 — 문서 미리보기 열림은 셸 구간 분기 위 `DocumentPreviewHost`가 소유, UI_STATES §2-21)
 │     │  │  ├─ thread/  ├─ sync/   # WS 클라이언트·catch-up·가시성 복귀·checkpoint.ts
 │     │  │  └─ pwa/                 # manifest·sw.ts·설치 안내
 │     │  ├─ ui/               # 디자인 토큰 모듈·공통 컴포넌트(정본: 디자인 레퍼런스 §3·§6)
