@@ -8,7 +8,9 @@
 svg는 안전 부분집합만(도형·텍스트·그룹·정의 + 표현 속성). URL 규칙(href = 같은 문서 '#조각'만, url() = '#조각'·data:image만, src = img data:image만)은
 네임스페이스와 무관하게 같게 적용한다 — 정화기와 브라우저가 svg 안팎을 다르게 보더라도(mXSS 유형) 구조만 달라질 뿐 마크업·요청이 생기지 않는다.
 svg 안 <style>은 raw text가 아니라 브라우저가 엔티티를 푼다 → 그 안의 '&'도 CSS 이스케이프로 써서 'u&#114;l(' 같은 재조립을 막는다.
-정화 결과를 다시 정화해도 같은 바이트다(멱등 — preview-html-real.unit.test.ts).
+CSS에서 지운 자리(주석·at-rule·@font-face 블록)에는 공백을 남기고 제거를 고정점까지 반복한다 — 앞뒤가 이어 붙어 '@im@import ;port' → '@import'처럼
+다시 만들어지는 것을 막고(HTML-SEC-01), 끝까지 금지 패턴이 남거나 수렴하지 않으면 그 CSS를 통째로 비운다(fail-closed).
+정화 결과를 다시 정화해도 같은 바이트다(멱등 — sanitize-html-direct·preview-html-real.unit.test.ts).
 """
 import codecs
 import re
@@ -110,6 +112,8 @@ CSS_FONT_FACE = re.compile(r"@font-face\b", re.I)
 CSS_FETCH_FUNC = re.compile(r"(?:-[a-z]+-)?(?:image-set|image|src|url-prefix|domain|regexp|element|cross-fade|expression)\s*\(", re.I)
 CSS_URL_FUNC = re.compile(r"url\s*\(", re.I)
 CSS_BAD_PROP = re.compile(r"(?:behavior|-moz-binding)\s*:", re.I)
+# 제거 반복 상한. 한 번에 한 겹씩 벗겨지므로 정상 문서는 1~2회에 수렴한다 — 상한까지 바뀌면 적대 입력으로 보고 비운다.
+CSS_MAX_ROUNDS = 8
 
 
 def _call_end(css, start):
@@ -166,6 +170,7 @@ def _drop_blocks(css, pattern):
             out.append(css[pos:])
             return "".join(out)
         out.append(css[pos:m.start()])
+        out.append(" ")
         brace = css.find("{", m.end())
         if brace < 0:
             return "".join(out)
@@ -176,17 +181,30 @@ def _drop_blocks(css, pattern):
         pos = i
 
 
+def _strip_css(css):
+    """제거 한 바퀴(이스케이프를 푼 문자열에서). 지운 자리에는 공백을 남겨 앞뒤 토큰이 이어 붙지 않게 한다."""
+    css = CSS_COMMENT.sub(" ", css)
+    css = _drop_blocks(css, CSS_FONT_FACE)
+    css = CSS_AT_STATEMENT.sub(" ", css)
+    css = _replace_calls(css, CSS_FETCH_FUNC, lambda _arg: "none")
+    css = _replace_calls(css, CSS_URL_FUNC, _url_keep)
+    return CSS_BAD_PROP.sub("-ohmyslack-removed:", css)
+
+
 def clean_css(css, svg=False):
     """<style> 본문·style 속성·svg 표현 속성 공통. 이스케이프를 먼저 풀어(대소문자·백슬래시 우회 무력화) 판정하고, 결과의 백슬래시·'<'는 다시
     이스케이프한다. svg 안 <style> 본문(svg=True)은 '&'도 이스케이프한다(브라우저가 엔티티를 푸는 요소). HTML <style>의 '&'는 CSS 중첩 선택자라 둔다."""
     css = css.replace("\x00", REPL)
     css = CSS_ESCAPE.sub(_css_unescape, css)
-    css = CSS_COMMENT.sub("", css)
-    css = _drop_blocks(css, CSS_FONT_FACE)
-    css = CSS_AT_STATEMENT.sub("", css)
-    css = _replace_calls(css, CSS_FETCH_FUNC, lambda _arg: "none")
-    css = _replace_calls(css, CSS_URL_FUNC, _url_keep)
-    css = CSS_BAD_PROP.sub("-ohmyslack-removed:", css)
+    for _ in range(CSS_MAX_ROUNDS):
+        stripped = _strip_css(css)
+        if stripped == css:
+            break
+        css = stripped
+    else:
+        return ""
+    if CSS_AT_STATEMENT.search(css) or CSS_FONT_FACE.search(css) or CSS_FETCH_FUNC.search(css):
+        return ""
     css = css.replace("\\", "\\5c ").replace("<", "\\3c ")
     return css.replace("&", "\\26 ") if svg else css
 
@@ -392,9 +410,14 @@ def decode(raw):
     return codecs.getincrementaldecoder("utf-8")("replace").decode(raw, final=True)
 
 
+# 속성이 붙은 raw text 끝 태그(</style x>·</script\n/>): 브라우저는 '</style' 뒤 공백·'/'에서 끝 태그로 읽고 속성은 버린다. html.parser는 버전에 따라
+# 이를 끝으로 보지 않아 뒤 문서가 style 본문·건너뛰기 구간에 들어간다(리뷰 P3 #2, 3.9 실측) — 먼저 '</style>'로 바꿔 버전과 무관하게 맞춘다. '<'에서 멈춰 선형.
+RAWTEXT_END_WITH_ATTRS = re.compile(r"</(style|script)[\t\n\r\f /][^<>]*>", re.I)
+
+
 def sanitize(text):
     parser = Sanitizer()
-    parser.feed(text)
+    parser.feed(RAWTEXT_END_WITH_ATTRS.sub(r"</\1>", text))
     parser.close()
     return parser.result()
 
