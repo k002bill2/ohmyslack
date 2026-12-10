@@ -21,6 +21,17 @@ describe('requestHtmlSnapshot', () => {
     expect(await h.ds.requestHtmlSnapshot?.(ID)).toEqual({ ok: true, value: { status: 'ready', page_count: 1, truncated: false, pages: [{ page_no: 1, width: 1138, height: 1600 }] } });
   });
 
+  it('스냅샷 쪽 1920×2700(DPR 1.5, PREVIEW_SNAPSHOT_MAX_EDGE_PX)은 받고 긴 변 2701은 계약 밖(docprev-sharp)', async () => {
+    const h = setup();
+    await h.ds.resume();
+    for (let i = 0; i < 8; i += 1) await flush();
+    const ready = (height: number) => ({ status: 'ready', page_count: 1, truncated: false, pages: [{ page_no: 1, width: 1920, height }] });
+    h.server.on(ROUTE, () => ({ status: 200, body: ready(2700) }));
+    expect(await h.ds.requestHtmlSnapshot?.(ID)).toEqual({ ok: true, value: ready(2700) });
+    h.server.on(ROUTE, () => ({ status: 200, body: ready(2701) }));
+    expect((await h.ds.requestHtmlSnapshot?.(ID))?.ok).toBe(false);
+  });
+
   it('계약 밖 본문은 결과 미확인 실패, 오류 상태는 status·code 그대로', async () => {
     const h = setup();
     await h.ds.resume();

@@ -21,6 +21,8 @@ if [ "$filter" = sanitize-html ]; then
   exec tar --format=ustar -cf - -- info index.html
 fi
 PDF=$IN
+# pdftoppm 긴 변(-scale-to): PDF·Office·HWP = 1600(PREVIEW_MAX_EDGE_PX). html-snap만 아래에서 바꾼다.
+edge=1600
 if [ "$filter" = html-snap ]; then
   # 좁은 화면 「전체 보기」(ADR-005 §7 D1-a): 입력은 서버가 저장한 정화 HTML(sanitize-html 출력)뿐이다. 정화기 고정 접두
   # ([<!doctype html>]<meta charset="utf-8">, sanitize_html.py)로 시작하지 않으면 정화본이 아니라고 보고 거부한다(다층 방어).
@@ -46,6 +48,9 @@ if [ "$filter" = html-snap ]; then
     --user-data-dir=/work/prof --no-pdf-header-footer --print-to-pdf=/work/pdf/in.pdf file:///work/snap/page.html >/dev/null 2>&1
   rm -f -- /work/snap/page.html
   PDF=/work/pdf/in.pdf
+  # 스냅샷 쪽은 긴 변 2700(1280×1800 CSS px × DPR 1.5 → 1920×2700 PNG) — 좁은 화면 확대 가독성(TRD §6-1-2 (8), docprev-sharp 실측).
+  # PDF·Office·HWP는 1600 그대로. 서버는 스냅샷 쪽만 PREVIEW_SNAPSHOT_MAX_EDGE_PX로 IHDR을 다시 검사한다.
+  edge=2700
 elif [ "$filter" != pdf ]; then
   # Office·HWP → PDF. 형식 판정은 서버가 끝냈다: 고정 확장자 이름으로 복사해 LibreOffice 형식 감지가 확장자를 따르게 한다(in.bin을 그대로 주지 않음).
   # 사용자 프로필은 매번 tmpfs에 새로 만든다(이미지 틀 복사). 매크로·VBA·링크 갱신 잠금은 이미지 공유 계층(lockdown.xcd, finalized)이 정본.
@@ -78,14 +83,14 @@ if [ "$encrypted" = 0 ] && [ -n "$pages" ]; then
     last=$pages
     [ "$last" -gt 20 ] && last=20
     half=$(((last + 1) / 2))
-    pdftoppm -png -r 150 -scale-to 1600 -f 1 -l "$half" "$PDF" "$OUT/p" >/dev/null 2>&1 &
+    pdftoppm -png -r 150 -scale-to "$edge" -f 1 -l "$half" "$PDF" "$OUT/p" >/dev/null 2>&1 &
     a=$!
-    pdftoppm -png -r 150 -scale-to 1600 -f "$((half + 1))" -l "$last" "$PDF" "$OUT/p" >/dev/null 2>&1 &
+    pdftoppm -png -r 150 -scale-to "$edge" -f "$((half + 1))" -l "$last" "$PDF" "$OUT/p" >/dev/null 2>&1 &
     b=$!
     wait "$a" || pages=""
     wait "$b" || pages=""
   else
-    pdftoppm -png -r 150 -scale-to 1600 -f 1 -l 20 "$PDF" "$OUT/p" >/dev/null 2>&1 || pages=""
+    pdftoppm -png -r 150 -scale-to "$edge" -f 1 -l 20 "$PDF" "$OUT/p" >/dev/null 2>&1 || pages=""
   fi
 fi
 cd "$OUT" || exit 70

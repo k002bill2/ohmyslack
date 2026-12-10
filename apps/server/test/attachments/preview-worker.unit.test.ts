@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PREVIEW_MAX_EDGE_PX, PREVIEW_MAX_PAGES, PREVIEW_OUTPUT_MAX_BYTES, PREVIEW_PAGE_MAX_BYTES } from '../../src/shared.js';
+import { PREVIEW_MAX_EDGE_PX, PREVIEW_MAX_PAGES, PREVIEW_OUTPUT_MAX_BYTES, PREVIEW_PAGE_MAX_BYTES, PREVIEW_SNAPSHOT_MAX_EDGE_PX } from '../../src/shared.js';
 import { loadPreviewConfig, PREVIEW_DOCKER_BIN_DEFAULT, PREVIEW_IMAGE_DIGEST, PREVIEW_STALE_DIR_MS, PREVIEW_SWEEP_INTERVAL_MS, type PreviewConfig } from '../../src/modules/attachments/preview-config.js';
 import { parseConverterOutput } from '../../src/modules/attachments/preview-output.js';
 import {
@@ -458,5 +458,26 @@ describe('preview-worker 주기 정리(QA2 P3)', () => {
 
   it('주기는 보존 스위퍼와 같은 5분이다', () => {
     expect(PREVIEW_SWEEP_INTERVAL_MS).toBe(5 * 60 * 1000);
+  });
+});
+
+describe('preview-worker 스냅샷 쪽 크기 상한(docprev-sharp — html-snap만 PREVIEW_SNAPSHOT_MAX_EDGE_PX)', () => {
+  const html = { bytes: Buffer.from('<meta charset="utf-8"><p>x</p>'), filter: 'html-snap' as const };
+  const run = async (input: typeof html | typeof pdf, size: { width: number; height: number }) =>
+    createDockerConverter(config, { spawn: fakeDocker(finish(converterOutput(1, '1', size))).spawn })(input, NEVER);
+
+  it('html-snap은 1920×2700(DPR 1.5) 쪽을 받고 긴 변 2701은 거절, PDF 경로는 같은 1920×2700을 여전히 거절(1600 유지)', async () => {
+    const snap = await run(html, { width: 1920, height: PREVIEW_SNAPSHOT_MAX_EDGE_PX });
+    expect(snap.kind === 'ready' && snap.pages[0]?.width === 1920 && snap.pages[0]?.height === PREVIEW_SNAPSHOT_MAX_EDGE_PX).toBe(true);
+    expect(await run(html, { width: 1920, height: PREVIEW_SNAPSHOT_MAX_EDGE_PX + 1 })).toEqual({ kind: 'failed', code: 'conversion_failed' });
+    expect(await run(pdf, { width: 1920, height: PREVIEW_SNAPSHOT_MAX_EDGE_PX })).toEqual({ kind: 'failed', code: 'conversion_failed' });
+    expect(await run(pdf, { width: PREVIEW_MAX_EDGE_PX + 1, height: 10 })).toEqual({ kind: 'failed', code: 'conversion_failed' });
+    expect((await run(pdf, { width: 1131, height: PREVIEW_MAX_EDGE_PX })).kind).toBe('ready');
+  });
+
+  it('parseConverterOutput 기본 상한은 PREVIEW_MAX_EDGE_PX(1600), 스냅샷 상한은 인자로만 넓힌다', () => {
+    const big = converterOutput(1, '1', { width: 1920, height: 2700 });
+    expect(parseConverterOutput(big)).toEqual({ kind: 'failed', code: 'conversion_failed' });
+    expect(parseConverterOutput(big, PREVIEW_SNAPSHOT_MAX_EDGE_PX).kind).toBe('ready');
   });
 });

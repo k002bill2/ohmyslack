@@ -235,19 +235,29 @@ export const PREVIEW_DAILY_BYTES_PER_USER = 500 * 1024 * 1024;
  */
 export const PREVIEW_FAILED_JOB_COST_BYTES = PREVIEW_OUTPUT_MAX_BYTES;
 
-export const attachmentPreviewPageSchema = z.object({
-  page_no: z.number().int().min(1).max(PREVIEW_MAX_PAGES),
-  width: z.number().int().min(1).max(PREVIEW_MAX_EDGE_PX),
-  height: z.number().int().min(1).max(PREVIEW_MAX_EDGE_PX),
-});
+const previewPageSchemaOf = (maxEdge: number) =>
+  z.object({
+    page_no: z.number().int().min(1).max(PREVIEW_MAX_PAGES),
+    width: z.number().int().min(1).max(maxEdge),
+    height: z.number().int().min(1).max(maxEdge),
+  });
+
+export const attachmentPreviewPageSchema = previewPageSchemaOf(PREVIEW_MAX_EDGE_PX);
 
 /**
  * 좁은 화면 HTML 「전체 보기」 스냅샷 쪽 크기(CSS px, ADR-005 §7 D1-a, TRD §6-1-2 (8)): 정화 HTML을 헤드리스 Chromium이 이 쪽 크기로 인쇄하고
- * pdftoppm이 긴 변을 `PREVIEW_MAX_EDGE_PX`로 맞춘다(1280×1800 → 1138×1600 PNG). 값은 docker/docconv/preview.sh `@page` 주입과 같아야 한다
+ * pdftoppm이 긴 변을 `PREVIEW_SNAPSHOT_MAX_EDGE_PX`로 맞춘다(1280×1800 → 1920×2700 PNG). 값은 docker/docconv/preview.sh `@page` 주입과 같아야 한다
  * (apps/server/test/attachments/preview-snapshot.unit.test.ts가 대조). 폭 = 웹 「보기 크기」 기준 폭(본문 영역이 이보다 좁을 때만 전환).
  */
 export const PREVIEW_SNAPSHOT_PAGE_WIDTH_PX = 1280;
 export const PREVIEW_SNAPSHOT_PAGE_HEIGHT_PX = 1800;
+/**
+ * 스냅샷 쪽 PNG 긴 변(`preview.sh html-snap` `pdftoppm -scale-to`, 서버 IHDR 검사·스키마 상한) = 쪽 높이 1800 × DPR 1.5 → 1920×2700.
+ * 스냅샷 전용 — PDF·Office·HWP 쪽은 `PREVIEW_MAX_EDGE_PX`(1600) 그대로. 근거(docprev-sharp 실측, TRD §6-1-2 (8)): 1138 폭(DPR ≈0.89)은
+ * iPhone(DPR 3) 390 폭에서 확대 전부터 흐림. DPR 2(2560×3600)는 실행 마감·메모리 여유 기준을 넘어 탈락.
+ */
+export const PREVIEW_SNAPSHOT_MAX_EDGE_PX = 2700;
+export const attachmentSnapshotPageSchema = previewPageSchemaOf(PREVIEW_SNAPSHOT_MAX_EDGE_PX);
 /** 스냅샷 `unavailable` code: `conversion_failed` = 저장된 실패(쪽·출력 상한 초과 포함), `timeout` = 실행 마감 기억 중(저장 0). */
 export const PREVIEW_SNAPSHOT_UNAVAILABLE_CODES = Object.freeze(['conversion_failed', 'timeout'] as const);
 
@@ -262,7 +272,7 @@ export const attachmentSnapshotSchema = z.discriminatedUnion('status', [
     status: z.literal('ready'),
     page_count: z.number().int().min(1).max(PREVIEW_MAX_PAGES),
     truncated: z.boolean(),
-    pages: z.array(attachmentPreviewPageSchema).min(1).max(PREVIEW_MAX_PAGES),
+    pages: z.array(attachmentSnapshotPageSchema).min(1).max(PREVIEW_MAX_PAGES),
   }),
   z.object({ status: z.literal('unavailable'), code: z.enum(PREVIEW_SNAPSHOT_UNAVAILABLE_CODES) }),
 ]);

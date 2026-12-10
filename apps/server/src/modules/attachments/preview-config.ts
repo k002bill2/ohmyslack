@@ -13,9 +13,10 @@ export const PREVIEW_IMAGE_REPOSITORY = 'ohmyslack-docconv';
  * + fonts-noto-cjk 1:20220127+repack1-1 + 잠금 설정 lockdown.xcd + default-jre-headless 2:1.17-74·openjdk-17-jre-headless 17.0.21.1+2-1~deb12u1
  * ·libreoffice-java-common·ure-java + H2Orestart 0.9.0 공유 확장 + python3.11 3.11.2-6+deb12u9 HTML 정화기 sanitize_html.py — r2: svg 안전 부분집합·조각 참조·입력 8 MiB, fix1: CSS 재조립 차단·고정점 정화·raw text 끝 태그 정규화, fix2: data URL 본문 인코딩·주석 빈 치환)
  * + S6 chromium·chromium-common 156.0.8078.129-1~deb12u1(좁은 화면 HTML 스냅샷 `html-snap`, ADR-005 §7 D1-a), linux/arm64 매니페스트.
- * 고정 태그 :s6(docker/docconv/build.sh — S5 :s5는 운영 재기동 전까지 그대로 둔다). 이 값은 docprev-snap-impl 로컬 빌드(:s6-dev) digest — 운영 반영 때 재확인.
+ * 고정 태그 :s6(docker/docconv/build.sh — S5 :s5는 운영 재기동 전까지 그대로 둔다). docprev-sharp: preview.sh html-snap 쪽 긴 변 2700(DPR 1.5)으로 재빌드 —
+ * 이 값은 docprev-sharp 로컬 빌드(:s6-sharp-dev) digest(이전 :s6-dev sha256:ff60bdf0…) — 운영 반영 때 재확인.
  */
-export const PREVIEW_IMAGE_DIGEST = 'sha256:ff60bdf0c5cec1181109e13102743ef2cc54475032e9ad9151afc777d9bef090';
+export const PREVIEW_IMAGE_DIGEST = 'sha256:fc14320245abae3d9a9d905af55306901331c68d0d9d9651014544d509c19ad1';
 /** docker CLI 절대 경로 기본값(Docker Desktop for Mac이 설치하는 링크). PATH 탐색 0(SEC F-04). */
 export const PREVIEW_DOCKER_BIN_DEFAULT = '/usr/local/bin/docker';
 /** 시작 시 잔여 임시 디렉터리 정리 대상의 최소 경과 시간(진행 중 작업 최대 수명 = 실행 마감 + 2차 마감보다 넉넉히). */
