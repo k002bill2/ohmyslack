@@ -104,7 +104,7 @@ interface PagesHooks {
 function HtmlFrame({ attachmentId, name, fit }: { readonly attachmentId: string; readonly name: string; readonly fit: HtmlFit | null }) {
   const hintId = useId();
   const box = useRef<HTMLDivElement>(null);
-  const scale = fit === null ? null : fit.mode === 'fit' ? fit.scale : 1;
+  const scale = fit !== null && fit.mode === 'fit' ? fit.scale : null;
   useLayoutEffect(() => {
     const el = box.current;
     if (el === null) return;
@@ -209,9 +209,17 @@ function HtmlViewToggle({ mode, onMode }: { readonly mode: HtmlViewMode; readonl
 }
 
 /** 좁은 화면 HTML 보기 크기 전환(UI_STATES §2-21-2·§2-21-5, G-200): 「보기 방식」과 같은 `aria-pressed` 두 버튼 묶음, 본문 영역 밖(보조 줄). */
-function HtmlFitToggle({ mode, onMode }: { readonly mode: HtmlFitMode; readonly onMode: (mode: HtmlFitMode) => void }) {
+function HtmlFitToggle({ mode, onMode, fallbackFocus }: { readonly mode: HtmlFitMode; readonly onMode: (mode: HtmlFitMode) => void; readonly fallbackFocus: RefObject<HTMLElement | null> }) {
+  const group = useRef<HTMLDivElement>(null);
+  // W ≥ 기준 폭이 되어 전환이 사라질 때 포커스가 전환 버튼에 있었다면 BODY로 빠지지 않게 본문 영역(대화상자 안)으로 옮긴다.
+  useLayoutEffect(() => {
+    const el = group.current;
+    return () => {
+      if (el !== null && el.contains(document.activeElement)) fallbackFocus.current?.focus();
+    };
+  }, [fallbackFocus]);
   return (
-    <div className="doc-preview-view" role="group" aria-label={DOCUMENT_PREVIEW_COPY.fitMode.group}>
+    <div ref={group} className="doc-preview-view" role="group" aria-label={DOCUMENT_PREVIEW_COPY.fitMode.group}>
       {HTML_FIT_MODES.map((m) => (
         <button key={m} type="button" className="doc-preview-view-btn" aria-pressed={mode === m} onClick={() => onMode(m)}>
           {DOCUMENT_PREVIEW_COPY.fitMode[m]}
@@ -351,7 +359,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
           <div className="doc-preview-bar">
             {note !== null && <p className="doc-preview-conv-note">{note}</p>}
             {toggle && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
-            {fit !== null && <HtmlFitToggle mode={fit.mode} onMode={setFitMode} />}
+            {fit !== null && <HtmlFitToggle mode={fit.mode} onMode={setFitMode} fallbackFocus={body} />}
           </div>
         )}
         <div

@@ -3,7 +3,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 /** HTML 맞춤 보기 기준 폭(DESIGN_REFERENCE §6-7, UI_STATES §2-21-5): 본문 영역이 이보다 좁으면 문서를 이 폭으로 그린 뒤 축소한다. */
 export const HTML_FIT_WIDTH = 1280;
 
-/** 좁은 화면 HTML 보기 크기(G-200): 「화면 맞춤」 = 축소, 「실제 크기」 = 배율 1. */
+/** 좁은 화면 HTML 보기 크기(G-200): 「화면 맞춤」 = 1280 레이아웃 축소, 「실제 크기」 = 변형 없음(iframe 폭 = 본문 폭, 문서 자체 반응형). */
 export type HtmlFitMode = 'fit' | 'actual';
 
 /** 본문 영역 폭 W에서의 축소 배율 — W < 기준 폭이면 W / 기준 폭, 그 밖(측정 전·0·음수 포함)은 1(축소 없음). */
