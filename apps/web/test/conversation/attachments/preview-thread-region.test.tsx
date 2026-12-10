@@ -85,7 +85,7 @@ async function openFromThread(doc: AttachmentView) {
   let snap: Snapshot = seed({
     messages: [
       { id: 'm1', conversationId: 'c1', author: '홍길동', createdAt: T0, body: '보고서', replyCount: 1, attachments: [doc] },
-      { id: 'r1', conversationId: 'c1', parentId: 'm1', author: '김철수', createdAt: T0, body: '답글', replyCount: 0 },
+      { id: 'r1', conversationId: 'c1', rootId: 'm1', author: '김철수', createdAt: T0, body: '답글', replyCount: 0 },
     ],
   });
   const listeners = new Set<() => void>();
@@ -158,7 +158,7 @@ describe('본문·스레드 같은 첨부 카드 — 연 영역 기준(docprev-r
 
   it('조용히 닫힌 뒤(항목째 사라짐) 포커스는 BODY가 아니라 작성기, 낭독 0', async () => {
     const { update } = await openFromThread(pdf());
-    update((s) => ({ ...s, messages: s.messages.filter((m) => m.id !== 'm1' && m.parentId !== 'm1') }));
+    update((s) => ({ ...s, messages: s.messages.filter((m) => m.id !== 'm1' && m.rootId !== 'm1') }));
     await settle();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
