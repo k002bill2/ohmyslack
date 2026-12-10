@@ -4,7 +4,7 @@
  */
 import type { PendingMessage } from '../features/conversation';
 import type { PushServerApi } from '../features/pwa';
-import type { AttachmentView, MessageReactionView } from '../../../../packages/shared/src/index.js';
+import type { AttachmentSnapshot, AttachmentView, MessageReactionView } from '../../../../packages/shared/src/index.js';
 import type { SttStatus } from './stt.js';
 
 export { createLatestRequests, type LatestRequest, type LatestRequests } from './latest-request.js';
@@ -293,6 +293,8 @@ export interface DataSource extends SpacesApi, MembershipApi {
   readonly push?: PushServerApi;
   /** `POST /api/attachments?conversation_id=`(원시 바이트, W-21). 성공하면 미결속 첨부 — `send`의 `attachmentIds`로 결속한다. */
   uploadAttachment?(conversationId: string, file: Blob, options?: UploadAttachmentOptions): Promise<ActionResult<AttachmentView>>;
+  /** `POST /api/attachments/{id}/preview/snapshot`(좁은 화면 HTML 「전체 보기」, TRD §6-1-2 (8)) — 응답은 shared `attachmentSnapshotSchema`로 판정. 메모리 구현은 없음. */
+  requestHtmlSnapshot?(attachmentId: string): Promise<ActionResult<AttachmentSnapshot>>;
   /** 현재 대화가 바뀔 때 호출(구독·이력 로드). 메모리 구현은 없음. */
   open?(conversationId: string | null): void;
   /**

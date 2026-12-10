@@ -595,6 +595,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   usePushResync(pushEnv, dataSource.push, snap.account?.id);
   // CMP-38 음성 입력 지원 판정(U §2-17-1): 계정 준비(CSRF) 뒤 1회 조회, 메모리에만.
   const voiceEngine = useVoiceSupport(dataSource, snap.account?.id);
+  // 좁은 화면 HTML 「전체 보기」 스냅샷 요청(데이터 경계 — CSRF·shared 스키마, ADR-005 §7 D1-a). 메모리 구현이면 없음 → 그 기능 0.
+  const requestSnapshot = useMemo(() => {
+    const request = dataSource.requestHtmlSnapshot;
+    return request === undefined ? undefined : (attachmentId: string) => request.call(dataSource, attachmentId);
+  }, [dataSource]);
   // 환경설정 섹션은 여기서 조립한다 — 섹션 추가 = 항목 하나 추가. 0개면 설정 아이콘을 숨긴다.
   const preferenceSections = useMemo<readonly PreferencesSection[]>(
     () =>
@@ -1253,7 +1258,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 문서 미리보기 열림은 구간 분기 위 소유자가 가진다 — 회전으로 메시지 패널이 다시 마운트돼도 유지(UI_STATES §2-21, docprev-rotate).
   return (
     <VoiceEngineContext.Provider value={voiceEngine}>
-    <DocumentPreviewHost>
+    <DocumentPreviewHost requestSnapshot={requestSnapshot}>
     <div
       ref={shell}
       className="app-shell"
