@@ -166,7 +166,7 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
     expect(statusCalls()).toBe(2);
   });
 
-  it('UI-PV-1 PDF·Office 카드만 미리보기 버튼(웹 대상 목록 상수 하나로 판정, S3) — HWP는 버튼 0이고 목록에 한 줄 추가하면 같은 판정을 탄다', () => {
+  it('UI-PV-1 문서 9종(12 MIME) 카드 모두 미리보기 버튼(웹 대상 목록 상수 하나로 판정, S4 — HWP·HWPX 포함)', () => {
     for (const mime of ATTACHMENT_DOC_MIMES) {
       const listed = (PREVIEW_PAGE_MIMES as readonly string[]).includes(mime);
       expect(previewKindOf(mime)).toBe(listed ? 'pages' : null);
@@ -174,9 +174,9 @@ describe('FR-OPS-10 PDF 미리보기(S2 웹)', () => {
       expect(screen.queryAllByRole('button').filter((b) => b.classList.contains('doc-preview-open'))).toHaveLength(listed ? 1 : 0);
       cleanup();
     }
-    // S3: 문서 9종(12 MIME) 중 HWP 2종(S4)을 뺀 전부 — PDF + Word·Excel·PowerPoint(OOXML·매크로 OOXML·OLE).
-    const hwp: readonly string[] = ['application/hwp+zip', 'application/x-hwp'];
-    expect([...PREVIEW_PAGE_MIMES].sort()).toEqual(ATTACHMENT_DOC_MIMES.filter((mime) => !hwp.includes(mime)).sort());
+    // S4: 문서 9종(12 MIME) 전부 — PDF + Word·Excel·PowerPoint(OOXML·매크로 OOXML·OLE) + HWP·HWPX(H2Orestart).
+    expect([...PREVIEW_PAGE_MIMES].sort()).toEqual([...ATTACHMENT_DOC_MIMES].sort());
+    for (const mime of ['application/hwp+zip', 'application/x-hwp']) expect(previewKindOf(mime), mime).toBe('pages');
     render(<DocumentAttachment attachment={pdf()} />);
     const button = previewButton();
     expect(button.getAttribute('aria-label')).toBe('운용보고서.pdf 미리보기, PDF, 3.6MB');

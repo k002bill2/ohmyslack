@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ATTACHMENT_FILENAME_FALLBACK_STEM, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
+import { ATTACHMENT_FILENAME_FALLBACK_STEM, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import type { ActionFailure } from '../../../data/index.js';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
 import { Dialog } from '../../../ui/Dialog.js';
@@ -10,6 +10,7 @@ import type { CsvTable } from './csv-parse.js';
 import { DownloadIcon } from './DownloadIcon.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
+import { previewKindOf, type HtmlViewMode } from './preview-load.js';
 import { PreviewPages } from './PreviewPages.js';
 import type { PreviewContent, PreviewState } from './preview-state.js';
 import { useDocumentPreview } from './use-document-preview.js';
@@ -125,13 +126,39 @@ export interface DocumentPreviewViewProps {
   readonly onGone?: () => void;
   /** 쪽 이미지 오류 — 컨테이너가 `/preview`를 1회 재확인한다(§2-21-3 페이지 404 행). */
   readonly onPageError?: () => void;
+  /** HTML 첨부의 보기 방식(G-196). 없으면 보기 전환을 그리지 않는다(HTML이 아닌 형식). */
+  readonly htmlMode?: HtmlViewMode;
+  readonly onHtmlMode?: (mode: HtmlViewMode) => void;
+}
+
+const HTML_VIEW_MODES: readonly HtmlViewMode[] = Object.freeze(['render', 'source']);
+
+/** G-195 안내 종류 — LibreOffice가 다시 그린 형식만(Office·HWP·HTML). PDF는 원본 그대로라 null. */
+function conversionNoteOf(mime: string): string | null {
+  if (mime === 'application/pdf') return null;
+  if (mime === 'text/html') return DOCUMENT_PREVIEW_COPY.conversionNote.html;
+  if (isAttachmentHwpMime(mime)) return DOCUMENT_PREVIEW_COPY.conversionNote.hwp;
+  return previewKindOf(mime) === 'pages' ? DOCUMENT_PREVIEW_COPY.conversionNote.office : null;
+}
+
+/** HTML 보기 전환(UI_STATES §2-21-2 HTML 행, G-196): 두 버튼 `aria-pressed`. 본문 영역 밖(머리 아래 줄)이라 전환해도 누른 버튼의 포커스가 남는다. */
+function HtmlViewToggle({ mode, onMode }: { readonly mode: HtmlViewMode; readonly onMode: (mode: HtmlViewMode) => void }) {
+  return (
+    <div className="doc-preview-view" role="group" aria-label={DOCUMENT_PREVIEW_COPY.viewMode.group}>
+      {HTML_VIEW_MODES.map((m) => (
+        <button key={m} type="button" className="doc-preview-view-btn" aria-pressed={mode === m} onClick={() => onMode(m)}>
+          {DOCUMENT_PREVIEW_COPY.viewMode[m]}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
  * CMP-42 DocumentPreview 화면(UI_STATES §2-21): `Dialog size="viewer"` + 머리 [형식 타일][제목·메타][받기][닫기] + 본문 영역 하나.
  * 본문 영역(`.doc-preview-body`)은 모든 상태에서 같은 요소라 포커스가 유지되고, `role="status"`는 열 때부터 마운트한다(§2-21-7).
  */
-export function DocumentPreviewView({ attachment, state, announce, onRetry, onClose, onGone, onPageError }: DocumentPreviewViewProps) {
+export function DocumentPreviewView({ attachment, state, announce, onRetry, onClose, onGone, onPageError, htmlMode, onHtmlMode }: DocumentPreviewViewProps) {
   const body = useRef<HTMLDivElement>(null);
   const name = attachment.filename ?? ATTACHMENT_FILENAME_FALLBACK_STEM;
   const format = documentFormat(attachment.mime, attachment.filename);
@@ -150,6 +177,10 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
     setFailedPages(0);
   }
   const pageCount = 'content' in state && state.content.kind === 'pages' ? state.content.pageCount : null;
+  // G-195: 페이지 보기가 보일 때만(변환 중·실패·HTML 원문에는 없음).
+  const note = pageCount !== null ? conversionNoteOf(attachment.mime) : null;
+  // G-196: 만료면 원문도 받을 수 없어 전환을 숨긴다(UI_STATES §2-21-2 보조 줄).
+  const toggle = htmlMode !== undefined && state.name !== 'expired';
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
   const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined) };
@@ -244,6 +275,12 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         <p className="visually-hidden" role="status">
           {announce}
         </p>
+        {(toggle || note !== null) && (
+          <div className="doc-preview-bar">
+            {note !== null && <p className="doc-preview-conv-note">{note}</p>}
+            {toggle && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
+          </div>
+        )}
         <div
           ref={body}
           className="doc-preview-body"
@@ -262,7 +299,9 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
 
 /** CMP-42 컨테이너: 상태 훅 + 낭독. 닫을 때 만료로 끝났는지 알린다(카드가 만료 자리표시자로 바뀌고 포커스는 작성기로 — §2-21-3). */
 export function DocumentPreview({ attachment, onClose }: { readonly attachment: AttachmentView; readonly onClose: (expired: boolean) => void }) {
-  const { state, retry, markGone, recheckPages } = useDocumentPreview(attachment);
+  const html = previewKindOf(attachment.mime) === 'html';
+  const [htmlMode, setHtmlMode] = useState<HtmlViewMode>('render');
+  const { state, retry, markGone, recheckPages } = useDocumentPreview(attachment, htmlMode);
   const [viaConverting, setViaConverting] = useState(false);
   useEffect(() => {
     if (state.name === 'converting') setViaConverting(true);
@@ -276,6 +315,7 @@ export function DocumentPreview({ attachment, onClose }: { readonly attachment: 
       onRetry={retry}
       onGone={markGone}
       onPageError={recheckPages}
+      {...(html ? { htmlMode, onHtmlMode: setHtmlMode } : {})}
       onClose={() => onClose(state.name === 'expired')}
     />
   );

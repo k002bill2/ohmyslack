@@ -110,7 +110,7 @@ function vbaProjectBin(modules: readonly VbaModule[]): Buffer {
 }
 
 /** 무압축(stored) ZIP — CRC·크기가 정확해 LibreOffice가 실제로 연다. */
-function storedZip(entries: ReadonlyArray<readonly [string, string | Buffer]>): Buffer {
+export function storedZip(entries: ReadonlyArray<readonly [string, string | Buffer]>): Buffer {
   const locals: Buffer[] = [];
   const records: Buffer[] = [];
   let offset = 0;

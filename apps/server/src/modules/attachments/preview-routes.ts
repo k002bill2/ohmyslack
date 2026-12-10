@@ -11,7 +11,7 @@ import { PREVIEW_BUSY_RETRY_AFTER_S, PreviewBusyError, PreviewQuotaError, type P
 
 /**
  * 미리보기 라우트(정본: TRD §3 R3.18·§6-1-2 (2), DEV_DESIGN 6-8-1). 메인 리스너(사람 세션)에만 등록한다 — 봇 리스너 0.
- * 접근은 다운로드와 같은 `attachment` 메타 가드(첨부 → 대화 → assertAccess(read)). `/render`는 정화 도구가 정해지는 다음 레인(S2-b)이다.
+ * 접근은 다운로드와 같은 `attachment` 메타 가드(첨부 → 대화 → assertAccess(read)). HTML 렌더 전용 `/render`는 폐기(ADR-005 §7 D1 개정 — HTML도 이 `/preview` PNG 경로)라 등록하지 않는다.
  */
 export interface PreviewRouteDeps {
   readonly auth: AuthService;

@@ -222,6 +222,45 @@
   border-radius: 50%;
   animation: doc-preview-spin 1s linear infinite;
 }
+/* 머리 아래 보조 줄(UI_STATES §2-21-2): HTML 보기 전환(G-196)·변환 차이 안내(G-195). 본문 스크롤 영역 밖이라 스크롤해도 남는다. */
+.doc-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+}
+.doc-preview-conv-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.doc-preview-view {
+  display: inline-flex;
+  margin-inline-start: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.doc-preview-view-btn {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.doc-preview-view-btn + .doc-preview-view-btn {
+  border-inline-start: 1px solid var(--border);
+}
+.doc-preview-view-btn[aria-pressed='true'] {
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-weight: 600;
+}
 @keyframes doc-preview-spin {
   to {
     transform: rotate(360deg);
@@ -235,6 +274,9 @@
 @media (pointer: coarse) {
   .dialog-viewer > .dialog-header > .doc-preview-download {
     min-width: 44px;
+    min-height: 44px;
+  }
+  .doc-preview-view-btn {
     min-height: 44px;
   }
 }
@@ -257,6 +299,9 @@
   }
   .dialog-viewer > .dialog-header > .doc-preview-download {
     min-width: 44px;
+    min-height: 44px;
+  }
+  .doc-preview-view-btn {
     min-height: 44px;
   }
   .doc-preview-body {

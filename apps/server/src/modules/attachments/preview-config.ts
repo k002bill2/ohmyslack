@@ -9,10 +9,11 @@ import { PREVIEW_DEADLINE_MS, PREVIEW_KILL_GRACE_MS } from '../../shared.js';
  */
 export const PREVIEW_IMAGE_REPOSITORY = 'ohmyslack-docconv';
 /**
- * S3 이미지(debian:bookworm-slim@sha256:e67eeead… + poppler-utils 22.12.0-2+deb12u3 + LibreOffice 4:7.4.7-1+deb12u14 writer·calc·impress
- * + fonts-noto-cjk 1:20220127+repack1-1 + 잠금 설정 lockdown.xcd), linux/arm64 매니페스트. 고정 태그 :s3(docker/docconv/build.sh).
+ * S4 이미지(debian:bookworm-slim@sha256:e67eeead… + poppler-utils 22.12.0-2+deb12u3 + LibreOffice 4:7.4.7-1+deb12u14 writer·calc·impress
+ * + fonts-noto-cjk 1:20220127+repack1-1 + 잠금 설정 lockdown.xcd + default-jre-headless 2:1.17-74·openjdk-17-jre-headless 17.0.21.1+2-1~deb12u1
+ * ·libreoffice-java-common·ure-java + H2Orestart 0.9.0 공유 확장), linux/arm64 매니페스트. 고정 태그 :s4(docker/docconv/build.sh).
  */
-export const PREVIEW_IMAGE_DIGEST = 'sha256:d5dcf3001f4c9b387592bbf574100754dfd423536b6b1a856540e866731492f7';
+export const PREVIEW_IMAGE_DIGEST = 'sha256:72d84ae765a08c2c95095e445b1d61e3258042bf3c95c4fc93ecb65b05c728ad';
 /** docker CLI 절대 경로 기본값(Docker Desktop for Mac이 설치하는 링크). PATH 탐색 0(SEC F-04). */
 export const PREVIEW_DOCKER_BIN_DEFAULT = '/usr/local/bin/docker';
 /** 시작 시 잔여 임시 디렉터리 정리 대상의 최소 경과 시간(진행 중 작업 최대 수명 = 실행 마감 + 2차 마감보다 넉넉히). */

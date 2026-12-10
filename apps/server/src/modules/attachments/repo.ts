@@ -192,8 +192,6 @@ export interface AttachmentsStore {
   get(id: string): Promise<AttachmentMeta | undefined>;
   /** 바이트. 행이 없으면(삭제됨) undefined. */
   bytes(id: string): Promise<Buffer | undefined>;
-  /** 바이트 앞 `length`바이트만(DB에서 substring — 전체 blob을 프로세스로 읽지 않는다, S1 사용처 0 — S2 `/render` 정화 경로가 재사용). 행이 없으면 undefined. */
-  bytesPrefix(id: string, length: number): Promise<Buffer | undefined>;
   /** 보존 삭제 1회(미결속 유예 경과 행 삭제, 보존 기한 경과·삭제된 메시지의 바이트 삭제 + 메타 유지). */
   retain(now: Date, unboundBefore: Date): Promise<RetentionResult>;
   /** 미리보기 캐시(FR-OPS-10 S2). pg 저장소는 항상 있고, DB 없는 가짜 저장소는 생략할 수 있다(그때 미리보기 라우트 미등록). */
@@ -271,10 +269,6 @@ export function createPgAttachmentsStore(pool: pg.Pool): AttachmentsStore {
     },
     async bytes(id) {
       const res = await pool.query<{ bytes: Buffer }>('SELECT bytes FROM attachment_blobs WHERE attachment_id = $1', [id]);
-      return res.rows[0]?.bytes;
-    },
-    async bytesPrefix(id, length) {
-      const res = await pool.query<{ bytes: Buffer }>('SELECT substring(bytes from 1 for $2) AS bytes FROM attachment_blobs WHERE attachment_id = $1', [id, length]);
       return res.rows[0]?.bytes;
     },
     retain: (now, unboundBefore) => retain(pool, now, unboundBefore),

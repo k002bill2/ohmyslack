@@ -2,6 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { isDecisionRequest, isNotableReport, shouldPushBotReply } from '../../src/modules/push/decision.js';
 import { MESSAGE_BODY_MAX } from '../../src/shared.js';
 
+/**
+ * 최악 입력 한 묶음의 호출당 시간(ms) — `rounds`번 재서 최솟값. 판정은 정규식 없는 선형 스캔이라 4,000자도 µs 수준인데, 한 번만 재면
+ * GC·워커 스케줄링·커버리지 계측 멈춤 한 번이 창 전체에 실려 5ms를 넘는다(5.596ms 실패 사례). 최솟값은 그런 일회성 멈춤을 빼고 판정 비용만 본다 —
+ * 역추적처럼 입력에 비례해 느려지는 회귀는 모든 회차에 실리므로 그대로 잡힌다.
+ */
+function minPerCallMs(judge: (body: string) => boolean, bodies: readonly string[], rounds = 9): number {
+  for (const body of bodies) judge(body);
+  let best = Number.POSITIVE_INFINITY;
+  for (let r = 0; r < rounds; r += 1) {
+    const start = performance.now();
+    for (const body of bodies) judge(body);
+    best = Math.min(best, (performance.now() - start) / bodies.length);
+  }
+  return best;
+}
+
 /** FR-CLIENT-05(TRD §6-2): 봇 스레드 답글 중 결정 요청(승인·clarify·[결정 필요])만 원문 작성자에게 알린다. */
 const APPROVAL = '⚠️ **Hermes wants to run a command that needs your OK**';
 
@@ -52,10 +68,8 @@ describe('isDecisionRequest', () => {
 
   it('최대 길이 본문도 선형 시간(1ms 수준)으로 판정한다', () => {
     const worst = [' '.repeat(MESSAGE_BODY_MAX - 1) + 'x', '\n'.repeat(MESSAGE_BODY_MAX), '['.repeat(MESSAGE_BODY_MAX), '[결정 필'.repeat(MESSAGE_BODY_MAX / 5)];
-    for (const body of worst) isDecisionRequest(body); // 워밍업
-    const start = performance.now();
     for (const body of worst) expect(isDecisionRequest(body)).toBe(false);
-    expect((performance.now() - start) / worst.length).toBeLessThan(5);
+    expect(minPerCallMs(isDecisionRequest, worst)).toBeLessThan(5);
   });
 });
 
@@ -92,10 +106,8 @@ describe('isNotableReport', () => {
 
   it('최대 길이 본문도 선형 시간(1ms 수준)으로 판정한다', () => {
     const worst = [' '.repeat(MESSAGE_BODY_MAX - 1) + 'x', '\n'.repeat(MESSAGE_BODY_MAX), '['.repeat(MESSAGE_BODY_MAX), '[알'.repeat(MESSAGE_BODY_MAX / 2), '[BR'.repeat(MESSAGE_BODY_MAX / 3)];
-    for (const body of worst) isNotableReport(body); // 워밍업
-    const start = performance.now();
     for (const body of worst) expect(isNotableReport(body)).toBe(false);
-    expect((performance.now() - start) / worst.length).toBeLessThan(5);
+    expect(minPerCallMs(isNotableReport, worst)).toBeLessThan(5);
   });
 });
 

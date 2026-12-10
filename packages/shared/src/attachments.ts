@@ -14,6 +14,8 @@ export const ATTACHMENT_RETENTION_DAYS = Object.freeze({ audio: 30, image: 90 } 
 
 /* ── 문서·텍스트 첨부(정본: TRD §6-1-1 R3.5·R3.6, ADR-002 §4) ─────────────────────────────── */
 
+/** 한글 문서 저장 MIME(hwpx·hwp, TRD §6-1-1 (1) 표). 문서 MIME 목록과 웹 G-195 안내 분류가 이 목록 하나에서 파생한다. */
+export const ATTACHMENT_HWP_MIMES = Object.freeze(['application/hwp+zip', 'application/x-hwp'] as const);
 /** 문서 9종 저장 MIME(TRD §6-1-1 (1) 표). OOXML 매크로형 3종은 매크로 감지 시 저장 MIME. */
 export const ATTACHMENT_DOC_MIMES = Object.freeze([
   'application/pdf',
@@ -23,8 +25,7 @@ export const ATTACHMENT_DOC_MIMES = Object.freeze([
   'application/vnd.ms-excel.sheet.macroEnabled.12',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'application/vnd.ms-powerpoint.presentation.macroEnabled.12',
-  'application/hwp+zip',
-  'application/x-hwp',
+  ...ATTACHMENT_HWP_MIMES,
   'application/msword',
   'application/vnd.ms-excel',
   'application/vnd.ms-powerpoint',
@@ -106,6 +107,11 @@ export function isAttachmentTextMime(value: string): value is AttachmentTextMime
   return (ATTACHMENT_TEXT_MIMES as readonly string[]).includes(value);
 }
 
+/** 한글 문서(hwpx·hwp) MIME인지 — `ATTACHMENT_HWP_MIMES` 단일 정의에서 판정(웹 G-195 안내 분류). */
+export function isAttachmentHwpMime(value: string): value is (typeof ATTACHMENT_HWP_MIMES)[number] {
+  return (ATTACHMENT_HWP_MIMES as readonly string[]).includes(value);
+}
+
 export function isAttachmentMime(value: string): value is AttachmentMime {
   return (ATTACHMENT_MIMES as readonly string[]).includes(value);
 }
@@ -141,10 +147,16 @@ export const attachmentUploadResponseSchema = z.object({
 export type AttachmentUploadResponse = z.infer<typeof attachmentUploadResponseSchema>;
 
 /**
- * 첨부 미리보기 S1 상한(정본: TRD §6-1-2 (4)·(6)·(7), ADR-005). 텍스트·CSV·HTML 원문 미리보기(웹 Range 요청)가 쓰는 바이트 상한 — S2 `/render`(정화 산출물, ADR-005 §7)도 같은 값을 쓴다.
+ * 첨부 미리보기 S1 상한(정본: TRD §6-1-2 (4)·(6)·(7), ADR-005). 텍스트·CSV·HTML 원문 미리보기(웹 Range 요청)가 쓰는 바이트 상한 (HTML 렌더 `/render`는 폐기 — ADR-005 §7 D1 개정, HTML 렌더는 서버 PNG `/preview`).
  * CSV 행 상한은 머리글을 뺀 데이터 행 수다 — 넘는 행·열은 그리지 않고 「일부만 표시」.
  */
 export const PREVIEW_TEXT_MAX_BYTES = 1024 * 1024;
+/**
+ * 서버가 격리 컨테이너에서 PNG 페이지로 변환하는 판정 MIME(TRD §6-1-2 (1)) — S2 PDF · S3 Office · S4 HWP·HWPX(H2Orestart) = 문서 9종 전부 + HTML(격리 PNG 렌더,
+ * ADR-005 §7 D1 개정). 서버 고정 필터 표(`preview-service.ts`)와 웹 카드 진입·뷰 종류(`preview-load.ts`)가 이 목록 하나에서 파생한다.
+ */
+export const PREVIEW_CONVERTED_MIMES = Object.freeze([...ATTACHMENT_DOC_MIMES, 'text/html'] as const);
+export type PreviewConvertedMime = (typeof PREVIEW_CONVERTED_MIMES)[number];
 export const PREVIEW_CSV_MAX_ROWS = 500;
 export const PREVIEW_CSV_MAX_COLS = 50;
 

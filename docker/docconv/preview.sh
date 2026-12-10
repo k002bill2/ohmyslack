@@ -1,11 +1,11 @@
 #!/bin/sh
 # 미리보기 변환 고정 명령(ADR-005, TRD §6-1-2 (3)). 입력은 읽기 전용 bind /in/in.bin 하나, 출력은 tar stdout 하나.
-# 인자: 서버가 판정 MIME으로 정한 고정 필터 이름(pdf · Office 9종 중 Office 형식 확장자). 사용자 입력(파일명·MIME 문자열)은 들어오지 않는다.
+# 인자: 서버가 판정 MIME으로 정한 고정 필터 이름(pdf · Office 9종 · hwp·hwpx(H2Orestart) · html(Writer 가져오기)). 사용자 입력(파일명·MIME 문자열)은 들어오지 않는다.
 # stdout = ustar 스트림만(항목: info + p-<n>.png). 도구 출력은 모두 /dev/null 또는 tmpfs 파일로 보낸다.
 # 전체는 서버가 붙인 `timeout -s KILL`(PREVIEW_INNER_TIMEOUT_MS) 안에서 돈다 — 정본 마감은 호스트 타이머.
 set -u
 case "${1:-}" in
-  pdf | docx | docm | doc | xlsx | xlsm | xls | pptx | pptm | ppt) filter=$1 ;;
+  pdf | docx | docm | doc | xlsx | xlsm | xls | pptx | pptm | ppt | hwp | hwpx | html) filter=$1 ;;
   *) exit 64 ;;
 esac
 umask 077
@@ -14,14 +14,20 @@ IN=/in/in.bin
 mkdir -p "$OUT" /work/meta || exit 70
 PDF=$IN
 if [ "$filter" != pdf ]; then
-  # Office → PDF. 형식 판정은 서버가 끝냈다: 고정 확장자 이름으로 복사해 LibreOffice 형식 감지가 확장자를 따르게 한다(in.bin을 그대로 주지 않음).
+  # Office·HWP·HTML → PDF. 형식 판정은 서버가 끝냈다: 고정 확장자 이름으로 복사해 LibreOffice 형식 감지가 확장자를 따르게 한다(in.bin을 그대로 주지 않음).
   # 사용자 프로필은 매번 tmpfs에 새로 만든다(이미지 틀 복사). 매크로·VBA·링크 갱신 잠금은 이미지 공유 계층(lockdown.xcd, finalized)이 정본.
   export HOME=/work/home
   mkdir -p /work/home /work/src /work/pdf || exit 70
   cp -R /opt/docconv/profile /work/profile || exit 70
   cp -- "$IN" "/work/src/in.$filter" || exit 70
+  if [ "$filter" = html ]; then
+    # HTML은 Writer 문서로 가져온다 — 기본(Writer/Web → writer_web_pdf_Export)은 7.4.7에서 글자가 있는 PDF를 빈 쪽 PNG로 내보낸다(S4 실측).
+    set -- --infilter="HTML (StarWriter)" --convert-to pdf:writer_pdf_Export
+  else
+    set -- --convert-to pdf
+  fi
   soffice --headless --norestore --nologo --nolockcheck -env:UserInstallation=file:///work/profile \
-    --convert-to pdf --outdir /work/pdf "/work/src/in.$filter" >/dev/null 2>&1
+    "$@" --outdir /work/pdf "/work/src/in.$filter" >/dev/null 2>&1
   # 종료 코드는 성공 판정에 쓰지 않는다(로드 실패에도 0 — 실측). 성공 = PDF 존재 + Pages > 0(아래 pdfinfo).
   rm -f -- "/work/src/in.$filter"
   PDF=/work/pdf/in.pdf
