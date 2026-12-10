@@ -68,6 +68,16 @@ function eucKrHtml(): Buffer {
 /** UTF-8 BOM HTML(선언 없음). */
 const bomHtml = (): Buffer => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('<html><body><p>UTF-8 BOM 표본: 한글 라마바</p></body></html>', 'utf8')]);
 
+/** `<body background="file://…">`(S4-SEC-01) 표본. 대상은 이미지에 들어 있는 공개 배포 파일(debian-logo.png, 48×48). bg=false면 같은 문서에서 속성만 뺀 대조. */
+const bgHtml = (bg: boolean): Buffer =>
+  Buffer.from(
+    `<!doctype html><html><head><meta charset="utf-8"></head><body${bg ? ' background="file:///usr/share/pixmaps/debian-logo.png"' : ''}><p>배경 이미지 표본</p></body></html>`,
+    'utf8',
+  );
+
+/** 운영 preview.sh html 뒤 PDF 안 48×48 이미지(= debian-logo 타일) 수. */
+const countLogoTiles = "/opt/docconv/preview.sh html > /work/r.tar; tar -xOf /work/r.tar info | tr '\\n' ' '; echo; pdfimages -list /work/pdf/in.pdf 2>/dev/null | grep -c ' 48 \\+48 '";
+
 /** HTML 변환 후 PDF 본문(pdftotext)과 표식·네트워크를 한 번에 본다 — 운영 preview.sh html 그대로. */
 const convertHtmlProbe =
   `/opt/docconv/preview.sh html > /work/r.tar; tar -xOf /work/r.tar info | tr '\\n' ' '; echo; ` +
@@ -213,5 +223,24 @@ describe.skipIf(!REAL)('HTML 렌더 미리보기 실변환(PREVIEW_REAL=1, S4 �
     }
     expect(leftovers(config)).toEqual([]);
     process.stdout.write(`PREVIEW_REAL HTML 보안\n${rows.join('\n')}\n`);
+  });
+
+  it('S4-SEC-01 잔여: body background의 file:// 는 컨테이너 안 공개 이미지 파일을 PNG에 타일로 그린다(설정 차단 불가 — 비밀 이미지 0 불변식, 속성 없는 대조는 0)', { timeout: 180_000 }, async () => {
+    const config = loadPreviewConfig(process.env);
+    const rows: string[] = ['| 표본 | info | 48×48 타일 수 |', '|---|---|---|'];
+    const [withBg, control] = [
+      await inContainer(config, config.image, { 'in.bin': bgHtml(true) }, countLogoTiles),
+      await inContainer(config, config.image, { 'in.bin': bgHtml(false) }, countLogoTiles),
+    ];
+    const [bgInfo = '', bgTiles = ''] = withBg.split('\n');
+    const [ctlInfo = '', ctlTiles = ''] = control.split('\n');
+    rows.push(`| background=file:// | ${bgInfo} | ${bgTiles} |`, `| 대조(속성 없음) | ${ctlInfo} | ${ctlTiles} |`);
+    expect(bgInfo).toMatch(/^pdf=1 pages=1 encrypted=0/);
+    expect(ctlInfo).toMatch(/^pdf=1 pages=1 encrypted=0/);
+    // 사실 고정: 배경은 그려진다(잔여). 이 단언이 깨지면 LibreOffice 동작이 바뀐 것 — 문서(TRD (11)·TM-ATT-12·README)를 다시 맞춘다.
+    expect(Number(bgTiles)).toBeGreaterThan(0);
+    expect(Number(ctlTiles)).toBe(0);
+    expect(leftovers(config)).toEqual([]);
+    process.stdout.write(`PREVIEW_REAL HTML file:// 배경\n${rows.join('\n')}\n`);
   });
 });
