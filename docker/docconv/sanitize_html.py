@@ -77,6 +77,8 @@ ATTR_NAME = re.compile(r"^(?:aria|data)-[a-z0-9][a-z0-9_.-]*$")
 FRAGMENT_ID = re.compile(r"^#[A-Za-z0-9_.:-]+$")
 FRAGMENT_HREF = re.compile(r"^#[^\s\"'<>\\`\x00-\x1f\x7f]*$")
 DATA_IMAGE = re.compile(r"^data:image/(?:png|jpeg|gif|webp)(?:;base64,[A-Za-z0-9+/=]*|,[A-Za-z0-9%._~!$'()*+,;=:@/?-]*)$")
+# 본문에서 따옴표·괄호·세미콜론·백슬래시·공백류는 퍼센트 인코딩(HTML-SEC2-01): 호출 밖 따옴표와 짝이 어긋난 브라우저 토큰화에서도 문자열 안 글자가 함수·선언 경계가 되지 않게 한다. data URL 의미는 같다.
+DATA_UNSAFE = re.compile(r"[()'\";\\\s]")
 URL_WS = re.compile(r"[\t\n\r]")
 URL_TRIM = "".join(chr(c) for c in range(0x21))
 
@@ -88,7 +90,9 @@ def clean_data_image(value):
     if not sep:
         return None
     v = head.lower() + "," + rest
-    return v if DATA_IMAGE.match(v) else None
+    if not DATA_IMAGE.match(v):
+        return None
+    return head.lower() + "," + DATA_UNSAFE.sub(lambda m: "%%%02X" % ord(m.group()), rest)
 
 
 CSS_ESCAPE = re.compile(r"\\(?:([0-9a-fA-F]{1,6})[ \t\n\r\f]?|(\r\n|[\n\r\f])|(.))", re.S)
@@ -182,8 +186,8 @@ def _drop_blocks(css, pattern):
 
 
 def _strip_css(css):
-    """제거 한 바퀴(이스케이프를 푼 문자열에서). 지운 자리에는 공백을 남겨 앞뒤 토큰이 이어 붙지 않게 한다."""
-    css = CSS_COMMENT.sub(" ", css)
+    """제거 한 바퀴(이스케이프를 푼 문자열에서). 주석은 빈 문자열로 지워 정상 CSS(.a/**/.b)를 보존하고, at-rule·@font-face 블록을 지운 자리에는 공백을 남긴다. 주석이 이어 붙인 재조립은 고정점 반복·최종 재검사가 막는다."""
+    css = CSS_COMMENT.sub("", css)
     css = _drop_blocks(css, CSS_FONT_FACE)
     css = CSS_AT_STATEMENT.sub(" ", css)
     css = _replace_calls(css, CSS_FETCH_FUNC, lambda _arg: "none")
