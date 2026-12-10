@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_HTML_MAX_BYTES, PREVIEW_HTML_MIME, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import type { ActionFailure } from '../../../data/index.js';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
-import { Dialog } from '../../../ui/Dialog.js';
+import { Dialog, DialogFrame } from '../../../ui/Dialog.js';
 import { isRetryable, prefixedFailureText } from '../../spaces/index.js';
 import { formatBytes } from './composer-upload.js';
 import type { CsvTable } from './csv-parse.js';
@@ -95,17 +95,28 @@ interface PagesHooks {
  * 정화 HTML 보기(ADR-005 §7 D1, TRD §6-1-2 (7)): `/render`를 같은 출처 iframe으로 — `sandbox=""`(허용 토큰 0: 스크립트·폼·팝업·같은 출처 권한 없음),
  * `referrerpolicy="no-referrer"`, 이름 G-190 「{파일명} 미리보기」. 크기·바탕은 `.doc-preview-frame`(인라인 style 0 — CSP style-src 'self').
  * 잘린 HTML은 그리지 않는다 — `PREVIEW_HTML_MAX_BYTES` 초과는 서버가 `too_large`(G-197)로 답한다.
+ * 키보드(QA P1-1): Tab으로 들어가고 나오는 길은 `DialogFrame` 보초가 Dialog 트랩에 잇는다. iframe 안 Esc는 부모에 닿지 않으므로(플랫폼 한계)
+ * 그 안내 G-198을 숨긴 설명(`aria-describedby`)으로 붙인다.
  */
 function HtmlFrame({ attachmentId, name }: { readonly attachmentId: string; readonly name: string }) {
+  const hintId = useId();
   return (
-    <iframe
-      className="doc-preview-frame"
-      src={renderUrl(attachmentId)}
-      sandbox=""
-      referrerPolicy="no-referrer"
-      loading="lazy"
-      title={DOCUMENT_PREVIEW_COPY.region(name)}
-    />
+    <>
+      <DialogFrame>
+        <iframe
+          className="doc-preview-frame"
+          src={renderUrl(attachmentId)}
+          sandbox=""
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          title={DOCUMENT_PREVIEW_COPY.region(name)}
+          aria-describedby={hintId}
+        />
+      </DialogFrame>
+      <p id={hintId} hidden>
+        {DOCUMENT_PREVIEW_COPY.frameKeyboardHint}
+      </p>
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { DIALOG_CLOSE_LABEL } from './copy.js';
 
 export interface DialogProps {
@@ -23,14 +23,71 @@ export interface DialogProps {
 }
 
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
+/** iframe 포커스 보초(`DialogFrame`) 표식. 값은 iframe 기준 위치 `before`·`after`. */
+const FRAME_GUARD = 'data-frame-guard';
+
+/** 브라우저 Tab 순서에 있는 상자 안 요소(보초 포함, DOM 순서). */
+function focusables(box: HTMLElement): HTMLElement[] {
+  return [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0);
+}
 
 /**
  * 상자 안 Tab 정지점 — 음수 tabindex(roving tabindex의 비선택 탭 등)는 브라우저 Tab 순서에 없으므로
- * 순환 첫/끝·초기 포커스 후보에서 뺀다(Codex P1-2).
+ * 순환 첫/끝·초기 포커스 후보에서 뺀다(Codex P1-2). iframe은 정지점이고(QA P1-1 — 키보드로 문서에 들어감), 보초는 아니다.
  */
 function tabStops(box: HTMLElement): HTMLElement[] {
-  return [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0);
+  return focusables(box).filter((el) => !el.hasAttribute(FRAME_GUARD));
+}
+
+/** 보초가 지키는 iframe(`before`는 바로 뒤, `after`는 바로 앞 형제). */
+function guardedFrame(guard: Element): HTMLIFrameElement | null {
+  const frame = guard.getAttribute(FRAME_GUARD) === 'before' ? guard.nextElementSibling : guard.previousElementSibling;
+  return frame instanceof HTMLIFrameElement ? frame : null;
+}
+
+/**
+ * 상자 안에서 Tab이 보초로 가려 하면 건너뛰고 iframe으로 들어간다(보초는 iframe **안에서 나올 때만** 포커스를 받는다). 처리했으면 true.
+ */
+function stepIntoFrame(box: HTMLElement, shiftKey: boolean): boolean {
+  const all = focusables(box);
+  const at = all.indexOf(document.activeElement as HTMLElement);
+  const next = at === -1 ? undefined : all[shiftKey ? at - 1 : at + 1];
+  const frame = next?.hasAttribute(FRAME_GUARD) === true ? guardedFrame(next) : null;
+  if (frame === null) return false;
+  frame.focus();
+  return true;
+}
+
+/**
+ * iframe 안 마지막(첫) 지점에서 Tab(Shift+Tab)이 부모 문서로 나오면 보초가 포커스를 받는다 — iframe 안 키는 부모가 받지 못하므로
+ * (sandbox 문서) 트랩은 이 포커스로만 잇는다. 뒤 보초 → iframe 다음 정지점(없으면 첫 정지점), 앞 보초 → iframe 이전 정지점(없으면 마지막).
+ */
+function onFrameGuardFocus(e: ReactFocusEvent<HTMLSpanElement>): void {
+  const guard = e.currentTarget;
+  const frame = guardedFrame(guard);
+  const box = guard.closest<HTMLElement>('[role="dialog"]');
+  if (frame === null || box === null) return;
+  const stops = tabStops(box);
+  const at = stops.indexOf(frame);
+  const target = guard.getAttribute(FRAME_GUARD) === 'after' ? (stops[at + 1] ?? stops[0]) : (stops[at - 1] ?? stops.at(-1));
+  target?.focus();
+}
+
+/**
+ * Dialog 안 iframe(정화 HTML 미리보기 등)을 포커스 트랩에 잇는다(QA P1-1, UI_STATES §2-21 키보드 표). iframe은 Tab으로 들어갈 수 있고
+ * (안에서 키보드 스크롤·목차 링크 Enter), 앞뒤의 보이지 않는 보초(`tabIndex=0`, 글자 0)가 iframe에서 나오는 Tab을 받아 상자 안으로 되돌린다.
+ * 보초는 포커스를 받자마자 옮기므로 머무르지 않는다 — 포커스 가능한 요소라 `aria-hidden`은 쓰지 않고(ARIA 금지 규칙) 이름·역할을 두지 않는다.
+ * iframe 안에서 누른 Esc는 부모에 닿지 않는다(플랫폼 한계) — 안내는 소유자가 `aria-describedby`로 붙인다.
+ */
+export function DialogFrame({ children }: { readonly children: ReactElement }) {
+  return (
+    <>
+      <span data-frame-guard="before" tabIndex={0} className="dialog-frame-guard" onFocus={onFrameGuardFocus} />
+      {children}
+      <span data-frame-guard="after" tabIndex={0} className="dialog-frame-guard" onFocus={onFrameGuardFocus} />
+    </>
+  );
 }
 
 /** Esc가 IME 조합 확정용이면 닫지 않는다(UI_STATES §4-3 — 조합 중 키는 IME가 먼저). */
@@ -206,7 +263,7 @@ export function Dialog({ title, onClose, busy = false, children, size = 'default
       if (!busy) onClose();
       return;
     }
-    if (e.key === 'Tab' && box.current !== null && trapTab(box.current, e.shiftKey)) e.preventDefault();
+    if (e.key === 'Tab' && box.current !== null && (trapTab(box.current, e.shiftKey) || stepIntoFrame(box.current, e.shiftKey))) e.preventDefault();
   };
 
   return (

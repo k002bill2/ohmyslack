@@ -668,6 +668,8 @@ export const DOCUMENT_PREVIEW_COPY = {
     html: '외부 이미지·글꼴·스크립트·링크는 표시하지 않습니다.',
   },
   region: (name: string) => `${name} 미리보기`,
+  /** G-198(승인 필요, QA P1-1): 정화 HTML iframe 설명(숨김, aria-describedby) — iframe 안 Esc는 부모 Dialog에 닿지 않는다(UI_STATES §2-21 키보드 표). */
+  frameKeyboardHint: '문서 안에서는 Esc로 닫히지 않습니다. Tab으로 문서를 빠져나온 뒤 Esc를 눌러 주세요.',
   pageFailed: (n: number) => `${n}쪽을 불러오지 못했습니다`,
   /** G-192: 1MB(바이트)·행·열 중 잘린 쪽만 이 순서로 말한다 — 바이트만 잘렸으면 G-184와 같은 문장. */
   truncatedTable: (rows: boolean, cols: boolean, bytes = false) =>

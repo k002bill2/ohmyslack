@@ -110,6 +110,10 @@ describe('FR-OPS-10 HTML 미리보기(정화 HTML sandbox iframe + 원문 전환
     expect(f?.hasAttribute('style')).toBe(false);
     expect(f?.hasAttribute('allow')).toBe(false);
     expect(f?.hasAttribute('srcdoc')).toBe(false);
+    // QA P1-1: 키보드 트랩 보초가 iframe 앞뒤에 있고, iframe 안 Esc 안내(G-198)를 숨긴 설명으로 단다.
+    expect(f?.previousElementSibling?.getAttribute('data-frame-guard')).toBe('before');
+    expect(f?.nextElementSibling?.getAttribute('data-frame-guard')).toBe('after');
+    expect(document.getElementById(f?.getAttribute('aria-describedby') ?? '')?.textContent).toBe(DOCUMENT_PREVIEW_COPY.frameKeyboardHint);
     expect(dialog().querySelectorAll('iframe')).toHaveLength(1);
     expect(region().querySelectorAll('.doc-preview-page')).toHaveLength(0);
     // 페이지형이 아니므로 머리 메타에 「페이지 n / N」 없음.
