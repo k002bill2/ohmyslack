@@ -47,8 +47,15 @@ function regionOf(el: HTMLElement): string | null {
   return nearestComposer(el)?.closest('[data-composer]')?.getAttribute('data-composer') ?? null;
 }
 
-function findItem(messageId: string): HTMLElement | null {
-  return [...document.querySelectorAll<HTMLElement>('[data-message-id]')].find((el) => el.dataset.messageId === messageId) ?? null;
+/** 연 영역(`region`) 안의 메시지 항목만 찾는다 — 본문·스레드 패널에 같은 `data-message-id`가 둘이어도 연 쪽 기준. */
+function findItem(messageId: string, region: string | null): HTMLElement | null {
+  return [...document.querySelectorAll<HTMLElement>('[data-message-id]')].find((el) => el.dataset.messageId === messageId && regionOf(el) === region) ?? null;
+}
+
+/** 항목째 없을 때의 포커스 자리: 연 영역의 지금 작성기 → 없으면 보이는(inert 아닌) 아무 작성기. */
+function fallbackComposer(region: string | null): HTMLElement | null {
+  const boxes = [...document.querySelectorAll<HTMLElement>('[data-composer] textarea')].filter((el) => el.closest('[inert]') === null);
+  return boxes.find((el) => el.closest('[data-composer]')?.getAttribute('data-composer') === region) ?? boxes[0] ?? null;
 }
 
 /**
@@ -95,10 +102,14 @@ export function DocumentPreviewHost({ children }: { readonly children: ReactNode
           queueMicrotask(() => {
             if (openedRef.current?.seq !== current.seq || [...cards.current].some((c) => c.attachmentId === card.attachmentId && c.element.isConnected)) return;
             flushSync(() => setOpened(null));
-            const item = current.messageId === null ? null : findItem(current.messageId);
-            const composer = item === null ? null : nearestComposer(item);
-            if (composer === null) return;
-            focusWhenReleased(composer);
+            const item = current.messageId === null ? null : findItem(current.messageId, current.region);
+            if (item === null) {
+              const fallback = fallbackComposer(current.region);
+              if (fallback !== null) focusWhenReleased(fallback);
+              return;
+            }
+            const composer = nearestComposer(item);
+            if (composer !== null) focusWhenReleased(composer);
             card.announce?.(ATTACHMENT_COPY.expired);
           });
         };
