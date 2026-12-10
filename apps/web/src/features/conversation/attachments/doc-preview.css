@@ -297,6 +297,9 @@
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
+.doc-preview-view + .doc-preview-view {
+  margin-inline-start: 0;
+}
 .doc-preview-view-btn {
   min-height: 32px;
   padding: 0 var(--space-3);
