@@ -278,7 +278,7 @@ describe('repo(SQL 순서)', () => {
     const s3 = createPgAttachmentsStore({ connect: async () => gone.client, query: gone.client.query } as never);
     expect(await s3.retain(new Date(0), new Date(0))).toEqual({ unboundDeleted: 1, blobsDeleted: 2 });
     expect(gone.log.map((q) => q.text.trim().split(/\s+/).slice(0, 3).join(' '))).toEqual([
-      'DELETE FROM attachments', 'BEGIN', 'UPDATE attachments a', 'DELETE FROM attachment_previews', 'DELETE FROM attachment_blobs', 'COMMIT', 'WITH pv AS',
+      'DELETE FROM attachments', 'BEGIN', 'UPDATE attachments a', 'DELETE FROM attachment_previews', 'DELETE FROM attachment_html_renders', 'DELETE FROM attachment_blobs', 'COMMIT', 'WITH pv AS',
     ]);
     const empty = fakeDb((sql) => (sql.startsWith('INSERT INTO attachments') ? { rows: [], rowCount: 0 } : { rows: [], rowCount: 0 }));
     await expect(createPgAttachmentsStore({ connect: async () => empty.client, query: empty.client.query } as never).insert(input)).rejects.toThrow();

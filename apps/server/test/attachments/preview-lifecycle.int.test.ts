@@ -132,7 +132,8 @@ describe('첨부 미리보기 수명(FR-OPS-10 S2)', () => {
     expect((await download(c.app, a3, expiring.id)).headers['content-security-policy']).toBe(ATTACHMENT_CSP);
     expect(String((await getPreview(c.app, a3, expiring.id)).headers['content-security-policy'])).toContain("frame-ancestors 'none'");
     expect(String((await req(c.app, 'GET', '/api/healthz')).headers['content-security-policy'])).toContain("frame-ancestors 'none'");
-    expect(c.app.accessRoutes.some((r) => r.url.endsWith('/render'))).toBe(false);
+    // HTML 정화 렌더(ADR-005 §7 D1 원안 복귀): 메인 리스너에 /render 하나 — 그 응답 CSP만 frame-ancestors 'self'(preview-html.int).
+    expect([...new Set(c.app.accessRoutes.filter((r) => r.url.endsWith('/render')).map((r) => r.url))]).toEqual(['/api/attachments/:id/render']);
     now += 91 * DAY;
     await service.runRetention();
     expect(await rowsFor(c, expiring.id)).toBe(0);
