@@ -138,13 +138,14 @@ async function purgeGoneInTx(client: pg.PoolClient, ids: readonly string[]): Pro
   if (ids.length === 0) return 0;
   await client.query('DELETE FROM attachment_previews WHERE attachment_id = ANY($1::uuid[])', [[...ids]]);
   await client.query('DELETE FROM attachment_html_renders WHERE attachment_id = ANY($1::uuid[])', [[...ids]]);
+  await client.query('DELETE FROM attachment_html_snapshots WHERE attachment_id = ANY($1::uuid[])', [[...ids]]);
   const blobs = await client.query('DELETE FROM attachment_blobs WHERE attachment_id = ANY($1::uuid[])', [[...ids]]);
   return blobs.rowCount ?? 0;
 }
 
 /**
  * 메시지 삭제 시 즉시 바이트 삭제(TRD §6-1). 메타는 남기고 deleted_at을 찍는다(만료 자리표시자). 같은 트랜잭션에서 호출한다.
- * 미리보기(PNG 사본)·정화 HTML도 같은 트랜잭션의 별도 문장에서 지운다(purgeGoneInTx).
+ * 미리보기(PNG 사본)·정화 HTML·HTML 스냅샷도 같은 트랜잭션의 별도 문장에서 지운다(purgeGoneInTx).
  */
 export async function purgeMessageBlobsInTx(client: pg.PoolClient, messageId: string, at: Date): Promise<void> {
   const gone = await client.query<{ id: string }>('UPDATE attachments SET deleted_at = COALESCE(deleted_at, $2) WHERE message_id = $1 RETURNING id', [messageId, at]);
@@ -251,10 +252,11 @@ export async function expireBound(pool: pg.Pool, now: Date): Promise<number> {
 async function retain(pool: pg.Pool, now: Date, unboundBefore: Date): Promise<RetentionResult> {
   const unbound = await pool.query('DELETE FROM attachments WHERE message_id IS NULL AND created_at <= $1', [unboundBefore]);
   const expiredBlobs = await expireBound(pool, now);
-  // ③ 안전망: deleted_at이 찍혔는데 남은 바이트·미리보기·정화 HTML(이전 실행 중단 등)도 지운다.
+  // ③ 안전망: deleted_at이 찍혔는데 남은 바이트·미리보기·정화 HTML·HTML 스냅샷(이전 실행 중단 등)도 지운다.
   const orphan = await pool.query(
     `WITH pv AS (DELETE FROM attachment_previews p USING attachments a WHERE a.id = p.attachment_id AND a.deleted_at IS NOT NULL),
-     hr AS (DELETE FROM attachment_html_renders h USING attachments a WHERE a.id = h.attachment_id AND a.deleted_at IS NOT NULL)
+     hr AS (DELETE FROM attachment_html_renders h USING attachments a WHERE a.id = h.attachment_id AND a.deleted_at IS NOT NULL),
+     hs AS (DELETE FROM attachment_html_snapshots s USING attachments a WHERE a.id = s.attachment_id AND a.deleted_at IS NOT NULL)
      DELETE FROM attachment_blobs b USING attachments a WHERE a.id = b.attachment_id AND a.deleted_at IS NOT NULL`,
   );
   return { unboundDeleted: unbound.rowCount ?? 0, blobsDeleted: expiredBlobs + (orphan.rowCount ?? 0) };

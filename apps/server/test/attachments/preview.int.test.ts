@@ -135,6 +135,7 @@ describe('첨부 미리보기 PDF(FR-OPS-10 S2)', () => {
         'GET /api/attachments/:id/preview/pages/:n',
         'HEAD /api/attachments/:id/preview',
         'HEAD /api/attachments/:id/preview/pages/:n',
+        'POST /api/attachments/:id/preview/snapshot',
       ]);
     } finally {
       await teardownConvInt(plain);

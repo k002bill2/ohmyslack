@@ -79,7 +79,7 @@ const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: cre
   metrics,
   // 음성 입력(TRD §6-3): 코드 기본값(로컬 whisper.cpp 경로)으로 켜진다. 실행 파일·모델이 없으면 available=false.
   stt: loadSttConfig(process.env),
-  preview: { converter: createDockerConverter(previewConfig), enabled: previewConfig.enabled, available: previewAvailable },
+  preview: { converter: createDockerConverter(previewConfig), enabled: previewConfig.enabled, available: previewAvailable, snapshotEnabled: previewConfig.snapshotEnabled },
   ...(webDistDir === undefined ? {} : { webDistDir }),
 });
 await listenLoopback(app, process.env, port);

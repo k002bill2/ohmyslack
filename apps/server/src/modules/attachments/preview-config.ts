@@ -11,10 +11,11 @@ export const PREVIEW_IMAGE_REPOSITORY = 'ohmyslack-docconv';
 /**
  * S5 이미지(debian:bookworm-slim@sha256:e67eeead… + poppler-utils 22.12.0-2+deb12u3 + LibreOffice 4:7.4.7-1+deb12u14 writer·calc·impress
  * + fonts-noto-cjk 1:20220127+repack1-1 + 잠금 설정 lockdown.xcd + default-jre-headless 2:1.17-74·openjdk-17-jre-headless 17.0.21.1+2-1~deb12u1
- * ·libreoffice-java-common·ure-java + H2Orestart 0.9.0 공유 확장 + python3.11 3.11.2-6+deb12u9 HTML 정화기 sanitize_html.py — r2: svg 안전 부분집합·조각 참조·입력 8 MiB, fix1: CSS 재조립 차단·고정점 정화·raw text 끝 태그 정규화, fix2: data URL 본문 인코딩·주석 빈 치환), linux/arm64 매니페스트.
- * 고정 태그 :s5(docker/docconv/build.sh — S4 :s4는 운영 재기동 전까지 그대로 둔다).
+ * ·libreoffice-java-common·ure-java + H2Orestart 0.9.0 공유 확장 + python3.11 3.11.2-6+deb12u9 HTML 정화기 sanitize_html.py — r2: svg 안전 부분집합·조각 참조·입력 8 MiB, fix1: CSS 재조립 차단·고정점 정화·raw text 끝 태그 정규화, fix2: data URL 본문 인코딩·주석 빈 치환)
+ * + S6 chromium·chromium-common 156.0.8078.129-1~deb12u1(좁은 화면 HTML 스냅샷 `html-snap`, ADR-005 §7 D1-a), linux/arm64 매니페스트.
+ * 고정 태그 :s6(docker/docconv/build.sh — S5 :s5는 운영 재기동 전까지 그대로 둔다). 이 값은 docprev-snap-impl 로컬 빌드(:s6-dev) digest — 운영 반영 때 재확인.
  */
-export const PREVIEW_IMAGE_DIGEST = 'sha256:61c94c031729380f81683d0f5c9c1aa28b659f158d43eb26457c026483fab6de';
+export const PREVIEW_IMAGE_DIGEST = 'sha256:ff60bdf0c5cec1181109e13102743ef2cc54475032e9ad9151afc777d9bef090';
 /** docker CLI 절대 경로 기본값(Docker Desktop for Mac이 설치하는 링크). PATH 탐색 0(SEC F-04). */
 export const PREVIEW_DOCKER_BIN_DEFAULT = '/usr/local/bin/docker';
 /** 시작 시 잔여 임시 디렉터리 정리 대상의 최소 경과 시간(진행 중 작업 최대 수명 = 실행 마감 + 2차 마감보다 넉넉히). */
@@ -27,6 +28,8 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 export interface PreviewConfig {
   /** `PREVIEW_ENABLED=false`면 라우트는 남기되 항상 503 `preview_unavailable`(ADR-005 §6 롤백). */
   readonly enabled: boolean;
+  /** `PREVIEW_HTML_SNAPSHOT_ENABLED=false`면 좁은 화면 HTML 스냅샷만 끈다(TRD §6-1-2 (8) — `rendered.snapshot` 생략·요청·쪽 503). 기본 true. */
+  readonly snapshotEnabled: boolean;
   /** 절대 경로가 아니면 사용 불가로 본다(기동은 계속). */
   readonly dockerBin: string;
   /** `<저장소>@sha256:<digest>` 고정 참조. */
@@ -40,11 +43,12 @@ export function previewImageRef(digest: string = PREVIEW_IMAGE_DIGEST): string {
   return `${PREVIEW_IMAGE_REPOSITORY}@${digest}`;
 }
 
-/** env(PREVIEW_ENABLED·PREVIEW_DOCKER_BIN)로 기본값을 덮는다. 이미지 digest는 env로 바꾸지 않는다(코드 상수가 정본). */
+/** env(PREVIEW_ENABLED·PREVIEW_HTML_SNAPSHOT_ENABLED·PREVIEW_DOCKER_BIN)로 기본값을 덮는다. 이미지 digest는 env로 바꾸지 않는다(코드 상수가 정본). */
 export function loadPreviewConfig(env: Readonly<Record<string, string | undefined>>): PreviewConfig {
   const bin = (env['PREVIEW_DOCKER_BIN'] ?? '').trim();
   return Object.freeze({
     enabled: (env['PREVIEW_ENABLED'] ?? 'true').trim().toLowerCase() !== 'false',
+    snapshotEnabled: (env['PREVIEW_HTML_SNAPSHOT_ENABLED'] ?? 'true').trim().toLowerCase() !== 'false',
     dockerBin: bin === '' ? PREVIEW_DOCKER_BIN_DEFAULT : bin,
     image: previewImageRef(),
     tmpRoot: tmpdir(),
