@@ -123,6 +123,19 @@ describe('FR-OPS-10 좁은 화면 HTML 보기 크기 — 실제 크기 / 전체 
     expect(iframe()?.getAttribute('sandbox')).toBe('');
   });
 
+  it('처음 여는 경로: GET /preview 202(정화 중) → rendered 뒤에만 폭을 재고 스냅샷 요청 1회(정화 전 요청 0 — 409 경로 없음)', async () => {
+    previewReplies = [
+      () => new Response(JSON.stringify({ status: 'pending' }), { status: 202, headers: { 'content-type': 'application/json', 'retry-after': '0' } }),
+      () => json({ status: 'rendered', snapshot: { status: 'none' } }),
+    ];
+    await open();
+    expect(gets).toHaveLength(2);
+    expect(posts).toEqual([]);
+    resize(region(), 374);
+    await waitFor(() => expect(posts).toEqual([view.id]));
+    expect(sizeGroup()).not.toBeNull();
+  });
+
   it('W < 1280: 스냅샷 요청 1회, 「실제 크기」 기본(iframe 즉시), 회전·재측정·모드 전환으로 다시 요청하지 않음', async () => {
     await open();
     resize(region(), 374);

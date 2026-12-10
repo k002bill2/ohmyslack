@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SESSION_COOKIE } from '../../src/modules/auth/routes.js';
 import { createPgPreviewStore } from '../../src/modules/attachments/preview-repo.js';
 import type { ConversionInput, ConversionResult, PreviewConverter } from '../../src/modules/attachments/preview-worker.js';
 import type { Session } from '../auth/members-int-harness.js';
@@ -150,6 +151,9 @@ describe('좁은 화면 HTML 스냅샷(FR-OPS-10, ADR-005 §7 D1-a)', () => {
     expect(await settleSnapshot(c.app, a, id)).toMatchObject({ snapshot: { status: 'ready' } });
 
     expect((await snapshot(c.app, undefined, id)).statusCode).toBe(401);
+    // 상태 변경 요청이라 세션 CSRF 필수(다른 POST와 같은 accountGuard) — 쿠키만 있고 X-CSRF-Token이 없으면 403.
+    const noCsrf = await c.app.inject({ method: 'POST', url: `/api/attachments/${id}/preview/snapshot`, headers: { host: HOST, origin: ORIGIN, cookie: `${SESSION_COOKIE}=${a.token}` } });
+    expect([noCsrf.statusCode, errorCode(noCsrf)]).toEqual([403, 'csrf_rejected']);
     expect((await snapshot(c.app, d, id)).statusCode).toBe(404);
     expect((await getPreview(c.app, d, id, '/pages/1')).statusCode).toBe(404);
     expect((await snapshot(c.app, a, randomUUID())).statusCode).toBe(404);
@@ -167,6 +171,9 @@ describe('좁은 화면 HTML 스냅샷(FR-OPS-10, ADR-005 §7 D1-a)', () => {
     expect((await req(c.app, 'DELETE', `/api/messages/${messageId}`, a)).statusCode).toBe(200);
     expect([await count(c, 'attachment_html_snapshots', id), await count(c, 'attachment_html_snapshot_pages', id)]).toEqual([0, 0]);
     expect((await getPreview(c.app, a, id, '/pages/1')).statusCode).toBe(404);
+    // 삭제된 첨부 요청도 거절(존재 은닉 404), 새 작업 0.
+    expect((await snapshot(c.app, a, id)).statusCode).toBe(404);
+    expect(snapCalls(fake)).toHaveLength(1);
   });
 
   it('FR-OPS-10 실패는 conversion_failed로 캐시, 실행 마감은 저장 없이 timeout 기억, S4가 남긴 HTML PNG 행은 스냅샷을 막지 않는다', async () => {
