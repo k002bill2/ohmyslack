@@ -1336,6 +1336,7 @@
 
 ### 2-21. CMP-42 `DocumentPreview` — 문서 미리보기 뷰어 (docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2, 문구 COPY_GAPS G-179–G-197)
 
+- 개정 2026-12-10(docprev-wide): §2-21-5 HTML 첨부만 뷰어 폭 `calc(100vw - var(--space-10))`(상한 없음, 두 모드 공통). 새 토큰 0.
 - 개정 2026-12-10(docprev-html·r2): S5 — HTML 「미리보기」를 서버 PNG(S4 — **폐기**, 현대 CSS 깨짐)에서 격리 컨테이너 정화 HTML `sandbox=""` iframe(`/render`, ADR-005 §7 D1 원안 복귀)으로 교체(§2-21-2 HTML 뷰어 행). 8 MiB(`PREVIEW_HTML_MAX_BYTES`) 초과 HTML은 「원문」 기본 + 「미리보기」 = `unavailable` `too_large`(G-197 — 승인 필요). G-195 HTML 변형을 정화 안내로(승인 필요), G-190 iframe `title` 복귀, G-189 고지는 쓰지 않음. iframe 키보드 경로는 needs_validation(UI-PV-17). UI-PV-11·17·21 정합.
 - 개정 2026-12-10(docprev-s4-fix1): HTML 방식(ADR-005 §7 D1 개정) 영환님 확정·G-195 HWP·HTML 변형·G-196 문구 승인 기록(구현 변경 0).
 - 개정 2026-12-10(docprev-s4): S4 — §2-21-1 페이지형 대상에 HWP·HWPX 추가, HTML 카드는 미리보기 버튼 그대로(기본 보기 = 「미리보기」). ★HTML 뷰어를 「`/render` 정화 iframe」(S2 설계 — **폐기·미구현**, ADR-005 §7 D1 개정)에서 「미리보기」(격리 컨테이너 PNG 페이지, 기본)·「원문」(S1 텍스트 뷰어 그대로) 전환으로 교체(§2-21-2·§2-21-4·§2-21-7·§2-21-11 UI-PV-17, 문구 G-196 — 승인 2026-12-10 영환님). iframe 포커스 가드·`Dialog` `FOCUSABLE` iframe·G-189 고지·G-190 iframe `title`은 폐기(미구현). 변환 차이 안내 G-195(Office·HWP·HTML 변형 모두 승인 2026-12-10 영환님)를 머리 아래 보조 줄 `.doc-preview-bar`로(§2-21-2 — 전환 G-196과 같은 줄, UI-PV-21).
@@ -1432,6 +1433,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 900 (medium) | 같은 식 → 860px × (높이 − 40px) | 1280과 같음 | 페이지 = 본문 폭(계산 ≈ 826px) |
 | 390 (compact) | **전체 화면 시트**: `100vw × 100dvh`, 반경 0, 테두리 0, 안쪽에 `env(safe-area-inset-*)` | 타일 숨김(공간), 제목 1줄 말줄임 ★(대안: 2줄 — §2-13 카드 규칙과 맞춤), 「받기」·「닫기」 **44×44 이상**, 「닫기」 줄바꿈 금지(`white-space: nowrap` — 실렌더에서 「닫/기」 두 줄 발견) | 안쪽 `--space-3` `--space-2`, 페이지 폭 = 화면 폭 − 16px |
 
+- **HTML 예외(docprev-wide 2026-12-10, 영환님 운영 피드백 — 1280px 이상 전제 문서가 960px에서 잘림):** HTML 첨부는 「미리보기」·「원문」 두 모드 모두 wide·medium 폭을 `calc(100vw - var(--space-10))`(상한 없음)로 넓히고 본문 좌우 안쪽을 `--space-2`로 줄인다(형식 기준 — 모드 전환에 폭 불변, `.doc-preview-html`). PDF·Office·HWP·텍스트·CSV는 60rem 그대로, compact 시트는 불변.
 - 모든 폭에서 페이지 수준 가로 스크롤 0(`documentElement.scrollWidth ≤ innerWidth`). 가로 스크롤은 본문 영역 안에서만(텍스트·CSV).
 - `pointer: coarse`(태블릿 포함)는 폭과 무관하게 머리 버튼 44px(D §6-5 「받기」 규칙과 같음).
 - 다크: 셸·머리·본문 바탕·텍스트/CSV 뷰어는 토큰을 따라 바뀌고, **페이지 이미지·S5 HTML iframe 내용은 반전하지 않는다**(문서 원래 색 — iframe은 `color-scheme: light` + 바탕 `Canvas`라 다크 테마에서도 밝은 문서 캔버스).

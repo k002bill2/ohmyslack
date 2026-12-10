@@ -302,7 +302,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         </>
       }
     >
-      <div className="doc-preview" data-state={shownState} data-code={state.name === 'unavailable' ? state.code : undefined}>
+      <div className={previewKindOf(attachment.mime) === 'html' ? 'doc-preview doc-preview-html' : 'doc-preview'} data-state={shownState} data-code={state.name === 'unavailable' ? state.code : undefined}>
         <p className="visually-hidden" role="status">
           {announce}
         </p>

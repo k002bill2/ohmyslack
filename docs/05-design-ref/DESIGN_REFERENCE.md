@@ -443,6 +443,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 | 요소 | 토큰·값 | 규칙 |
 |---|---|---|
+| 모달 크기 — HTML 첨부(미리보기·원문 공통) | 폭 `calc(100vw - var(--space-10))`(상한 없음), 본문 좌우 안쪽 `--space-2` | 레이아웃 값. 형식 기준(`.doc-preview-html`)이라 모드 전환에 폭 불변. 그 밖 형식·compact는 아래 행 그대로 |
 | 모달 크기(wide·medium) | 폭 `min(60rem, calc(100vw - var(--space-10)))`, 높이 `calc(100dvh - var(--space-10))` | 레이아웃 값(토큰 아님, §6-5 「행 최대 30rem」과 같은 성격). compact는 `100vw × 100dvh`·반경 0 + `env(safe-area-inset-*)` |
 | 머리 | 안쪽 `--space-3`(세로)·`--space-4`(가로), 요소 간 `--space-3`, 아래 1px `--border-subtle`, 바탕 `--bg-app` | compact 안쪽 `--space-2`·`--space-3`, 요소 간 `--space-2` |
 | 본문 바탕·안쪽 | `--bg-elevated`, 안쪽 `--space-6`(세로)·`--space-4`(가로) | compact `--space-3`·`--space-2` |

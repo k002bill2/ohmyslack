@@ -67,6 +67,7 @@ describe('FR-OPS-10 텍스트·CSV 미리보기', () => {
     expect(pre.textContent).toBe('<b onclick="x()">굵게</b>\n# 제목');
     expect(pre.children).toHaveLength(0);
     expect(region().querySelector('[role="note"]')).toBeNull();
+    expect(dialog().querySelector('.doc-preview-html')).toBeNull();
     cleanup();
 
     // 1 MiB 초과(byte_size 기준) → partial + G-184.

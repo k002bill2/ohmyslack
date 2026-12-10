@@ -122,6 +122,21 @@ describe('FR-OPS-10 HTML 미리보기(정화 HTML sandbox iframe + 원문 전환
     expect(sourceCalls()).toBe(0);
   });
 
+  it('FR-OPS-10 HTML 뷰어는 「미리보기」·「원문」 두 모드 모두 폭 수정자(doc-preview-html)를 갖는다 — 모드 전환으로 대화상자 폭이 바뀌지 않는다', async () => {
+    sourceBody = '<p>원문</p>';
+    previewReplies = [() => renderedJson()];
+    await open(html());
+    await waitFor(() => expect(state()).toBe('ready'));
+    expect(frame()).not.toBeNull();
+    expect(dialog().querySelector('.doc-preview')?.classList.contains('doc-preview-html')).toBe(true);
+    await act(async () => {
+      fireEvent.click(modeButton('source'));
+    });
+    await waitFor(() => expect(region().textContent).toContain('원문'));
+    expect(frame()).toBeNull();
+    expect(dialog().querySelector('.doc-preview')?.classList.contains('doc-preview-html')).toBe(true);
+  });
+
   it('변환(정화) 중에는 converting 상태이고 iframe을 붙이지 않는다 — rendered가 온 뒤에만 iframe', async () => {
     let release!: (r: Response) => void;
     previewReplies = [() => pendingJson('0'), new Promise<Response>((r) => (release = r))];

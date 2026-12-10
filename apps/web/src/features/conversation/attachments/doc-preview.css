@@ -74,6 +74,16 @@
   padding: var(--space-6) var(--space-4);
   background: var(--bg-elevated);
 }
+/*
+ * HTML 첨부(미리보기·원문 두 모드 공통, 형식 기준 — iframe 유무 아님): 1280px 이상 전제 문서가 잘리지 않게 뷰포트 폭까지 넓힌다(상한 없음 —
+ * 상한을 두면 1920에서도 같은 잘림이 남는다). `:where()`로 특이도를 0으로 눌러 아래 compact(100vw) 규칙이 그대로 이긴다. 좌우 안쪽 여백은 --space-2로.
+ */
+.dialog.dialog-viewer:has(:where(.doc-preview-html)) {
+  width: calc(100vw - var(--space-10));
+}
+:where(.doc-preview-html) > .doc-preview-body {
+  padding: var(--space-6) var(--space-2);
+}
 .doc-preview-body:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
