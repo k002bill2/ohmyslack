@@ -168,7 +168,7 @@ describe('FR-OPS-10 HTML 미리보기(S4 — 격리 PNG 렌더 + 원문 전환)'
   });
 });
 
-describe('G-195 변환 차이 안내(뷰어 머리 아래 보조 줄, Office 승인 2026-12-10 · HWP·HTML 변형 승인 필요)', () => {
+describe('G-195 변환 차이 안내(뷰어 머리 아래 보조 줄, Office·HWP·HTML 변형 승인 2026-12-10)', () => {
   const note = () => dialog().querySelector('.doc-preview-conv-note')?.textContent ?? null;
   it.each([
     ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', '보고.docx', 'office'],

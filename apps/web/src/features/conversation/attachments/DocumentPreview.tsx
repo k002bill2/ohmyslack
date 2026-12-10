@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ATTACHMENT_FILENAME_FALLBACK_STEM, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
+import { ATTACHMENT_FILENAME_FALLBACK_STEM, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import type { ActionFailure } from '../../../data/index.js';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
 import { Dialog } from '../../../ui/Dialog.js';
@@ -133,13 +133,11 @@ export interface DocumentPreviewViewProps {
 
 const HTML_VIEW_MODES: readonly HtmlViewMode[] = Object.freeze(['render', 'source']);
 
-const HWP_MIMES: readonly string[] = Object.freeze(['application/x-hwp', 'application/hwp+zip']);
-
 /** G-195 안내 종류 — LibreOffice가 다시 그린 형식만(Office·HWP·HTML). PDF는 원본 그대로라 null. */
 function conversionNoteOf(mime: string): string | null {
   if (mime === 'application/pdf') return null;
   if (mime === 'text/html') return DOCUMENT_PREVIEW_COPY.conversionNote.html;
-  if (HWP_MIMES.includes(mime)) return DOCUMENT_PREVIEW_COPY.conversionNote.hwp;
+  if (isAttachmentHwpMime(mime)) return DOCUMENT_PREVIEW_COPY.conversionNote.hwp;
   return previewKindOf(mime) === 'pages' ? DOCUMENT_PREVIEW_COPY.conversionNote.office : null;
 }
 
