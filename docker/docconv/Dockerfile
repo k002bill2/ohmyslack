@@ -1,4 +1,4 @@
-# 첨부 미리보기 변환 이미지 S5(poppler + LibreOffice 7.4.7 + JRE + H2Orestart 0.9.0 + python3.11 HTML 정화기) — ADR-005 §2-2·§7 D1, TRD §6-1-2 (3)·(7), DEV_DESIGN 6-8-2.
+# 첨부 미리보기 변환 이미지 S6(poppler + LibreOffice 7.4.7 + JRE + H2Orestart 0.9.0 + python3.11 HTML 정화기 + Chromium 좁은 화면 HTML 스냅샷) — ADR-005 §2-2·§7 D1·D1-a, TRD §6-1-2 (3)·(7)·(8), DEV_DESIGN 6-8-2.
 # 레지스트리에 push하지 않는다(로컬 전용, 서버는 고정 digest로만 참조).
 # 버전 고정(SEC F-02): 기반 이미지 digest + Debian 패키지 리비전. 월 1회·보안 공지(DSA·DLA) 시 다시 빌드하고 digest를 교체한다.
 # 리비전이 미러에서 빠지면(새 보안 리비전 공개) apt가 실패한다 — 의도한 정지: 새 리비전으로 올리고 매크로·실변환 실측을 다시 통과시킨다(README).
@@ -39,6 +39,14 @@ RUN apt-get update \
       python3.11-minimal=${PYTHON_REVISION} libpython3.11-minimal=${PYTHON_REVISION} libpython3.11-stdlib=${PYTHON_REVISION} \
  && rm -rf /var/lib/apt/lists/*
 COPY --chown=root:root --chmod=0644 sanitize_html.py /opt/docconv/sanitize_html.py
+# 좁은 화면 HTML 「전체 보기」 스냅샷(ADR-005 §7 D1-a, 2026-12-10): 헤드리스 Chromium --print-to-pdf → 기존 pdftoppm. 입력은 위 정화기 출력(서버 저장분)만.
+# --no-sandbox로 돈다(비루트 컨테이너에서 Docker 기본 seccomp가 user namespace를 막음 — 컨테이너 격리·CSP 주입이 경계, README). chromium-sandbox는 설치하지 않는다.
+# 별도 계층이라 위 계층 캐시는 그대로다. 리비전 고정 규칙은 위와 같다(미러에서 빠지면 의도한 정지 — Chromium은 보안 리비전이 잦아 월간 재빌드 대상).
+ARG CHROMIUM_REVISION=156.0.8078.129-1~deb12u1
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      chromium=${CHROMIUM_REVISION} chromium-common=${CHROMIUM_REVISION} \
+ && rm -rf /var/lib/apt/lists/*
 USER 10001:10001
 WORKDIR /work
 ENTRYPOINT []
