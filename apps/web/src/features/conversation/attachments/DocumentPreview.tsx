@@ -259,7 +259,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
   // 맞춤 보기(§2-21-5): 정화 HTML iframe이 보일 때만 본문 영역 content-box 폭을 재고, 기준 폭보다 좁을 때만 축소·「보기 크기」 전환.
   const bodyWidth = useContentWidth(body, loaded?.kind === 'html');
   const scale = fitScale(bodyWidth ?? HTML_FIT_WIDTH);
-  const [fitMode, setFitMode] = useState<HtmlFitMode>('fit');
+  const [fitMode, setFitMode] = useState<HtmlFitMode>('actual');
   const fit: HtmlFit | null = loaded?.kind === 'html' && scale < 1 ? { scale, mode: fitMode } : null;
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
