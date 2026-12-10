@@ -228,9 +228,10 @@ export type PreviewErrorCode = (typeof PREVIEW_ERROR_CODES)[number];
  */
 export const PREVIEW_DAILY_BYTES_PER_USER = 500 * 1024 * 1024;
 /**
- * SNAP-SEC-01: 저장 없이 끝난 작업(실행 마감 `timeout`·저장된 실패 `failed`)이 일일 생성 바이트 창에 기록하는 고정 비용. ★규칙 = 실패는 가장 큰 성공보다
- * 싸지 않다 → stdout 상한 `PREVIEW_OUTPUT_MAX_BYTES`(81 MiB). 500 MiB 창이면 사용자당 하루 실패 작업 7건 뒤 429(판정은 작업 전·기록은 뒤, 최악 슬롯 점유 ≈ 7 × 35초 ≈ 4분).
- * docker 불가(`unavailable`)·원본 삭제로 버린 결과·대기 상한 초과·합류는 기록하지 않는다(TRD §6-1-2 (4), THREAT_MODEL TM-ATT-15).
+ * SNAP-SEC-01: 슬롯을 마감까지 붙잡은 작업(실행 마감 `timeout`·kill)이 일일 생성 바이트 창에 기록하는 고정 비용. ★규칙 = 마감 실패는 가장 큰 성공보다
+ * 싸지 않다 → stdout 상한 `PREVIEW_OUTPUT_MAX_BYTES`(81 MiB). 500 MiB 창이면 사용자당 하루 마감 실패 7건 뒤 429(판정은 작업 전·기록은 뒤, 최악 슬롯 점유 ≈ 7 × 35초 ≈ 4분).
+ * 빨리 끝난 정상 실패(`conversion_failed`·`encrypted`·`unsupported` 등 저장된 실패)·docker 불가(`unavailable`)·원본 삭제로 버린 결과·대기 상한 초과·합류는 기록하지 않는다 —
+ * 정상 사용자의 미리보기가 빠른 실패 7건으로 하루 막히는 피해를 피한다(TRD §6-1-2 (4), THREAT_MODEL TM-ATT-15).
  */
 export const PREVIEW_FAILED_JOB_COST_BYTES = PREVIEW_OUTPUT_MAX_BYTES;
 
