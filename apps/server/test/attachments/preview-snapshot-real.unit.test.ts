@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadPreviewConfig } from '../../src/modules/attachments/preview-config.js';
-import { PREVIEW_DEADLINE_MS, PREVIEW_MAX_EDGE_PX, PREVIEW_PAGE_MAX_BYTES } from '../../src/shared.js';
+import { PREVIEW_DEADLINE_MS, PREVIEW_MAX_EDGE_PX, PREVIEW_MAX_PAGES, PREVIEW_PAGE_MAX_BYTES } from '../../src/shared.js';
 import { dashboardLikeSample, modernCssMockup } from './fixtures/html-samples.js';
 import { inContainer, leftovers, measure } from './preview-real-harness.js';
 
@@ -37,6 +37,29 @@ describe.skipIf(!REAL)('좁은 화면 HTML 스냅샷 실변환(PREVIEW_REAL=1, S
       expect(first?.width, name).toBe(1138);
       expect(m.maxPageBytes, name).toBeLessThanOrEqual(PREVIEW_PAGE_MAX_BYTES);
       expect(m.ms, name).toBeLessThan(PREVIEW_DEADLINE_MS);
+    }
+    console.info(rows.join('\n'));
+    expect(leftovers(config)).toEqual([]);
+  });
+
+  it('보안 회귀 표본(SNAP-SEC-01·I1, docprev-snap-sec): 약 64 B 거대 높이 → 안쪽 마감 timeout(저장 0 — 서버가 고정 비용 기록), 문서 @page !important → 20쪽 truncated·긴 변 1600 상한 유지', { timeout: 240_000 }, async () => {
+    const config = loadPreviewConfig(process.env);
+    const rows: string[] = ['| 표본 | 원본 B | 결과 | 쪽 | 긴 변 최대 | 시간(ms) |', '|---|---|---|---|---|---|'];
+    const tall = '<div style="height:30000000px;width:10px;background:#000"></div>';
+    const tallRun = await measure(config, await sanitizedOf(tall), 'html-snap');
+    rows.push(`| s15_tall_max | ${tall.length} | ${tallRun.result.kind} | - | - | ${tallRun.ms} |`);
+    expect(tallRun.result.kind).toBe('timeout');
+    expect(tallRun.ms).toBeLessThan(PREVIEW_DEADLINE_MS + 5000);
+    const page = '<style>@page{size:200px 200px !important;margin:0}</style><div style="height:6000px;width:150px;background:#333"></div>';
+    const pageRun = await measure(config, await sanitizedOf(page), 'html-snap');
+    expect(pageRun.result.kind).toBe('ready');
+    if (pageRun.result.kind === 'ready') {
+      const edge = Math.max(...pageRun.result.pages.map((p) => Math.max(p.width, p.height)));
+      rows.push(`| s06_page_important | ${page.length} | ready | ${pageRun.result.pages.length}${pageRun.result.truncated ? '(truncated)' : ''} | ${edge} | ${pageRun.ms} |`);
+      expect(pageRun.result.pages).toHaveLength(PREVIEW_MAX_PAGES);
+      expect(pageRun.result.truncated).toBe(true);
+      expect(edge).toBeLessThanOrEqual(PREVIEW_MAX_EDGE_PX);
+      expect(pageRun.maxPageBytes).toBeLessThanOrEqual(PREVIEW_PAGE_MAX_BYTES);
     }
     console.info(rows.join('\n'));
     expect(leftovers(config)).toEqual([]);

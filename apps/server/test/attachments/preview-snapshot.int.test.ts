@@ -7,6 +7,7 @@ import type { ConversionInput, ConversionResult, PreviewConverter } from '../../
 import type { Session } from '../auth/members-int-harness.js';
 import { as, createChannel, req, setupConvInt, teardownConvInt, type ConvIntContext } from '../conversations/conv-int-harness.js';
 import { HOST, ORIGIN } from '../support/auth-app.js';
+import { PREVIEW_FAILED_JOB_COST_BYTES } from '../../src/shared.js';
 import { png } from './att-harness.js';
 import { getPreview, readyPages, settle, taggedPdf, uploadPdf } from './preview-harness.js';
 
@@ -249,5 +250,46 @@ describe('좁은 화면 HTML 스냅샷(FR-OPS-10, ADR-005 §7 D1-a)', () => {
     expect(errorCode(res)).toBe('preview_quota_exceeded');
     expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
     expect(snapCalls(fake)).toHaveLength(0);
+  });
+
+  it('SNAP-SEC-01 저장 없이 끝난 스냅샷(실행 마감 timeout·실패)도 고정 비용 PREVIEW_FAILED_JOB_COST_BYTES를 일일 상한에 기록 — 같은 사용자의 다음 새 작업은 429', async () => {
+    const outcomes: readonly ConversionResult[] = [{ kind: 'timeout' }, { kind: 'failed', code: 'conversion_failed' }];
+    for (const outcome of outcomes) {
+      const fake = scripted(() => outcome);
+      ctx = await setupConvInt({ preview: { converter: fake.converter, available: true, dailyBytesPerUser: PREVIEW_FAILED_JOB_COST_BYTES } });
+      const c = ctx;
+      const a = await as(c.app, 'a');
+      const channel = await createChannel(c.app, a, 'snap-cost');
+      const first = await renderedHtml(c, a, channel);
+      const second = await renderedHtml(c, a, channel);
+      expect((await snapshot(c.app, a, first)).statusCode, outcome.kind).toBe(202);
+      expect(await settleSnapshot(c.app, a, first), outcome.kind).toMatchObject({ snapshot: { status: 'unavailable' } });
+      const over = await snapshot(c.app, a, second);
+      expect([over.statusCode, errorCode(over)], outcome.kind).toEqual([429, 'preview_quota_exceeded']);
+      expect(snapCalls(fake), outcome.kind).toHaveLength(1);
+      await teardownConvInt(ctx);
+      ctx = undefined;
+    }
+  });
+
+  it('FR-OPS-10 스냅샷 작업 도중 메시지를 지우면 결과를 버린다(스냅샷·쪽 0행) — 버린 결과는 일일 상한에 비용을 기록하지 않는다', async () => {
+    const fake = scripted(() => readyPages(2));
+    ctx = await setupConvInt({ preview: { converter: fake.converter, available: true, dailyBytesPerUser: PREVIEW_FAILED_JOB_COST_BYTES } });
+    const c = ctx;
+    const a = await as(c.app, 'a');
+    const channel = await createChannel(c.app, a, 'snap-race');
+    const id = await renderedHtml(c, a, channel);
+    const posted = await req(c.app, 'POST', `/api/conversations/${channel}/messages`, a, { client_message_id: randomUUID(), body: 'x', attachment_ids: [id] });
+    expect(posted.statusCode).toBe(201);
+    fake.hold();
+    expect((await snapshot(c.app, a, id)).statusCode).toBe(202);
+    // 작업이 변환기 안에 들어갈 때까지(시간 대기 아님 — 호출 기록 관찰).
+    while (snapCalls(fake).length === 0) await new Promise((resolve) => setImmediate(resolve));
+    expect((await req(c.app, 'DELETE', `/api/messages/${posted.json<{ message: { id: string } }>().message.id}`, a)).statusCode).toBe(200);
+    fake.release();
+    // 장벽: 전역 슬롯 1(FIFO) — 뒤에 넣은 정화 작업이 끝났으면 앞선 스냅샷 작업(저장 시도 포함)도 끝났다.
+    const next = await renderedHtml(c, a, channel);
+    expect([await count(c, 'attachment_html_snapshots', id), await count(c, 'attachment_html_snapshot_pages', id)]).toEqual([0, 0]);
+    expect((await snapshot(c.app, a, next)).statusCode).toBe(202);
   });
 });
