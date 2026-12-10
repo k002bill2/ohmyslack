@@ -1,0 +1,129 @@
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import type { AttachmentView } from '../../../../../../packages/shared/src/index.js';
+import { ATTACHMENT_COPY } from '../../../ui/copy.js';
+import { DocumentPreview } from './DocumentPreview.js';
+import { nearestComposer } from './use-document-download.js';
+
+/**
+ * 미리보기를 열 수 있는 문서 카드 한 장(등록 = 마운트). 같은 첨부가 본문·스레드에 동시에 보이면 카드가 둘이다.
+ * `element`는 등록 시점의 카드 루트 — 구간 전환으로 카드가 다시 마운트되면 새 카드가 새 요소로 다시 등록한다.
+ */
+export interface PreviewCard {
+  readonly attachmentId: string;
+  readonly element: HTMLElement;
+  /** 카드를 만료 자리표시자로 바꾼다(뷰어가 만료로 끝남 — §2-21-3). */
+  readonly markGone: () => void;
+  readonly isExpired: () => boolean;
+  readonly announce?: ((text: string) => void) | undefined;
+}
+
+export interface PreviewHostApi {
+  readonly open: (attachment: AttachmentView, from: HTMLElement) => void;
+  readonly register: (card: PreviewCard) => () => void;
+}
+
+/** 열린 뷰어 — 첨부와, 연 카드가 있던 메시지 항목·영역(작성기 `data-composer` 값). 요소 참조는 두지 않는다(구간 전환 뒤 끊긴다). */
+interface Opened {
+  readonly attachment: AttachmentView;
+  readonly messageId: string | null;
+  readonly region: string | null;
+  readonly seq: number;
+}
+
+const PreviewHostContext = createContext<PreviewHostApi | null>(null);
+
+export function usePreviewHost(): PreviewHostApi | null {
+  return useContext(PreviewHostContext);
+}
+
+export function useRequiredPreviewHost(): PreviewHostApi {
+  const host = useContext(PreviewHostContext);
+  if (host === null) throw new Error('문서 카드는 DocumentPreviewHost 안에서만 렌더한다');
+  return host;
+}
+
+function regionOf(el: HTMLElement): string | null {
+  return nearestComposer(el)?.closest('[data-composer]')?.getAttribute('data-composer') ?? null;
+}
+
+function findItem(messageId: string): HTMLElement | null {
+  return [...document.querySelectorAll<HTMLElement>('[data-message-id]')].find((el) => el.dataset.messageId === messageId) ?? null;
+}
+
+/**
+ * 뷰어가 닫힌 뒤 포커스(QA4 P1). Dialog 정리가 배경 `inert`를 풀기 전의 `focus()`는 실브라우저가 무시하므로 정리가 끝난 뒤(마이크로태스크)
+ * 옮기고, 그때도 inert면 다음 프레임에 1번 더 본다. 그 사이 다른 곳에 포커스가 잡혔으면(`body` 아님) 건드리지 않는다.
+ */
+function focusWhenReleased(target: HTMLElement) {
+  const ready = () => target.isConnected && target.closest('[inert]') === null && (document.activeElement === null || document.activeElement === document.body);
+  queueMicrotask(() => {
+    if (ready()) target.focus();
+    else requestAnimationFrame(() => ready() && target.focus());
+  });
+}
+
+/**
+ * CMP-42 뷰어 소유자(UI_STATES §2-21 구간 전환 유지, docprev-rotate). 열린 첨부를 카드가 아니라 이 소유자가 들고 `DocumentPreview`를 그린다 —
+ * 레이아웃 구간 전환(휴대폰 회전)으로 메시지 패널·카드가 다시 마운트돼도 뷰어(보기 방식·보기 크기 포함)는 그대로다. 카드는 열기 요청과 등록만 한다.
+ * 닫힘 규칙(§2-21-3):
+ * - 사용자 닫기: Dialog가 트리거(연 카드 버튼)로 돌려보낸다. 트리거가 구간 전환으로 사라졌으면 같은 첨부의 지금 카드 버튼(연 영역 우선) → 작성기.
+ *   만료로 끝났거나 카드가 이미 만료면 카드를 자리표시자로 바꾸고 그 영역 작성기로.
+ * - 열린 첨부의 마지막 카드가 사라지면 같은 커밋의 재마운트(구간 전환)를 기다린 뒤(마이크로태스크) 판정한다 — 다시 등록됐으면 유지,
+ *   메시지 항목(`[data-message-id]`)이 남았으면 원격 삭제(닫고 작성기 + G-61 1번), 항목째 없으면(목록 재구성·대화 전환) 조용히 닫는다.
+ * - 로그아웃은 셸(이 소유자)째 내려가 닫힌다. 소유자가 없는 곳(단독 카드)에서는 카드가 자기 소유자를 둔다(`DocumentAttachment`).
+ */
+export function DocumentPreviewHost({ children }: { readonly children: ReactNode }) {
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const openedRef = useRef<Opened | null>(null);
+  openedRef.current = opened;
+  const cards = useRef<ReadonlySet<PreviewCard>>(new Set());
+  const seq = useRef(0);
+  const cardsFor = (id: string) => [...cards.current].filter((c) => c.attachmentId === id && c.element.isConnected);
+  const api = useMemo<PreviewHostApi>(
+    () => ({
+      open: (attachment, from) => {
+        seq.current += 1;
+        setOpened({ attachment, messageId: from.closest<HTMLElement>('[data-message-id]')?.dataset.messageId ?? null, region: regionOf(from), seq: seq.current });
+      },
+      register: (card) => {
+        cards.current = new Set([...cards.current, card]);
+        return () => {
+          cards.current = new Set([...cards.current].filter((c) => c !== card));
+          const current = openedRef.current;
+          if (current === null || current.attachment.id !== card.attachmentId) return;
+          queueMicrotask(() => {
+            if (openedRef.current?.seq !== current.seq || [...cards.current].some((c) => c.attachmentId === card.attachmentId && c.element.isConnected)) return;
+            flushSync(() => setOpened(null));
+            const item = current.messageId === null ? null : findItem(current.messageId);
+            const composer = item === null ? null : nearestComposer(item);
+            if (composer === null) return;
+            focusWhenReleased(composer);
+            card.announce?.(ATTACHMENT_COPY.expired);
+          });
+        };
+      },
+    }),
+    [],
+  );
+  const close = (expired: boolean) => {
+    const current = openedRef.current;
+    if (current === null) return;
+    const list = cardsFor(current.attachment.id);
+    const gone = expired || list.some((c) => c.isExpired());
+    const card = list.find((c) => regionOf(c.element) === current.region) ?? list[0];
+    flushSync(() => {
+      setOpened(null);
+      if (gone) list.forEach((c) => c.markGone());
+    });
+    if (card === undefined) return;
+    const target = gone ? nearestComposer(card.element) : (card.element.querySelector<HTMLElement>('.doc-preview-open') ?? nearestComposer(card.element));
+    if (target !== null) focusWhenReleased(target);
+  };
+  return (
+    <PreviewHostContext.Provider value={api}>
+      {children}
+      {opened !== null && <DocumentPreview key={opened.seq} attachment={opened.attachment} onClose={close} />}
+    </PreviewHostContext.Provider>
+  );
+}

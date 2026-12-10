@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
-import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
+import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
 import { PanelRightIcon, Sidebar } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
@@ -1250,8 +1250,10 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     </>
   );
 
+  // 문서 미리보기 열림은 구간 분기 위 소유자가 가진다 — 회전으로 메시지 패널이 다시 마운트돼도 유지(UI_STATES §2-21, docprev-rotate).
   return (
     <VoiceEngineContext.Provider value={voiceEngine}>
+    <DocumentPreviewHost>
     <div
       ref={shell}
       className="app-shell"
@@ -1296,6 +1298,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         <span key={announcement.seq}>{announcement.text}</span>
       </div>
     </div>
+    </DocumentPreviewHost>
     </VoiceEngineContext.Provider>
   );
 }

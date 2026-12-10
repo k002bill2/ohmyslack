@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ATTACHMENT_FILENAME_FALLBACK_STEM, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import { ATTACHMENT_COPY, documentPreviewName } from '../../../ui/copy.js';
 import { formatBytes } from './composer-upload.js';
-import { DocumentPreview } from './DocumentPreview.js';
 import { DownloadIcon } from './DownloadIcon.js';
 import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
 import { FileName } from './FileName.js';
 import { previewKindOf } from './preview-load.js';
-import { downloadLabel, focusNearestComposer, nearestComposer, useDocumentDownload } from './use-document-download.js';
+import { DocumentPreviewHost, usePreviewHost, useRequiredPreviewHost, type PreviewHostApi } from './preview-host.js';
+import { downloadLabel, useDocumentDownload } from './use-document-download.js';
 import type { ShareDownloadState } from './use-share-download.js';
 
 /**
@@ -39,60 +39,48 @@ function ShareStatus({ state }: { readonly state: ShareDownloadState }) {
 }
 
 /**
- * 원격 삭제 뒤 작성기 포커스(QA4 P1). 삭제된 서브트리의 effect 정리는 부모(카드) → 자식(Dialog) 순이라 카드 정리 시점에는
- * 작성기가 아직 Dialog가 건 `inert` 배경 안이고, inert 요소의 `focus()`는 무시된다. 그래서 정리가 모두 끝난 뒤(마이크로태스크)
- * 옮기고, 그때도 inert면 다음 프레임에 1번 더 본다. 그 사이 다른 곳에 포커스가 잡혔으면(`body` 아님) 건드리지 않는다.
+ * 카드 등록·열기 요청(UI_STATES §2-21 구간 전환 유지). 뷰어 열림 상태는 `DocumentPreviewHost`가 가진다 — 카드가 구간 전환으로
+ * 다시 마운트돼도 뷰어는 닫히지 않고, 닫힘·포커스·원격 삭제(G-61) 판정도 소유자가 한다.
  */
-function focusWhenReleased(composer: HTMLElement) {
-  const ready = () => composer.isConnected && composer.closest('[inert]') === null && (document.activeElement === null || document.activeElement === document.body);
-  queueMicrotask(() => {
-    if (ready()) composer.focus();
-    else requestAnimationFrame(() => ready() && composer.focus());
-  });
-}
-
-/**
- * 미리보기 뷰어 열림·닫힘. 만료로 끝나 닫으면 카드가 자리표시자로 바뀌므로 포커스를 같은 영역 작성기로 옮긴다(§2-21-3).
- * 뷰어가 열린 동안 카드가 먼저 만료로 바뀌었어도(`cardExpired` — 트리거 버튼이 이미 사라짐) 같은 처리다(P3-2).
- * 원격 삭제로 카드가 뷰어째 사라지면(사용자 닫기 아님 — QA3 P2) 열 때 찾아 둔 작성기 입력란으로 포커스를 옮기고 G-61을 1번 낭독한다(§2-21-3).
- * 판정은 정리 시점에 카드가 문서에서 떨어졌는데 메시지 항목(`[data-message-id]`)은 남았는지로 한다(삭제 = 항목은 자리표시자로 남음).
- * 사용자 닫기·StrictMode 재실행은 카드가 그대로라, 목록 재마운트·대화 전환은 항목·작성기(대화별 key)째 사라져 아무것도 하지 않는다.
- */
-function usePreviewToggle(onGone: () => void, cardExpired: boolean, announce: ((text: string) => void) | undefined) {
+function usePreviewCard(host: PreviewHostApi, attachment: AttachmentView, expired: boolean, markGone: () => void, announce: ((text: string) => void) | undefined) {
   const card = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [refocus, setRefocus] = useState(false);
-  useEffect(() => {
+  const expiredRef = useRef(expired);
+  const markGoneRef = useRef(markGone);
+  useLayoutEffect(() => {
+    expiredRef.current = expired;
+    markGoneRef.current = markGone;
+  });
+  const id = attachment.id;
+  useLayoutEffect(() => {
     const el = card.current;
-    if (!open || el === null) return undefined;
-    const composer = nearestComposer(el);
-    const item = el.closest('[data-message-id]');
-    return () => {
-      if (el.isConnected || item?.isConnected === false || composer === null || !composer.isConnected) return;
-      focusWhenReleased(composer);
-      announce?.(ATTACHMENT_COPY.expired);
-    };
-  }, [open, announce]);
-  useEffect(() => {
-    if (!refocus) return;
-    setRefocus(false);
-    if (card.current !== null) focusNearestComposer(card.current);
-  }, [refocus]);
-  const close = (expired: boolean) => {
-    setOpen(false);
-    if (!expired && !cardExpired) return;
-    onGone();
-    setRefocus(true);
+    if (el === null) return undefined;
+    return host.register({ attachmentId: id, element: el, markGone: () => markGoneRef.current(), isExpired: () => expiredRef.current, announce });
+  }, [host, id, announce]);
+  const show = () => {
+    if (card.current !== null) host.open(attachment, card.current);
   };
-  return { card, open, show: () => setOpen(true), close };
+  return { card, show };
 }
 
-export function DocumentAttachment({ attachment, announce }: { readonly attachment: AttachmentView; readonly announce?: (text: string) => void }) {
+/** 셸 밖(단독 카드)에서도 같은 소유자 규칙을 쓰도록, 위에 소유자가 없으면 카드가 자기 소유자를 둔다. */
+export function DocumentAttachment(props: { readonly attachment: AttachmentView; readonly announce?: (text: string) => void }) {
+  const host = usePreviewHost();
+  if (host === null) {
+    return (
+      <DocumentPreviewHost>
+        <DocumentCard {...props} />
+      </DocumentPreviewHost>
+    );
+  }
+  return <DocumentCard {...props} />;
+}
+
+function DocumentCard({ attachment, announce }: { readonly attachment: AttachmentView; readonly announce?: (text: string) => void }) {
   const [goneSinceRender, setGone] = useState(false);
   const markGone = () => setGone(true);
   const download = useDocumentDownload(attachment, markGone);
   const expired = attachment.expired || goneSinceRender;
-  const preview = usePreviewToggle(markGone, expired, announce);
+  const preview = usePreviewCard(useRequiredPreviewHost(), attachment, expired, markGone, announce);
   const filename = attachment.filename ?? ATTACHMENT_FILENAME_FALLBACK_STEM;
   const kind = documentKindLabel(attachment.mime, attachment.filename) ?? '';
   const macros = attachment.has_macros === true;
@@ -152,7 +140,6 @@ export function DocumentAttachment({ attachment, announce }: { readonly attachme
           <span className="visually-hidden">{ATTACHMENT_COPY.download}</span>
         </a>
       )}
-      {preview.open && <DocumentPreview attachment={attachment} onClose={preview.close} />}
     </div>
   );
 }
