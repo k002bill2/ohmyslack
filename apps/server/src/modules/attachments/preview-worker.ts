@@ -4,7 +4,14 @@ import { accessSync, constants } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PREVIEW_INNER_TIMEOUT_MS, PREVIEW_KILL_GRACE_MS, PREVIEW_OUTPUT_MAX_BYTES, PREVIEW_STDERR_MAX_BYTES } from '../../shared.js';
+import {
+  PREVIEW_INNER_TIMEOUT_MS,
+  PREVIEW_KILL_GRACE_MS,
+  PREVIEW_MAX_EDGE_PX,
+  PREVIEW_OUTPUT_MAX_BYTES,
+  PREVIEW_SNAPSHOT_MAX_EDGE_PX,
+  PREVIEW_STDERR_MAX_BYTES,
+} from '../../shared.js';
 import { dockerBinUsable, PREVIEW_STALE_DIR_MS, type PreviewConfig } from './preview-config.js';
 import { parseConverterOutput, parseSanitizerOutput, type PreviewPage } from './preview-output.js';
 
@@ -178,9 +185,10 @@ function runDocker(
   return { child, done };
 }
 
-/** 필터별 stdout tar 판정: `sanitize-html`은 info + index.html, 그 밖(`html-snap` 포함)은 info + p-<n>.png. */
+/** 필터별 stdout tar 판정: `sanitize-html`은 info + index.html, 그 밖(`html-snap` 포함)은 info + p-<n>.png. 쪽 긴 변 상한은 `html-snap`만 스냅샷 값. */
 function parseOutput(filter: PreviewFilter, stdout: Buffer): ConversionResult {
-  return filter === 'sanitize-html' ? parseSanitizerOutput(stdout) : parseConverterOutput(stdout);
+  if (filter === 'sanitize-html') return parseSanitizerOutput(stdout);
+  return parseConverterOutput(stdout, filter === 'html-snap' ? PREVIEW_SNAPSHOT_MAX_EDGE_PX : PREVIEW_MAX_EDGE_PX);
 }
 
 function toResult(run: RunOutcome, filter: PreviewFilter): ConversionResult {

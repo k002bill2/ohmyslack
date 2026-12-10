@@ -77,13 +77,13 @@ export function readTarEntries(tar: Buffer, maxEntries: number, maxEntryBytes: n
   }
 }
 
-/** PNG 서명 + 첫 청크 IHDR(길이 13) 폭·높이 1..PREVIEW_MAX_EDGE_PX. 서명만으로 통과하지 않는다. */
-export function pngSize(png: Buffer): { width: number; height: number } | undefined {
+/** PNG 서명 + 첫 청크 IHDR(길이 13) 폭·높이 1..maxEdge(기본 PREVIEW_MAX_EDGE_PX, 스냅샷은 PREVIEW_SNAPSHOT_MAX_EDGE_PX). 서명만으로 통과하지 않는다. */
+export function pngSize(png: Buffer, maxEdge: number = PREVIEW_MAX_EDGE_PX): { width: number; height: number } | undefined {
   if (png.length < 33 || !png.subarray(0, 8).equals(PNG_SIGNATURE)) return undefined;
   if (png.readUInt32BE(8) !== 13 || png.subarray(12, 16).toString('latin1') !== 'IHDR') return undefined;
   const width = png.readUInt32BE(16);
   const height = png.readUInt32BE(20);
-  const fits = (v: number): boolean => v >= 1 && v <= PREVIEW_MAX_EDGE_PX;
+  const fits = (v: number): boolean => v >= 1 && v <= maxEdge;
   return fits(width) && fits(height) ? { width, height } : undefined;
 }
 
@@ -100,13 +100,13 @@ function parseInfo(raw: Buffer | undefined): Info {
   return { pdf: match[1] === '1', pagesRaw: match[2] ?? '', encrypted: match[3] === '1' };
 }
 
-function pagesOf(entries: ReadonlyMap<string, Buffer>): PreviewPage[] {
+function pagesOf(entries: ReadonlyMap<string, Buffer>, maxEdge: number): PreviewPage[] {
   const pages: PreviewPage[] = [];
   for (const [name, png] of entries) {
     if (name === PREVIEW_INFO_ENTRY) continue;
     const match = PAGE_NAME.exec(name);
     if (match === null) violation();
-    const size = pngSize(png);
+    const size = pngSize(png, maxEdge);
     if (size === undefined) violation();
     pages.push({ pageNo: Number(match[1]), png: Buffer.from(png), ...size });
   }
@@ -119,8 +119,9 @@ function pagesOf(entries: ReadonlyMap<string, Buffer>): PreviewPage[] {
 /**
  * 성공 판정(TRD §6-1-2 (3)): 종료 코드가 아니라 PDF 존재 + 보고 Pages > 0. 보고 Pages는 신뢰하지 않는다 —
  * 정수가 아니거나 1 미만이면 실패, `page_count` = 받은 유효 PNG 수, `truncated` = 보고 Pages > 받은 수.
+ * `maxEdge` = 쪽 PNG 폭·높이 상한(기본 `PREVIEW_MAX_EDGE_PX` — `html-snap`만 `PREVIEW_SNAPSHOT_MAX_EDGE_PX`, preview-worker가 필터로 정한다).
  */
-export function parseConverterOutput(tar: Buffer): ParsedOutput {
+export function parseConverterOutput(tar: Buffer, maxEdge: number = PREVIEW_MAX_EDGE_PX): ParsedOutput {
   try {
     const entries = readTarEntries(tar, PREVIEW_MAX_PAGES + 1);
     const info = parseInfo(entries.get(PREVIEW_INFO_ENTRY));
@@ -128,7 +129,7 @@ export function parseConverterOutput(tar: Buffer): ParsedOutput {
     if (!info.pdf || !PAGES_RAW.test(info.pagesRaw)) return FAILED;
     const reported = Number(info.pagesRaw);
     if (reported < 1) return FAILED;
-    const pages = pagesOf(entries);
+    const pages = pagesOf(entries, maxEdge);
     if (pages.length === 0) return FAILED;
     return { kind: 'ready', pages, truncated: reported > pages.length };
   } catch (error) {
