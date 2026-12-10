@@ -275,7 +275,7 @@
   border-radius: 50%;
   animation: doc-preview-spin 1s linear infinite;
 }
-/* 머리 아래 보조 줄(UI_STATES §2-21-2): HTML 보기 전환(G-196)·변환 차이 안내(G-195). 본문 스크롤 영역 밖이라 스크롤해도 남는다. */
+/* 머리 아래 보조 줄(UI_STATES §2-21-2): HTML 보기 전환(G-196)·보기 크기 전환(G-200, W < 1280)·변환 차이 안내(G-195). 본문 스크롤 영역 밖이라 스크롤해도 남는다. */
 .doc-preview-bar {
   display: flex;
   flex-wrap: wrap;
