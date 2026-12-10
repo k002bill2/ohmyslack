@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY } from '../../../ui/copy.js';
 import { previewPageUrl } from './attachment-url.js';
 import type { PreviewPage } from './preview-state.js';
@@ -64,6 +64,29 @@ function useObservedPages(root: RefObject<HTMLElement | null>, pages: readonly P
   return { near, slots };
 }
 
+/**
+ * 본문 영역 폭이 바뀌면(회전·창 크기, QA P3-1) 직전 현재 쪽의 머리로 되돌린다 — 쪽 이미지는 폭에 비례해 커지는데 scrollTop은 그대로라 다른 쪽이 보였다.
+ * 첫 알림(관찰 시작)과 같은 폭은 건드리지 않는다. `scrollIntoView`는 대화상자·창까지 굴릴 수 있어 본문 영역 scrollTop만 고친다. ResizeObserver가 없으면 아무것도 안 한다.
+ */
+function useKeepPageOnResize(root: RefObject<HTMLElement | null>, slots: RefObject<Map<number, HTMLElement>>, current: RefObject<number>): void {
+  useEffect(() => {
+    const el = root.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return undefined;
+    let width: number | null = null;
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[entries.length - 1]?.contentRect.width;
+      if (next === undefined || next === width) return;
+      const first = width === null;
+      width = next;
+      const slot = slots.current.get(current.current);
+      if (first || slot === undefined) return;
+      el.scrollTop += slot.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [root, slots, current]);
+}
+
 /** 자리 확보용 빈 그림 — 속성 width·height·viewBox만으로 서버 페이지 비율을 갖는다(인라인 style 0, CSP style-src 'self'). */
 function PageShape({ page, className }: { readonly page: PreviewPage; readonly className: string }) {
   return <svg className={className} width={page.width} height={page.height} viewBox={`0 0 ${page.width} ${page.height}`} aria-hidden="true" focusable="false" />;
@@ -90,7 +113,16 @@ export interface PreviewPagesProps {
  * `truncated`면 마지막 쪽 뒤 G-183 안내. 참고 출처: 일반 관념(이미지 지연 로드).
  */
 export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, root, onCurrent, onFailures, onPageError }: PreviewPagesProps) {
-  const { near, slots } = useObservedPages(root, pages, onCurrent);
+  const current = useRef(1);
+  const track = useCallback(
+    (n: number) => {
+      current.current = n;
+      onCurrent(n);
+    },
+    [onCurrent],
+  );
+  const { near, slots } = useObservedPages(root, pages, track);
+  useKeepPageOnResize(root, slots, current);
   const [failed, setFailed] = useState<ReadonlySet<number>>(() => new Set());
   const [attempts, setAttempts] = useState<ReadonlyMap<number, number>>(() => new Map());
   useEffect(() => onFailures(failed.size), [failed, onFailures]);
