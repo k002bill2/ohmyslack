@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { withTransaction } from '../../db/pool.js';
 
 /**
- * 미리보기 캐시 저장소(pg, 정본: TRD §2 `attachment_previews`·`attachment_preview_pages`, §6-1-2 (5)). `attachments` 모듈만 읽고 쓴다(B10).
+ * 미리보기 캐시 저장소(pg, 정본: TRD §2 `attachment_previews`·`attachment_preview_pages`·`attachment_html_renders`, §6-1-2 (5)). `attachments` 모듈만 읽고 쓴다(B10).
  * 원본과 함께 지우는 SQL은 repo.ts(만료 CTE·메시지 삭제·안전망)에 있다. 모든 SQL은 파라미터 바인딩만 쓴다.
  */
 export type CachedFailure = 'encrypted' | 'conversion_failed';
@@ -21,8 +21,19 @@ export type PreviewToSave =
   | { readonly status: 'ready'; readonly truncated: boolean; readonly pages: readonly (PreviewPageMeta & { readonly png: Buffer })[] }
   | { readonly status: 'failed'; readonly code: CachedFailure };
 
+/** 정화 HTML 캐시(`attachment_html_renders`, 마이그레이션 0016 — TRD §6-1-2 (5)·(7)). 실패는 `conversion_failed`만. */
+export type CachedHtml = { readonly status: 'ready'; readonly byteSize: number } | { readonly status: 'failed'; readonly code: 'conversion_failed' };
+
+export type HtmlToSave = { readonly status: 'ready'; readonly html: Buffer } | { readonly status: 'failed'; readonly code: 'conversion_failed' };
+
 export interface PreviewStore {
   get(attachmentId: string): Promise<CachedPreview | undefined>;
+  /** 정화 HTML 상태(본문 제외). HTML 첨부는 `attachment_previews`(S4 PNG 잔여 행)를 읽지 않고 이것만 본다. */
+  getHtml(attachmentId: string): Promise<CachedHtml | undefined>;
+  /** `ready` 정화 HTML 본문. 없으면 undefined. */
+  html(attachmentId: string): Promise<Buffer | undefined>;
+  /** saveIfAlive와 같은 원본 생존 재확인 후에만 정화 결과 저장. */
+  saveHtmlIfAlive(attachmentId: string, render: HtmlToSave, at: Date): Promise<boolean>;
   /** `ready` 미리보기의 페이지 PNG. 없으면 undefined. */
   page(attachmentId: string, pageNo: number): Promise<Buffer | undefined>;
   /**
@@ -83,9 +94,39 @@ async function saveIfAlive(pool: pg.Pool, attachmentId: string, preview: Preview
   });
 }
 
+async function getHtml(pool: pg.Pool, attachmentId: string): Promise<CachedHtml | undefined> {
+  const res = await pool.query<{ status: 'ready' | 'failed'; byte_size: number | null }>(
+    'SELECT status, byte_size FROM attachment_html_renders WHERE attachment_id = $1',
+    [attachmentId],
+  );
+  const row = res.rows[0];
+  if (row === undefined) return undefined;
+  return row.status === 'failed' ? { status: 'failed', code: 'conversion_failed' } : { status: 'ready', byteSize: row.byte_size ?? 0 };
+}
+
+async function saveHtmlIfAlive(pool: pg.Pool, attachmentId: string, render: HtmlToSave, at: Date): Promise<boolean> {
+  return withTransaction(pool, async (client) => {
+    const alive = await client.query(ALIVE_SQL, [attachmentId, at]);
+    if ((alive.rowCount ?? 0) === 0) return { commit: false, value: false };
+    const ready = render.status === 'ready';
+    await client.query(
+      `INSERT INTO attachment_html_renders (attachment_id, status, failure_code, html, byte_size, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (attachment_id) DO NOTHING`,
+      [attachmentId, render.status, ready ? null : render.code, ready ? render.html : null, ready ? render.html.length : null, at],
+    );
+    return { commit: true, value: true };
+  });
+}
+
 export function createPgPreviewStore(pool: pg.Pool): PreviewStore {
   return {
     get: (attachmentId) => get(pool, attachmentId),
+    getHtml: (attachmentId) => getHtml(pool, attachmentId),
+    async html(attachmentId) {
+      const res = await pool.query<{ html: Buffer }>("SELECT html FROM attachment_html_renders WHERE attachment_id = $1 AND status = 'ready'", [attachmentId]);
+      return res.rows[0]?.html;
+    },
+    saveHtmlIfAlive: (attachmentId, render, at) => saveHtmlIfAlive(pool, attachmentId, render, at),
     async page(attachmentId, pageNo) {
       const res = await pool.query<{ png: Buffer }>(
         `SELECT p.png FROM attachment_preview_pages p JOIN attachment_previews v ON v.attachment_id = p.attachment_id

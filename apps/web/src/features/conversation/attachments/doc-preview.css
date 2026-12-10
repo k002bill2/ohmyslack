@@ -100,6 +100,21 @@
   min-width: 100%;
   box-sizing: border-box;
 }
+/*
+ * 정화 HTML 보기(ADR-005 §7 D1): iframe이 본문 영역 폭·남은 높이를 채우고 스크롤은 iframe 안에서. 문서 캔버스는 다크에서도 밝게 —
+ * `color-scheme: light`(부모 다크 스킴이 안 문서로 번지지 않음) + 바탕 시스템 색 Canvas(라이트 = 흰색, 색 리터럴·새 토큰 0).
+ */
+.doc-preview-frame {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 16rem;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: Canvas;
+  color-scheme: light;
+}
 .doc-preview-note {
   max-width: 52rem;
   margin: var(--space-3) 0;

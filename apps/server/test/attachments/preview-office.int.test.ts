@@ -31,7 +31,7 @@ const OFFICE = [
 
 describe('첨부 미리보기 Office(FR-OPS-10 S3)', () => {
   it('FR-OPS-10 Office 문서는 매크로를 실행하지 않고 PNG 페이지로 변환되며 has_macros 문서도 미리보기에 매크로 표지가 붙는다', async () => {
-    // 이 통합 테스트 범위: 판정 MIME마다 고정 필터 → ready·페이지(매크로 문서 포함, has_macros 그대로). HWP·HWPX·HTML은 아래 S4 it.
+    // 이 통합 테스트 범위: 판정 MIME마다 고정 필터 → ready·페이지(매크로 문서 포함, has_macros 그대로). HWP·HWPX는 아래 S4 it.
     // 매크로 미실행 = 실변환 preview-office-real(PREVIEW_REAL=1), 미리보기 머리 표지 = 웹 pdf-preview.test.tsx(DEV_DESIGN 6-8-3 S3 행).
     const fake = fakeConverter(() => readyPages(3), true);
     ctx = await setupConvInt({ preview: { converter: fake.converter, available: true } });
@@ -54,7 +54,7 @@ describe('첨부 미리보기 Office(FR-OPS-10 S3)', () => {
 
   });
 
-  it('FR-OPS-10 S4: HWP·HWPX(H2Orestart)·HTML(격리 PNG 렌더)도 판정 MIME → 고정 필터 hwp·hwpx·html로 변환하고, 그 밖 텍스트 계열은 unsupported', async () => {
+  it('FR-OPS-10 S4: HWP·HWPX(H2Orestart)도 판정 MIME → 고정 필터 hwp·hwpx로 변환하고, 그 밖 텍스트 계열은 unsupported(HTML은 PNG가 아니라 정화 렌더 — preview-html.int)', async () => {
     const fake = fakeConverter(() => readyPages(2), true);
     ctx = await setupConvInt({ preview: { converter: fake.converter, available: true } });
     const c = ctx;
@@ -63,7 +63,6 @@ describe('첨부 미리보기 Office(FR-OPS-10 S3)', () => {
     const S4 = [
       { name: '문서.hwp', bytes: buildOle(hwpTree()), mime: 'application/x-hwp', filter: 'hwp' },
       { name: '문서.hwpx', bytes: buildZip(hwpxEntries()), mime: 'application/hwp+zip', filter: 'hwpx' },
-      { name: 'page.html', bytes: Buffer.from('<!doctype html><p>안녕</p>'), mime: 'text/html', filter: 'html' },
     ] as const;
     for (const doc of S4) {
       const id = await uploadPdf(c.app, a, channel, doc.bytes, doc.name, 'application/octet-stream');

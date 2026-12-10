@@ -10,6 +10,8 @@ import { createTestSchema, withClient, type TestSchema } from '../support/test-d
 // 0014_message_reminders(FR-MSG-16)로 message_reminders 추가.
 const TRD_TABLES = [
   'attachment_blobs',
+  // 0016(FR-OPS-10 S5, ADR-005 §7 D1): HTML 정화 렌더 캐시.
+  'attachment_html_renders',
   // 0015(FR-OPS-10 S2): 미리보기 캐시·페이지 바이트.
   'attachment_preview_pages',
   'attachment_previews',

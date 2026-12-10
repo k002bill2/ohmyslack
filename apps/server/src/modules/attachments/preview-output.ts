@@ -1,4 +1,4 @@
-import { PREVIEW_MAX_EDGE_PX, PREVIEW_MAX_PAGES, PREVIEW_PAGE_MAX_BYTES } from '../../shared.js';
+import { PREVIEW_HTML_OUTPUT_MAX_BYTES, PREVIEW_MAX_EDGE_PX, PREVIEW_MAX_PAGES, PREVIEW_PAGE_MAX_BYTES } from '../../shared.js';
 
 /**
  * 변환 컨테이너 출력 판정(정본: TRD §6-1-2 (3) R3.20, SEC F-01·F-10). 출력은 신뢰하지 않는다: stdout tar를 메모리에서만 읽고
@@ -53,8 +53,8 @@ function checksumOk(header: Buffer): boolean {
   return octal(header, 148, 8) === sum;
 }
 
-/** ustar 항목 목록. 일반 파일(typeflag '0'·NUL)만, 접두사(prefix) 없음, 체크섬 일치, 끝 블록 필수. */
-export function readTarEntries(tar: Buffer, maxEntries: number): Map<string, Buffer> {
+/** ustar 항목 목록. 일반 파일(typeflag '0'·NUL)만, 접두사(prefix) 없음, 체크섬 일치, 끝 블록 필수. 항목 크기 상한 기본 = 페이지 PNG 상한. */
+export function readTarEntries(tar: Buffer, maxEntries: number, maxEntryBytes: number = PREVIEW_PAGE_MAX_BYTES): Map<string, Buffer> {
   const entries = new Map<string, Buffer>();
   let offset = 0;
   for (;;) {
@@ -69,7 +69,7 @@ export function readTarEntries(tar: Buffer, maxEntries: number): Map<string, Buf
     if (cString(header, 345, 155) !== '') violation();
     const name = cString(header, 0, 100);
     const size = octal(header, 124, 12);
-    if (size > PREVIEW_PAGE_MAX_BYTES || entries.has(name) || entries.size >= maxEntries) violation();
+    if (size > maxEntryBytes || entries.has(name) || entries.size >= maxEntries) violation();
     const start = offset + BLOCK;
     if (start + size > tar.length) violation();
     entries.set(name, tar.subarray(start, start + size));
@@ -133,6 +133,34 @@ export function parseConverterOutput(tar: Buffer): ParsedOutput {
     return { kind: 'ready', pages, truncated: reported > pages.length };
   } catch (error) {
     if (error instanceof OutputViolation) return FAILED;
+    throw error;
+  }
+}
+
+/** 정화 HTML 출력(`preview.sh sanitize-html`): `info`(`html=1` 한 줄) + `index.html`(UTF-8). 잘린 입력은 정화기가 거부한다(출력 없음 → 실패). */
+export type ParsedHtmlOutput =
+  | { readonly kind: 'html'; readonly html: Buffer }
+  | { readonly kind: 'failed'; readonly code: 'conversion_failed' };
+
+export const PREVIEW_HTML_ENTRY = 'index.html';
+const HTML_INFO_LINES = /^html=1\n$/;
+const HTML_FAILED: ParsedHtmlOutput = Object.freeze({ kind: 'failed', code: 'conversion_failed' });
+
+/**
+ * 정화 컨테이너 출력 판정(TRD §6-1-2 (7)): 항목은 정확히 `info`·`index.html` 두 개, `index.html` ≤ `PREVIEW_HTML_OUTPUT_MAX_BYTES`·유효 UTF-8.
+ * 서버는 HTML을 파싱하지 않는다 — 바이트 상한·UTF-8 유효성만 보고 그대로 저장한다(정화는 컨테이너 몫, 응답은 sandbox CSP로 이중 차단).
+ */
+export function parseSanitizerOutput(tar: Buffer): ParsedHtmlOutput {
+  try {
+    const entries = readTarEntries(tar, 2, PREVIEW_HTML_OUTPUT_MAX_BYTES);
+    const info = entries.get(PREVIEW_INFO_ENTRY);
+    const html = entries.get(PREVIEW_HTML_ENTRY);
+    if (entries.size !== 2 || info === undefined || html === undefined || info.length > INFO_MAX_BYTES) return HTML_FAILED;
+    if (!HTML_INFO_LINES.test(info.toString('latin1')) || html.length === 0) return HTML_FAILED;
+    new TextDecoder('utf-8', { fatal: true }).decode(html);
+    return { kind: 'html', html: Buffer.from(html) };
+  } catch (error) {
+    if (error instanceof OutputViolation || error instanceof TypeError) return HTML_FAILED;
     throw error;
   }
 }

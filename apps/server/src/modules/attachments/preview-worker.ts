@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PREVIEW_INNER_TIMEOUT_MS, PREVIEW_KILL_GRACE_MS, PREVIEW_OUTPUT_MAX_BYTES, PREVIEW_STDERR_MAX_BYTES } from '../../shared.js';
 import { dockerBinUsable, PREVIEW_STALE_DIR_MS, type PreviewConfig } from './preview-config.js';
-import { parseConverterOutput, type PreviewPage } from './preview-output.js';
+import { parseConverterOutput, parseSanitizerOutput, type PreviewPage } from './preview-output.js';
 
 /**
  * 격리 변환 워커(정본: TRD §6-1-2 (3) R3.20, ADR-005 §2-2, DEV_DESIGN 6-8-1·B10). 서버에서 `docker`를 부르는 곳은 이 파일 하나뿐이다.
@@ -14,6 +14,8 @@ import { parseConverterOutput, type PreviewPage } from './preview-output.js';
  */
 export type ConversionResult =
   | { readonly kind: 'ready'; readonly pages: readonly PreviewPage[]; readonly truncated: boolean }
+  /** `sanitize-html` 필터의 정화 HTML(UTF-8, ≤ PREVIEW_HTML_OUTPUT_MAX_BYTES). 서버는 내용을 파싱하지 않는다. */
+  | { readonly kind: 'html'; readonly html: Buffer }
   | { readonly kind: 'failed'; readonly code: 'encrypted' | 'conversion_failed' }
   /** 실행 마감(호스트 타이머) 또는 컨테이너 안 보조 마감(rc 137 + 유효 tar 없음)으로 끝남 — 10분 메모리 기억 대상. */
   | { readonly kind: 'timeout' }
@@ -22,9 +24,10 @@ export type ConversionResult =
 
 /**
  * 서버가 판정 MIME에서 정한 고정 필터 이름(= docker/docconv/preview.sh 화이트리스트, TRD §6-1-2 (1)·(3)). S2 PDF + S3 Office(문서 9종 중 Office)
- * + S4 HWP·HWPX(H2Orestart)·HTML(Writer/Web → PDF, ADR-005 §7 D1 개정). 이 목록 밖 이름은 컨테이너 인자로 만들지 않는다.
+ * + S4 HWP·HWPX(H2Orestart) → PNG 페이지, `sanitize-html` → HTML 허용 목록 정화(ADR-005 §7 D1 원안 복귀 — HTML은 PNG로 그리지 않음).
+ * 이 목록 밖 이름은 컨테이너 인자로 만들지 않는다.
  */
-export const PREVIEW_FILTERS = Object.freeze(['pdf', 'docx', 'docm', 'doc', 'xlsx', 'xlsm', 'xls', 'pptx', 'pptm', 'ppt', 'hwp', 'hwpx', 'html'] as const);
+export const PREVIEW_FILTERS = Object.freeze(['pdf', 'docx', 'docm', 'doc', 'xlsx', 'xlsm', 'xls', 'pptx', 'pptm', 'ppt', 'hwp', 'hwpx', 'sanitize-html'] as const);
 export type PreviewFilter = (typeof PREVIEW_FILTERS)[number];
 
 export interface ConversionInput {
@@ -174,16 +177,21 @@ function runDocker(
   return { child, done };
 }
 
-function toResult(run: RunOutcome): ConversionResult {
+/** 필터별 stdout tar 판정: `sanitize-html`은 info + index.html, 그 밖은 info + p-<n>.png. */
+function parseOutput(filter: PreviewFilter, stdout: Buffer): ConversionResult {
+  return filter === 'sanitize-html' ? parseSanitizerOutput(stdout) : parseConverterOutput(stdout);
+}
+
+function toResult(run: RunOutcome, filter: PreviewFilter): ConversionResult {
   if (run.spawnFailed || (run.code !== null && DOCKER_UNAVAILABLE_CODES.has(run.code))) return { kind: 'unavailable' };
   if (run.overflow) return { kind: 'failed', code: 'conversion_failed' };
   if (run.code === INNER_TIMEOUT_CODE) {
     // 보조 마감으로 끝났는데 유효한 tar가 없으면 실행 마감과 같은 일시 상태(저장 0·10분 기억·504, TRD §6-1-2 (3)·(5)).
-    const parsed = parseConverterOutput(run.stdout);
+    const parsed = parseOutput(filter, run.stdout);
     return parsed.kind === 'failed' && parsed.code === 'conversion_failed' ? { kind: 'timeout' } : parsed;
   }
   if (run.code !== 0) return { kind: 'failed', code: 'conversion_failed' };
-  return parseConverterOutput(run.stdout);
+  return parseOutput(filter, run.stdout);
 }
 
 /** 실패하면(ENOSPC 등) 만든 디렉터리를 지우고 다시 던진다 — 원본 일부 사본이 기동 시 정리까지 남지 않게(review P3-3). */
@@ -236,7 +244,7 @@ export function createDockerConverter(config: PreviewConfig, deps: WorkerDeps = 
         if (signal.aborted) onAbort();
         else signal.addEventListener('abort', onAbort, { once: true });
       });
-      return await Promise.race([run.done.then((outcome) => (signal.aborted ? timedOut : toResult(outcome))), timedOut]);
+      return await Promise.race([run.done.then((outcome) => (signal.aborted ? timedOut : toResult(outcome, input.filter))), timedOut]);
     } catch (error) {
       if (error instanceof PreviewArgsError) return { kind: 'unavailable' };
       throw error;

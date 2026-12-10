@@ -15,7 +15,9 @@ export interface PreviewPage {
 export type PreviewContent =
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'csv'; readonly table: CsvTable; readonly bytesTruncated: boolean }
-  | { readonly kind: 'pages'; readonly pageCount: number; readonly truncated: boolean; readonly pages: readonly PreviewPage[] };
+  | { readonly kind: 'pages'; readonly pageCount: number; readonly truncated: boolean; readonly pages: readonly PreviewPage[] }
+  /** 서버 정화 HTML(TRD §6-1-2 (7) `rendered`) — 본문은 `/render` sandbox iframe이 직접 받는다(JS로 받지 않음 — B7). 잘린 HTML은 렌더하지 않는다(`too_large`). */
+  | { readonly kind: 'html' };
 
 /** CMP-42 상태(`.doc-preview[data-state]` = `name`, UI_STATES §2-21-3). */
 export type PreviewState =

@@ -647,24 +647,29 @@ export const DOCUMENT_PREVIEW_COPY = {
     preview_unavailable: ['지금은 미리보기를 쓸 수 없습니다.', '원본을 받아 열어 주세요.'],
     /** G-194(429 `preview_quota_exceeded`): 사용자별 생성 상한 — 「다시 시도」 없이 원본 받기(Retry-After가 길 수 있음). */
     quota_exceeded: ['하루 동안 만들 수 있는 미리보기 양을 넘었습니다.', '원본을 받아 열어 주세요. 시간이 지나면 다시 미리 볼 수 있습니다.'],
+    /** G-197(승인 필요, ADR-005 §7 D1 r2): HTML이 정화 입력 상한(8 MiB, shared `PREVIEW_HTML_MAX_BYTES`)을 넘음 — 잘라 그리지 않고 원문·원본으로 안내. */
+    too_large: ['8MB보다 큰 HTML은 미리보기로 그리지 않습니다.', '「원문」에서 처음 1MB를 보거나 원본을 받아 열어 주세요.'],
   },
   downloadOriginal: '원본 받기',
   busy: '미리보기를 만드는 요청이 많아 지금은 열 수 없습니다.',
   busyHint: '잠시 후 다시 시도해 주세요. 원본은 지금 받을 수 있습니다.',
   failed: '미리보기를 열지 못했습니다.',
   unconfirmed: '미리보기 결과를 확인하지 못했습니다.',
-  /** G-196(승인 2026-12-10 영환님): HTML 보기 전환 — 「미리보기」 = 서버 격리 PNG 페이지(기본), 「원문」 = 원문 텍스트. G-189 고지는 /render 폐기로 함께 폐기(ADR-005 §7 D1 개정). */
+  /** G-196(승인 2026-12-10 영환님): HTML 보기 전환 — 「미리보기」 = 서버 정화 HTML sandbox iframe(기본, ADR-005 §7 D1 원안 복귀), 「원문」 = 원문 텍스트. */
   viewMode: { group: '보기 방식', render: '미리보기', source: '원문' },
   /**
-   * G-195 변환 차이 안내(머리 아래 보조 줄, 페이지 보기 ready·partial만, 낭독 0): Office·HWP·HTML 변형 모두 승인본(2026-12-10 영환님).
+   * G-195 안내(머리 아래 보조 줄, 페이지 보기·정화 HTML 보기 ready·partial만, 낭독 0): Office·HWP 변형은 승인본(2026-12-10 영환님).
+   * HTML 변형은 정화 안내로 교체 — 승인 필요(ADR-005 §7 D1 원안 복귀: HTML은 LibreOffice를 거치지 않고, 외부 자원·스크립트·링크를 빼고 그린다).
    * PDF에는 붙이지 않는다(원본 그대로 렌더).
    */
   conversionNote: {
     office: 'Office 문서는 글꼴·배치가 원본과 다를 수 있습니다',
     hwp: '한글 문서는 글꼴·배치가 원본과 다를 수 있습니다',
-    html: 'HTML은 브라우저에서 볼 때와 글꼴·배치가 다를 수 있습니다',
+    html: '외부 이미지·글꼴·스크립트·링크는 표시하지 않습니다.',
   },
   region: (name: string) => `${name} 미리보기`,
+  /** G-198(승인 필요, QA P1-1): 정화 HTML iframe 설명(숨김, aria-describedby) — iframe 안 Esc는 부모 Dialog에 닿지 않는다(UI_STATES §2-21 키보드 표). */
+  frameKeyboardHint: '문서 안에서는 Esc로 닫히지 않습니다. Tab으로 문서를 빠져나온 뒤 Esc를 눌러 주세요.',
   pageFailed: (n: number) => `${n}쪽을 불러오지 못했습니다`,
   /** G-192: 1MB(바이트)·행·열 중 잘린 쪽만 이 순서로 말한다 — 바이트만 잘렸으면 G-184와 같은 문장. */
   truncatedTable: (rows: boolean, cols: boolean, bytes = false) =>

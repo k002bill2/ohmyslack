@@ -147,16 +147,32 @@ export const attachmentUploadResponseSchema = z.object({
 export type AttachmentUploadResponse = z.infer<typeof attachmentUploadResponseSchema>;
 
 /**
- * 첨부 미리보기 S1 상한(정본: TRD §6-1-2 (4)·(6)·(7), ADR-005). 텍스트·CSV·HTML 원문 미리보기(웹 Range 요청)가 쓰는 바이트 상한 (HTML 렌더 `/render`는 폐기 — ADR-005 §7 D1 개정, HTML 렌더는 서버 PNG `/preview`).
- * CSV 행 상한은 머리글을 뺀 데이터 행 수다 — 넘는 행·열은 그리지 않고 「일부만 표시」.
+ * 첨부 미리보기 S1 상한(정본: TRD §6-1-2 (4)·(6), ADR-005). 텍스트·CSV·HTML 원문 미리보기(웹 Range 요청)가 쓰는 바이트 상한이다
+ * (HTML 렌더 정화 입력 상한은 따로 `PREVIEW_HTML_MAX_BYTES`). CSV 행 상한은 머리글을 뺀 데이터 행 수다 — 넘는 행·열은 그리지 않고 「일부만 표시」.
  */
 export const PREVIEW_TEXT_MAX_BYTES = 1024 * 1024;
 /**
- * 서버가 격리 컨테이너에서 PNG 페이지로 변환하는 판정 MIME(TRD §6-1-2 (1)) — S2 PDF · S3 Office · S4 HWP·HWPX(H2Orestart) = 문서 9종 전부 + HTML(격리 PNG 렌더,
- * ADR-005 §7 D1 개정). 서버 고정 필터 표(`preview-service.ts`)와 웹 카드 진입·뷰 종류(`preview-load.ts`)가 이 목록 하나에서 파생한다.
+ * 서버가 격리 컨테이너에서 PNG 페이지로 변환하는 판정 MIME(TRD §6-1-2 (1)) — S2 PDF · S3 Office · S4 HWP·HWPX(H2Orestart) = 문서 9종 전부.
+ * HTML은 PNG 변환 대상이 아니다(ADR-005 §7 D1 원안 복귀, 2026-12-10 — 격리 컨테이너 정화 HTML을 `/render` sandbox iframe으로, `PREVIEW_HTML_MIME`).
+ * 서버 고정 필터 표(`preview-service.ts`)와 웹 카드 진입·뷰 종류(`preview-load.ts`)가 이 목록 하나에서 파생한다.
  */
-export const PREVIEW_CONVERTED_MIMES = Object.freeze([...ATTACHMENT_DOC_MIMES, 'text/html'] as const);
+export const PREVIEW_CONVERTED_MIMES = ATTACHMENT_DOC_MIMES;
 export type PreviewConvertedMime = (typeof PREVIEW_CONVERTED_MIMES)[number];
+/**
+ * 정화 HTML 렌더 대상 판정 MIME(TRD §6-1-2 (7), ADR-005 §7 D1): `/preview`가 정화 작업을 만들고 `rendered`로 답하며, 본문은 `/render`가 inline으로만 낸다.
+ */
+export const PREVIEW_HTML_MIME = 'text/html' satisfies AttachmentTextMime;
+/**
+ * 정화 HTML 입력 상한(8 MiB, TRD §6-1-2 (6)·(7), ADR-005 §7 D1 r2). 원문 텍스트 상한(`PREVIEW_TEXT_MAX_BYTES`)과 분리 — 실문서 1.5 MB(> 1 MiB),
+ * 첨부 상한 25 MiB, 정화 시간·메모리 실측(REPORT)으로 정했다. **잘린 HTML은 렌더하지 않는다**(태그 중간 절단 위험): 첨부가 이 값을 넘으면 서버는
+ * 작업 없이 `unavailable` `too_large`, 웹은 「원문」(앞 1 MiB)으로 연다. 격리 컨테이너 정화기도 넘는 입력을 거부한다(sanitize_html.py MAX_INPUT_BYTES).
+ */
+export const PREVIEW_HTML_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * 정화 HTML 산출물 상한(16 MiB = 입력 상한 × 2). 실문서 같은 현실 문서는 엔티티가 풀려 입력과 비슷하거나 작다(실측 REPORT). 이스케이프 확장
+ * (`&` → `&amp;` 5배 등)만으로 커진 병적 입력은 넘으면 `conversion_failed`. 컨테이너 stdout 상한(`PREVIEW_OUTPUT_MAX_BYTES`)보다 작다.
+ */
+export const PREVIEW_HTML_OUTPUT_MAX_BYTES = 2 * PREVIEW_HTML_MAX_BYTES;
 export const PREVIEW_CSV_MAX_ROWS = 500;
 export const PREVIEW_CSV_MAX_COLS = 50;
 
@@ -196,8 +212,11 @@ export const PREVIEW_STDERR_MAX_BYTES = 64 * 1024;
 /** 202 재조회 간격(웹). */
 export const PREVIEW_POLL_INTERVAL_MS = 1000;
 
-/** `unavailable` 응답의 code(TRD §6-1-2 (2)). `encrypted`·`conversion_failed`만 DB 캐시 대상이다. */
-export const PREVIEW_UNAVAILABLE_CODES = Object.freeze(['unsupported', 'encrypted', 'conversion_failed', 'expired'] as const);
+/**
+ * `unavailable` 응답의 code(TRD §6-1-2 (2)). `encrypted`·`conversion_failed`만 DB 캐시 대상이다. `too_large` = HTML 첨부가 `PREVIEW_HTML_MAX_BYTES`
+ * 초과(정화 작업 0, 매 요청 계산).
+ */
+export const PREVIEW_UNAVAILABLE_CODES = Object.freeze(['unsupported', 'encrypted', 'conversion_failed', 'expired', 'too_large'] as const);
 export type PreviewUnavailableCode = (typeof PREVIEW_UNAVAILABLE_CODES)[number];
 /** 미리보기 오류 code(503·504 본문 `error.code`). */
 export const PREVIEW_ERROR_CODES = Object.freeze(['preview_busy', 'preview_unavailable', 'preview_timeout', 'preview_quota_exceeded'] as const);
@@ -215,7 +234,7 @@ export const attachmentPreviewPageSchema = z.object({
   height: z.number().int().min(1).max(PREVIEW_MAX_EDGE_PX),
 });
 
-/** `GET /api/attachments/{id}/preview` 응답(200 ready·unavailable, 202 pending). */
+/** `GET /api/attachments/{id}/preview` 응답(200 ready·rendered·unavailable, 202 pending). */
 export const attachmentPreviewResponseSchema = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('ready'),
@@ -225,6 +244,8 @@ export const attachmentPreviewResponseSchema = z.discriminatedUnion('status', [
   }),
   z.object({ status: z.literal('pending') }),
   z.object({ status: z.literal('unavailable'), code: z.enum(PREVIEW_UNAVAILABLE_CODES) }),
+  /** HTML 정화 완료(TRD §6-1-2 (7)) — 본문은 `GET /api/attachments/{id}/render`(sandbox iframe 전용). 잘린 HTML은 렌더하지 않으므로 항상 원본 전체다. */
+  z.object({ status: z.literal('rendered') }),
 ]);
 
 export type AttachmentPreviewResponse = z.infer<typeof attachmentPreviewResponseSchema>;

@@ -278,6 +278,15 @@ body {
 .sidebar-account > .btn {
   flex: 1 1 auto;
 }
+/* Dialog iframe 포커스 보초(ui/Dialog.tsx DialogFrame): 보이지 않고 자리를 차지하지 않는다 — 포커스를 받자마자 옮긴다. */
+.dialog-frame-guard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .dialog-backdrop {
   position: fixed;
   inset: 0;

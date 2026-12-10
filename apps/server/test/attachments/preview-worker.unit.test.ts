@@ -183,14 +183,14 @@ describe('preview-worker 인자·env(T-01·T-02)', () => {
     expect(() => dockerRunArgs({ name: 'NOT-HEX', inputDir: '/tmp/ab', image: 'x', filter: 'pdf' })).toThrow();
   });
 
-  it('S4 고정 필터: PDF + Office(9종 중 Office) + HWP·HWPX + HTML 이름만 컨테이너 인자 마지막에 그대로 넘기고, 목록 밖 이름은 실행 0(preview.sh 화이트리스트와 같은 목록)', () => {
+  it('S5 고정 필터: PDF + Office(9종 중 Office) + HWP·HWPX + sanitize-html 이름만 컨테이너 인자 마지막에 그대로 넘기고, 목록 밖 이름(html 포함 — PNG 렌더 폐기)은 실행 0(preview.sh 화이트리스트와 같은 목록)', () => {
     const name = 'ohmyslack-preview-' + 'a'.repeat(32);
     for (const filter of PREVIEW_FILTERS) {
       const args = dockerRunArgs({ name, inputDir: '/tmp/ab/in', image: 'x', filter });
       expect(args.slice(-2)).toEqual(['/opt/docconv/preview.sh', filter]);
     }
-    expect([...PREVIEW_FILTERS]).toEqual(['pdf', 'docx', 'docm', 'doc', 'xlsx', 'xlsm', 'xls', 'pptx', 'pptm', 'ppt', 'hwp', 'hwpx', 'html']);
-    for (const bad of ['htm', 'odt', '', 'pdf ', '../pdf', '--help']) {
+    expect([...PREVIEW_FILTERS]).toEqual(['pdf', 'docx', 'docm', 'doc', 'xlsx', 'xlsm', 'xls', 'pptx', 'pptm', 'ppt', 'hwp', 'hwpx', 'sanitize-html']);
+    for (const bad of ['html', 'htm', 'odt', '', 'pdf ', '../pdf', '--help']) {
       expect(() => dockerRunArgs({ name, inputDir: '/tmp/ab/in', image: 'x', filter: bad as PreviewFilter }), bad).toThrow(PreviewArgsError);
     }
   });
