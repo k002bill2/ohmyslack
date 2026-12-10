@@ -1,4 +1,4 @@
-# 첨부 미리보기 변환 이미지 S4(poppler + LibreOffice 7.4.7 + JRE + H2Orestart 0.9.0) — ADR-005 §2-2, TRD §6-1-2 (3), DEV_DESIGN 6-8-2.
+# 첨부 미리보기 변환 이미지 S5(poppler + LibreOffice 7.4.7 + JRE + H2Orestart 0.9.0 + python3.11 HTML 정화기) — ADR-005 §2-2·§7 D1, TRD §6-1-2 (3)·(7), DEV_DESIGN 6-8-2.
 # 레지스트리에 push하지 않는다(로컬 전용, 서버는 고정 digest로만 참조).
 # 버전 고정(SEC F-02): 기반 이미지 digest + Debian 패키지 리비전. 월 1회·보안 공지(DSA·DLA) 시 다시 빌드하고 digest를 교체한다.
 # 리비전이 미러에서 빠지면(새 보안 리비전 공개) apt가 실패한다 — 의도한 정지: 새 리비전으로 올리고 매크로·실변환 실측을 다시 통과시킨다(README).
@@ -31,6 +31,14 @@ ADD --checksum=sha256:3d7e14753931e3d775e6b6bb2346dcf6c79386cf7eaf6360d12825cb58
     https://github.com/ebandal/H2Orestart/releases/download/v0.9.0/H2Orestart.oxt /opt/docconv/H2Orestart.oxt
 RUN unopkg add --shared -env:UserInstallation=file:///tmp/unopkg-profile /opt/docconv/H2Orestart.oxt \
  && rm -rf /tmp/unopkg-profile
+# HTML 허용 목록 정화기(ADR-005 §7 D1 원안 복귀, 2026-12-10): python3.11 표준 라이브러리(html.parser·codecs)만 — pip·외부 패키지 0.
+# 별도 계층이라 위 LibreOffice·H2Orestart 계층 캐시는 그대로다. 리비전 고정 규칙은 위와 같다(미러에서 빠지면 의도한 정지).
+ARG PYTHON_REVISION=3.11.2-6+deb12u9
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      python3.11-minimal=${PYTHON_REVISION} libpython3.11-minimal=${PYTHON_REVISION} libpython3.11-stdlib=${PYTHON_REVISION} \
+ && rm -rf /var/lib/apt/lists/*
+COPY --chown=root:root --chmod=0644 sanitize_html.py /opt/docconv/sanitize_html.py
 USER 10001:10001
 WORKDIR /work
 ENTRYPOINT []
