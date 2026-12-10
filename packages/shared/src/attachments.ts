@@ -227,6 +227,12 @@ export type PreviewErrorCode = (typeof PREVIEW_ERROR_CODES)[number];
  * 기록은 저장 후라 진행 중 작업만큼(사용자당 최대 2건) 넘을 수 있다.
  */
 export const PREVIEW_DAILY_BYTES_PER_USER = 500 * 1024 * 1024;
+/**
+ * SNAP-SEC-01: 저장 없이 끝난 작업(실행 마감 `timeout`·저장된 실패 `failed`)이 일일 생성 바이트 창에 기록하는 고정 비용. ★규칙 = 실패는 가장 큰 성공보다
+ * 싸지 않다 → stdout 상한 `PREVIEW_OUTPUT_MAX_BYTES`(81 MiB). 500 MiB 창이면 사용자당 하루 실패 작업 약 6건(최악 슬롯 점유 ≈ 6 × 35초 ≈ 3.5분).
+ * docker 불가(`unavailable`)·원본 삭제로 버린 결과·대기 상한 초과·합류는 기록하지 않는다(TRD §6-1-2 (4), THREAT_MODEL TM-ATT-15).
+ */
+export const PREVIEW_FAILED_JOB_COST_BYTES = PREVIEW_OUTPUT_MAX_BYTES;
 
 export const attachmentPreviewPageSchema = z.object({
   page_no: z.number().int().min(1).max(PREVIEW_MAX_PAGES),

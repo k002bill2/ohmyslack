@@ -3,6 +3,7 @@ import {
   PREVIEW_DAILY_BYTES_PER_USER,
   PREVIEW_DEADLINE_MS,
   PREVIEW_CONVERTED_MIMES,
+  PREVIEW_FAILED_JOB_COST_BYTES,
   PREVIEW_HTML_MAX_BYTES,
   PREVIEW_HTML_MIME,
   type AttachmentPreviewResponse,
@@ -27,6 +28,7 @@ import { createByteWindow, HUMAN_UPLOAD_BYTES_WINDOW_MS } from './upload-limits.
  * `PREVIEW_HTML_MAX_BYTES`를 넘는 HTML은 잘라 렌더하지 않는다 — 작업 없이 `too_large`(매 요청 계산, 저장 0).
  * 좁은 화면 HTML 스냅샷(TRD §6-1-2 (8), ADR-005 §7 D1-a): `snapshot()`이 저장된 정화본만 `html-snap` 작업으로 넘긴다 — 같은 게이트(키 `<id>:snap`,
  * 정화 작업과 별도 키)·같은 일일 바이트 창. 상태는 `rendered.snapshot`, 쪽은 기존 `page()`(HTML 첨부면 스냅샷 테이블).
+ * 일일 바이트 창 기록(SNAP-SEC-01): 저장한 바이트, 실행 마감 `timeout`·저장된 실패는 고정 비용 `PREVIEW_FAILED_JOB_COST_BYTES`. docker 불가·버린 결과는 0.
  */
 export interface PreviewServiceDeps {
   readonly attachments: AttachmentsService;
@@ -139,6 +141,16 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const log = (result: ConversionResult['kind'] | 'encrypted' | 'conversion_failed' | 'discarded', started: number, byteSize: number): void =>
     deps.logger?.log({ event: 'preview_result', error_code: result, duration_ms: Math.max(0, clock() - started), byte_size: byteSize });
 
+  /**
+   * 작업을 만든 사용자의 일일 바이트 창에 기록한다(합류자는 세지 않음). 저장 없이 끝난 작업(timeout·저장된 실패)도 고정 비용 — 작은 입력으로
+   * 마감까지 슬롯만 반복 점유하는 경로를 같은 창으로 묶는다(SNAP-SEC-01·S3-SEC-02·TM-ATT-15 R-1).
+   */
+  const charge = (userId: string, bytes: number): void => {
+    if (bytes > 0) quota.record(userId, bytes, clock());
+  };
+  /** 저장 결과 → 기록 바이트: 버림(-1) 0, 저장된 실패(0) 고정 비용, 그 밖은 저장한 바이트. */
+  const costOf = (stored: number): number => (stored < 0 ? 0 : stored === 0 ? PREVIEW_FAILED_JOB_COST_BYTES : stored);
+
   const job = (meta: AttachmentMeta, filter: PreviewFilter, userId: string) => async (signal: AbortSignal): Promise<JobOutcome> => {
     const started = clock();
     let bytes: Buffer;
@@ -149,12 +161,12 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     }
     const result = await converter({ bytes, filter }, signal);
     if (result.kind === 'timeout' || result.kind === 'unavailable') {
+      if (result.kind === 'timeout') charge(userId, PREVIEW_FAILED_JOB_COST_BYTES);
       log(result.kind, started, bytes.length);
       return result.kind;
     }
     const stored = await save(meta.id, filter, result, new Date(clock()));
-    // 저장한 바이트(PNG 합·정화 HTML)만 작업을 만든 사용자의 일일 상한에 기록한다(합류자는 세지 않음).
-    if (stored > 0) quota.record(userId, stored, clock());
+    charge(userId, costOf(stored));
     log(stored < 0 ? 'discarded' : result.kind === 'failed' ? result.code : 'ready', started, bytes.length);
     return 'done';
   };
@@ -179,13 +191,14 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     if (html === undefined) return 'done';
     const result = await converter({ bytes: html, filter: 'html-snap' }, signal);
     if (result.kind === 'timeout' || result.kind === 'unavailable') {
+      if (result.kind === 'timeout') charge(userId, PREVIEW_FAILED_JOB_COST_BYTES);
       log(result.kind, started, html.length);
       return result.kind;
     }
     const preview = pagesToSave(result.kind === 'failed' ? { kind: 'failed', code: 'conversion_failed' } : result);
     const saved = await store.saveSnapshotIfAlive(meta.id, preview, new Date(clock()));
     const stored = saved ? savedBytes(preview) : -1;
-    if (stored > 0) quota.record(userId, stored, clock());
+    charge(userId, costOf(stored));
     log(stored < 0 ? 'discarded' : preview.status === 'failed' ? 'conversion_failed' : 'ready', started, html.length);
     return 'done';
   };
