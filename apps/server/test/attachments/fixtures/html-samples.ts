@@ -79,6 +79,14 @@ export function attackSamples(base: string = EXT) {
     mathMxss: `<math><mtext><table><mglyph><style><!--</style><img src="${b}/mx.png" onerror="fetch('${b}/mx')">`,
     noscriptTemplate: `<noscript><img src="${b}/ns.png"></noscript><template><img src="${b}/tpl.png"></template><textarea><img src="${b}/ta.png"></textarea><title><img src="${b}/t.png"></title>`,
     bodyBackground: `<body background="file:///usr/share/pixmaps/debian-logo.png" bgcolor="#ffffff"><p>배경 이미지 표본</p></body>`,
+    // HTML-SEC-01(SEC-REPORT): 지운 자리가 앞뒤를 이어 붙여 at-rule·함수를 다시 만드는 재조립 — 주석·at-rule·@font-face 블록·svg <style> 변형.
+    // 문자열 인자(SEC c05 원형 '@import "…"')는 재조립이 막히면 알 수 없는 at-rule 안 문자열로 남아 요청이 없다 — 그 형태는 sanitize-html-direct 전용 테스트가 본다.
+    importReassembly: `<style>@im@import ;port url(${b}/c05a);</style><style>@imp@import;ort url('${b}/c05b');</style><style>@im/**/port url(${b}/cm);@imp@font-face{src:x}ort url(${b}/ff);@na@namespace x;mespace y url(${b}/ns);</style>`,
+    svgStyleReassembly: `<svg><style>@im@import ;port url(${b}/svg-a);@imp&#64;import;ort url('${b}/svg-b');</style><rect width="1" height="1"/></svg>`,
+    // 속성(style·svg 표현 속성)도 같은 clean_css — 주석은 브라우저에서 토큰 경계라 'ur/**/l(' 은 url( 이 아니다(남은 'l(…)'은 요청 0). 인자는 요청 없는 값으로 둔다.
+    styleAttrReassembly: `<p style="background:ur/**/l(#a);bac@import ;kground:im@import;age(#b);co/**/lor:red">속성</p><svg><rect fill="ur/* */l(#c)" stroke="ur@import;l(#d)" width="1" height="1"/></svg>`,
+    // 리뷰 P3 #2: 속성이 붙은 raw text 끝 태그 — 브라우저는 여기서 끝낸다. 뒤 본문을 잃지 않고 외부 요청도 없어야 한다.
+    endTagAttrs: `<style>.a{color:red}</style x><p>스타일 뒤 본문</p><script>fetch("${b}/s")</script x="1"><p>스크립트 뒤 본문</p><title>t</title x><p>제목 뒤 본문</p><img src="${b}/after.png">`,
   });
 }
 
