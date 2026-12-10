@@ -126,18 +126,33 @@ describe('FR-OPS-10 좁은 화면 HTML 「화면 맞춤 / 실제 크기」 전�
     expect(box()?.querySelector('iframe')?.getAttribute('sandbox')).toBe('');
   });
 
-  it('「실제 크기」를 누르면 배율 1·data-fit="actual", 포커스는 누른 버튼, 다시 「화면 맞춤」이면 W/1280', async () => {
+  it('「실제 크기」를 누르면 변형 없음(data-fit="actual", --doc-scale·--doc-fit-width 0), iframe은 본문 폭 W 흐름 안, 포커스는 누른 버튼, 다시 「화면 맞춤」이면 W/1280', async () => {
     await openReady();
     resize(region(), 374);
     const actual = fitButton('actual');
     actual.focus();
     fireEvent.click(actual);
     expect(box()?.getAttribute('data-fit')).toBe('actual');
-    expect(box()?.style.getPropertyValue('--doc-scale')).toBe('1');
+    expect(box()?.style.getPropertyValue('--doc-scale')).toBe('');
+    expect(box()?.style.getPropertyValue('--doc-fit-width')).toBe('');
+    expect(box()?.getAttribute('style') ?? '').toBe('');
+    expect(box()?.querySelector('iframe')?.getAttribute('style')).toBeNull();
     expect(fitPressed()).toEqual([`${DOCUMENT_PREVIEW_COPY.fitMode.fit}:false`, `${DOCUMENT_PREVIEW_COPY.fitMode.actual}:true`]);
     expect(document.activeElement).toBe(fitButton('actual'));
     fireEvent.click(fitButton('fit'));
     expect(Number(box()?.style.getPropertyValue('--doc-scale'))).toBeCloseTo(374 / 1280, 10);
+  });
+
+  it('「실제 크기」에서 W가 1280 이상으로 커져 전환이 사라져도 포커스는 대화상자 안(BODY 아님)', async () => {
+    await openReady();
+    resize(region(), 374);
+    const actual = fitButton('actual');
+    actual.focus();
+    fireEvent.click(actual);
+    resize(region(), 1280);
+    expect(fitGroup()).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog().contains(document.activeElement)).toBe(true);
   });
 
   it('회전(374 → 828)하면 배율을 다시 계산하고, W ≥ 1280이 되면 전환·data-fit·사용자 정의 속성 0(지금 동작 그대로)', async () => {
