@@ -142,14 +142,18 @@ describe.skipIf(PYTHON === undefined)(`정화기 직접 실행(${PYTHON ?? 'pyth
     expect(urlInvariant(out)).toEqual([]);
   });
 
-  it('리뷰 P3 #1: 주석은 빈 문자열로 지워 정상 CSS를 보존(.a/**/.b → .a.b, 1/**/px → 1px), 주석 재조립은 여전히 차단', () => {
-    const ok = sanitize('<style>.a/**/.b{width:1/**/px}</style>');
-    expect(ok).toContain('.a.b{width:1px}');
+  it('리뷰 P3 #1: 주석은 빈 문자열로 지워 정상 CSS를 보존(.a/**/.b → .a.b), 주석 재조립은 여전히 차단', () => {
+    const ok = sanitize('<style>.a/**/.b{width:1}</style>');
+    expect(ok).toContain('.a.b{width:1}');
     const out = sanitize('<style>@im/**/port url(http://127.0.0.1:1/x);u/**/rl(http://127.0.0.1:1/y);ur/**/l(#a)</style>');
     expect(reassembled(out)).toEqual([]);
     expect(urlInvariant(out)).toEqual([]);
     expect(out).not.toMatch(/@import|http:/i);
     expect(sanitize(out)).toBe(out);
+  });
+
+  it('리뷰3 P3 #2: 주석 제거로 토큰이 붙음(1/**/px → 1px) — 의도된 단순화, 브라우저 원문은 무효 선언', () => {
+    expect(sanitize('<style>.a{width:1/**/px}</style>')).toContain('.a{width:1px}');
   });
 
   it('리뷰 P3 #2: 속성이 붙은 </style x>·</script x>·</title x> 뒤 본문을 잃지 않는다(브라우저와 같은 끝)', () => {

@@ -11,7 +11,7 @@ export const PREVIEW_IMAGE_REPOSITORY = 'ohmyslack-docconv';
 /**
  * S5 이미지(debian:bookworm-slim@sha256:e67eeead… + poppler-utils 22.12.0-2+deb12u3 + LibreOffice 4:7.4.7-1+deb12u14 writer·calc·impress
  * + fonts-noto-cjk 1:20220127+repack1-1 + 잠금 설정 lockdown.xcd + default-jre-headless 2:1.17-74·openjdk-17-jre-headless 17.0.21.1+2-1~deb12u1
- * ·libreoffice-java-common·ure-java + H2Orestart 0.9.0 공유 확장 + python3.11 3.11.2-6+deb12u9 HTML 정화기 sanitize_html.py — r2: svg 안전 부분집합·조각 참조·입력 8 MiB, fix1: CSS 재조립 차단·고정점 정화·raw text 끝 태그 정규화), linux/arm64 매니페스트.
+ * ·libreoffice-java-common·ure-java + H2Orestart 0.9.0 공유 확장 + python3.11 3.11.2-6+deb12u9 HTML 정화기 sanitize_html.py — r2: svg 안전 부분집합·조각 참조·입력 8 MiB, fix1: CSS 재조립 차단·고정점 정화·raw text 끝 태그 정규화, fix2: data URL 본문 인코딩·주석 빈 치환), linux/arm64 매니페스트.
  * 고정 태그 :s5(docker/docconv/build.sh — S4 :s4는 운영 재기동 전까지 그대로 둔다).
  */
 export const PREVIEW_IMAGE_DIGEST = 'sha256:61c94c031729380f81683d0f5c9c1aa28b659f158d43eb26457c026483fab6de';
