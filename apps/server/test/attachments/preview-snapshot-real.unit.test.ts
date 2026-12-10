@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadPreviewConfig } from '../../src/modules/attachments/preview-config.js';
-import { PREVIEW_DEADLINE_MS, PREVIEW_MAX_EDGE_PX, PREVIEW_MAX_PAGES, PREVIEW_PAGE_MAX_BYTES } from '../../src/shared.js';
+import { PREVIEW_DEADLINE_MS, PREVIEW_MAX_PAGES, PREVIEW_OUTPUT_MAX_BYTES, PREVIEW_PAGE_MAX_BYTES, PREVIEW_SNAPSHOT_MAX_EDGE_PX } from '../../src/shared.js';
 import { dashboardLikeSample, modernCssMockup } from './fixtures/html-samples.js';
 import { inContainer, leftovers, measure } from './preview-real-harness.js';
 
@@ -23,26 +23,27 @@ const PROBE = `${CS}<!doctype html><html><head><link rel="stylesheet" href="http
 <script>document.body.insertAdjacentHTML('beforeend','<p>JS-RAN-SNAP</p><div style="height:40000px"></div>')</script></body></html>`;
 
 describe.skipIf(!REAL)('좁은 화면 HTML 스냅샷 실변환(PREVIEW_REAL=1, S6 이미지)', () => {
-  it('정화 → html-snap: 대형·소형 표본 모두 ready, PNG 긴 변 ≤ PREVIEW_MAX_EDGE_PX(1138×1600), 장당 ≤ 4 MiB, 실행 마감 안, 잔여 컨테이너 0', { timeout: 600_000 }, async () => {
+  it('정화 → html-snap: 대형·소형 표본 모두 ready, 쪽 = 1920×2700(PREVIEW_SNAPSHOT_MAX_EDGE_PX, DPR 1.5), 장당 ≤ 4 MiB·총 ≤ 출력 상한, 실행 마감 안, 잔여 컨테이너 0', { timeout: 600_000 }, async () => {
     const config = loadPreviewConfig(process.env);
-    const rows: string[] = ['| 표본 | 정화 B | 쪽 | truncated | 첫 쪽 | 장당 최대 B | 시간(ms) |', '|---|---|---|---|---|---|---|'];
+    const rows: string[] = ['| 표본 | 정화 B | 쪽 | truncated | 첫 쪽 | 장당 최대 B | 총 B | 시간(ms) |', '|---|---|---|---|---|---|---|---|'];
     for (const [name, html] of Object.entries({ small: modernCssMockup(), big: dashboardLikeSample(2 * 1024 * 1024) })) {
       const clean = await sanitizedOf(html);
       const m = await measure(config, clean, 'html-snap');
       expect(m.result.kind, name).toBe('ready');
       if (m.result.kind !== 'ready') continue;
       const first = m.result.pages[0];
-      rows.push(`| ${name} | ${clean.length} | ${m.result.pages.length} | ${m.result.truncated} | ${first?.width}×${first?.height} | ${m.maxPageBytes} | ${m.ms} |`);
-      expect(Math.max(first?.width ?? 0, first?.height ?? 0), name).toBe(PREVIEW_MAX_EDGE_PX);
-      expect(first?.width, name).toBe(1138);
+      const total = m.result.pages.reduce((sum, page) => sum + page.png.length, 0);
+      rows.push(`| ${name} | ${clean.length} | ${m.result.pages.length} | ${m.result.truncated} | ${first?.width}×${first?.height} | ${m.maxPageBytes} | ${total} | ${m.ms} |`);
+      expect(m.result.pages.every((page) => page.width === 1920 && page.height === PREVIEW_SNAPSHOT_MAX_EDGE_PX), name).toBe(true);
       expect(m.maxPageBytes, name).toBeLessThanOrEqual(PREVIEW_PAGE_MAX_BYTES);
+      expect(total, name).toBeLessThanOrEqual(PREVIEW_OUTPUT_MAX_BYTES);
       expect(m.ms, name).toBeLessThan(PREVIEW_DEADLINE_MS);
     }
     console.info(rows.join('\n'));
     expect(leftovers(config)).toEqual([]);
   });
 
-  it('보안 회귀 표본(SNAP-SEC-01·I1, docprev-snap-sec): 약 64 B 거대 높이 → 안쪽 마감 timeout(저장 0 — 서버가 고정 비용 기록), 문서 @page !important → 20쪽 truncated·긴 변 1600 상한 유지', { timeout: 240_000 }, async () => {
+  it('보안 회귀 표본(SNAP-SEC-01·I1, docprev-snap-sec): 약 64 B 거대 높이 → 안쪽 마감 timeout(저장 0 — 서버가 고정 비용 기록), 문서 @page !important → 20쪽 truncated·긴 변 스냅샷 상한(2700) 유지', { timeout: 240_000 }, async () => {
     const config = loadPreviewConfig(process.env);
     const rows: string[] = ['| 표본 | 원본 B | 결과 | 쪽 | 긴 변 최대 | 시간(ms) |', '|---|---|---|---|---|---|'];
     const tall = '<div style="height:30000000px;width:10px;background:#000"></div>';
@@ -58,7 +59,7 @@ describe.skipIf(!REAL)('좁은 화면 HTML 스냅샷 실변환(PREVIEW_REAL=1, S
       rows.push(`| s06_page_important | ${page.length} | ready | ${pageRun.result.pages.length}${pageRun.result.truncated ? '(truncated)' : ''} | ${edge} | ${pageRun.ms} |`);
       expect(pageRun.result.pages).toHaveLength(PREVIEW_MAX_PAGES);
       expect(pageRun.result.truncated).toBe(true);
-      expect(edge).toBeLessThanOrEqual(PREVIEW_MAX_EDGE_PX);
+      expect(edge).toBeLessThanOrEqual(PREVIEW_SNAPSHOT_MAX_EDGE_PX);
       expect(pageRun.maxPageBytes).toBeLessThanOrEqual(PREVIEW_PAGE_MAX_BYTES);
     }
     console.info(rows.join('\n'));
