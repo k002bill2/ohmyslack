@@ -9,6 +9,12 @@ import { attachmentCspOnSend, attachmentGuard } from './routes.js';
 import type { AttachmentsService } from './service.js';
 import { PREVIEW_BUSY_RETRY_AFTER_S, PreviewBusyError, PreviewQuotaError, type PreviewService } from './preview-service.js';
 
+/** 미리보기 오류에 Retry-After를 붙인다(503 busy = 실행 마감, 429 = 일일 창). */
+function retryAfterOnError(reply: FastifyReply, error: unknown): void {
+  if (error instanceof PreviewBusyError) reply.header('retry-after', String(PREVIEW_BUSY_RETRY_AFTER_S));
+  if (error instanceof PreviewQuotaError) reply.header('retry-after', String(error.retryAfterSeconds));
+}
+
 /**
  * 미리보기 라우트(정본: TRD §3 R3.18·§6-1-2 (2), DEV_DESIGN 6-8-1). 메인 리스너(사람 세션)에만 등록한다 — 봇 리스너 0.
  * 접근은 다운로드와 같은 `attachment` 메타 가드(첨부 → 대화 → assertAccess(read)). HTML은 `/render`가 격리 컨테이너 정화 결과만 sandbox iframe용으로 낸다
@@ -83,8 +89,19 @@ export function registerPreviewRoutes(app: FastifyInstance, deps: PreviewRouteDe
       reply.code(result.status);
       return result.body;
     } catch (error) {
-      if (error instanceof PreviewBusyError) reply.header('retry-after', String(PREVIEW_BUSY_RETRY_AFTER_S));
-      if (error instanceof PreviewQuotaError) reply.header('retry-after', String(error.retryAfterSeconds));
+      retryAfterOnError(reply, error);
+      throw error;
+    }
+  });
+  // 좁은 화면 HTML 스냅샷 요청(TRD §6-1-2 (8)): 같은 `attachment` 가드, 본문 없음, 멱등(진행 중·완료면 그대로). 202면 Retry-After 1초(웹은 GET /preview로 재조회).
+  app.post('/api/attachments/:id/preview/snapshot', { config: { access: 'attachment' }, preHandler: [account, guard] }, async (request, reply) => {
+    try {
+      const result = await deps.preview.snapshot(guarded(request), requireAuth(request).user.id);
+      if (result.status === 202) reply.header('retry-after', '1');
+      reply.code(result.status);
+      return result.body;
+    } catch (error) {
+      retryAfterOnError(reply, error);
       throw error;
     }
   });

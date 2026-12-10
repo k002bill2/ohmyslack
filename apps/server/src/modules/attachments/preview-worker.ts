@@ -24,10 +24,11 @@ export type ConversionResult =
 
 /**
  * 서버가 판정 MIME에서 정한 고정 필터 이름(= docker/docconv/preview.sh 화이트리스트, TRD §6-1-2 (1)·(3)). S2 PDF + S3 Office(문서 9종 중 Office)
- * + S4 HWP·HWPX(H2Orestart) → PNG 페이지, `sanitize-html` → HTML 허용 목록 정화(ADR-005 §7 D1 원안 복귀 — HTML은 PNG로 그리지 않음).
+ * + S4 HWP·HWPX(H2Orestart) → PNG 페이지, `sanitize-html` → HTML 허용 목록 정화(ADR-005 §7 D1 원안 복귀), `html-snap` → 저장된 정화 HTML을
+ * Chromium으로 인쇄한 PNG 페이지(좁은 화면 「전체 보기」 전용, ADR-005 §7 D1-a — 입력은 정화본만).
  * 이 목록 밖 이름은 컨테이너 인자로 만들지 않는다.
  */
-export const PREVIEW_FILTERS = Object.freeze(['pdf', 'docx', 'docm', 'doc', 'xlsx', 'xlsm', 'xls', 'pptx', 'pptm', 'ppt', 'hwp', 'hwpx', 'sanitize-html'] as const);
+export const PREVIEW_FILTERS = Object.freeze(['pdf', 'docx', 'docm', 'doc', 'xlsx', 'xlsm', 'xls', 'pptx', 'pptm', 'ppt', 'hwp', 'hwpx', 'sanitize-html', 'html-snap'] as const);
 export type PreviewFilter = (typeof PREVIEW_FILTERS)[number];
 
 export interface ConversionInput {
@@ -177,7 +178,7 @@ function runDocker(
   return { child, done };
 }
 
-/** 필터별 stdout tar 판정: `sanitize-html`은 info + index.html, 그 밖은 info + p-<n>.png. */
+/** 필터별 stdout tar 판정: `sanitize-html`은 info + index.html, 그 밖(`html-snap` 포함)은 info + p-<n>.png. */
 function parseOutput(filter: PreviewFilter, stdout: Buffer): ConversionResult {
   return filter === 'sanitize-html' ? parseSanitizerOutput(stdout) : parseConverterOutput(stdout);
 }

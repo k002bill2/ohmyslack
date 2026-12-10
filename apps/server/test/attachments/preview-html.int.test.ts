@@ -77,7 +77,7 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     expect((await render(c.app, a, over)).statusCode).toBe(404);
     const exact = await uploadPdf(c.app, a, channel, body(PREVIEW_HTML_MAX_BYTES), 'exact.html', 'application/octet-stream');
     expect((await getPreview(c.app, a, exact)).statusCode).toBe(202);
-    expect((await settle(c.app, a, exact)).json()).toEqual({ status: 'rendered' });
+    expect((await settle(c.app, a, exact)).json()).toEqual({ status: 'rendered', snapshot: { status: 'none' } });
     expect(fake.calls.map((call) => call.filter)).toEqual(['sanitize-html']);
   });
 
@@ -94,11 +94,11 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     expect((await getPreview(c.app, a, id)).statusCode).toBe(202);
     const done = await settle(c.app, a, id);
     expect(done.statusCode).toBe(200);
-    expect(done.json()).toEqual({ status: 'rendered' });
+    expect(done.json()).toEqual({ status: 'rendered', snapshot: { status: 'none' } });
     expect(fake.calls.map((call) => call.filter)).toEqual(['sanitize-html']);
     expect([await count(c, 'attachment_html_renders', id), await count(c, 'attachment_previews', id)]).toEqual([1, 0]);
     // 캐시: 다시 물어도 재변환 0.
-    expect((await getPreview(c.app, a, id)).json()).toEqual({ status: 'rendered' });
+    expect((await getPreview(c.app, a, id)).json()).toEqual({ status: 'rendered', snapshot: { status: 'none' } });
     expect(fake.calls).toHaveLength(1);
 
     const ok = await render(c.app, a, id);
@@ -126,7 +126,7 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     const channel = await createChannel(c.app, a, 'html-access');
     const id = await uploadHtml(c.app, a, channel);
     await getPreview(c.app, a, id);
-    expect((await settle(c.app, a, id)).json()).toEqual({ status: 'rendered' });
+    expect((await settle(c.app, a, id)).json()).toEqual({ status: 'rendered', snapshot: { status: 'none' } });
     expectRenderError(await render(c.app, undefined, id), 401, '미인증');
     expectRenderError(await render(c.app, d, id), 404, '비참여자');
     expectRenderError(await render(c.app, a, randomUUID()), 404, '없는 id');
@@ -150,7 +150,7 @@ describe('첨부 HTML 정화 렌더(FR-OPS-10, ADR-005 §7 D1)', () => {
     expect(await createPgPreviewStore(c.schema.pool).saveIfAlive(legacy, { status: 'ready', truncated: false, pages: [{ pageNo: 1, width: 10, height: 10, png: png(10, 10) }] }, new Date())).toBe(true);
     expect((await getPreview(c.app, a, legacy, '/pages/1')).statusCode).toBe(404);
     expect((await getPreview(c.app, a, legacy)).statusCode).toBe(202);
-    expect((await settle(c.app, a, legacy)).json()).toEqual({ status: 'rendered' });
+    expect((await settle(c.app, a, legacy)).json()).toEqual({ status: 'rendered', snapshot: { status: 'none' } });
 
     fail = true;
     const broken = await uploadHtml(c.app, a, channel);

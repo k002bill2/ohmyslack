@@ -4,6 +4,7 @@ import type { AttachmentView } from '../../../../../../packages/shared/src/index
 import { ATTACHMENT_COPY } from '../../../ui/copy.js';
 import { DocumentPreview } from './DocumentPreview.js';
 import { nearestComposer } from './use-document-download.js';
+import type { RequestSnapshot } from './use-html-snapshot.js';
 
 /**
  * 미리보기를 열 수 있는 문서 카드 한 장(등록 = 마운트). 같은 첨부가 본문·스레드에 동시에 보이면 카드가 둘이다.
@@ -79,8 +80,9 @@ function focusWhenReleased(target: HTMLElement) {
  * - 열린 첨부의 마지막 카드가 사라지면 같은 커밋의 재마운트(구간 전환)를 기다린 뒤(마이크로태스크) 판정한다 — 다시 등록됐으면 유지,
  *   메시지 항목(`[data-message-id]`)이 남았으면 원격 삭제(닫고 작성기 + G-61 1번), 항목째 없으면(목록 재구성·대화 전환) 조용히 닫는다.
  * - 로그아웃은 셸(이 소유자)째 내려가 닫힌다. 소유자가 없는 곳(단독 카드)에서는 카드가 자기 소유자를 둔다(`DocumentAttachment`).
+ * `requestSnapshot`(셸이 데이터 경계에서 넘김): 좁은 화면 HTML 「전체 보기」 스냅샷 요청. 없으면(단독 카드) 그 기능 0.
  */
-export function DocumentPreviewHost({ children }: { readonly children: ReactNode }) {
+export function DocumentPreviewHost({ children, requestSnapshot }: { readonly children: ReactNode; readonly requestSnapshot?: RequestSnapshot | undefined }) {
   const [opened, setOpened] = useState<Opened | null>(null);
   const openedRef = useRef<Opened | null>(null);
   openedRef.current = opened;
@@ -134,7 +136,7 @@ export function DocumentPreviewHost({ children }: { readonly children: ReactNode
   return (
     <PreviewHostContext.Provider value={api}>
       {children}
-      {opened !== null && <DocumentPreview key={opened.seq} attachment={opened.attachment} onClose={close} />}
+      {opened !== null && <DocumentPreview key={opened.seq} attachment={opened.attachment} onClose={close} requestSnapshot={requestSnapshot} />}
     </PreviewHostContext.Provider>
   );
 }

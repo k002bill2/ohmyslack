@@ -125,34 +125,6 @@
   background: Canvas;
   color-scheme: light;
 }
-/*
- * 맞춤 보기 래퍼(UI_STATES §2-21-5, D §6-7): 본문 영역의 남은 공간을 채우는 상자. 넓은 화면(data-fit 없음)은 iframe이 위 규칙 그대로 흐름 안에서 채운다.
- * 좁은 화면 「화면 맞춤」(data-fit='fit')은 iframe을 흐름 밖에 두어 기준 폭(--doc-fit-width, TS 상수가 넣음)으로 그리고 --doc-scale만큼 축소 — 높이는
- * 남은 높이 / 배율이라 축소 뒤 상자를 꽉 채우고 세로 스크롤은 iframe 안, 상자 밖으로 넘치는 부분 0(가로 스크롤 0). 「실제 크기」(data-fit='actual')는
- * 변형 없음 — 위 기본 규칙 그대로 iframe 폭 = 본문 폭 W(문서 자체 반응형 레이아웃, 글자 원래 크기), 가로 스크롤은 문서가 넘칠 때만 iframe 안.
- * 전환 애니메이션 0(움직임 줄이기와 무관하게 즉시).
- */
-.doc-preview-fit {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 16rem;
-}
-.doc-preview-fit[data-fit='fit'] > .doc-preview-frame {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: var(--doc-fit-width);
-  height: calc(100% / var(--doc-scale));
-  min-height: 0;
-  border-radius: 0;
-  transform: scale(var(--doc-scale));
-  transform-origin: top left;
-}
-.doc-preview-fit[data-fit='fit'] {
-  overflow: hidden;
-}
 .doc-preview-note {
   max-width: 52rem;
   margin: var(--space-3) 0;
@@ -275,7 +247,7 @@
   border-radius: 50%;
   animation: doc-preview-spin 1s linear infinite;
 }
-/* 머리 아래 보조 줄(UI_STATES §2-21-2): HTML 보기 전환(G-196)·보기 크기 전환(G-200, W < 1280)·변환 차이 안내(G-195). 본문 스크롤 영역 밖이라 스크롤해도 남는다. */
+/* 머리 아래 보조 줄(UI_STATES §2-21-2): HTML 보기 전환(G-196)·보기 크기 전환(G-200·G-201, W < 1280, 「실제 크기 / 전체 보기」)·변환 차이 안내(G-195). 본문 스크롤 영역 밖이라 스크롤해도 남는다. */
 .doc-preview-bar {
   display: flex;
   flex-wrap: wrap;
@@ -290,6 +262,8 @@
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .doc-preview-view {
   display: inline-flex;

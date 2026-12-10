@@ -1,10 +1,20 @@
 import { HttpError } from '../../http/errors.js';
-import { PREVIEW_DAILY_BYTES_PER_USER, PREVIEW_DEADLINE_MS, PREVIEW_CONVERTED_MIMES, PREVIEW_HTML_MAX_BYTES, PREVIEW_HTML_MIME, type AttachmentPreviewResponse, type PreviewConvertedMime } from '../../shared.js';
+import {
+  PREVIEW_DAILY_BYTES_PER_USER,
+  PREVIEW_DEADLINE_MS,
+  PREVIEW_CONVERTED_MIMES,
+  PREVIEW_FAILED_JOB_COST_BYTES,
+  PREVIEW_HTML_MAX_BYTES,
+  PREVIEW_HTML_MIME,
+  type AttachmentPreviewResponse,
+  type AttachmentSnapshot,
+  type PreviewConvertedMime,
+} from '../../shared.js';
 import type { OpsLogger } from '../ops/logger.js';
 import type { AttachmentMeta } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
 import type { JobOutcome, PreviewGate } from './preview-gate.js';
-import type { PreviewStore } from './preview-repo.js';
+import type { CachedPreview, PreviewStore, PreviewToSave } from './preview-repo.js';
 import type { ConversionResult, PreviewConverter, PreviewFilter } from './preview-worker.js';
 import { createByteWindow, HUMAN_UPLOAD_BYTES_WINDOW_MS } from './upload-limits.js';
 
@@ -16,6 +26,9 @@ import { createByteWindow, HUMAN_UPLOAD_BYTES_WINDOW_MS } from './upload-limits.
  * HTML(ADR-005 §7 D1 원안 복귀): 같은 게이트·상한으로 `sanitize-html` 작업을 돌리고 캐시는 `attachment_html_renders`만 본다 — 완료는 200 `rendered`,
  * 본문은 `/render`(sandbox iframe 전용). S4가 남긴 HTML PNG 행(`attachment_previews`)은 `/preview`·페이지 모두 읽지 않는다.
  * `PREVIEW_HTML_MAX_BYTES`를 넘는 HTML은 잘라 렌더하지 않는다 — 작업 없이 `too_large`(매 요청 계산, 저장 0).
+ * 좁은 화면 HTML 스냅샷(TRD §6-1-2 (8), ADR-005 §7 D1-a): `snapshot()`이 저장된 정화본만 `html-snap` 작업으로 넘긴다 — 같은 게이트(키 `<id>:snap`,
+ * 정화 작업과 별도 키)·같은 일일 바이트 창. 상태는 `rendered.snapshot`, 쪽은 기존 `page()`(HTML 첨부면 스냅샷 테이블).
+ * 일일 바이트 창 기록(SNAP-SEC-01): 저장한 바이트, 슬롯을 마감까지 붙잡은 실행 마감 `timeout`은 고정 비용 `PREVIEW_FAILED_JOB_COST_BYTES`. 빠른 실패(저장된 실패)·docker 불가·버린 결과는 0.
  */
 export interface PreviewServiceDeps {
   readonly attachments: AttachmentsService;
@@ -30,6 +43,13 @@ export interface PreviewServiceDeps {
   readonly logger?: OpsLogger;
   /** 사용자별 일일 생성 바이트 상한(기본 PREVIEW_DAILY_BYTES_PER_USER, 테스트만 덮는다). */
   readonly dailyBytesPerUser?: number;
+  /** `PREVIEW_HTML_SNAPSHOT_ENABLED`(기본 true). false면 `rendered.snapshot` 생략, `snapshot()`·HTML `page()` 503(실제 크기 `/render`는 그대로). */
+  readonly snapshotEnabled?: boolean;
+}
+
+export interface SnapshotReply {
+  readonly status: 200 | 202;
+  readonly body: AttachmentSnapshot;
 }
 
 export interface PreviewReply {
@@ -43,6 +63,8 @@ export interface PreviewService {
   page(meta: AttachmentMeta, pageNo: number): Promise<Buffer>;
   /** 정화 HTML 본문(TRD §6-1-2 (7)). 판정 MIME이 text/html이 아니거나 원본 만료·정화 결과 없음이면 404. */
   render(meta: AttachmentMeta): Promise<Buffer>;
+  /** 좁은 화면 HTML 스냅샷 요청(TRD §6-1-2 (8)) — 멱등: 이미 있거나 진행 중이면 그대로, 정화본이 없으면 409 `preview_not_ready`. */
+  snapshot(meta: AttachmentMeta, userId: string): Promise<SnapshotReply>;
   close(): Promise<void>;
 }
 
@@ -80,6 +102,23 @@ const notFound = (): HttpError => new HttpError(404, 'not_found');
 const previewUnavailable = (): HttpError => new HttpError(503, 'preview_unavailable');
 const unavailable = (code: 'unsupported' | 'expired' | 'encrypted' | 'conversion_failed' | 'too_large'): PreviewReply => ({ status: 200, body: { status: 'unavailable', code } });
 const PENDING: PreviewReply = Object.freeze({ status: 202, body: Object.freeze({ status: 'pending' as const }) });
+const SNAPSHOT_PENDING: SnapshotReply = Object.freeze({ status: 202, body: Object.freeze({ status: 'pending' as const }) });
+/** 스냅샷 게이트 키 — 같은 첨부의 정화 작업(키 = 첨부 ID)에 합류하거나 그 마감 기억에 막히지 않게 분리한다. */
+const snapshotKey = (attachmentId: string): string => `${attachmentId}:snap`;
+
+/** 변환 결과 → 페이지 캐시 저장 모양. 페이지 필터가 정화 HTML을 내면 계약 위반 — conversion_failed. */
+function pagesToSave(result: Exclude<ConversionResult, { kind: 'timeout' | 'unavailable' }>): PreviewToSave {
+  if (result.kind === 'ready') return { status: 'ready', truncated: result.truncated, pages: result.pages.map((p) => ({ pageNo: p.pageNo, width: p.width, height: p.height, png: p.png })) };
+  return { status: 'failed', code: result.kind === 'failed' ? result.code : 'conversion_failed' };
+}
+
+const savedBytes = (preview: PreviewToSave): number => (preview.status === 'ready' ? preview.pages.reduce((sum, p) => sum + p.png.length, 0) : 0);
+
+const pagesBody = (cached: Extract<CachedPreview, { status: 'ready' }>) => ({
+  page_count: cached.pageCount,
+  truncated: cached.truncated,
+  pages: cached.pages.map((p) => ({ page_no: p.pageNo, width: p.width, height: p.height })),
+});
 
 export class PreviewBusyError extends HttpError {
   constructor() {
@@ -96,10 +135,21 @@ export class PreviewQuotaError extends HttpError {
 
 export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const { attachments, store, gate, converter, clock } = deps;
+  const snapshotEnabled = deps.snapshotEnabled ?? true;
   const quota = createByteWindow(deps.dailyBytesPerUser ?? PREVIEW_DAILY_BYTES_PER_USER, HUMAN_UPLOAD_BYTES_WINDOW_MS);
 
   const log = (result: ConversionResult['kind'] | 'encrypted' | 'conversion_failed' | 'discarded', started: number, byteSize: number): void =>
     deps.logger?.log({ event: 'preview_result', error_code: result, duration_ms: Math.max(0, clock() - started), byte_size: byteSize });
+
+  /**
+   * 작업을 만든 사용자의 일일 바이트 창에 기록한다(합류자는 세지 않음). 슬롯을 마감까지 붙잡은 timeout만 고정 비용 — 작은 입력으로
+   * 마감까지 슬롯만 반복 점유하는 경로를 같은 창으로 묶는다(SNAP-SEC-01·S3-SEC-02·TM-ATT-15 R-1). 빨리 끝난 정상 실패(암호 PDF 등)는 0.
+   */
+  const charge = (userId: string, bytes: number): void => {
+    if (bytes > 0) quota.record(userId, bytes, clock());
+  };
+  /** 저장 결과 → 기록 바이트: 버림(-1)·저장된 실패(0)는 0, 그 밖은 저장한 바이트. */
+  const costOf = (stored: number): number => Math.max(0, stored);
 
   const job = (meta: AttachmentMeta, filter: PreviewFilter, userId: string) => async (signal: AbortSignal): Promise<JobOutcome> => {
     const started = clock();
@@ -111,12 +161,12 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     }
     const result = await converter({ bytes, filter }, signal);
     if (result.kind === 'timeout' || result.kind === 'unavailable') {
+      if (result.kind === 'timeout') charge(userId, PREVIEW_FAILED_JOB_COST_BYTES);
       log(result.kind, started, bytes.length);
       return result.kind;
     }
     const stored = await save(meta.id, filter, result, new Date(clock()));
-    // 저장한 바이트(PNG 합·정화 HTML)만 작업을 만든 사용자의 일일 상한에 기록한다(합류자는 세지 않음).
-    if (stored > 0) quota.record(userId, stored, clock());
+    charge(userId, costOf(stored));
     log(stored < 0 ? 'discarded' : result.kind === 'failed' ? result.code : 'ready', started, bytes.length);
     return 'done';
   };
@@ -129,14 +179,39 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const saved = await store.saveHtmlIfAlive(id, render, at);
       return !saved ? -1 : render.status === 'ready' ? render.html.length : 0;
     }
-    const preview =
-      result.kind === 'ready'
-        ? { status: 'ready' as const, truncated: result.truncated, pages: result.pages.map((p) => ({ pageNo: p.pageNo, width: p.width, height: p.height, png: p.png })) }
-        : result.kind === 'failed'
-          ? { status: 'failed' as const, code: result.code }
-          : { status: 'failed' as const, code: 'conversion_failed' as const };
+    const preview = pagesToSave(result);
     const saved = await store.saveIfAlive(id, preview, at);
-    return !saved ? -1 : preview.status === 'ready' ? preview.pages.reduce((sum, p) => sum + p.png.length, 0) : 0;
+    return !saved ? -1 : savedBytes(preview);
+  };
+
+  /** 스냅샷 작업: 입력 = 저장된 정화본(원본 바이트 아님). 결과는 스냅샷 테이블에만, 실패 코드는 conversion_failed 하나(스냅샷에 encrypted 없음). */
+  const snapshotJob = (meta: AttachmentMeta, userId: string) => async (signal: AbortSignal): Promise<JobOutcome> => {
+    const started = clock();
+    const html = await store.html(meta.id);
+    if (html === undefined) return 'done';
+    const result = await converter({ bytes: html, filter: 'html-snap' }, signal);
+    if (result.kind === 'timeout' || result.kind === 'unavailable') {
+      if (result.kind === 'timeout') charge(userId, PREVIEW_FAILED_JOB_COST_BYTES);
+      log(result.kind, started, html.length);
+      return result.kind;
+    }
+    const preview = pagesToSave(result.kind === 'failed' ? { kind: 'failed', code: 'conversion_failed' } : result);
+    const saved = await store.saveSnapshotIfAlive(meta.id, preview, new Date(clock()));
+    const stored = saved ? savedBytes(preview) : -1;
+    charge(userId, costOf(stored));
+    log(stored < 0 ? 'discarded' : preview.status === 'failed' ? 'conversion_failed' : 'ready', started, html.length);
+    return 'done';
+  };
+
+  /** 스냅샷 상태(TRD §6-1-2 (8)): DB 캐시 → 게이트(진행 중·마감 기억) → none. docker 불가 기억은 none(요청이 503으로 알린다). */
+  const snapshotState = async (attachmentId: string): Promise<AttachmentSnapshot> => {
+    const cached = await store.getSnapshot(attachmentId);
+    if (cached?.status === 'ready') return { status: 'ready', ...pagesBody(cached) };
+    if (cached?.status === 'failed') return { status: 'unavailable', code: 'conversion_failed' };
+    const state = gate.state(snapshotKey(attachmentId));
+    if (state === 'pending') return { status: 'pending' };
+    if (state === 'timeout') return { status: 'unavailable', code: 'timeout' };
+    return { status: 'none' };
   };
 
   /** DB 캐시 → 응답(없으면 undefined). HTML은 정화 캐시만, 그 밖은 PNG 캐시만 본다. */
@@ -144,14 +219,12 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     if (filter === 'sanitize-html') {
       const html = await store.getHtml(meta.id);
       if (html === undefined) return undefined;
-      return html.status === 'failed' ? unavailable(html.code) : { status: 200, body: { status: 'rendered' } };
+      if (html.status === 'failed') return unavailable(html.code);
+      return { status: 200, body: snapshotEnabled ? { status: 'rendered', snapshot: await snapshotState(meta.id) } : { status: 'rendered' } };
     }
     const cached = await store.get(meta.id);
     if (cached?.status === 'failed') return unavailable(cached.code);
-    if (cached?.status === 'ready') {
-      const pages = cached.pages.map((p) => ({ page_no: p.pageNo, width: p.width, height: p.height }));
-      return { status: 200, body: { status: 'ready', page_count: cached.pageCount, truncated: cached.truncated, pages } };
-    }
+    if (cached?.status === 'ready') return { status: 200, body: { status: 'ready', ...pagesBody(cached) } };
     return undefined;
   };
 
@@ -176,8 +249,10 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     },
     async page(meta, pageNo) {
       if (!deps.enabled) throw previewUnavailable();
-      if (isExpired(meta, clock()) || !isPageMime(meta.mime)) throw notFound();
-      const png = await store.page(meta.id, pageNo);
+      const html = meta.mime === PREVIEW_HTML_MIME;
+      if (html && !snapshotEnabled) throw previewUnavailable();
+      if (isExpired(meta, clock()) || (!html && !isPageMime(meta.mime))) throw notFound();
+      const png = html ? await store.snapshotPage(meta.id, pageNo) : await store.page(meta.id, pageNo);
       if (png === undefined) throw notFound();
       return png;
     },
@@ -188,6 +263,21 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const html = await store.html(meta.id);
       if (html === undefined) throw notFound();
       return html;
+    },
+    async snapshot(meta, userId) {
+      if (!deps.enabled || !snapshotEnabled) throw previewUnavailable();
+      if (meta.mime !== PREVIEW_HTML_MIME || isExpired(meta, clock())) throw notFound();
+      const html = await store.getHtml(meta.id);
+      if (html === undefined) throw new HttpError(409, 'preview_not_ready');
+      if (html.status === 'failed') return { status: 200, body: { status: 'unavailable', code: 'conversion_failed' } };
+      const current = await snapshotState(meta.id);
+      if (current.status === 'pending') return SNAPSHOT_PENDING;
+      if (current.status !== 'none') return { status: 200, body: current };
+      if (!deps.available || gate.state(snapshotKey(meta.id)) === 'unavailable') throw previewUnavailable();
+      const allowed = quota.check(userId, 1, clock());
+      if (!allowed.ok) throw new PreviewQuotaError(allowed.retryAfterSeconds);
+      if (gate.submit(snapshotKey(meta.id), userId, snapshotJob(meta, userId)) === 'busy') throw new PreviewBusyError();
+      return SNAPSHOT_PENDING;
     },
     close: () => gate.close(),
   };

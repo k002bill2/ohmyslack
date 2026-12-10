@@ -17,7 +17,11 @@ export type PreviewContent =
   | { readonly kind: 'csv'; readonly table: CsvTable; readonly bytesTruncated: boolean }
   | { readonly kind: 'pages'; readonly pageCount: number; readonly truncated: boolean; readonly pages: readonly PreviewPage[] }
   /** 서버 정화 HTML(TRD §6-1-2 (7) `rendered`) — 본문은 `/render` sandbox iframe이 직접 받는다(JS로 받지 않음 — B7). 잘린 HTML은 렌더하지 않는다(`too_large`). */
-  | { readonly kind: 'html' };
+  | {
+      readonly kind: 'html';
+      /** 서버가 `rendered.snapshot`을 보냈다(좁은 화면 「전체 보기」 사용 가능, TRD §6-1-2 (8)). false = 기능 꺼짐·구 서버 → 「보기 크기」 전환 0. */
+      readonly snapshot: boolean;
+    };
 
 /** CMP-42 상태(`.doc-preview[data-state]` = `name`, UI_STATES §2-21-3). */
 export type PreviewState =

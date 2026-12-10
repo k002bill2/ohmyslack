@@ -5,6 +5,7 @@ import {
   PREVIEW_QUEUE_WAIT_MAX_MS,
   PREVIEW_UNAVAILABLE_CODES,
   attachmentPreviewResponseSchema,
+  type AttachmentSnapshot,
   type PreviewErrorCode,
 } from '../../../../../../packages/shared/src/index.js';
 import { REQUEST_TIMEOUT_MS } from '../../../data/api.js';
@@ -77,11 +78,38 @@ function successPoll(body: unknown, retryAfter: string | null): PreviewPoll {
   const res = parsed.data;
   if (res.status === 'pending') return { kind: 'pending', retryAfterMs: retryAfterMs(retryAfter) };
   if (res.status === 'unavailable') return { kind: 'state', state: res.code === 'expired' ? { name: 'expired' } : { name: 'unavailable', code: res.code } };
-  if (res.status === 'rendered') return { kind: 'state', state: { name: 'ready', content: { kind: 'html' } } };
+  if (res.status === 'rendered') return { kind: 'state', state: { name: 'ready', content: { kind: 'html', snapshot: res.snapshot !== undefined } } };
   const pages = res.pages.map((p) => ({ pageNo: p.page_no, width: p.width, height: p.height }));
   const content = { kind: 'pages', pageCount: res.page_count, truncated: res.truncated, pages } as const;
   return { kind: 'state', state: { name: res.truncated ? 'partial' : 'ready', content } };
 }
+
+/** 2xx 본문 → 조회 결과 판정기(기본 `/preview` 본문, 스냅샷 재조회는 `readSnapshotStatus`). */
+export type PollReader = (body: unknown, retryAfter: string | null) => PreviewPoll;
+
+const SNAPSHOT_FAILED: PreviewPoll = { kind: 'state', state: { name: 'unavailable', code: 'conversion_failed' } };
+
+/**
+ * 스냅샷 상태(TRD §6-1-2 (8)) → 조회 결과: pending = 재조회, ready = 페이지 본문, unavailable(timeout·conversion_failed) = 실패.
+ * `none`은 요청 뒤에는 작업이 사라졌다는 뜻(대기 상한·docker 불가) — 실패로 본다.
+ */
+export function snapshotPoll(snapshot: AttachmentSnapshot, retryAfter: string | null): PreviewPoll {
+  if (snapshot.status === 'pending') return { kind: 'pending', retryAfterMs: retryAfterMs(retryAfter) };
+  if (snapshot.status === 'ready') {
+    const pages = snapshot.pages.map((p) => ({ pageNo: p.page_no, width: p.width, height: p.height }));
+    const content = { kind: 'pages', pageCount: snapshot.page_count, truncated: snapshot.truncated, pages } as const;
+    return { kind: 'state', state: { name: snapshot.truncated ? 'partial' : 'ready', content } };
+  }
+  if (snapshot.status === 'unavailable' && snapshot.code === 'timeout') return { kind: 'state', state: { name: 'unavailable', code: 'timeout' } };
+  return SNAPSHOT_FAILED;
+}
+
+/** 스냅샷 재조회(`GET /preview`의 `rendered.snapshot`): 필드가 없거나(기능이 도중에 꺼짐) 계약과 다르면 실패로 본다. */
+export const readSnapshotStatus: PollReader = (body, retryAfter) => {
+  const parsed = attachmentPreviewResponseSchema.safeParse(body);
+  if (!parsed.success || parsed.data.status !== 'rendered' || parsed.data.snapshot === undefined) return SNAPSHOT_FAILED;
+  return snapshotPoll(parsed.data.snapshot, retryAfter);
+};
 
 async function jsonOrNull(res: Response): Promise<unknown> {
   try {
@@ -100,7 +128,7 @@ function errorCodeOf(body: unknown): string | undefined {
  * `GET /preview` 1회(같은 출처 쿠키, `no-store`). 시간 상한 `REQUEST_TIMEOUT_MS`는 결과 미확인 실패, 응답 없는 오류는 네트워크 실패.
  * 중단(signal)은 그대로 던진다 — 호출자의 `createLatestRequests`가 버린다.
  */
-export async function fetchPreviewStatus(url: string, signal: AbortSignal, fetchFn: PreviewFetch = (u, i) => fetch(u, i)): Promise<PreviewPoll> {
+export async function fetchPreviewStatus(url: string, signal: AbortSignal, fetchFn: PreviewFetch = (u, i) => fetch(u, i), read: PollReader = successPoll): Promise<PreviewPoll> {
   const limit = timer(REQUEST_TIMEOUT_MS);
   try {
     const request = fetchFn(url, { credentials: 'include', cache: 'no-store', headers: { accept: 'application/json' }, signal }).then(async (res) => ({
@@ -110,7 +138,7 @@ export async function fetchPreviewStatus(url: string, signal: AbortSignal, fetch
     const outcome = await Promise.race([request, limit.done]);
     if (outcome === TIMED_OUT) return UNCONFIRMED;
     const { res, body } = outcome;
-    if (res.ok) return successPoll(body, res.headers.get('retry-after'));
+    if (res.ok) return read(body, res.headers.get('retry-after'));
     return { kind: 'state', state: previewErrorState(res.status, errorCodeOf(body)) };
   } catch (err) {
     if (signal.aborted) throw err;
@@ -134,6 +162,8 @@ export function expectContent(state: PreviewState, expected: PolledContentKind):
 export interface PreviewPoller {
   /** 진행 중 요청·재조회 타이머를 끊고 처음부터 다시 묻는다(열기·「다시 시도」). */
   readonly start: () => void;
+  /** 첫 조회 없이 `retryAfterMs` 뒤 재조회부터(호출자가 이미 `pending`을 받음). 그동안 `converting`. */
+  readonly resume: (retryAfterMs: number) => void;
   /** 진행 중 요청·재조회 타이머를 모두 끊는다(닫기·카드 전환). 늦게 도착한 응답은 반영되지 않는다(REVIEW 3.13). */
   readonly stop: () => void;
 }
@@ -142,7 +172,7 @@ export interface PreviewPoller {
  * 재조회 루프. 요청은 `createLatestRequests` 한 키로만 내므로 새 요청·`stop` 뒤 늦게 온 이전 응답은 `onState`에 닿지 않는다.
  * 타이머도 `stop`이 끊는다 — 닫은 뒤 재조회 요청 0(UI-PV-14).
  */
-export function createPreviewPoller(url: string, onState: (state: PreviewState) => void, fetchFn?: PreviewFetch): PreviewPoller {
+export function createPreviewPoller(url: string, onState: (state: PreviewState) => void, fetchFn?: PreviewFetch, read?: PollReader): PreviewPoller {
   const requests = createLatestRequests<'status'>();
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   const clearPoll = () => {
@@ -151,7 +181,7 @@ export function createPreviewPoller(url: string, onState: (state: PreviewState) 
   };
   const poll = (since: number | null) => {
     const request = requests.start('status');
-    void fetchPreviewStatus(url, request.signal, fetchFn).then(
+    void fetchPreviewStatus(url, request.signal, fetchFn, read).then(
       (result) =>
         request.settle(() => {
           if (result.kind === 'state') return onState(result.state);
@@ -175,6 +205,16 @@ export function createPreviewPoller(url: string, onState: (state: PreviewState) 
     start: () => {
       stop();
       poll(null);
+    },
+    /** 이미 한 번 `pending`을 받은 뒤(스냅샷 요청 응답) 재조회부터 시작한다 — 첫 요청 없이 `retryAfterMs` 뒤 조회. */
+    resume: (retryAfter: number) => {
+      stop();
+      const started = Date.now();
+      onState({ name: 'converting' });
+      pollTimer = setTimeout(() => {
+        pollTimer = undefined;
+        poll(started);
+      }, retryAfter);
     },
     stop,
   });

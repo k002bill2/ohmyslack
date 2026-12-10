@@ -25,7 +25,7 @@ import type {
 import { createSendController, LOAD_OLDER_AUTO_GAP_MS, type PendingMessage, type PostResult } from '../features/conversation';
 import { adoptAccount, clearCheckpoints, readCheckpoint, writeCheckpoint, type SessionBus, type StorageLike } from '../features/sync';
 import { pushSubscriptionCreatedSchema, pushSubscriptionCreateSchema, vapidPublicKeyResponseSchema } from '../../../../packages/shared/src/push.js';
-import { ATTACHMENT_FILENAME_HEADER } from '../../../../packages/shared/src/attachments.js';
+import { ATTACHMENT_FILENAME_HEADER, attachmentSnapshotSchema } from '../../../../packages/shared/src/attachments.js';
 import { historyResponseSchema, messageWriteResponseSchema } from '../../../../packages/shared/src/messages.js';
 import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
@@ -2046,6 +2046,13 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           { ...(headers === undefined ? {} : { headers }), ...(options.signal === undefined ? {} : { signal: options.signal }) },
         );
         return res.attachment;
+      });
+    },
+    requestHtmlSnapshot(attachmentId) {
+      return attempt(async () => {
+        const parsed = attachmentSnapshotSchema.safeParse(await api.post<unknown>(`/api/attachments/${encodeURIComponent(attachmentId)}/preview/snapshot`));
+        if (!parsed.success) throw new ResponseContractError();
+        return parsed.data;
       });
     },
     open(conversationId) {

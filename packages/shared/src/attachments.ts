@@ -227,12 +227,47 @@ export type PreviewErrorCode = (typeof PREVIEW_ERROR_CODES)[number];
  * 기록은 저장 후라 진행 중 작업만큼(사용자당 최대 2건) 넘을 수 있다.
  */
 export const PREVIEW_DAILY_BYTES_PER_USER = 500 * 1024 * 1024;
+/**
+ * SNAP-SEC-01: 슬롯을 마감까지 붙잡은 작업(실행 마감 `timeout`·kill)이 일일 생성 바이트 창에 기록하는 고정 비용. ★규칙 = 마감 실패는 가장 큰 성공보다
+ * 싸지 않다 → stdout 상한 `PREVIEW_OUTPUT_MAX_BYTES`(81 MiB). 500 MiB 창이면 사용자당 하루 마감 실패 7건 뒤 429(판정은 작업 전·기록은 뒤, 최악 슬롯 점유 ≈ 7 × 35초 ≈ 4분).
+ * 빨리 끝난 정상 실패(`conversion_failed`·`encrypted`·`unsupported` 등 저장된 실패)·docker 불가(`unavailable`)·원본 삭제로 버린 결과·대기 상한 초과·합류는 기록하지 않는다 —
+ * 정상 사용자의 미리보기가 빠른 실패 7건으로 하루 막히는 피해를 피한다(TRD §6-1-2 (4), THREAT_MODEL TM-ATT-15).
+ */
+export const PREVIEW_FAILED_JOB_COST_BYTES = PREVIEW_OUTPUT_MAX_BYTES;
 
 export const attachmentPreviewPageSchema = z.object({
   page_no: z.number().int().min(1).max(PREVIEW_MAX_PAGES),
   width: z.number().int().min(1).max(PREVIEW_MAX_EDGE_PX),
   height: z.number().int().min(1).max(PREVIEW_MAX_EDGE_PX),
 });
+
+/**
+ * 좁은 화면 HTML 「전체 보기」 스냅샷 쪽 크기(CSS px, ADR-005 §7 D1-a, TRD §6-1-2 (8)): 정화 HTML을 헤드리스 Chromium이 이 쪽 크기로 인쇄하고
+ * pdftoppm이 긴 변을 `PREVIEW_MAX_EDGE_PX`로 맞춘다(1280×1800 → 1138×1600 PNG). 값은 docker/docconv/preview.sh `@page` 주입과 같아야 한다
+ * (apps/server/test/attachments/preview-snapshot.unit.test.ts가 대조). 폭 = 웹 「보기 크기」 기준 폭(본문 영역이 이보다 좁을 때만 전환).
+ */
+export const PREVIEW_SNAPSHOT_PAGE_WIDTH_PX = 1280;
+export const PREVIEW_SNAPSHOT_PAGE_HEIGHT_PX = 1800;
+/** 스냅샷 `unavailable` code: `conversion_failed` = 저장된 실패(쪽·출력 상한 초과 포함), `timeout` = 실행 마감 기억 중(저장 0). */
+export const PREVIEW_SNAPSHOT_UNAVAILABLE_CODES = Object.freeze(['conversion_failed', 'timeout'] as const);
+
+/**
+ * 좁은 화면 HTML 스냅샷 상태(TRD §6-1-2 (8)) — `POST /api/attachments/{id}/preview/snapshot` 응답 본문(202 pending · 200 ready·unavailable)이자
+ * `rendered.snapshot` 필드. `none` = 아직 요청 없음(GET에서만). 쪽 PNG는 기존 `GET …/preview/pages/{n}`(HTML 첨부면 스냅샷 쪽)으로 받는다.
+ */
+export const attachmentSnapshotSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('none') }),
+  z.object({ status: z.literal('pending') }),
+  z.object({
+    status: z.literal('ready'),
+    page_count: z.number().int().min(1).max(PREVIEW_MAX_PAGES),
+    truncated: z.boolean(),
+    pages: z.array(attachmentPreviewPageSchema).min(1).max(PREVIEW_MAX_PAGES),
+  }),
+  z.object({ status: z.literal('unavailable'), code: z.enum(PREVIEW_SNAPSHOT_UNAVAILABLE_CODES) }),
+]);
+
+export type AttachmentSnapshot = z.infer<typeof attachmentSnapshotSchema>;
 
 /** `GET /api/attachments/{id}/preview` 응답(200 ready·rendered·unavailable, 202 pending). */
 export const attachmentPreviewResponseSchema = z.discriminatedUnion('status', [
@@ -244,8 +279,11 @@ export const attachmentPreviewResponseSchema = z.discriminatedUnion('status', [
   }),
   z.object({ status: z.literal('pending') }),
   z.object({ status: z.literal('unavailable'), code: z.enum(PREVIEW_UNAVAILABLE_CODES) }),
-  /** HTML 정화 완료(TRD §6-1-2 (7)) — 본문은 `GET /api/attachments/{id}/render`(sandbox iframe 전용). 잘린 HTML은 렌더하지 않으므로 항상 원본 전체다. */
-  z.object({ status: z.literal('rendered') }),
+  /**
+   * HTML 정화 완료(TRD §6-1-2 (7)) — 본문은 `GET /api/attachments/{id}/render`(sandbox iframe 전용). 잘린 HTML은 렌더하지 않으므로 항상 원본 전체다.
+   * `snapshot`(TRD §6-1-2 (8)): 좁은 화면 「전체 보기」 상태. **없으면 기능 꺼짐**(`PREVIEW_HTML_SNAPSHOT_ENABLED=false` 또는 이 필드를 모르는 서버) — 웹은 전환을 그리지 않는다.
+   */
+  z.object({ status: z.literal('rendered'), snapshot: attachmentSnapshotSchema.optional() }),
 ]);
 
 export type AttachmentPreviewResponse = z.infer<typeof attachmentPreviewResponseSchema>;
