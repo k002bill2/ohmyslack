@@ -234,7 +234,8 @@ export function useSidebarDrag(options: SidebarDragOptions) {
   };
   /** 끌기·들기 뒤 따라오는 클릭 1회를 삼킨다(행 선택·폴더 토글 0 — DND-AC-01·12). */
   const onClickCapture = (e: ReactMouseEvent<HTMLElement>) => {
-    if (!swallowClick.current) return;
+    // 포털(시트·메뉴)의 클릭도 React 트리로 올라온다 — DOM상 사이드바 안의 클릭만 삼킨다.
+    if (!swallowClick.current || !(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
     swallowClick.current = false;
     e.preventDefault();
     e.stopPropagation();
