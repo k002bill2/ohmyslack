@@ -863,6 +863,32 @@ body {
 .space-selected .space-status {
   background: var(--accent-solid);
 }
+/* 채널 행 # 글리프(UI_STATES §2-3, 영환님 2026-12-13): 원 해제, 글자색으로 상태 — 읽음 muted, 안 읽음 --text, 선택 --accent-text. 폭은 굵기와 무관한 em 고정(ch는 700에서 넓어져 이름 시작 x가 움직임). */
+.space-status[data-glyph='hash'] {
+  flex: none;
+  inline-size: 0.75em;
+  min-inline-size: 0.75em;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
+  font-weight: 400;
+  line-height: 1;
+  text-align: center;
+}
+.space-unread .space-status[data-glyph='hash'],
+.space-selected .space-status[data-glyph='hash'] {
+  background: none;
+  font-weight: 700;
+  color: var(--text);
+}
+.space-selected .space-status[data-glyph='hash'] {
+  color: var(--accent-text);
+}
+/* 채널 행 들여쓰기: 기존 시작 여백 + --space-3(coarse·compact). 정밀 포인터는 refresh.css. */
+.space-item.space-channel {
+  padding-inline-start: calc(var(--space-3) + var(--space-3));
+}
 /* Codex r1 P2: 접힘(72px)은 섹션·항목 안쪽 여백과 간격을 줄여 점·↳·배지(모두 줄지 않음)가 한 줄에 들어가게 한다. */
 .sidebar[data-collapsed='true'] > .space-sections {
   padding-inline: var(--space-1);

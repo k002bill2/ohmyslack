@@ -30,16 +30,16 @@ describe('사이드바 폴더 순서·스타일', () => {
     expect(cycleOrder(spaces, folders, 'hidden').visible).toContain('hidden');
   });
 
-  it('FOLDER-AC-21 (구조) 머리 「⋯」는 정밀 포인터에서 opacity 자리 확보, 행 「⋯」는 절대 위치 겹침, 머리 글자 = 섹션 제목 층', () => {
+  it('FOLDER-AC-21 (구조) 머리 「⋯」는 정밀 포인터에서 opacity 자리 확보, 행 「⋯」는 절대 위치 겹침, 머리 굵기 = 섹션 제목 층(크기는 folder-name-size-css)', () => {
     expect(css).toMatch(/\.space-folder-menu\s*\{\s*opacity:\s*0;/);
     expect(css).toMatch(/\.space-row-menu\s*\{[^}]*position:\s*absolute;/);
-    expect(css).toMatch(/\.space-folder-title \.space-folder-toggle\s*\{[^}]*font-size:\s*var\(--text-xs\);[^}]*font-weight:\s*600;/);
+    expect(css).toMatch(/\.space-folder-title \.space-folder-toggle\s*\{[^}]*font-weight:\s*600;/);
     expect(css).toMatch(/\.space-folder-title \.space-folder-toggle\s*\{[^}]*min-width:\s*0;/);
   });
 
-  it('FOLDER-AC-22 (구조) compact 머리 3rem·--text-xs, 「⋯」·진입점 최소 44×44(정밀 포인터만 24)', () => {
-    expect(css).toMatch(/\.app-shell\[data-layout='compact'\] \.space-folder-title \.space-folder-toggle\s*\{[^}]*min-height:\s*3rem;[^}]*font-size:\s*var\(--text-xs\);/);
-    expect(css).toMatch(/\.space-folder-menu,\s*\.space-folder-create\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/);
+  it('FOLDER-AC-22 (구조) compact 머리 3rem, 「⋯」 최소 44×44(정밀 포인터만 24)', () => {
+    expect(css).toMatch(/\.app-shell\[data-layout='compact'\] \.space-folder-title \.space-folder-toggle\s*\{[^}]*min-height:\s*3rem;/);
+    expect(css).toMatch(/\.space-folder-menu\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/);
   });
 
   it('FOLDER-AC-23 (구조) 폴더 규칙은 기존 토큰 var(--…)만 쓰고 색 리터럴 0', () => {
@@ -52,8 +52,8 @@ describe('사이드바 폴더 순서·스타일', () => {
     expect(hiders).toEqual([]);
   });
 
-  it('FOLDER-AC-23 (구조) 새 아이콘 버튼 3종은 사이드바 아이콘 버튼 초기화 규칙을 공유(배경 투명·테두리 없음·--text-muted, hover 면)', () => {
-    const all = ['.icon-button.sidebar-icon-action', '.space-folder-menu', '.space-folder-create', '.space-row-menu'];
+  it('FOLDER-AC-23 (구조) 폴더 아이콘 버튼 2종은 사이드바 아이콘 버튼 초기화 규칙을 공유(배경 투명·테두리 없음·--text-muted, hover 면)', () => {
+    const all = ['.icon-button.sidebar-icon-action', '.space-folder-menu', '.space-row-menu'];
     const base = rules().find((r) => all.every((s) => r.selectors.includes(s)) && /background:\s*transparent;/.test(r.body));
     expect(base?.body).toMatch(/border:\s*0;/);
     expect(base?.body).toMatch(/color:\s*var\(--text-muted\);/);
