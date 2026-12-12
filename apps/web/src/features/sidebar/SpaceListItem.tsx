@@ -84,7 +84,9 @@ export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, 
   const left = space.left === true;
   // QA D3: 비활성 DM 상대는 이름만 말줄임, 「(비활성)」은 항상 보이고 전체 이름은 title로.
   const split = !collapsed && isSplitName(space.name, space.peerInactiveName);
-  const classes = ['space-item', selected ? 'space-selected' : '', space.unreadCount > 0 ? 'space-unread' : '', left ? 'space-left' : '']
+  // 펼친 채널 행만 # 글리프·들여쓰기(UI_STATES §2-3, 영환님 2026-12-13). 접힌 레일·DM은 기존 점.
+  const hash = space.kind === 'channel' && !collapsed;
+  const classes = ['space-item', hash ? 'space-channel' : '', selected ? 'space-selected' : '', space.unreadCount > 0 ? 'space-unread' : '', left ? 'space-left' : '']
     .filter(Boolean)
     .join(' ');
   return (
@@ -101,7 +103,13 @@ export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, 
         onClick={() => onSelect(space.id)}
         {...menuKeys}
       >
-        <span className="space-status" aria-hidden="true" />
+        {hash ? (
+          <span className="space-status" data-glyph="hash" aria-hidden="true">
+            #
+          </span>
+        ) : (
+          <span className="space-status" aria-hidden="true" />
+        )}
         <span className={collapsed ? 'visually-hidden' : split ? 'space-name name-split' : 'space-name'} title={split ? space.name : undefined}>
           <NameParts label={space.name} inactiveName={space.peerInactiveName} />
         </span>
