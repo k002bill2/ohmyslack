@@ -430,6 +430,59 @@ describe('사이드바 끌어서 옮기기 DND-AC', () => {
     await flush();
   });
 
+  it('DND-FIX-01 compact(≤640) 고스트 폭 = 소스 행 폭(data-fill=row), 넓은 화면은 내용 폭(data-fill 없음)', async () => {
+    installViewport(390);
+    setCoarsePointer(true);
+    await harness({ spaces: [C.a, C.b], folders: [raw(1, 'A', 0, [C.a.id])], compact: true });
+    stubLayout();
+    const y0 = box(row(C.b.id)).top + 5;
+    down(row(C.b.id), y0, 'touch');
+    await act(async () => void (await new Promise((r) => setTimeout(r, 600))));
+    move(y0 + 20);
+    const g = ghost() as HTMLElement;
+    expect(g.getAttribute('data-fill')).toBe('row');
+    expect(g.style.getPropertyValue('--dnd-w')).toBe(`${box(row(C.b.id)).width}px`);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await flush();
+    cleanup();
+    setCoarsePointer(false);
+    installViewport(1280);
+    await harness({ spaces: [C.a, C.b], folders: [raw(1, 'A', 0, [C.a.id])] });
+    stubLayout();
+    const y1 = box(row(C.b.id)).top + 5;
+    down(row(C.b.id), y1);
+    move(y1 + 6);
+    expect((ghost() as HTMLElement).hasAttribute('data-fill')).toBe(false);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await flush();
+  });
+
+  it('DND-FIX-03 늦은 놓기 실패는 마지막 놓기가 아니거나 포커스가 사이드바 밖이면 포커스를 옮기지 않는다(낭독은 함)', async () => {
+    const h = await harness({ spaces: [C.a, C.b, C.c], folders: [raw(1, 'A', 0, [C.a.id]), raw(2, 'B', 1, [])] });
+    const outside = document.body.appendChild(document.createElement('button'));
+    try {
+      h.fail.put = () => ({ ok: false, status: 503 });
+      let open = h.gateDrops();
+      await dragTo(row(C.b.id), () => box(head('B')).top + 5);
+      act(() => outside.focus());
+      await act(async () => open());
+      await flush();
+      expect(said(h.announce)).toContain(folderWriteFailedText({ status: 503 }));
+      expect(document.activeElement).toBe(outside);
+      let once = true;
+      h.fail.put = () => (once ? ((once = false), { ok: false, status: 503 }) : undefined);
+      open = h.gateDrops();
+      await dragTo(row(C.b.id), () => box(head('B')).top + 5);
+      await dragTo(row(C.c.id), () => box(head('B')).top + 5);
+      await act(async () => open());
+      await flush();
+      expect(h.calls.drops).toHaveLength(3);
+      expect(document.activeElement).not.toBe(row(C.b.id));
+    } finally {
+      outside.remove();
+    }
+  });
+
   it('DND-AC-20 놓기·취소·실패·접힌 머리·사라진 항목 뒤 activeElement ≠ body', async () => {
     const h = await harness({ spaces: [C.a, C.b], folders: [raw(1, 'A', 0, [C.a.id]), raw(2, 'B', 1, [], true)] });
     const checks: boolean[] = [];

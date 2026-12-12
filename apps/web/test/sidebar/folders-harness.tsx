@@ -42,6 +42,8 @@ export interface HarnessOptions {
   /** 첫 GET을 보류(로딩) 또는 실패(503)로. */
   readonly firstGet?: 'pending' | 'fail';
   readonly onSelect?: (id: string) => void;
+  /** compact(≤640) 전체 화면 목록. */
+  readonly compact?: boolean;
 }
 
 export async function harness(opts: HarnessOptions) {
@@ -171,7 +173,7 @@ export async function harness(opts: HarnessOptions) {
   let rerender: () => void = () => undefined;
   function View() {
     const snap = useSyncExternalStore(subscribe, () => state.snapshot());
-    return <Sidebar spaces={props.spaces} selectedId={props.selectedId} collapsed={props.collapsed} onSelect={opts.onSelect ?? (() => undefined)} folders={snap} folderApi={api} announce={announce} />;
+    return <Sidebar spaces={props.spaces} selectedId={props.selectedId} collapsed={props.collapsed} onSelect={opts.onSelect ?? (() => undefined)} folders={snap} folderApi={api} announce={announce} {...(opts.compact === true ? { compact: true } : {})} />;
   }
   const utils = render(<View />);
   rerender = () => utils.rerender(<View />);

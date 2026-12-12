@@ -866,6 +866,7 @@
   border-radius: var(--radius-md);
 }
 .sidebar-drag-ghost {
+  box-sizing: border-box;
   position: fixed;
   left: min(calc(var(--dnd-x) + var(--space-3)), calc(100vw - var(--dnd-w)));
   top: min(calc(var(--dnd-y) + var(--space-2)), calc(100vh - var(--dnd-h)));
@@ -883,6 +884,10 @@
   color: var(--text);
   font-size: var(--text-sm);
   pointer-events: none;
+}
+/* §2-22-16-8 compact: 고스트 폭 = 카드 행 폭(넓은 화면은 내용 폭, 최대 = 행 폭). */
+.sidebar-drag-ghost[data-fill='row'] {
+  width: var(--dnd-w);
 }
 .sidebar-drag-ghost-name {
   min-width: 0;

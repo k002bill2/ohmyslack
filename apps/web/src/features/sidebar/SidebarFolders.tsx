@@ -83,7 +83,7 @@ function targetText(view: DragView, folders: readonly SidebarFolderView[]): stri
 }
 
 /** 끄는 표지(고스트)·삽입선: 문서 끝 포털, `aria-hidden`. 위치는 CSSOM 사용자 속성으로(CSP style-src 'self'). */
-function DragLayer({ view }: { readonly view: DragView }) {
+function DragLayer({ view, fill }: { readonly view: DragView; readonly fill: boolean }) {
   const ghost = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLDivElement>(null);
   const at = dropLine(view.layout, view.target);
@@ -104,7 +104,7 @@ function DragLayer({ view }: { readonly view: DragView }) {
   });
   return createPortal(
     <>
-      <div ref={ghost} className="sidebar-drag-ghost" aria-hidden="true">
+      <div ref={ghost} className="sidebar-drag-ghost" aria-hidden="true" {...(fill ? { 'data-fill': 'row' } : {})}>
         {view.item.kind === 'folder' && <ChevronRightIcon />}
         <span className="sidebar-drag-ghost-name">{view.label}</span>
       </div>
@@ -310,6 +310,7 @@ export function FolderedSpaceList(props: ListProps) {
   // §2-22-16-8: 레일·조회 실패·로딩·폴더 0개면 끌기 0. 메뉴·Dialog가 열려 있으면 시작 0(배경 inert).
   const dragCapable = ready && !rail && list.length > 0;
   const originOf = (item: DragItem): FocusTarget => ({ kind: item.kind, id: item.id });
+  const dropSeq = useRef(0);
   const finishDrop = (item: DragItem, target: DropTarget) => {
     const before = list;
     const now = api.holdUpdates(false);
@@ -333,10 +334,14 @@ export function FolderedSpaceList(props: ListProps) {
     const after = groupSpaces(spaces, applyDropOverlays(now, [req]), selectedId);
     const success = dropSuccessText(req, fresh, after.folders);
     requestFocus(dropFocus(req, after.folders));
+    const seq = ++dropSeq.current;
     void api.drop(req).then((res) => {
       if (res.ok) return announce(success);
       announce(folderWriteFailedText(res));
-      requestFocus(originOf(item));
+      // 늦은 실패가 그 뒤 놓기·사이드바 밖으로 옮긴 포커스를 빼앗지 않게(REVIEW 3.13·3.14).
+      const active = document.activeElement;
+      const inSidebar = active === null || active === document.body || root.current?.contains(active) === true;
+      if (seq === dropSeq.current && inSidebar) requestFocus(originOf(item));
     });
   };
   const dropSuccessText = (req: SidebarDrop, item: DragItem, groups: readonly FolderGroup[]): string => {
@@ -624,7 +629,7 @@ export function FolderedSpaceList(props: ListProps) {
       )}
       {menuView}
       {dialogView}
-      {dragView !== null && <DragLayer view={dragView} />}
+      {dragView !== null && <DragLayer view={dragView} fill={props.compact === true} />}
     </div>
   );
 }

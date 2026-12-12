@@ -216,7 +216,12 @@ export function useLongPress(enabled: boolean, onFire: (at: { readonly x: number
     e.stopPropagation();
   };
 
+  /** 키보드 활성화(Enter·Space)는 길게 누르기와 무관 — 남아 있는 삼키기를 푼다(시트가 열려 뗀 뒤 클릭이 오지 않은 경우). */
+  const onKeyDownCapture = () => {
+    fired.current = false;
+  };
+
   return enabled
-    ? { onPointerDown, onPointerMove, onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel, onContextMenu, onClickCapture }
+    ? { onPointerDown, onPointerMove, onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel, onContextMenu, onClickCapture, onKeyDownCapture }
     : {};
 }

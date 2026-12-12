@@ -170,6 +170,20 @@ describe('compact 액션 시트 — 「메시지 작업」 버튼(키보드·스
     expect(screen.getByRole('button', { name: ACTIONS }).hasAttribute('data-reply-for')).toBe(false);
   });
 
+  it('DND-FIX-05 길게 누르기로 연 시트를 닫은 뒤 키보드 Enter 활성화는 삼키지 않는다', () => {
+    vi.useFakeTimers();
+    const { li } = renderItem();
+    press(body(li));
+    advance(500);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: ACTIONS }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const trigger = screen.getByRole('button', { name: ACTIONS });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: ACTIONS })).toBeTruthy();
+  });
+
   it('Enter로 열고 취소하면 트리거로 포커스 복귀', async () => {
     const user = userEvent.setup();
     renderItem();

@@ -194,6 +194,8 @@ export function createSidebarFolderState(api: { readonly get: (path: string) => 
         void this.refresh();
         return result;
       }
+      // 2xx 전에 시작한 GET은 이 쓰기 전 DB를 읽었을 수 있다 — 도착하면 끝난 덧씌우기를 걷어 옛 순서로 되돌린다(REVIEW 3.13).
+      gets.abort('get');
       drops = drops.map((e) => (e === entry ? Object.freeze({ drop, done: true }) : e));
       if (settleTimer !== null) clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {

@@ -80,6 +80,20 @@ describe('sidebar drop overlays', () => {
     expect(h.ids()).toEqual([[F(1), ['a', 'c', 'b']], [F(2), []]]);
   });
 
+  it('DND-FIX-02 놓기 진행 중 시작한 GET이 2xx 뒤 옛 목록으로 도착해도 버리고 놓은 자리 유지', async () => {
+    const h = setup();
+    await h.state.refresh();
+    h.manual();
+    const send = deferred<ActionResult<null>>();
+    const done = h.state.drop({ kind: 'place', folderId: F(1), conversationId: U('c'), before: U('a') }, () => send.promise);
+    const stale = h.state.refresh();
+    send.resolve(ok);
+    await done;
+    h.gets[0]!.resolve({ folders: [raw(1, 0, ['a', 'b']), raw(2, 1, ['c'])] });
+    expect(await stale).toBe(false);
+    expect(h.ids()).toEqual([[F(1), ['c', 'a', 'b']], [F(2), []]]);
+  });
+
   it('성공 뒤 3초 안에 전체 목록이 없으면 GET 1회', async () => {
     vi.useFakeTimers();
     const get = vi.fn(() => Promise.resolve({ folders: [raw(1, 0, ['a'])] }));

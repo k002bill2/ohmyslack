@@ -45,4 +45,9 @@ describe('사이드바 끌기 표시 CSS DND-AC', () => {
     expect(ghost).toMatch(/height:\s*var\(--dnd-h\);/);
     expect(ghost).toMatch(/left:\s*min\(/);
   });
+
+  it('DND-FIX-01 compact 고스트(data-fill=row) 폭 = 소스 행 폭(width: --dnd-w), 테두리·안쪽 여백 포함(border-box)', () => {
+    expect(rules(".sidebar-drag-ghost[data-fill='row']").join('\n')).toMatch(/(^|[\s;])width:\s*var\(--dnd-w\);/);
+    expect(one('.sidebar-drag-ghost')).toMatch(/box-sizing:\s*border-box;/);
+  });
 });
