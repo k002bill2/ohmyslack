@@ -56,6 +56,7 @@
 | CMP-36 | `MessageReactions` · `ReactionPicker` | 메시지 반응 칩 행(이모지 + 개수, 토글) + 반응 선택기(grid popover / compact 시트 안 화면) | §2-15 | rx-design 2026-12-01, COPY_GAPS G-80–G-92 |
 | CMP-37 | `SavedItems` | 「저장된 항목」 화면(사이드바 고정 행 → 메인 목록·「더 보기」·「저장 취소」) + 메시지 「저장됨」 표지·메뉴 「저장」/「저장 취소」 | §2-16 | saved-design 2026-12-02, P FR-MSG-12, COPY_GAPS G-93–G-106 |
 | CMP-42 | `DocumentPreview` | 문서 카드에서 여는 미리보기 뷰어 — 큰 모달(compact 전체 화면 시트), 서버 PNG 페이지·텍스트·CSV 표·HTML(S1 원문 텍스트, S5 격리 컨테이너 정화 HTML sandbox iframe 「미리보기」·「원문」 전환 — ADR-005 §7 D1 원안 복귀 2026-12-10, S4 서버 PNG 안은 폐기), 상태 8종 | §2-21 | docprev-design 2026-12-09, COPY_GAPS G-179–G-197 |
+| CMP-44 | `MessageSearch` | 메시지 검색 1단계 — 사이드바 검색 입력(「이동…」·공간 전환기 대체, 접힘 아이콘 → 팝오버, compact 머리 아이콘 → 전체 화면) + 드롭다운(「결과 표시」 + 대화 제안 ≤ 5) + 메인 결과 화면 `/search`(정렬·강조·「더 보기」·뒤로 복귀) | §2-23 | search-spec 2026-12-13, P FR-OPS-06, COPY_GAPS G-225–G-236 |
 | CMP-43 | `SidebarFolders` | 사이드바 폴더(개인 설정) — 폴더 머리(펼침 버튼·접힘 합계)·빈 폴더·폴더 메뉴·채널 「폴더로 이동」 메뉴·만들기/이름/삭제 Dialog, 표시 순서 폴더 → 「채널」 → 「대화」 | §2-22 | sidebar-folders-design 2026-12-12, COPY_GAPS G-205–G-219 |
 
 - CMP-31은 2단계 `ProcessingStatus`(Jarvis 처리 상태, Claude-Fable §5-1 후보 ID) 자리로 비워 둔다. Claude-Fable §5-1의 후보 CMP-33 `SessionList`는 쓰지 않고 기존 CMP-22를 구체화한다(REPORT UI-D1).
@@ -683,7 +684,7 @@
 - 형태: `.sidebar-jump` 행 패턴 재사용 — 높이 32px(정밀 포인터·폭 &gt; 640px, 채널 행과 동일) · 40px(coarse·접힘) · 44px(compact), 행 사이 `margin-bottom` 없음, 패딩 `0 var(--space-2) 0 var(--space-3)`, 글자 `--text-sm`, 반경 `--radius-md`. **테두리 없음**(「이동…」 입력형 행과 구분 — 일반 이동 항목). 왼쪽 16px 글리프(`BookmarkIcon`, §2-16-12 ASSETS 기록 — `icons.tsx`의 기존 방식: 직접 그린 Lucide `bookmark` 형태 SVG, `currentColor`, `aria-hidden`) + 텍스트 「저장된 항목」(G-95). 개수 배지 없음(★ — 읽지 않음 배지와 혼동, 대안: 저장 수 muted 숫자 — 상한 근처가 아니면 의미가 약해 제외).
 - 요소: `<a href="/saved">`(라우트 `{ kind: 'saved' }` 제안, D §4-2 「URL이 상태」). 현재 화면이면 `aria-current="page"` + 면 `--bg-active`(선택된 공간 행과 같은 규칙). hover `--bg-hover`.
 - 접힘 사이드바(`--sidebar-w-collapsed`): 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「저장된 항목」(공간 행 접힘 규칙과 같음).
-- Tab 순서: 「이동…」 → **저장된 항목** → 채널 찾기·DM 시작 아이콘(기존 순서 뒤) → 공간 목록.
+- Tab 순서: 검색 입력(§2-23-1) → **저장된 항목** → 채널 찾기·DM 시작 아이콘(기존 순서 뒤) → 공간 목록. (2026-12-13 §2-23: 「이동…」 제거 → 검색 입력)
 
 #### 2-16-5. 「저장된 항목」 화면 (메인 영역, `/saved`)
 
@@ -769,7 +770,7 @@
 |---|---|---|
 | **1280 (wide)** | 사이드바 | 메인 = 「저장된 항목」 화면. 스레드 패널 닫힘(이 화면은 스레드 열 없음) | 항목 → `/c/:id#message-:id`(대화 화면, 답글이면 3단 스레드 패널 열림) → 뒤로 → `/saved` |
 | **1024 (wide 경계값)** | 경계값 1024 = wide. 저장 목록 화면은 사이드바 260px + 메인(스레드 열 없음) | 같음. 답글로 이동하면 §3-2 wide 규칙: 스레드 우측 패널 `clamp(320px, 32vw, 380px)`, 1024 < 1120이라 사이드바는 72px로 접힘(필수) |
-| **390 (compact)** | 1단 스택. 사이드바 화면 맨 위(「이동…」 아래)에 「저장된 항목」 행(44px) → 누르면 전체 화면 목록, 헤더 왼쪽 「뒤로」(44×44, 사이드바로) | 사이드바 → 저장된 항목 → 항목 탭 → 대화(답글이면 스레드 화면) → 「뒤로」 한 번 = 저장 목록, 두 번 = 사이드바. 「저장 취소」 버튼 44px. 길게 누르기는 목록 항목에서 시트를 열지 않는다(목록 항목은 메시지가 아님) |
+| **390 (compact)** | 1단 스택. 사이드바 화면 맨 위(머리 아래 — 검색은 머리 아이콘, §2-23-1)에 「저장된 항목」 행(44px) → 누르면 전체 화면 목록, 헤더 왼쪽 「뒤로」(44×44, 사이드바로) | 사이드바 → 저장된 항목 → 항목 탭 → 대화(답글이면 스레드 화면) → 「뒤로」 한 번 = 저장 목록, 두 번 = 사이드바. 「저장 취소」 버튼 44px. 길게 누르기는 목록 항목에서 시트를 열지 않는다(목록 항목은 메시지가 아님) |
 
 - 200% 확대·320px에서 가로 스크롤 0: 대화 표기·작성자 줄은 `flex-wrap: wrap`, 대화 이름은 한 줄 말줄임(`title`에 전체). 「저장 취소」 버튼은 좁아지면(컨테이너 폭 < 360px, `container-type: inline-size` on 목록) 링크 아래 줄로 내려간다(`grid` 1열).
 - 터치 목표: compact·coarse에서 링크 항목 전체(최소 높이 > 44px)와 「저장 취소」 44px.
@@ -790,7 +791,7 @@
 | 용도 | 토큰 |
 |---|---|
 | 「저장됨」 표지 | `--text-xs` · `--text-muted` · 앞 간격 `--space-1` |
-| 사이드바 행 | `.sidebar-jump` 치수 재사용(테두리 제외) · hover `--bg-hover` · 현재 `--bg-active` · `--radius-md` |
+| 사이드바 행 | `.sidebar-jump` 치수 재사용(테두리 제외. 2026-12-13 §2-23: 그 행은 검색 입력 `.sidebar-search`로 바뀌고 치수 규칙은 같다) · hover `--bg-hover` · 현재 `--bg-active` · `--radius-md` |
 | 목록 항목 | 패딩 `--space-3`/`--space-4` · 구분선 `--border-subtle` · hover `--bg-hover` · 포커스 `--focus-ring` |
 | 글자 | 헤더 `--text-lg` · 본문 `--text-md` · 이름 `--text-sm` · 메타 `--text-xs` |
 | 안내 | 기존 `.msg-copy-note`·`ErrorState`·`EmptyState` 그대로 |
@@ -1060,7 +1061,7 @@
 - 배지: **총 안 읽은 메시지 수**(모든 대화 `unread_count` 합, 스레드 답글 제외). 기존 CMP-04 `UnreadBadge`의 스타일·토큰·상한 표기(`BADGE_CAP`, 넘으면 「99+」)를 재사용하고, 0이면 렌더하지 않는다. 접근 이름 = G-124 「안 읽은 메시지 {n}개」. 의미 차이는 §2-18-8 확인 필요 1.
 - 요소: `<a href="/unreads">`. 현재 화면이면 `aria-current="page"` + 면 `--bg-active`(저장 행과 같은 규칙).
 - 접힘 사이드바: 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「새 글」(저장 행과 같음). 배지는 접힘 규칙의 기존 배지 위치를 따른다.
-- Tab 순서: 「이동…」 → 저장된 항목 → **새 글** → 채널 찾기·DM 시작 아이콘 → 공간 목록.
+- Tab 순서: 검색 입력(§2-23-1) → 저장된 항목 → **새 글** → 채널 찾기·DM 시작 아이콘 → 공간 목록. (2026-12-13 §2-23: 「이동…」 제거 → 검색 입력)
 
 #### 2-18-2. 화면 구조 (메인 영역, `/unreads`)
 
@@ -1549,7 +1550,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 ```
 [앱 심볼 · 앱 이름 · 접기]                     ← 기존
-[이동… ] [저장된 항목] [새 글] [나중에 알림] [# DM +]  ← 기존
+[검색  ] [저장된 항목] [새 글] [나중에 알림] [# DM +]  ← 기존(2026-12-13 「이동…」 → 검색 입력, §2-23)
 ▾ 프로젝트                       ⋯               ← 폴더 머리(펼침)  section.space-section.space-folder
    • 기획                                   3
    • 디자인                         ↳
@@ -1682,7 +1683,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `Tab` | 사이드바 | 머리 → (정밀 포인터에서 보이지 않아도) 머리 「⋯」 → 안 채널 행 … 순서. 접힌 폴더 안 채널은 탭 정류장 0(현재 대화 예외) |
 | `Ctrl+Alt+↑/↓` | 전역(§4-2) | **표시 순서**(폴더 → 「채널」 → 「대화」)로 이동. 접힌 폴더 안 채널은 건너뜀 ★ |
 | `Ctrl+Alt+Shift+↑/↓` | 전역 | 읽지 않은 공간만 — **접힌 폴더 안도 포함** ★(안 읽음에 키로 닿는 길 유지). 도착하면 §2-22-3 「접힘 + 현재 대화」 예외로 그 행이 보임 |
-| `Ctrl/⌘+K` 전환기 | 전역 | 폴더와 무관(평면 후보, 변경 0) |
+| `Ctrl/⌘+K` 검색(§2-23, 2026-12-13 전환기 대체) | 전역 | 드롭다운 대화 제안 순서 = 사이드바 표시 순서(폴더 → 「채널」 → 「대화」), 앞 5개 |
 
 #### 2-22-10. 스크린리더 낭독
 
@@ -1898,7 +1899,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 로딩(Skeleton) | 끔 |
 | catch-up 보류 | 끌기 허용. 보류 중인 목록 갱신은 §2-22-16-4 「끄는 중 프레임」과 같이 놓을 때 반영 |
 | Dialog·메뉴 열림 | 끌기 0(배경 inert). 끄는 중 메뉴는 열리지 않는다 |
-| 사이드바 검색·전환기(`Ctrl/⌘+K`) | 무관(변화 0) |
+| 사이드바 검색(`Ctrl/⌘+K`, §2-23 — 전환기 대체) | 무관(변화 0) |
 | 긴 이름(40자) | 고스트·대상 낭독 모두 이름 1줄 말줄임(고스트는 `title` 없음 — 낭독이 전체 이름) |
 | 폴더 30개·채널 다수 | 자동 스크롤로 닿는다. 성능: 끄는 동안 대상 판정은 `pointermove`당 1회(행 상자는 끌기 시작 때 한 번 재고, 스크롤 시 다시 잰다) — 렌더는 삽입선·강조 위치 변경뿐 |
 | 권한 | 모든 역할 동일(개인 상태). 봇은 UI 없음 |
@@ -1964,6 +1965,159 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 ---
 
+### 2-23. CMP-44 `MessageSearch` — 메시지 검색 1단계 (search-spec 2026-12-13, 서버 계약 = 레인 공유 계약 `packages/shared/src/search.ts`·TRD R3.39·ADR-007(서버 레인 소유), P FR-OPS-06, 문구 COPY_GAPS G-225–G-236)
+
+1단계 = 내가 참여 중인 대화의 메시지 본문(루트 + 스레드 답글, 봇 작성 포함) 검색. 사이드바 「이동…」(`.sidebar-jump` → 공간 전환기 `SpaceSwitcher`)을 **없애고** 같은 자리를 검색 입력으로 바꾼다. 전환기의 「이름으로 대화 바로 가기」 기능은 검색 드롭다운의 대화 제안(최대 5개)이 흡수한다. 웹 구현 레인은 이 절을 그대로 따른다. 서버 계약·상수 값은 서버 레인 소관이며 이 절은 **이름만** 인용한다(값을 새로 정하지 않음).
+- **서버 계약(이름만):** `GET /api/search?q=&sort=&cursor=&limit=`(`account` 메타) → 200 `{ results: SearchHit[], next_cursor, total, total_capped }`(`total`은 `SEARCH_TOTAL_CAP`까지 센 값) · `SearchHit = { message_id, conversation_id, seq, thread_root_id, author_id, created_at, body, matches[{start,length}] }`(`matches` = `body`의 UTF-16 오프셋, 정렬·겹침 병합됨) · `sort` = `relevance`(기본) | `newest` · 400 `invalid_query` · 401 · 429 `search_rate_limited` + `Retry-After`. 범위 = 현재 멤버인 대화·삭제 안 된 확정 메시지. 새 WS 프레임·sync change 0 → **결과는 실시간 갱신하지 않는다**(계약 범위 밖).
+- **웹 규칙(계약):** 응답은 shared zod `safeParse`, 실패 = `ResponseContractError`. 검색어·결과는 **메모리에만**(SW 캐시·localStorage·sessionStorage·IndexedDB·URL 금지 — 아래 ★D1). 강조는 `matches` 오프셋으로 텍스트 노드를 나눠 `<mark>`, `innerHTML` 금지.
+- 참고 출처: 일반 관념(메신저 메시지 검색 — 상단 검색 입력 → 「결과 보기」 첫 행 → 결과 목록). 상용 메신저 화면·문구·색·아이콘·수치 참고 없음(CLEANROOM §2-2·§3). 재사용 패턴: `.sidebar-jump` 행 치수(§2-16-4), `SpaceSwitcher`의 APG combobox·IME 창(`useImeWindow`)·`matchSpaces`, 「저장된 항목」 화면 머리말·목록·「더 보기」·`restoreFocusId`(§2-16-5·§2-16-8), `messageLinkIn`·`useMessageAnchor` 앵커 이동(§2-10), CMP-17 공통 상태, `createLatestRequests`(REVIEW 3.13).
+- 컴포넌트 ID: **CMP-44**(CMP-43 = 사이드바 폴더). 하위: `SearchBox`(사이드바 입력 + 드롭다운), `SearchResults`(메인 화면), `SearchHitItem`(결과 행), `Highlighted`(강조 텍스트). 파일 제안은 §2-23-13.
+
+#### 2-23-0. 목적·구조 대안
+
+- 목적(한 문장): 어느 대화에서 오간 말인지 몰라도 낱말로 메시지를 찾아 원래 위치(대화·스레드)로 가고, 「뒤로」로 결과 목록에 돌아와 다음 후보를 연다. 성공 신호: 입력 → Enter → 결과 행 → 원문 메시지 포커스 → 「뒤로」 → 같은 결과·같은 스크롤·방금 연 행 포커스까지 키보드만으로 끊김 없음.
+- 사용 빈도: 하루 몇 번(이전 대화 찾기). 처음 보는 것: 결과 수와 각 행의 강조된 일치 구간.
+
+| 안 | 배치 | 장점 | 비용 |
+|---|---|---|---|
+| **A ★** | 사이드바 「이동…」 자리에 검색 입력(콤보박스) + 드롭다운(「결과 표시」 첫 행 + 대화 제안 ≤ 5) → Enter 시 메인 영역 결과 화면 `/search`(「저장된 항목」과 같은 머리말·목록 구조) | 진입 0단계(항상 보이는 입력). 「이동…」 기능이 드롭다운으로 흡수돼 입력란이 하나. 결과는 메인 폭이라 3줄 미리보기가 읽힘. 「뒤로」 복귀가 기존 목록 화면과 같은 동선 | 사이드바가 입력란을 담을 수 없는 접힘(72px)·compact에서 별도 진입이 필요(§2-23-1) |
+| B | 전환기처럼 `Ctrl/⌘+K` 모달 Dialog 안에서 입력·결과까지 | 어느 화면에서도 같은 모양, 구간별 차이 없음 | 결과에서 메시지로 가면 모달이 닫혀 결과로 돌아올 길이 없음(복귀 흐름 실패). 보이는 진입점이 없어짐 |
+| C | 결과를 스레드 패널 자리(오른쪽 패널)에 | 대화를 보며 결과를 오갈 수 있음 | 스레드와 자리를 다툼(답글 결과 열면 패널 교체), medium은 오버레이라 이점 소멸, 380px 폭에 3줄 본문이 좁음 — §2-16-0 B와 같은 이유 |
+
+선택: ★A — 1차 과업이 「찾아서 원래 위치로 가고 돌아와 다음 후보 열기」이고, 이 왕복이 메인 영역 화면 + 「뒤로」에서 가장 단순하다(B는 복귀 불가, C는 폭 부족).
+
+#### 2-23-1. 진입과 「이동…」 제거
+
+| 구간·상태 | 진입점 | 형태 |
+|---|---|---|
+| 펼친 사이드바(medium·wide, 260px) | **사이드바 검색 입력 행** `.sidebar-search` — 기존 `.sidebar-jump` 자리(`.sidebar-actions` 첫 줄) | 아래 「검색 입력 행」 |
+| 접힌 사이드바(72px — 수동 접힘 또는 스레드 열림 + `width < 1120px`) | 같은 자리에 **아이콘 버튼** `.sidebar-search-button`(글리프 `search` 16px, 이름 G-225 `openButton` 「검색」, `title` 같은 값, `aria-keyshortcuts="Control+K Meta+K"`, 40×40 — 접힌 `.sidebar-saved`와 같은 높이) | 누르면 **검색 팝오버** `.search-popover`(★D3): 레일 오른쪽(`inset-inline-start` = 레일 오른쪽 끝 + `--space-2`, 위 = 버튼 위와 같은 줄)에 폭 `min(22.5rem, 100vw - 2 * var(--space-3))`의 떠 있는 상자. 안에 같은 검색 입력 + 같은 드롭다운. 비모달(`role` 없음 — 입력 콤보박스가 주 컨트롤), Esc·바깥 클릭·결과 선택 시 닫힘 → 포커스 아이콘 버튼(결과 화면으로 간 경우는 결과 화면 제목) |
+| compact(≤ 640px) 사이드바 화면(「공간」) | **사이드바 머리 오른쪽 검색 아이콘 버튼** `.sidebar-search-button`(44×44, 이름 「검색」) ★D2 | 누르면 **전체 화면 검색** `/search`(compact): 머리 = 「뒤로」(44×44) + 검색 입력(행 전체 폭, 44px) — 탭한 손짓 안에서 입력에 포커스(가상 키보드가 뜨는 것이 의도). 드롭다운은 떠 있지 않고 입력 아래 **본문 흐름 목록**으로 그린다(같은 listbox). Enter → 같은 화면 아래에 결과(머리의 입력은 그대로 남아 고쳐 다시 검색) |
+
+- **「이동…」 제거:** `.sidebar-jump` 버튼·`SpaceSwitcher` Dialog·`overlay === 'switcher'` 분기·`SPACE_SWITCHER_COPY`·`SIDEBAR_SHELL_COPY.jump`/`jumpLabel`은 지운다(`jumpKeys` 키캡 문자열은 검색 행이 재사용). `matchSpaces`·IME 창 훅은 검색 드롭다운이 재사용하므로 `features/search`로 옮긴다(동작 변경 0).
+- **검색 입력 행** `.sidebar-search`(펼친 사이드바):
+  - 치수: `.sidebar-jump` 규칙 재사용 — `flex: 1 0 100%`, 높이 **32px**(`pointer: fine` 그리고 `width > 640px`) · **40px**(coarse) · **44px**(compact 전체 화면 머리), 패딩 `0 var(--space-2) 0 var(--space-3)`, 반경 `--radius-lg`, 면 `--bg-elevated`, 아래 `margin-bottom: var(--space-1)`, 글자 `--text-sm`.
+  - **테두리 1px `--border`**(기존 `.sidebar-jump`의 `--border-subtle`에서 바꿈 — 이제 실제 입력란이고 그 테두리가 유일한 시각 경계라 3:1 토큰, DESIGN_REFERENCE §1 4항 A1). 포커스: `:focus-within`에 `--focus-ring` 2px 바깥 링(행 전체), 입력 자체 `outline: none`(링이 둘로 보이지 않게).
+  - 구성(왼→오): `search` 글리프 16px(`aria-hidden`, `--text-muted`) → `<input type="search" role="combobox">`(`flex: 1`, 테두리·배경 없음, placeholder G-225 `placeholder` 「검색」, 접근 이름 G-225 `inputLabel` 「메시지와 대화 검색」 — `aria-label`, `autocomplete="off"`, `enterkeyhint="search"`, `spellcheck="false"`, `maxlength` 속성 **없음** — 초과는 문구로 알림 §2-23-2) → 키캡 `<kbd aria-hidden="true">` 「Ctrl K」/「⌘ K」(기존 `jumpKeys`, `.sidebar-jump-keys` 모양). 키캡은 **입력이 비어 있고 포커스가 없을 때만** 보이고, 그 밖에는 `visibility: hidden`(자리 유지 — 입력 폭이 흔들리지 않게).
+  - 브라우저 기본 지우기 단추(`::-webkit-search-cancel-button`)는 숨긴다(★ — 26px 미만 히트 영역·플랫폼마다 모양이 다름). 지우기는 Esc(§2-23-2).
+  - 입력 `aria-keyshortcuts="Control+K Meta+K"`. 키캡이 숨어도 단축키는 이 속성으로 알려진다.
+- **`Ctrl/⌘+K`(전역, `useGlobalShortcuts` `onSwitcher` → `onSearch`로 이름 변경):** 조합 중·모달 열림이면 무시(기존 규칙 그대로).
+  - 펼친 사이드바: 검색 입력에 포커스 + **입력 전체 선택**(`input.select()`) + 입력이 비어 있지 않으면 드롭다운 열기. 이미 입력에 포커스가 있어도 같은 동작(다시 누르면 전체 선택 — 새 검색어를 바로 칠 수 있게).
+  - 접힌 사이드바: 검색 팝오버 열기(열려 있으면 그 입력 전체 선택).
+  - compact: 지금은 전역 단축키가 꺼져 있다(`useGlobalShortcuts(enabled=false)`, D §7-3 「compact는 보이는 버튼」). ★D4 **`Ctrl/⌘+K` 하나만** compact에서도 켠다(하드웨어 키보드를 붙인 좁은 창) — 전체 화면 검색 `/search`로 가서 입력 전체 선택. `Ctrl/⌘+/`는 그대로 꺼 둔다.
+- **Tab 순서(사이드바, 펼침):** 접기 버튼 → **검색 입력** → 저장된 항목 → 새 글 → 나중에 알림 → 채널 찾기·DM 시작 → 폴더·공간 목록 → 하단 계정. 드롭다운 옵션은 탭 정류장이 아니다(`aria-activedescendant` — 포커스는 입력에 남음). 접힘: 접기 버튼 자리 → **검색 아이콘 버튼** → 저장된 항목 …. compact: 머리 **검색 아이콘 버튼**(머리 오른쪽, 기존 머리 요소 뒤) → 저장된 항목 ….
+
+#### 2-23-2. 드롭다운 (제안 목록, APG combobox — 목록 자동완성)
+
+```
+┌ 사이드바 260 ─────────────┐┌ 드롭다운 360 (메인 위로 겹침) ──────────────┐
+│ [🔍 회의록            ]   ││ 🔍 다음에 대한 결과 표시: 회의록      [Enter]│ ← 옵션 0(활성 기본)
+│  저장된 항목               ││ 대화                                        │ ← 그룹 라벨(옵션 아님)
+│  …                        ││ #  회의록-공유                     채널     │ ← 옵션 1–5
+└───────────────────────────┘│ 👤 회의록봇                          DM     │
+                             └─────────────────────────────────────────────┘
+```
+
+- **위치·크기:** 입력 행 바로 아래(`margin-top: var(--space-1)`), 왼쪽 끝 = 입력 행 왼쪽 끝, 폭 `min(22.5rem, 100vw - 입력 왼쪽 끝 - var(--space-3))` — 260px 사이드바 밖 메인 위로 겹친다(★ — 사이드바 폭 안이면 대화 이름이 잘림). 면 `--bg-app`, 테두리 1px `--border-subtle`, 그림자 `--shadow-float`, 반경 `--radius-lg`, 안쪽 패딩 `var(--space-1)`, `z-index`는 기존 메뉴 popover와 같은 층. 최대 높이 `min(24rem, 100dvh - 아래 여백)` 넘으면 목록 안 세로 스크롤. compact: 떠 있지 않고 입력 아래 전체 폭 본문 흐름(그림자·테두리 없음, 행 사이 1px `--border-subtle`).
+- **열림 조건:** 입력 값 `q.normalize('NFC').trim()`이 비어 있지 않고 입력에 포커스가 있을 때. **빈 입력이면 닫힘 — 내용 없음**(★D5: 안내 한 줄도 없음. 대화 목록이 바로 아래 사이드바에 그대로 보이므로 빈 드롭다운이 가릴 이유가 없다. 대안: 「메시지나 대화 이름을 입력하세요」 안내 한 줄 — 입력 placeholder와 같은 말을 반복해 제외). compact 전체 화면은 빈 입력이면 목록 자리에 아무것도 그리지 않는다(아래 idle 상태 §2-23-4).
+- **옵션 0 — 「결과 표시」:** `search` 글리프 16px + 「다음에 대한 결과 표시: {q}」(G-226 `showResults(q)`, `{q}`는 정규화·trim한 값, 굵게 600, 1줄 말줄임) + 오른쪽 키캡 「Enter」(G-226 `enterHint`, `aria-hidden`, `.sidebar-jump-keys` 모양 — 활성일 때만 보임). 항상 첫 옵션이고 열릴 때 **활성 기본값**(Enter 한 번 = 검색).
+  - 길이 초과(정규화·trim 뒤 UTF-16 길이가 서버 상한 초과): 옵션 0을 `aria-disabled="true"`로 두고 둘째 줄에 G-227 「검색어가 너무 깁니다. {n}자 이하로 줄여 주세요」(`--danger-text`, `--text-xs`). Enter·클릭 → 요청 0. `{n}` = 상한 상수(**CONTRACT_CHANGE_NEEDED:** 계약이 길이 상한 1–100을 값으로만 적고 상수 이름이 없다 — `SEARCH_QUERY_MAX`를 shared에 내보내 달라. 그 전까지 웹은 하드코딩하지 않고 400 `invalid_query`로 처리 — §2-23-4).
+- **옵션 1–5 — 대화 제안:** 그룹 라벨 「대화」(G-226 `suggestionsGroup`, `role="presentation"`인 `--text-xs` `--text-muted` 줄 — 옵션이 아님, 대화 제안이 0개면 라벨도 없음). 후보 = 기존 `matchSpaces`(이름 또는 `#이름`에 입력이 들어 있음, 대소문자 무시) **사이드바 표시 순서 그대로**(폴더 → 「채널」 → 「대화」, §2-22) 앞 5개. 행: 채널 `hash` / DM `Avatar` 16px 글리프 + 이름(사이드바 행과 같은 굵기 규칙 — 안 읽음이면 600) + 오른쪽 종류 텍스트 「채널」/「DM」(`--text-xs` `--text-muted`, 색·글리프만으로 구분하지 않게). 멘션 배지·↳는 그리지 않는다(제안 행은 이동 수단 — 상태는 사이드바에서).
+- **행 치수:** 옵션 높이 32px(fine) · 40px(coarse) · 44px(compact), 패딩 `0 var(--space-2)`, 반경 `--radius-md`, 활성(`aria-selected="true"`) 면 `--bg-active`, hover `--bg-hover`. 활성 행은 스크롤 안에서 보이게(`scrollIntoView({block:'nearest'})` — 기존 전환기 규칙).
+- **ARIA:** 입력 `role="combobox"` `aria-autocomplete="list"` `aria-expanded` `aria-controls`=listbox id `aria-activedescendant`=활성 옵션 id. `<ul role="listbox" aria-label="검색 제안">`(G-226 `listboxLabel`) > 옵션 `<li role="option" id>`. 그룹 라벨은 listbox 안 `role="presentation"` 항목(`role="group"`은 쓰지 않음 — 옵션 0이 그룹 밖이라 구조가 갈라지고 스크린리더별 낭독 차이가 커서 ★).
+- **키보드(입력에 포커스, 위가 이김):**
+  1. IME 조합 중(`isComposing`·`keyCode 229`·`key 'Process'`) — 어떤 키도 처리하지 않음. 조합 확정 직후 창(`compositionend` → 다음 `keyup` 또는 100ms, §4-3 순위 2) 안의 Enter도 무시. **확정 Enter로 검색이 실행되면 결함.**
+  2. `↓`/`↑`: 열려 있으면 활성 이동(끝에서 멈춤, 순환 없음 ★ — APG 선택 사항, 전환기와 같음). 닫혀 있고 입력이 비어 있지 않으면 `↓` = 열기(활성 = 옵션 0).
+  3. `Enter`: 활성 = 옵션 0 → 검색 실행(§2-23-3) / 활성 = 대화 → 그 대화로 이동(F4 — 새 공간의 작성기에 포커스), 입력 비우고 닫힘 ★(다음 `Ctrl/⌘+K`가 빈 입력에서 시작). 닫혀 있고 입력이 비어 있지 않으면 = 옵션 0과 같음. 빈 입력 Enter = 동작 없음.
+  4. `Esc`: 열려 있으면 닫기(입력 값 유지). 닫혀 있고 값이 있으면 값 지우기. 둘 다 아니면 동작 없음(포커스 유지 — 다른 곳으로 옮기지 않는다). 접힌 팝오버에서는 1회 = 드롭다운 닫기, 2회 = 팝오버 닫기 + 포커스 아이콘 버튼.
+  5. `Home`/`End`·좌우 화살표 = 입력 커서(기본).
+  6. `Tab` = 드롭다운 닫고 다음 정류장(선택 없음).
+- **마우스·터치:** 옵션 `pointerdown`에서 `preventDefault`(입력 blur 방지) → `click` = Enter와 같음. hover는 활성을 옮기지 않는다(★ — 키보드 활성과 엇갈리지 않게, 면만 `--bg-hover`). 입력 밖 클릭·blur → 닫힘(값 유지).
+- **검색 실행 뒤:** 드롭다운 닫힘, 입력 값은 그대로 유지(결과 화면 제목과 같은 검색어 — 고쳐 다시 Enter 가능). 결과 화면에서 검색어를 바꾸려면 다시 입력으로(`Ctrl/⌘+K` = 전체 선택).
+
+#### 2-23-3. 결과 화면 (메인 영역, `/search`)
+
+- **라우트:** `{ kind: 'search' }` = 경로 `/search` **검색어 없음**(★D1). 검색어·정렬·결과 페이지·스크롤 위치는 `AppShell`이 가진 메모리 상태 `searchSession`에만 둔다. 검색 실행 = 그 상태 갱신 + `/search` push(이미 `/search`면 replace — 검색할 때마다 기록이 쌓이지 않게). 새로고침·직접 진입 = 메모리 없음 → idle 상태(§2-23-4). 근거: 계약 「검색어·결과는 메모리에만」 + 경로에 검색어가 있으면 새로고침·공유 링크로 서버 접근 로그·브라우저 기록에 검색어가 남는다(B6·B7 취지). 대안: `/search?q=` — 새로고침 복원·링크 공유가 되지만 위 이유로 제외.
+- **구성(위 → 아래), 「저장된 항목」 화면(§2-16-5)과 같은 머리말·뒤로 구조:**
+  1. 머리말(CMP-05 높이·패딩): `<h1 tabindex="-1">` 「「{q}」 검색 결과」(G-228 `title(q)`, `--text-lg` 600, 1줄 말줄임 + `title` 전체 검색어) — idle이면 「검색」(G-228 `titleIdle`). compact: 왼쪽 「뒤로」(44×44, 사이드바로) + 그 아래 줄에 검색 입력(§2-23-1). 오른쪽 동작 없음. 작성기·스레드 토글 없음.
+  2. **요약 줄**(머리말 아래, 패딩 `var(--space-2) var(--space-4)`, `display:flex; justify-content: space-between; align-items: center; gap: var(--space-3)`, 줄바꿈 허용): 왼쪽 결과 수 「{n}건」(G-229 `count(n)`, `--text-sm` `--text-muted`, 숫자는 `toLocaleString('ko-KR')` 천 단위 쉼표, `font-variant-numeric: tabular-nums`) — `total_capped`면 「{cap}건 이상」(G-229 `countCapped`, `{cap}` = `SEARCH_TOTAL_CAP`를 같은 형식으로). 오른쪽 **정렬 전환**(★D6): `<div role="group" aria-label="정렬">` 안 텍스트 버튼 2개 「관련도순」·「최신순」(G-230, `aria-pressed`, 현재 것 면 `--bg-active` + 글자 600, 다른 것 테두리 없는 보조 버튼), 높이 32px(fine)·44px(coarse·compact), 둘이 붙은 세그먼트(바깥 테두리 1px `--border`, 반경 `--radius-md`). 기본 = 관련도순(계약 기본 `relevance`).
+  3. 목록 `<ul role="list" aria-labelledby="{h1 id}">` — `aria-busy`는 첫 로딩·정렬 전환·「더 보기」 로딩 중에만 `true`. 각 `<li>` 안에 **열기 링크 하나**(행 전체, 형제 컨트롤 없음 — 저장 목록과 달리 행 동작이 하나뿐).
+  4. 목록 끝: `next_cursor !== null`이면 「더 보기」(G-232 `more` = G-99와 같은 말, `.btn.btn-secondary`, 가운데, compact 44px). `null`이면 렌더하지 않음(「끝」 문구 없음).
+- **결과 행(열기 링크 `<a href>`):**
+
+| 줄 | 내용 | 토큰 |
+|---|---|---|
+| 1 | 대화 표기 「채널 · {name}」 / 「DM · {name}」(G-96 형식 재사용 — 텍스트 접두, 글리프·색만으로 구분하지 않음) + 답글이면(`thread_root_id !== null`) 「 · 스레드 답글」(G-96). 대화 이름을 못 풀면 「알 수 없는 대화」(G-231, §2-23-4) | `--text-xs` `--text-muted` |
+| 2 | 작성자 이름(봇이면 CMP-26 배지, 비활성·알 수 없음은 G-50·G-51) + 작성 시각 `<time datetime={created_at}>`(메시지 항목과 같은 형식, `title` 전체 시각) | 이름 `--text-sm` 600 `--text`, 시각 `--text-xs` `--text-muted` |
+| 3 | 본문 일부 + 일치 강조(아래), **최대 3줄** 말줄임(`-webkit-line-clamp: 3` + `display: -webkit-box`, 미지원이면 `max-block-size: calc(3 * var(--leading-body) * 1em)` + `overflow: hidden`) ★D7 | `--text-md` `--text` `--leading-body`, `word-break: keep-all; overflow-wrap: anywhere` |
+
+  - 영역 글자 크기 3단계(`--text-md`·`--text-sm`·`--text-xs`) + 머리말 `--text-lg` = 4 이내. 패딩 `var(--space-3) var(--space-4)`, 행 사이 1px `--border-subtle`, hover `--bg-hover`, 포커스 `--focus-ring` 2px 안쪽 링(`outline-offset: -2px`). 행 높이는 내용대로(최소 = 1줄 + 2줄 + 본문 1줄), 최대 = 1·2줄 + 본문 3줄.
+  - **본문 일부 만들기(순수 함수 `snippet(body, matches)`):** ① 줄바꿈(`\n`)을 공백 1개로 바꾼다(길이 1:1이라 오프셋 유지). 서식 기호(FR-MSG-10)는 **지우지 않고 원문 그대로** 보인다(★ — 지우면 `matches` 오프셋이 어긋난다. 저장 목록의 평문 변환과 다른 이유). ② 첫 일치가 `SEARCH_SNIPPET_LEAD`(웹 상수 ★ 40 UTF-16) 보다 뒤에 있으면, 첫 일치 앞 40자 지점에서 가장 가까운 앞쪽 공백 다음부터 자르고 앞에 「…」(G-231 `ellipsis`, 강조 아님)를 붙인다 — 세 줄 말줄임에 일치 구간이 잘려 보이지 않는 일을 막는다. 잘라낸 만큼 `matches` 오프셋을 뺀다. 서로게이트 쌍 가운데서 자르지 않는다. ③ `matches`를 `[start, start+length)`로 텍스트 노드 분할, 일치 구간은 `<mark class="search-mark">`. 범위가 본문 길이를 넘거나 정렬·겹침 규칙을 어기는 항목은 `safeParse` 단계 계약 위반(§2-23-4)으로 본다(★ — 조용히 고치지 않음).
+  - **강조 `.search-mark`:** 면 `--warning-bg`(amber 3) + 글자 `--text` + **굵기 600**(색만으로 구분하지 않음, 1.4.1) + `border-radius: var(--radius-sm)`, 패딩 0(줄 높이 불변). 대비: `--text`(slate 12) on `--warning-bg` — 라이트·다크 모두 4.5:1 이상(렌더 실측은 §2-23-10). 새 토큰 0. `--accent-bg`(teal 3)는 본문 @멘션 블록과 겹쳐 쓰지 않는다. 스크린리더용 「강조」 문구 없음(★D8 — `<mark>` 기본 낭독에 맡김. 대안: 시각적으로 숨긴 「일치:」 접두 — 행 이름이 길어져 제외).
+  - **링크 `href`:** `messageLinkIn(conversation_id, thread_root_id)`와 같은 형식 `/c/:id(?thread=:root)#message-:message_id` → 기존 앵커 이동(`useMessageAnchor`): 원문이면 대화 화면에서 그 메시지로 가운데 스크롤·잠깐 강조, 답글이면 스레드 패널을 열고 그 답글로. 활성화는 클릭·Enter(링크 기본). 같은 탭(Ctrl/⌘ 클릭은 브라우저 새 탭 — 새 탭엔 검색 메모리가 없음, 정상). 링크 접근 이름 = 보이는 텍스트 그대로(`aria-label`로 덮지 않음, 2.5.3).
+- **이동 후 복귀(★D9 메모리):** 행을 열면 `searchSession.openedId = message_id`와 목록 스크롤 위치를 기록한다. 대화 화면 「뒤로」(compact 머리 「뒤로」·브라우저 뒤로) → `/search` 재진입 시 **요청 없이** 메모리의 결과·페이지·정렬·스크롤 위치를 그대로 그리고, 포커스는 방금 연 행 링크(`restoreFocusId` — 저장·새 글 화면과 같은 경로, AppShell 1189행 규칙). 그 행이 없으면(다른 검색 실행 등) `h1`. 사이드바·다른 화면으로 갔다가 `/search`로 다시 와도 같은 세션(앱을 새로고침할 때까지). 로그아웃·401·계정 전환 = 세션 폐기.
+- **정렬 전환:** 누르면 같은 `q`로 첫 페이지 재요청(`cursor` 없음). 기존 목록은 로딩 동안 `aria-busy="true"`로 남기고(깜빡임 방지, 클릭은 막지 않음), 응답이 오면 통째 교체 + 목록 맨 위로 스크롤. 포커스는 누른 정렬 버튼에 유지. 이전 요청의 늦은 응답은 버린다(`createLatestRequests`). 이미 눌린 정렬 버튼 = 요청 0.
+- **「더 보기」:** `cursor = next_cursor`, 같은 `q`·`sort`. 결과를 뒤에 덧붙이고 `total`·`total_capped`는 첫 페이지 값을 유지(★ — 페이지마다 수가 흔들리지 않게). 포커스 = 새로 붙은 첫 행 링크(§2-16-6과 같음). `message_id`가 이미 있는 행은 다시 그리지 않는다(경계 중복 방지).
+- **새 검색(같은 화면에서):** 다른 `q`로 Enter → 기존 결과를 비우고 첫 로딩 상태, 포커스 `h1`(입력에서 Enter했어도 결과 화면 제목으로 옮김 — 결과 수 낭독과 이어짐). 같은 `q`·같은 정렬로 다시 Enter → 첫 페이지 재요청(새로고침 의미, 메모리 덮어씀).
+
+#### 2-23-4. 상태 표 (`.search-results[data-state]` 값 = 첫 열 영문 이름)
+
+| 상태 | 진입 조건 | 표시 | 접근성 | 가능한 동작(실제로 상태를 바꾸는 것만) | 탈출 |
+|---|---|---|---|---|---|
+| **idle** | `/search`인데 메모리 세션 없음(새로고침·직접 진입·로그인 직후) | 머리말 「검색」 + CMP-17 `EmptyState`: 제목 「검색어를 입력하세요」 + 「사이드바 검색 칸에 낱말을 넣고 Enter를 누르면 여기에 결과가 나옵니다」(G-233) + 버튼 「검색 칸으로 이동」(G-233 `focusInput` — 펼침: 사이드바 입력 포커스 / 접힘: 팝오버 열기). compact는 머리 입력이 이미 화면에 있어 안내 문장만(버튼 없음) | 제목 `<h2 tabindex="-1">` | 버튼 → 입력 포커스(`document.activeElement` = 입력) | 입력 → Enter |
+| **typing**(입력 중·제안) | 입력에 포커스 + 값 있음 | 드롭다운(§2-23-2). 결과 화면은 직전 상태 그대로(입력만으로 요청 0 — ★D10 입력마다 서버 검색하지 않음: 계정 버킷 `search_rate_limited`를 타자 속도로 소진하지 않게) | combobox 낭독 | Enter·옵션 선택 | Enter → loading / Esc·blur → 이전 상태 |
+| **loading** | 검색 실행(첫 페이지) 응답 전 | 머리말(새 `q`) + 요약 줄 자리(수 대신 빈 자리 — 높이 유지) + CMP-17 `Skeleton` 행 3개(결과 행 최소 높이와 같은 자리). 정렬 버튼은 보이되 `aria-disabled="true"` | 목록 `aria-busy="true"`, 낭독 없음 | 다른 검색어로 다시 Enter(이전 요청 응답 버림) | 2xx → results/empty, 오류 → 아래 |
+| **results** | 2xx, `results.length ≥ 1` | §2-23-3 | StatusRegion(`aria-live="polite"`) 1회: 「검색 결과 {n}건」 / capped 「검색 결과 {cap}건 이상」(G-229 `announce`) | 행 열기·정렬·더 보기 | — |
+| **empty**(0건) | 2xx, `results.length === 0`(`total === 0`) | 요약 줄 「0건」 + `EmptyState`: 「「{q}」 검색 결과가 없습니다」 + 「참여 중인 대화의 메시지만 찾습니다. 낱말을 줄이거나 다른 낱말로 찾아 보세요」(G-234 — 실제 원인: 범위가 참여 대화뿐, 모든 낱말을 포함해야 함) + 버튼 「검색 칸으로 이동」(입력 포커스 + 전체 선택). 정렬 버튼 숨김 | StatusRegion 「검색 결과 없음」(G-229), 제목 `h2 tabindex=-1` | 버튼 → 입력 | 새 검색 |
+| **invalid**(400 `invalid_query`, 첫 페이지) | 서버가 검색어를 거부(빈 q·길이 초과·검색어 수 초과·잘못된 sort/limit) | `ErrorState`(경고 아이콘) 「이 검색어로는 찾을 수 없습니다. 검색어를 고쳐 다시 검색해 주세요」(G-235 `invalid`) + 버튼 「검색 칸으로 이동」 — **「다시 시도」 없음**(같은 요청은 같은 400, D §6-1 「400 = 입력 수정 필요」) | `role="alert"` 1회 | 버튼 → 입력 포커스 + 전체 선택 | 새 검색 |
+| **rate_limited**(429 `search_rate_limited`) | 계정 버킷 초과 | `ErrorState` 「검색 요청이 너무 많습니다. {s}초 뒤에 다시 시도해 주세요」(G-235 `rateLimited(s)`, `{s}` = `Retry-After` 정수 초 — 없거나 형식이 다르면 `rateLimitedNoWait` 「… 잠시 뒤에 다시 시도해 주세요」) + 「다시 시도」 버튼: **`Retry-After` 초가 지나기 전에는 `aria-disabled="true"`**(누르면 요청 0, 문구 그대로), 지나면 활성(카운트다운 표시 없음 ★ — 1초마다 바뀌는 숫자는 낭독 소음) | `role="alert"` 1회. 활성으로 바뀔 때 낭독 없음 | 시간 뒤 「다시 시도」 → 같은 요청 | 2xx |
+| **failed**(네트워크·타임아웃·5xx·오프라인) | `fetch` 실패·5xx·`timedOut`·`navigator.onLine === false` | `ErrorState` 「검색하지 못했습니다. {원인}」(G-235 `failed`, `{원인}` = `ERROR_COPY` 해당 문장 — 오프라인이면 `offline`, 타임아웃 `timeout`, 5xx `server`) + 「다시 시도」 | `role="alert"` 1회. 「다시 시도」 → loading으로 가고 포커스 `h1`(`body`로 떨어지지 않게) | 「다시 시도」(같은 `q`·`sort` 재요청 — 실제로 loading으로 감) | 2xx |
+| **contract**(응답 계약 위반) | 2xx인데 `safeParse` 실패(`ResponseContractError` — 필드 누락·`matches` 범위 밖 등) | `ErrorState` 「검색 결과를 표시하지 못했습니다. 다시 시도해 주세요」(G-235 `contract`) + 「다시 시도」. 일부 행만 그리지 않는다(★ — 응답 전체를 버림, 부분 표시는 강조 위치를 거짓으로 그릴 수 있음) | `role="alert"` 1회 | 「다시 시도」 | 2xx(정상 응답) |
+| **unauthorized**(401) | 어느 요청이든 | 기존 공통 처리(로그인 화면, 세션 종료 문구). 검색 세션 폐기 | — | — | — |
+| **names_pending**(대화 목록 미로딩·이름 미해석) | 결과는 왔는데 `conversation_id`가 셸의 대화 목록에 아직 없음(목록 로딩 중·실패) 또는 작성자 미해석 | 행은 그대로 그리고 1줄 대화 표기만 「알 수 없는 대화」(G-231 `unknownConversation`, 종류 접두 없음), 작성자는 G-51 「알 수 없음」. 목록이 도착하면 다시 그려 이름으로 바뀜(요청 0). 링크는 `conversation_id`로 정상 동작 | 낭독 없음 | 행 열기 | 대화 목록 2xx |
+| **more_loading** | 「더 보기」 누름 | 버튼 `aria-busy="true"` + `aria-disabled="true"`, 라벨 그대로. 기존 행 유지 | 포커스 버튼 유지 | — | 2xx → 덧붙임 + 포커스 새 첫 행 / 실패 → 아래 |
+| **more_failed** | 다음 페이지 실패(네트워크·5xx·429·계약 위반, 400 `invalid_query` = 커서 무효 포함) | 기존 행 유지, 버튼 위 한 줄 「더 불러오지 못했습니다. {원인}」(G-232 `moreFailed` = G-102b 형식, 429면 `rateLimited(s)` 문장, 커서 400이면 `{원인}` = 「검색을 다시 실행해 주세요」 G-232 `cursorExpired`), `role="status"`. 버튼 다시 활성(커서 400이면 「더 보기」 대신 「다시 검색」 버튼 G-232 `rerun` — 같은 `q`·`sort` 첫 페이지) | 포커스 버튼 유지 | 「더 보기」 다시 / 「다시 검색」 | 2xx |
+| **target_gone**(이동 대상 메시지가 그 사이 삭제·대화 탈퇴) | 결과 행을 열었는데 앵커 대상이 대화에 없음 | 기존 앵커 처리 그대로: 대화 화면에 `MESSAGE_ANCHOR_COPY.notFound` 「메시지를 찾을 수 없습니다」 안내(`ANCHOR_NOTICE_MS`) — 대화 자체가 없으면 기존 `MissingConversation`. 「뒤로」로 돌아온 결과 목록에서 그 행은 **지우지 않는다**(★ — 결과 실시간 갱신은 계약 범위 밖, 다음 검색에서 서버가 뺀다) | 기존 안내 낭독 | 「뒤로」 → 결과(포커스 그 행) | — |
+| **stale**(검색 뒤 새 메시지 도착·수정·삭제) | WS `message.*` | 결과 목록 변화 0(계약: 결과 실시간 갱신 없음). 수정된 메시지는 이전 본문으로 보일 수 있다 — 같은 검색어로 다시 Enter하면 최신 | 낭독 없음 | 다시 검색 | — |
+| **disconnected**(§5 「연결이 끊겼습니다」) | WS 끊김 | 검색은 HTTP라 그대로 시도한다(막지 않음). 요청이 실패하면 failed | — | 검색 | — |
+
+- **긴 값:** 검색어 100자급 → 머리말 1줄 말줄임(`title` 전체), 드롭다운 옵션 0 1줄 말줄임. 긴 대화 이름 → 1줄 말줄임(행 폭 유지). 공백 없는 긴 본문(URL 등) → `overflow-wrap: anywhere`로 3줄 안에서 꺾임, 가로 넘침 0.
+- **큰·작은 수:** `total` 1 → 「1건」, 999 → 「999건」, 1,000 이상 `total_capped` → 「1,000건 이상」처럼 상수 값 그대로 천 단위 쉼표(값은 `SEARCH_TOTAL_CAP`에서 읽음 — 문구에 숫자 하드코딩 금지). 0 → empty 상태.
+
+#### 2-23-5. 포커스 규칙 (`body`로 떨어지면 결함 — REVIEW 3.14)
+
+| # | 사건 | 포커스 |
+|---|---|---|
+| SF1 | `Ctrl/⌘+K` | 검색 입력(전체 선택) — 접힘이면 팝오버 입력, compact면 전체 화면 입력 |
+| SF2 | 드롭다운에서 대화 선택 | 그 대화의 작성기(F4) |
+| SF3 | 검색 실행(옵션 0·Enter) | 결과 화면 `h1`(`tabindex="-1"`, `preventScroll`) — 결과가 오기 전 loading부터 |
+| SF4 | 결과 행 열기 | 앵커 메시지(기존 `useMessageAnchor` — 메시지 항목) |
+| SF5 | 대화에서 「뒤로」 → 결과 | 방금 연 행 링크(`restoreFocusId`). 없으면 `h1` |
+| SF6 | 정렬 전환 | 누른 정렬 버튼 유지 |
+| SF7 | 「더 보기」 성공 | 새로 붙은 첫 행 링크. 새 행 0(중복만 옴)이면 「더 보기」 버튼(남아 있으면) 또는 마지막 행 |
+| SF8 | 「다시 시도」 | `h1`(버튼이 사라지므로) |
+| SF9 | 「검색 칸으로 이동」 | 검색 입력(전체 선택) |
+| SF10 | 접힌 팝오버 Esc·바깥 클릭 | 검색 아이콘 버튼(바깥 클릭이 다른 포커스 대상을 눌렀으면 그 요소) |
+| SF11 | compact 전체 화면 「뒤로」 | 사이드바 머리 검색 아이콘 버튼 |
+
+#### 2-23-6. 스크린리더 낭독
+
+- 결과 수: 첫 페이지 2xx 시점에 AppShell 숨김 live 영역(`aria-live="polite"`, `announce`)으로 1회 — G-229 `announce(n)`·`announceCapped(cap)`·`announceNone`. 정렬 전환 뒤에도 1회(같은 수라도 다시 — 목록이 바뀌었음을 알림). 「더 보기」는 낭독하지 않는다(포커스가 새 행으로 감).
+- 오류는 보이는 `ErrorState`(`role="alert"`)가 맡는다(live 영역에 중복 없음). `more_failed`는 `role="status"`.
+- 결과 행 = 링크 이름(대화·작성자·시각·본문 일부 텍스트). `<mark>`은 별도 문구 없음(★D8).
+- 드롭다운: combobox `aria-activedescendant` 낭독(옵션 텍스트 — 「다음에 대한 결과 표시: 회의록」, 「회의록-공유 채널」). 키캡 「Enter」는 `aria-hidden`.
+
+#### 2-23-7. 키보드 요약 (새 전역 단축키 0 — `Ctrl/⌘+K`의 뜻만 바뀜)
+
+| 키 | 어디서 | 동작 |
+|---|---|---|
+| `Ctrl/⌘+K` | 전역(모달 없음, 조합 중 아님) | 검색 열기·전체 선택(SF1). **이전 뜻 「공간 전환기」 폐기** |
+| `↓` / `↑` / `Enter` / `Esc` / `Tab` | 검색 입력 | §2-23-2 키보드 |
+| `Tab` | 결과 화면 | 머리말(compact 뒤로·입력) → 정렬 버튼 2 → 결과 행 링크 … → 「더 보기」. 행마다 정류장 1개 |
+| `Enter` | 결과 행 링크 | 열기(링크 기본) |
+| `Ctrl+Alt+↑/↓` | 전역 | 기존 그대로(검색과 무관 — 결과 화면에서 누르면 사이드바 표시 순서의 이전/다음 공간) |
+| `Ctrl/⌘+/` 안내 Dialog | — | 「공간 전환」 줄을 「검색」(G-236)으로 바꿈 |
+
 ## 3. 구간별 레이아웃·패널 전환 (정본: D §5, §8, §4-2)
 
 ### 3-1. 구간 경계 (D §5-1)
@@ -2024,7 +2178,7 @@ DOM 순서 = 시각 순서: **Sidebar → ConversationHeader → MessageList →
 
 | 키 | 동작 | 포커스 결과 |
 |---|---|---|
-| `Ctrl/⌘+K` | 공간 전환기(콤보박스) 열기 — 기본 전환 수단 | 입력란 → 선택 후 작성기(정본 없는 세부 → §8 Q-11) |
+| `Ctrl/⌘+K` | 메시지 검색 열기·입력 전체 선택(§2-23-1, 2026-12-13 — 이전 「공간 전환기」 폐기, 대화 바로 가기는 검색 드롭다운 제안이 흡수) | 검색 입력 → 대화 제안 선택 시 작성기 / 검색 실행 시 결과 화면 `h1` (§2-23-5) |
 | `Ctrl+Alt+↑ / ↓` (mac `⌃⌥↑/↓`) | 이전/다음 공간 | 작성기 |
 | `Ctrl+Alt+Shift+↑ / ↓` | 읽지 않은 공간만 이동 | 작성기 |
 | `Enter`(작성기) | 전송(§4-3 우선순위) | 작성기 유지 |
@@ -2049,7 +2203,7 @@ DOM 순서 = 시각 순서: **Sidebar → ConversationHeader → MessageList →
 | F1 | 스레드(wide 패널·medium 오버레이·compact 화면) | 그 스레드를 연 원문의 「답글」 버튼(또는 연 버튼 = CMP-14) | D §7-3, P FR-CLIENT-07, DD 6-2 FR-CLIENT-07 |
 | F2 | Dialog(모든 용도) | 트리거 | D §6-2 CMP-18, §7-2 |
 | F3 | 멘션 후보 | 작성기(유지) | D §7-4 순위 3 |
-| F4 | 공간 전환(`Ctrl/⌘+K`, `Ctrl+Alt+↑/↓`) | 새 공간의 작성기 | D §7-3 |
+| F4 | 공간 전환(검색 드롭다운 대화 제안 §2-23-2, `Ctrl+Alt+↑/↓`) | 새 공간의 작성기 | D §7-3 |
 | F5 | 메시지 삭제 확인 Dialog → 삭제 성공 | 트리거였던 메시지 항목(자리표시자로 남음 — 「삭제」 버튼은 없어짐) | 해석 → §8 I-4 |
 | F6 | 401 → `/login` | 로그인 폼 첫 입력(정본 없음 → §8 Q-11) | — |
 
@@ -2219,7 +2373,7 @@ DOM 순서 = 시각 순서: **Sidebar → ConversationHeader → MessageList →
 | Q-8 | MessageList `role="list"` vs `role="log"` 최종 | CMP-06 | Developer와 확정(D §7-2) |
 | Q-9 | 스레드가 열린 채 폭이 구간을 넘을 때 포커스 위치 | CMP-01·13 | Designer |
 | Q-10 | 메시지 목록 내부 roving tabindex의 이동 키(`↑/↓` 등) | CMP-06 | Designer |
-| Q-11 | 공간 전환기(`Ctrl/⌘+K`) 컴포넌트가 D §6-2 목록에 없음(ID·상태·빈 결과 문구), 로그인 화면 진입 시 첫 포커스 | 신규 / CMP-19 | Designer → D 개정 |
+| Q-11 | ~~공간 전환기(`Ctrl/⌘+K`) 컴포넌트가 D §6-2 목록에 없음(ID·상태·빈 결과 문구)~~ — 2026-12-13 전환기 폐기, CMP-44 §2-23으로 대체. 남은 것: 로그인 화면 진입 시 첫 포커스 | 신규 / CMP-19 | Designer → D 개정 |
 | Q-12 | WS 재연결 지수 백오프 초기 간격·배수·상한 | CMP-15 | TRD 저자 |
 | Q-13 | 클라이언트 측 heartbeat 감지(ping 송신·타임아웃)를 둘지 | CMP-15 | TRD 저자 + QA-FR-SYNC-07 |
 | Q-14 | 경고·물음표 아이콘 Lucide 실제 이름(D §3-4 ⚠️) | CMP-07·17 | Developer(빌드 시) |
