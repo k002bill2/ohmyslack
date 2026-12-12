@@ -31,7 +31,7 @@ import { reactionWriteResponseSchema } from '../../../../packages/shared/src/rea
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
 import { createSavedState, toSavedEntry } from './saved.js';
 import { createSidebarFolderState } from './sidebar-folders.js';
-import { sidebarFolderSchema } from '../../../../packages/shared/src/sidebar-folders.js';
+import { sidebarFolderSchema, type SidebarFolderPlaceRequest } from '../../../../packages/shared/src/sidebar-folders.js';
 import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/thread-mute.js';
 import { createThreadMuteState } from './thread-mutes.js';
 import { reminderWriteResponseSchema } from '../../../../packages/shared/src/reminders.js';
@@ -1775,6 +1775,16 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (!sidebarFolderSchema.safeParse(await api.patch<unknown>(folderPath(id), body)).success) throw new ResponseContractError();
     return null;
   };
+  // PUT 앵커 본문(§2-22-16-0 ★1안, TRD R3.38): 타입은 shared 요청 스키마 입력 타입.
+  const putPlacement = (folderId: string, conversationId: string, before?: string | null) => async (): Promise<null> => {
+    const body: SidebarFolderPlaceRequest = before === undefined ? {} : { before_conversation_id: before };
+    await api.put<unknown>(`${folderPath(folderId)}/conversations/${encodeURIComponent(conversationId)}`, body);
+    return null;
+  };
+  const unplaceFolder = (conversationId: string) => async (): Promise<null> => {
+    await api.del<unknown>(`/api/conversations/${encodeURIComponent(conversationId)}/sidebar-folder`);
+    return null;
+  };
   /** 저장 쓰기: 2xx 응답대로 반영(낙관적 표시 없음). 404는 저장 불가 → 집합에서 뺀다. 미확인은 ids 재조회로 맞춘다(G-105b). */
   const attemptSaved = async (messageId: string, on: boolean): Promise<ActionResult<null>> => {
     const result = await attempt(async () => {
@@ -2215,10 +2225,15 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           return result;
         }),
       remove: (id) => folderWrite(async () => (await api.del<unknown>(folderPath(id)), null)),
-      place: (folderId, conversationId) =>
-        folderWrite(async () => (await api.put<unknown>(`${folderPath(folderId)}/conversations/${encodeURIComponent(conversationId)}`, {}), null)),
-      unplace: (conversationId) =>
-        folderWrite(async () => (await api.del<unknown>(`/api/conversations/${encodeURIComponent(conversationId)}/sidebar-folder`), null)),
+      place: (folderId, conversationId, before) => folderWrite(putPlacement(folderId, conversationId, before)),
+      drop: (d) =>
+        sidebarFolders.drop(d, () => {
+          if (d.kind === 'move') return attempt(patchFolder(d.folderId, { position: d.position }));
+          if (d.kind === 'place') return attempt(putPlacement(d.folderId, d.conversationId, d.before));
+          return attempt(unplaceFolder(d.conversationId));
+        }),
+      holdUpdates: (on) => sidebarFolders.holdUpdates(on),
+      unplace: (conversationId) => folderWrite(unplaceFolder(conversationId)),
     },
     save: (messageId) => attemptSaved(messageId, true),
     unsave: (messageId) => attemptSaved(messageId, false),

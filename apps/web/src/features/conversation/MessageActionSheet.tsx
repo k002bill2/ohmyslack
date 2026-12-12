@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../../ui/Dialog.js';
+import { LONG_PRESS_MS, MOVE_TOLERANCE_PX, swallowFollowingClick } from '../../ui/touch-actions.js';
 import { QUICK_REACTIONS } from '../../../../../packages/shared/src/index.js';
 import { CANCEL_LABEL, MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
 import { SmilePlusIcon } from './MessageItemReactions.js';
@@ -156,8 +157,6 @@ export function MessageActionSheet({ author, body, canReply, canEdit, canDelete,
   );
 }
 
-const LONG_PRESS_MS = 500;
-const MOVE_TOLERANCE_PX = 10;
 const IGNORE_TARGETS = 'a, button, textarea, input';
 
 /**
@@ -165,12 +164,12 @@ const IGNORE_TARGETS = 'a, button, textarea, input';
  * 시트가 열리면 앱이 inert라 pointerup이 안 올 수 있어 발화 시점에 정리까지 끝낸다.
  * `contextmenu`는 누르는 동안에만 막는다(텍스트 선택 방해 최소화).
  * 안쪽 링크·버튼·입력에서 시작한 누르기는 무시한다 — 단 핸들러를 단 요소 자신이 버튼이면(사이드바 행·폴더 머리) 그 버튼은 대상이다.
- * 발화한 누르기를 뗀 뒤 오는 클릭 한 번은 삼킨다(행 선택·폴더 토글이 함께 일어나지 않게).
+ * 발화한 누르기를 뗀 뒤 오는 클릭 한 번은 문서 전체에서 삼킨다(행 선택·폴더 토글·손가락 아래 시트 항목이 함께 실행되지 않게).
  */
 export function useLongPress(enabled: boolean, onFire: (at: { readonly x: number; readonly y: number }) => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const origin = useRef({ x: 0, y: 0 });
-  const fired = useRef(false);
+  const following = useRef<(() => void) | null>(null);
   const fire = useRef(onFire);
   fire.current = onFire;
 
@@ -180,11 +179,16 @@ export function useLongPress(enabled: boolean, onFire: (at: { readonly x: number
     window.removeEventListener('scroll', cancel, true);
   }, []);
 
-  useEffect(() => cancel, [cancel]);
+  useEffect(
+    () => () => {
+      cancel();
+      following.current?.();
+    },
+    [cancel],
+  );
 
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     cancel();
-    fired.current = false;
     if (!enabled || e.button !== 0 || e.isPrimary === false) return;
     // portal(삭제 확인 Dialog 등)의 합성 이벤트는 React 트리로 올라온다 — DOM상 항목 안에서 시작한 누르기만.
     if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
@@ -194,7 +198,8 @@ export function useLongPress(enabled: boolean, onFire: (at: { readonly x: number
     window.addEventListener('scroll', cancel, true);
     timer.current = setTimeout(() => {
       cancel();
-      fired.current = true;
+      following.current?.();
+      following.current = swallowFollowingClick(false);
       fire.current(origin.current);
     }, LONG_PRESS_MS);
   };
@@ -210,14 +215,7 @@ export function useLongPress(enabled: boolean, onFire: (at: { readonly x: number
     if (timer.current !== null) e.preventDefault();
   };
 
-  const onClickCapture = (e: { preventDefault: () => void; stopPropagation: () => void }) => {
-    if (!fired.current) return;
-    fired.current = false;
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
   return enabled
-    ? { onPointerDown, onPointerMove, onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel, onContextMenu, onClickCapture }
+    ? { onPointerDown, onPointerMove, onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel, onContextMenu }
     : {};
 }

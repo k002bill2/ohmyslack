@@ -846,3 +846,70 @@
   min-height: 3rem;
   font-size: var(--text-xs);
 }
+
+/*
+ * §2-22-16-3 사이드바 끌어서 옮기기 표시. 새 토큰 0 — 원래 자리 = 옅은 배경 + 1px 점선(투명도 낮추기 금지),
+ * 대상 = 2px 점선 강조(선택된 행의 실선과 다른 모양), 삽입선 = 2px 선(레이아웃 이동 0 — 고정 위치 포털), 고스트 = 포인터 오른쪽 아래.
+ * 전환 없음 — prefers-reduced-motion에서도 다른 점 없다.
+ */
+.space-item[data-dnd='source'],
+.space-item[data-dnd='lifted'] {
+  background: var(--bg-hover);
+  outline: 1px dashed var(--border);
+  outline-offset: -1px;
+}
+.space-item[data-dnd-target='true'],
+.space-section[data-dnd-target='true'] {
+  background: var(--bg-hover);
+  outline: 2px dashed var(--accent-solid);
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
+}
+.sidebar-drag-ghost {
+  box-sizing: border-box;
+  position: fixed;
+  left: min(calc(var(--dnd-x) + var(--space-3)), calc(100vw - var(--dnd-w)));
+  top: min(calc(var(--dnd-y) + var(--space-2)), calc(100vh - var(--dnd-h)));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: var(--dnd-w);
+  height: var(--dnd-h);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  font-size: var(--text-sm);
+  pointer-events: none;
+}
+/* §2-22-16-8 compact: 고스트 폭 = 카드 행 폭(넓은 화면은 내용 폭, 최대 = 행 폭). */
+.sidebar-drag-ghost[data-fill='row'] {
+  width: var(--dnd-w);
+}
+.sidebar-drag-ghost-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-drop-line {
+  position: fixed;
+  left: var(--dnd-line-x);
+  top: calc(var(--dnd-line-y) - 1px);
+  z-index: 20;
+  width: var(--dnd-line-w);
+  height: 2px;
+  background: var(--accent-solid);
+  pointer-events: none;
+}
+body[data-dnd-cursor='grabbing'],
+body[data-dnd-cursor='grabbing'] * {
+  cursor: grabbing;
+}
+body[data-dnd-cursor='no-drop'],
+body[data-dnd-cursor='no-drop'] * {
+  cursor: no-drop;
+}

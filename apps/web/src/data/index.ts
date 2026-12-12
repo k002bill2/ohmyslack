@@ -8,8 +8,9 @@ import type { AttachmentSnapshot, AttachmentView, MessageReactionView } from '..
 import type { SttStatus } from './stt.js';
 
 export { createLatestRequests, type LatestRequest, type LatestRequests } from './latest-request.js';
-export type { SidebarFolderView, SidebarFoldersSnapshot, SidebarFoldersStatus } from './sidebar-folders.js';
-import type { SidebarFoldersSnapshot } from './sidebar-folders.js';
+export type { SidebarDrop, SidebarFolderView, SidebarFoldersSnapshot, SidebarFoldersStatus } from './sidebar-folders.js';
+export { applyDropOverlays, insertBefore } from './sidebar-folders.js';
+import type { SidebarDrop, SidebarFolderView, SidebarFoldersSnapshot } from './sidebar-folders.js';
 
 export type SpaceKind = 'channel' | 'dm';
 
@@ -166,8 +167,15 @@ export interface SidebarFoldersApi {
   setCollapsed(id: string, collapsed: boolean): Promise<ActionResult<null> | null>;
   /** `DELETE /api/sidebar-folders/{id}`. */
   remove(id: string): Promise<ActionResult<null>>;
-  /** `PUT /api/sidebar-folders/{id}/conversations/{conversationId}`. */
-  place(folderId: string, conversationId: string): Promise<ActionResult<null>>;
+  /**
+   * `PUT /api/sidebar-folders/{id}/conversations/{conversationId}`. `before`를 주면 본문 `{before_conversation_id}`(그 행 앞, null = 끝 —
+   * §2-22-16-0 ★1안), 없으면 기존처럼 빈 본문.
+   */
+  place(folderId: string, conversationId: string, before?: string | null): Promise<ActionResult<null>>;
+  /** 끌어 놓기(§2-22-16-4): 즉시 낙관 반영 + 요청 1회. 실패면 모든 끌기 덧씌우기를 버리고 GET 1회. */
+  drop(drop: SidebarDrop): Promise<ActionResult<null>>;
+  /** 끄는 동안 전체 목록 보류(true) / 보류분 적용(false — 지금 보이는 폴더 목록을 돌려준다). */
+  holdUpdates(on: boolean): readonly SidebarFolderView[];
   /** `DELETE /api/conversations/{conversationId}/sidebar-folder`. */
   unplace(conversationId: string): Promise<ActionResult<null>>;
 }

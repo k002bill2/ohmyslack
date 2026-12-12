@@ -8,7 +8,7 @@ import type { SidebarMenuProps } from './SidebarMenu.js';
  * 항목·순서·aria-disabled 규칙은 SidebarMenu와 같다. 고르면 시트를 먼저 닫고(Dialog가 연 요소로 포커스 복귀) 동작을 실행한다.
  * 연 요소에 포커스가 있어야 Dialog가 복귀 대상으로 잡는다 — 여는 쪽이 열기 전에 연 요소에 포커스를 둔다(터치 누르기는 포커스를 옮기지 않는다).
  */
-export function SidebarSheet({ label, group, items, onClose }: SidebarMenuProps) {
+export function SidebarSheet({ label, group, items, leadItems = [], onClose }: SidebarMenuProps) {
   const run = (disabled: boolean, onSelect: () => void) => {
     if (disabled) return;
     onClose();
@@ -18,6 +18,21 @@ export function SidebarSheet({ label, group, items, onClose }: SidebarMenuProps)
   return createPortal(
     <Dialog title={label} onClose={onClose}>
       <div className="msg-action-sheet sidebar-sheet">
+        {leadItems.length > 0 && (
+          <div className="msg-sheet-items">
+            {leadItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className="msg-sheet-item"
+                {...(item.ariaDisabled === true ? { 'aria-disabled': true } : {})}
+                onClick={() => run(item.ariaDisabled === true, item.onSelect)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
         {grouped && (
           <div role="group" aria-label={group.label} className="msg-sheet-items sidebar-sheet-group">
             {group.items.map((item) => (

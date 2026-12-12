@@ -17,7 +17,7 @@ function fakeService(calls: string[]): SidebarFolderService {
     create: async (_u, name) => (calls.push(`create:${name}`), FOLDER),
     update: async (_u, id, patch) => (calls.push(`update:${id}:${JSON.stringify(patch)}`), FOLDER),
     remove: async (_u, id) => void calls.push(`remove:${id}`),
-    place: async (_u, id, conv) => void calls.push(`place:${id}:${conv}`),
+    place: async (_u, id, conv, before) => void calls.push(`place:${id}:${conv}:${String(before)}`),
     unplace: async (_u, conv) => void calls.push(`unplace:${conv}`),
   };
 }
@@ -48,12 +48,18 @@ describe('사이드바 폴더 라우트', () => {
     expect(await hit('DELETE', '/api/sidebar-folders/nope')).toBe(404);
     expect(await hit('PUT', `/api/sidebar-folders/${ID}/conversations/${CONV}`)).toBe(204);
     expect(await hit('PUT', `/api/sidebar-folders/${ID}/conversations/nope`)).toBe(404);
+    expect(await hit('PUT', `/api/sidebar-folders/${ID}/conversations/${CONV}`, { before_conversation_id: ID.toUpperCase() })).toBe(204);
+    expect(await hit('PUT', `/api/sidebar-folders/${ID}/conversations/${CONV}`, { before_conversation_id: null })).toBe(204);
+    expect(await hit('PUT', `/api/sidebar-folders/${ID}/conversations/${CONV}`, { before_conversation_id: 'nope' })).toBe(400);
+    expect(await hit('PUT', '/api/sidebar-folders/nope/conversations/nope', { before_conversation_id: 'nope' })).toBe(404);
     expect(await hit('DELETE', `/api/conversations/${CONV}/sidebar-folder`)).toBe(204);
     expect(calls).toEqual([
       'create: 업무 ',
       `update:${ID}:{"collapsed":true}`,
       `remove:${ID}`,
-      `place:${ID}:${CONV}`,
+      `place:${ID}:${CONV}:undefined`,
+      `place:${ID}:${CONV}:${ID}`,
+      `place:${ID}:${CONV}:null`,
       `unplace:${CONV}`,
     ]);
     await s.close();
@@ -67,7 +73,7 @@ function fakePool(script: { owned: boolean; ids: string[]; kind?: string; taken?
     if (sql.startsWith('SELECT 1 FROM sidebar_folders WHERE id')) return { rows: [], rowCount: script.owned ? 1 : 0 };
     if (sql.includes('lower(btrim(name))')) return { rows: [], rowCount: script.taken === true ? 1 : 0 };
     if (sql.startsWith('SELECT id FROM sidebar_folders')) return { rows: script.ids.map((id) => ({ id })), rowCount: script.ids.length };
-    if (sql.startsWith('SELECT 1 FROM sidebar_folder_items')) return { rows: [], rowCount: script.placed === false ? 0 : 1 };
+    if (sql.startsWith('SELECT folder_id FROM sidebar_folder_items')) return script.placed === false ? { rows: [], rowCount: 0 } : { rows: [{ folder_id: 'elsewhere' }], rowCount: 1 };
     if (sql.startsWith('SELECT count(*)::int AS n FROM sidebar_folder_items')) return { rows: [{ n: script.items ?? 0 }], rowCount: 1 };
     if (sql.startsWith('SELECT c.kind')) return { rows: script.kind === undefined ? [] : [{ kind: script.kind }], rowCount: script.kind === undefined ? 0 : 1 };
     return { rows: [], rowCount: 1 };

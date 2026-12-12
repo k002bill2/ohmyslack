@@ -63,7 +63,7 @@ export function collapsedLabel(space: Space): string {
 }
 
 /** CMP-03 SpaceListItem — 굵게(unread)·배지(멘션)·점(새 답글) 세 표시는 독립(UI_STATES §2-3). */
-export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, onMenu, menuButton, sheet = false }: {
+export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, onMenu, menuButton, sheet = false, dnd }: {
   readonly space: Space;
   readonly selected: boolean;
   readonly collapsed: boolean;
@@ -77,6 +77,8 @@ export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, 
   readonly menuButton?: boolean;
   /** compact·터치: 길게 누르기 = 채널 메뉴(시트). */
   readonly sheet?: boolean;
+  /** 끌기 표시(§2-22-16-3): 원래 자리 = source, 터치로 들림 = lifted. */
+  readonly dnd?: 'source' | 'lifted';
 }) {
   const menuKeys = useMenuHandlers(sheet, onMenu !== undefined, (opener, at) => onMenu?.(space.id, opener, at));
   const left = space.left === true;
@@ -95,6 +97,7 @@ export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, 
         aria-label={collapsed ? collapsedLabel(space) : undefined}
         title={collapsed ? space.name : undefined}
         {...(collapsed ? { 'data-initial': Array.from(space.name)[0] ?? '' } : {})}
+        {...(dnd === undefined ? {} : { 'data-dnd': dnd })}
         onClick={() => onSelect(space.id)}
         {...menuKeys}
       >
