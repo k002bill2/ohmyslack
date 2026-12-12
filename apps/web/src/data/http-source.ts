@@ -30,6 +30,8 @@ import { historyResponseSchema, messageWriteResponseSchema } from '../../../../p
 import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
 import { createSavedState, toSavedEntry } from './saved.js';
+import { createSidebarFolderState } from './sidebar-folders.js';
+import { sidebarFolderSchema } from '../../../../packages/shared/src/sidebar-folders.js';
 import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/thread-mute.js';
 import { createThreadMuteState } from './thread-mutes.js';
 import { reminderWriteResponseSchema } from '../../../../packages/shared/src/reminders.js';
@@ -224,6 +226,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let connection: ConnectionState = 'catching-up';
   /** FR-MSG-12 저장 ID 집합(개인 상태, 버전 없음 — saved.ts). */
   const saved = createSavedState({ get: (path: string) => api.get(path) }, () => emit());
+  /** FR-CONV-07 사이드바 폴더(개인 상태, 버전 없음 — sidebar-folders.ts). */
+  const sidebarFolders = createSidebarFolderState({ get: (path: string) => api.get(path) }, () => emit());
   /** FR-MSG-15 끈 스레드 ID 집합(개인 상태, 버전·WS 프레임 없음 — thread-mutes.ts). */
   const mutes = createThreadMuteState({ get: (path: string) => api.get(path) }, () => emit());
   const muteFlights = new Map<string, Promise<ActionResult<null>>>();
@@ -646,6 +650,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       activeRevision,
       pendingIds: [...unlisted.keys()],
       savedIds: saved.ids(),
+      sidebarFolders: sidebarFolders.snapshot(),
       ...(mutedIds === undefined ? {} : { mutedThreadIds: mutedIds }),
       muteInFlight,
       ...(reminderMarks === undefined ? {} : { reminders: reminderMarks }),
@@ -690,6 +695,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     detach();
     fold = emptyFold;
     saved.clear();
+    sidebarFolders.clear();
     mutes.clear();
     reminders.clear();
     spaces = [];
@@ -903,6 +909,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     // 저장(FR-MSG-12): 본인 연결의 saved.changed는 바로 반영, 삭제된 메시지는 집합에서 뺀다(배경 대화 포함).
     if (frame.type === 'saved.changed') {
       saved.apply(frame.message_id, frame.saved);
+      return;
+    }
+    // 사이드바 폴더(FR-CONV-07): 본인 연결의 전체 목록으로 통째로 교체(진행 중 GET은 버림).
+    if (frame.type === 'sidebar_folders.changed') {
+      sidebarFolders.replace(frame.folders);
       return;
     }
     if (frame.type === 'message.deleted') {
@@ -1470,6 +1481,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       if (ok && gen === generation && !ended) {
         void saved.refresh();
         void mutes.refresh();
+        // 사이드바 폴더도 sync에 없다 — 시작·재연결·410 리셋 뒤 GET으로 통째로 맞춘다(FOLDER-AC-09).
+        void sidebarFolders.refresh();
         // 나중에 알림도 sync에 없다 — 시작·재연결·전경 복귀(visibilitychange) 때 1회(REMIND-AC-09).
         void reminders.refresh();
       }
@@ -1744,6 +1757,18 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     const result = await attempt(run);
     if (!result.ok && result.status === 'network' && result.timedOut === true && !ended) void resume('reconnect');
     return result;
+  };
+  /** 사이드바 폴더 쓰기: 2xx·404·결과 미확인이면 전체 목록 GET으로 다시 맞춘 뒤 끝난다(목록 원천 = 전체 목록). */
+  const folderWrite = async <T>(run: () => Promise<T>): Promise<ActionResult<T>> => {
+    const result = await attempt(run);
+    const resync = result.ok || result.status === 404 || (result.status === 'network' && result.timedOut === true);
+    if (resync && !ended) await sidebarFolders.refresh();
+    return result;
+  };
+  const folderPath = (id: string) => `/api/sidebar-folders/${encodeURIComponent(id)}`;
+  const patchFolder = (id: string, body: { readonly name?: string; readonly position?: number; readonly collapsed?: boolean }) => async (): Promise<null> => {
+    if (!sidebarFolderSchema.safeParse(await api.patch<unknown>(folderPath(id), body)).success) throw new ResponseContractError();
+    return null;
   };
   /** 저장 쓰기: 2xx 응답대로 반영(낙관적 표시 없음). 404는 저장 불가 → 집합에서 뺀다. 미확인은 ids 재조회로 맞춘다(G-105b). */
   const attemptSaved = async (messageId: string, on: boolean): Promise<ActionResult<null>> => {
@@ -2168,6 +2193,28 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         emit();
         return null;
       }),
+    sidebarFolders: {
+      refresh: () => sidebarFolders.refresh(),
+      create: (name) =>
+        folderWrite(async () => {
+          const parsed = sidebarFolderSchema.safeParse(await api.post<unknown>('/api/sidebar-folders', { name }));
+          if (!parsed.success) throw new ResponseContractError();
+          return parsed.data.id;
+        }),
+      rename: (id, name) => folderWrite(patchFolder(id, { name })),
+      move: (id, position) => folderWrite(patchFolder(id, { position })),
+      setCollapsed: (id, collapsed) =>
+        sidebarFolders.toggleCollapsed(id, collapsed, async () => {
+          const result = await attempt(patchFolder(id, { collapsed }));
+          if (!result.ok && result.status === 404 && !ended) void sidebarFolders.refresh();
+          return result;
+        }),
+      remove: (id) => folderWrite(async () => (await api.del<unknown>(folderPath(id)), null)),
+      place: (folderId, conversationId) =>
+        folderWrite(async () => (await api.put<unknown>(`${folderPath(folderId)}/conversations/${encodeURIComponent(conversationId)}`, {}), null)),
+      unplace: (conversationId) =>
+        folderWrite(async () => (await api.del<unknown>(`/api/conversations/${encodeURIComponent(conversationId)}/sidebar-folder`), null)),
+    },
     save: (messageId) => attemptSaved(messageId, true),
     unsave: (messageId) => attemptSaved(messageId, false),
     muteThread: (rootId) => attemptMute(rootId, true),

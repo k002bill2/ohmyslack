@@ -5,6 +5,7 @@
  */
 import type { WsClientFrame, WsServerFrame } from '../../../../packages/shared/src/index.js';
 import { savedChangedFrameSchema } from '../../../../packages/shared/src/saved.js';
+import { sidebarFoldersChangedFrameSchema } from '../../../../packages/shared/src/sidebar-folders.js';
 
 export interface SocketLike {
   onopen: ((ev: unknown) => void) | null;
@@ -47,6 +48,11 @@ function parseFrame(data: unknown): WsServerFrame | null {
       // 개인 상태 프레임 saved.changed는 shared 스키마로 검증한다 — 형식이 틀리면 버리고 다음 복귀의 ids 재조회가 맞춘다(SEC-r1 권고).
       if ((value as { type: string }).type === 'saved.changed') {
         const parsed = savedChangedFrameSchema.safeParse(value);
+        return parsed.success ? parsed.data : null;
+      }
+      // 사이드바 폴더(개인 상태)도 같은 규칙 — 틀리면 버리고 다음 복귀의 GET이 맞춘다.
+      if ((value as { type: string }).type === 'sidebar_folders.changed') {
+        const parsed = sidebarFoldersChangedFrameSchema.safeParse(value);
         return parsed.success ? parsed.data : null;
       }
       return value as WsServerFrame;
