@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { SIDEBAR_FOLDER_LIMIT, type SidebarFolder, type SidebarFoldersResponse } from '../../src/shared.js';
+import { SIDEBAR_FOLDER_ITEMS_LIMIT, SIDEBAR_FOLDER_LIMIT, type SidebarFolder, type SidebarFoldersResponse } from '../../src/shared.js';
 import type { Session } from '../auth/members-int-harness.js';
 import { bot, setupBotListener, teardownBotListener, type BotListenerContext } from '../bots/bot-listener-harness.js';
 import { connectedBot } from '../bots/bot-ws-harness.js';
@@ -103,6 +103,37 @@ describe('사이드바 폴더', () => {
     const folders = await list(c.app, a);
     expect(folders).toHaveLength(SIDEBAR_FOLDER_LIMIT);
     expect(folders.map((f) => f.position)).toEqual(Array.from({ length: SIDEBAR_FOLDER_LIMIT }, (_, i) => i));
+  });
+
+  it('FR-CONV-07 배치 총수 상한: 새 배치 409 sidebar_folder_items_limit, 기존 배치 이동 교체는 204', async () => {
+    const c = (ctx = await setupConvInt());
+    const a = await as(c.app, 'a');
+    const ch1 = await createChannel(c.app, a, 'items-one');
+    const ch2 = await createChannel(c.app, a, 'items-two');
+    const f1 = await folder(c.app, a, '하나');
+    const f2 = await folder(c.app, a, '둘');
+    // 대량 시드는 SQL로 직접: 나간·안 보이는 채널 행도 상한에 센다(TRD §5).
+    await c.schema.pool.query(
+      `WITH seeded AS (
+         INSERT INTO conversations (id, workspace_id, kind, name, name_norm, created_at)
+         SELECT gen_random_uuid(), workspace_id, 'channel', 'seed-' || g, 'seed-' || g, now()
+         FROM conversations, generate_series(1, $3::int) AS g WHERE id = $1
+         RETURNING id)
+       INSERT INTO sidebar_folder_items (user_id, conversation_id, folder_id, created_at) SELECT $2, id, $4, now() FROM seeded`,
+      [ch1, c.ids.a, SIDEBAR_FOLDER_ITEMS_LIMIT - 1, f1.id],
+    );
+    expect((await place(c.app, a, f1.id, ch1)).statusCode).toBe(204);
+    const over = await place(c.app, a, f1.id, ch2);
+    expect(over.statusCode).toBe(409);
+    expect(code(over)).toBe('sidebar_folder_items_limit');
+    // 이동(교체)은 개수 불변이라 허용, 같은 폴더 재배치는 멱등 204.
+    expect((await place(c.app, a, f2.id, ch1)).statusCode).toBe(204);
+    expect((await place(c.app, a, f2.id, ch1)).statusCode).toBe(204);
+    expect(summary(await list(c.app, a))).toEqual([['하나', 0, []], ['둘', 1, [ch1]]]);
+    // 빼서 자리가 나면 새 배치 가능.
+    expect((await unplace(c.app, a, ch1)).statusCode).toBe(204);
+    expect((await place(c.app, a, f1.id, ch2)).statusCode).toBe(204);
+    expect((await c.schema.pool.query('SELECT 1 FROM sidebar_folder_items WHERE user_id = $1', [c.ids.a])).rowCount).toBe(SIDEBAR_FOLDER_ITEMS_LIMIT);
   });
 
   it('FR-CONV-07 채널 배치·이동 교체·빼기(멱등), DM 400, 비멤버 대화 404, 폴더 삭제 시 배치 삭제, 나간 채널 제외·재참여 복원, 채널 삭제 시 배치 삭제', async () => {

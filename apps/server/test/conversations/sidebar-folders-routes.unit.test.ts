@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createPgSidebarFolderStore } from '../../src/modules/conversations/sidebar-folders-repo.js';
 import { registerSidebarFolderRoutes } from '../../src/modules/conversations/sidebar-folders-routes.js';
 import type { SidebarFolderService } from '../../src/modules/conversations/sidebar-folders-service.js';
-import type { SidebarFolder } from '../../src/shared.js';
+import { SIDEBAR_FOLDER_ITEMS_LIMIT, type SidebarFolder } from '../../src/shared.js';
 
 /** FR-CONV-07 라우트 입력 경계(형식 404·본문 400·상태 코드)와 저장소 판정 순서(가짜 pg). 실DB 동작은 sidebar-folders.int.test.ts. 참고 출처: 일반 관념. */
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -61,12 +61,14 @@ describe('사이드바 폴더 라우트', () => {
 });
 
 /** 가짜 pg: SQL 조각으로 응답을 고른다. 트랜잭션 제어문은 빈 결과. */
-function fakePool(script: { owned: boolean; ids: string[]; kind?: string; taken?: boolean }, seen: string[]): pg.Pool {
+function fakePool(script: { owned: boolean; ids: string[]; kind?: string; taken?: boolean; items?: number; placed?: boolean }, seen: string[]): pg.Pool {
   const query = async (sql: string) => {
     seen.push(sql.split(/\s+/).slice(0, 3).join(' '));
     if (sql.startsWith('SELECT 1 FROM sidebar_folders WHERE id')) return { rows: [], rowCount: script.owned ? 1 : 0 };
     if (sql.includes('lower(btrim(name))')) return { rows: [], rowCount: script.taken === true ? 1 : 0 };
     if (sql.startsWith('SELECT id FROM sidebar_folders')) return { rows: script.ids.map((id) => ({ id })), rowCount: script.ids.length };
+    if (sql.startsWith('SELECT 1 FROM sidebar_folder_items')) return { rows: [], rowCount: script.placed === false ? 0 : 1 };
+    if (sql.startsWith('SELECT count(*)::int AS n FROM sidebar_folder_items')) return { rows: [{ n: script.items ?? 0 }], rowCount: 1 };
     if (sql.startsWith('SELECT c.kind')) return { rows: script.kind === undefined ? [] : [{ kind: script.kind }], rowCount: script.kind === undefined ? 0 : 1 };
     return { rows: [], rowCount: 1 };
   };
@@ -75,9 +77,10 @@ function fakePool(script: { owned: boolean; ids: string[]; kind?: string; taken?
 }
 
 describe('사이드바 폴더 저장소 판정 순서', () => {
-  const w = (admitted: boolean) => ({ userId: 'u', at: new Date(0), admit: () => admitted });
+  const w = (admitted: boolean) => ({ userId: 'u', at: new Date(0), admit: () => admitted, seq: () => 7 });
+  const changed = (folderId: string | undefined) => ({ kind: 'ok', changed: true, folderId, folders: [], seq: 7 });
 
-  it('FR-CONV-07 404(폴더·대화) → 400(DM) → 429 → 409(상한·중복), 성공은 changed', async () => {
+  it('FR-CONV-07 404(폴더·대화) → 400(DM) → 429 → 409(상한·중복·배치 총수), 성공은 changed와 잠금 안 목록·순서 번호', async () => {
     const seen: string[] = [];
     const missing = createPgSidebarFolderStore(fakePool({ owned: false, ids: [] }, seen));
     expect(await missing.update(w(true), ID, { collapsed: true })).toEqual({ kind: 'not_found' });
@@ -90,9 +93,14 @@ describe('사이드바 폴더 저장소 판정 순서', () => {
     expect(await dm.place(w(false), ID, CONV)).toEqual({ kind: 'target_invalid' });
     const channel = createPgSidebarFolderStore(fakePool({ owned: true, ids: [ID], kind: 'channel' }, seen));
     expect(await channel.place(w(false), ID, CONV)).toEqual({ kind: 'rate_limited' });
-    expect(await channel.place(w(true), ID, CONV)).toEqual({ kind: 'ok', changed: true, folderId: ID });
-    expect(await channel.unplace(w(true), CONV)).toEqual({ kind: 'ok', changed: true, folderId: undefined });
+    expect(await channel.place(w(true), ID, CONV)).toEqual(changed(ID));
+    expect(await channel.unplace(w(true), CONV)).toEqual(changed(undefined));
     expect(await channel.unplace(w(false), CONV)).toEqual({ kind: 'rate_limited' });
+    const crowded = createPgSidebarFolderStore(fakePool({ owned: true, ids: [ID], kind: 'channel', items: SIDEBAR_FOLDER_ITEMS_LIMIT, placed: false }, seen));
+    expect(await crowded.place(w(false), ID, CONV)).toEqual({ kind: 'rate_limited' });
+    expect(await crowded.place(w(true), ID, CONV)).toEqual({ kind: 'items_limit' });
+    const moving = createPgSidebarFolderStore(fakePool({ owned: true, ids: [ID], kind: 'channel', items: SIDEBAR_FOLDER_ITEMS_LIMIT, placed: true }, seen));
+    expect(await moving.place(w(true), ID, CONV)).toEqual(changed(ID));
     const full = createPgSidebarFolderStore(fakePool({ owned: true, ids: Array.from({ length: 30 }, (_, i) => String(i)) }, seen));
     expect(await full.create(w(true), { id: ID, name: 'x' })).toEqual({ kind: 'limit' });
     expect(await full.create(w(false), { id: ID, name: 'x' })).toEqual({ kind: 'rate_limited' });
@@ -100,9 +108,9 @@ describe('사이드바 폴더 저장소 판정 순서', () => {
     expect(await taken.create(w(true), { id: ID, name: 'x' })).toEqual({ kind: 'name_taken' });
     expect(await taken.update(w(true), ID, { name: 'x' })).toEqual({ kind: 'name_taken' });
     const ok = createPgSidebarFolderStore(fakePool({ owned: true, ids: [ID, CONV] }, seen));
-    expect(await ok.create(w(true), { id: ID, name: 'x' })).toEqual({ kind: 'ok', changed: true, folderId: ID });
-    expect(await ok.update(w(true), ID, { position: 5 })).toEqual({ kind: 'ok', changed: true, folderId: ID });
-    expect(await ok.remove(w(true), ID)).toEqual({ kind: 'ok', changed: true, folderId: ID });
+    expect(await ok.create(w(true), { id: ID, name: 'x' })).toEqual(changed(ID));
+    expect(await ok.update(w(true), ID, { position: 5 })).toEqual(changed(ID));
+    expect(await ok.remove(w(true), ID)).toEqual(changed(ID));
     expect(await ok.list('u')).toEqual([]);
     expect(seen.some((s) => s.includes('pg_advisory_xact_lock'))).toBe(true);
   });
