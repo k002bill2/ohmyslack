@@ -57,10 +57,15 @@ describe('검색 권한 범위', () => {
     const gone = await send(ctx.app, a, general, { body: '삭제키워드 메시지' });
     const kept = await send(ctx.app, a, general, { body: '삭제키워드 남는 메시지' });
     await send(ctx.app, a, doomed, { body: '삭제키워드 삭제될 채널' });
-    expect(await hitIds(ctx, b, '삭제키워드')).toHaveLength(3);
+    const ghost = await createChannel(ctx.app, a, 'ghost');
+    ok((await req(ctx.app, 'POST', `/api/conversations/${ghost}/join`, b)).statusCode);
+    await send(ctx.app, a, ghost, { body: '삭제키워드 멤버십이 남은 삭제 대화' });
+    expect(await hitIds(ctx, b, '삭제키워드')).toHaveLength(4);
 
     ok((await req(ctx.app, 'DELETE', `/api/messages/${gone.id}`, a)).statusCode);
     ok((await req(ctx.app, 'DELETE', `/api/conversations/${doomed}`, a)).statusCode);
+    // 방어: 대화 deleted_at만 있고 멤버십(left_at)은 열린 상태여도 0건 — 멤버십 필터와 독립으로 대화 삭제 조건을 고정한다.
+    await ctx.schema.pool.query('UPDATE conversations SET deleted_at = now(), deleted_by = $2 WHERE id = $1', [ghost, ctx.ids.a]);
     for (const who of [a, b]) expect(await hitIds(ctx, who, '삭제키워드')).toEqual([kept.id]);
   });
 
