@@ -72,4 +72,22 @@ export const SIDEBAR_FOLDER_COPY = Object.freeze({
   removed: (channel: string): string => `「${channel}」 채널을 폴더에서 뺐습니다`,
   /** G-218 */
   createFromChannel: (name: string): string => `만들면 「${name}」 채널을 이 폴더로 옮깁니다`,
+  /** G-221 채널 메뉴(폴더 안 채널만) */
+  channelMoveUp: '위로 이동',
+  channelMoveDown: '아래로 이동',
+  /** G-220·G-222·G-223 끌어서 옮기기 낭독(§2-22-16-7). */
+  dnd: Object.freeze({
+    start: (name: string): string => `「${name}」 옮기는 중. 놓을 곳으로 끌고, 취소하려면 Esc`,
+    cancelled: '옮기기를 취소했습니다',
+    folderMoved: (name: string, n: number): string => `「${name}」 폴더를 ${n}번째로 옮겼습니다`,
+    channelMoved: (channel: string, n: number): string => `「${channel}」 채널을 ${n}번째로 옮겼습니다`,
+    target: Object.freeze({
+      at: (folder: string, n: number): string => `${folder} 폴더, ${n}번째`,
+      end: (folder: string): string => `${folder} 폴더 끝`,
+      top: '폴더 맨 위',
+      after: (folder: string): string => `「${folder}」 폴더 다음`,
+      unfile: '「채널」로 빼기',
+      none: '놓을 수 없는 곳',
+    }),
+  }),
 });

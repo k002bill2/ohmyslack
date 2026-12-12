@@ -20,6 +20,8 @@ export interface SidebarMenuProps {
   /** `menuitemradio` 그룹(채널 메뉴 「폴더로 이동」). 없으면 평면 메뉴. */
   readonly group?: SidebarMenuGroup;
   readonly items: readonly SidebarMenuItem[];
+  /** 그룹 앞 1구획(채널 메뉴 「위로/아래로 이동」 — §2-22-16-6, G-221). */
+  readonly leadItems?: readonly SidebarMenuItem[];
   /** 연 요소 — 위치 기준이자 닫힐 때 포커스 복귀 대상(FF1). */
   readonly opener: HTMLElement;
   /** 우클릭 자리(없으면 연 요소 아래). */
@@ -32,7 +34,7 @@ export interface SidebarMenuProps {
  * ↑↓·Home·End(순환), Esc·Tab·바깥 누르기로 닫기. 닫으면(선택 포함) 연 요소로 포커스를 먼저 돌려준 뒤 동작을 실행한다.
  * `menuitemradio`·그룹을 다뤄야 해서 메시지 메뉴 부품 대신 같은 계약의 사이드바 전용 부품을 둔다(B8 — 기능 폴더 내부 import 금지).
  */
-export function SidebarMenu({ label, group, items, opener, at, onClose }: SidebarMenuProps) {
+export function SidebarMenu({ label, group, items, leadItems = [], opener, at, onClose }: SidebarMenuProps) {
   const menu = useRef<HTMLDivElement>(null);
   const entries = () => Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"]') ?? []);
 
@@ -88,6 +90,21 @@ export function SidebarMenu({ label, group, items, opener, at, onClose }: Sideba
 
   return (
     <div ref={menu} role="menu" aria-label={label} className="msg-menu sidebar-menu" onKeyDown={onKeyDown}>
+      {leadItems.map((item) => (
+        <div key={item.key} role="none" className="msg-menu-row">
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            {...(item.ariaDisabled === true ? { 'aria-disabled': true } : {})}
+            className="msg-menu-item"
+            onClick={() => run(item.ariaDisabled === true, item.onSelect)}
+          >
+            <span className="msg-menu-label">{item.label}</span>
+          </button>
+        </div>
+      ))}
+      {leadItems.length > 0 && group !== undefined && group.items.length > 0 && <div role="separator" className="msg-menu-separator" />}
       {group !== undefined && group.items.length > 0 && (
         <div role="group" aria-label={group.label} className="sidebar-menu-group">
           {group.items.map((item) => (

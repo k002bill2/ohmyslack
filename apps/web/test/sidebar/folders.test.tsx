@@ -38,12 +38,13 @@ describe('사이드바 폴더 FOLDER-AC', () => {
     expect(entry.closest('section')?.querySelector('h2')?.textContent).toBe('채널');
   });
 
-  it('FOLDER-AC-02 표시 순서 = 폴더(position 0) → 폴더(1) → 「채널」 → 「대화」, 폴더 안은 목록 순서', async () => {
+  // 폴더 안 순서: 「대화 목록 순서」 → `conversation_ids`(서버 position) 순서로 대체(UI_STATES §2-22-16-0 ★1안, dnd-web).
+  it('FOLDER-AC-02 표시 순서 = 폴더(position 0) → 폴더(1) → 「채널」 → 「대화」, 폴더 안은 conversation_ids 순서', async () => {
     await harness({ spaces: [C.a, C.b, C.c, D1], folders: [raw(2, '뒤', 1, [C.a.id]), raw(1, '앞', 0, [C.b.id])] });
     expect(sectionTitles()).toEqual(['앞', '뒤', '채널', '대화']);
     cleanup();
     await harness({ spaces: [C.b, C.a, C.c], folders: [raw(1, '묶음', 0, [C.a.id, C.b.id])] });
-    expect(rowsIn(folderSection('묶음'))).toEqual([C.b.id, C.a.id]);
+    expect(rowsIn(folderSection('묶음'))).toEqual([C.a.id, C.b.id]);
   });
 
   it('FOLDER-AC-03 머리 = h2 > button[aria-expanded], aria-controls = 목록 ul, 클릭하면 즉시 토글 + PATCH {collapsed} 1회', async () => {
@@ -240,7 +241,13 @@ describe('사이드바 폴더 FOLDER-AC', () => {
       const group = within(menu).getByRole('group', { name: SIDEBAR_FOLDER_COPY.moveTo });
       const radios = within(group).getAllByRole('menuitemradio');
       expect(radios.map((r) => [r.textContent?.replace('✓', ''), r.getAttribute('aria-checked')])).toEqual([['하나', 'true'], ['둘', 'false']]);
-      expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([SIDEBAR_FOLDER_COPY.create, SIDEBAR_FOLDER_COPY.removeFromFolder]);
+      // 폴더 안 채널은 그룹 앞에 「위로/아래로 이동」(G-221, §2-22-16-6)이 붙는다.
+      expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
+        SIDEBAR_FOLDER_COPY.channelMoveUp,
+        SIDEBAR_FOLDER_COPY.channelMoveDown,
+        SIDEBAR_FOLDER_COPY.create,
+        SIDEBAR_FOLDER_COPY.removeFromFolder,
+      ]);
       act(() => void fireEvent.keyDown(menu, { key: 'Escape' }));
       expect(document.activeElement).toBe(row(C.a.id));
     }

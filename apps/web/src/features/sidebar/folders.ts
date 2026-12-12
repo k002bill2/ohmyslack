@@ -1,13 +1,14 @@
 /**
  * 사이드바 폴더 순수 함수(CMP-43, UI_STATES §2-22). 표시 순서 = 폴더(position 순) → 「채널」(폴더 없는 채널) → 「대화」.
- * 폴더 안 채널 순서는 대화 목록 순서 그대로. `conversationIds`에 목록에 없는 id는 무시한다(TRD §4).
+ * 폴더 안 채널 순서는 `conversationIds` 순서(서버 position 순 — §2-22-16-0 ★1안, FOLDER-AC-02 「대화 목록 순서」를 대체).
+ * `conversationIds`에 목록에 없는 id는 무시한다(TRD §4).
  */
 import { normalizeSidebarFolderName, SIDEBAR_FOLDER_NAME_MAX } from '../../../../../packages/shared/src/sidebar-folders.js';
 import type { SidebarFolderView, Space } from '../../data';
 
 export interface FolderGroup {
   readonly folder: SidebarFolderView;
-  /** 폴더에 든 채널 전부(목록 순서). */
+  /** 폴더에 든 채널 전부(`conversationIds` 순서). */
   readonly all: readonly Space[];
   /** 보이는 행: 펼침 = 전부, 접힘 = 현재 대화 1행만(§2-22-3 예외). */
   readonly visible: readonly Space[];
@@ -30,8 +31,12 @@ export function groupSpaces(spaces: readonly Space[], folders: readonly SidebarF
   const placeable = new Set(channels.filter((s) => s.left !== true).map((s) => s.id));
   const folderOf = new Map<string, string>();
   for (const f of folders) for (const id of f.conversationIds) if (placeable.has(id) && !folderOf.has(id)) folderOf.set(id, f.id);
+  const byId = new Map(channels.map((s) => [s.id, s]));
   const groups = folders.map((folder): FolderGroup => {
-    const all = channels.filter((s) => folderOf.get(s.id) === folder.id);
+    const all = [...new Set(folder.conversationIds)].flatMap((id) => {
+      const s = byId.get(id);
+      return s !== undefined && folderOf.get(id) === folder.id ? [s] : [];
+    });
     if (!folder.collapsed) return { folder, all, visible: all, hidden: [] };
     return { folder, all, visible: all.filter((s) => s.id === selectedId), hidden: all.filter((s) => s.id !== selectedId) };
   });
