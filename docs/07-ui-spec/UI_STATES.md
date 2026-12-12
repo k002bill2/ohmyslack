@@ -1571,6 +1571,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 빈 폴더 보조 | **새** `p.space-folder-empty` | G-212 「비어 있음」 — `--text-muted`·`--text-sm`, 왼쪽 여백 = 채널 이름 시작선 | 포커스 없음 |
 | 「채널」 섹션 제목 줄 | 기존 `h2.space-section-title` + **새** 아이콘 버튼 | 오른쪽 `folder-plus` 아이콘 버튼, 접근 이름·툴팁 G-205 「새 폴더…」 | 누르면 만들기 Dialog(§2-22-5) |
 
+- 구현 주의(실렌더 2026-12-12): 머리 버튼은 `.space-item`의 `width: 100%`를 `width: auto; flex: 1 1 auto; min-width: 0`으로 덮어야 형제 「⋯」가 사이드바 밖으로 밀리지 않는다(덮지 않으면 「⋯」 오른쪽 끝이 사이드바 경계를 넘음 — 실측). 「채널」 제목 줄은 오른쪽 안쪽 여백 0으로 「새 폴더…」를 「⋯」와 같은 세로선에 맞춘다.
 - 폴더 머리 상자: `.space-item` 상자 규칙 재사용(정밀 포인터·>640 32px, coarse 44px, compact 3rem). 글자 = `.space-section-title`과 같은 `--text-xs`·600·`--text-muted`(펼침) — 「채널」·「대화」 제목과 같은 층이라는 신호. 접힘 + 안 읽음이면 `--text`·700(§2-22-3). **새 토큰 0**.
 - 「채널」 섹션은 폴더가 1개 이상이고 폴더 밖 채널이 0개여도 **제목 줄(진입점 포함)을 그린다**(목록 `ul`은 생략, 빈 문구 없음). 폴더 0개·채널 0개면 지금처럼 섹션 자체가 없다(정리할 채널이 없음 — 진입점도 없음).
 - 나간 채널(`left`)·삭제된 채널은 서버 응답 `conversation_ids`에서 빠지므로 「채널」 섹션(나간 채널은 기존 「나간 채널 · 다시 참여」 행)에 보인다. 다시 참여하면 서버가 배치를 복원 → 다음 `sidebar_folders.changed`/GET에서 원래 폴더로 돌아간다.
@@ -1606,7 +1607,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 긴 이름 | 40자(한글) | 머리 1줄 말줄임 + `title`. Dialog 제목·삭제 본문은 줄바꿈(`overflow-wrap:anywhere`) | — | — |
 | 폴더 30개(상한) | `folders.length ≥ SIDEBAR_FOLDER_LIMIT` | 「새 폴더…」는 그대로 보임. 누르면 만들기 Dialog가 입력란 대신 G-208 상한 문장 + 「닫기」만(요청 0) | — | 폴더 삭제 |
 | 사이드바 접힘(레일 72px) | §2-3 접힘 | ★ 폴더 머리 `visually-hidden`(`h2` 텍스트만, **버튼 아님·탭 정류장 0**), 채널은 **폴더 순서대로 평면**(접힌 폴더 안 채널도 보임 — 레일에는 펼칠 머리가 없어 숨기면 닿을 수 없음). 「⋯」·진입점·빈 문구 0. 채널 행 이름(aria-label)은 기존 `collapsedLabel` 그대로 | 채널 선택. 메뉴는 채널 행 우클릭·`Shift+F10`(채널 메뉴만) | 펼침 |
-| compact(≤640) | §3-1 | 전체 화면 공간 목록: 폴더마다 기존 카드형 `.space-list` 1장 + 머리는 카드 위 제목 줄(버튼, 3rem·`--text-sm` 600). 「⋯」 항상 보임(44×44). 메뉴 = 기존 액션 시트(`Dialog` 전체 폭, `MessageActionSheet`와 같은 모양). 길게 누르기(500ms, 기존 메시지 길게 누르기 값 재사용) = 메뉴 | 동일 | — |
+| compact(≤640) | §3-1 | 전체 화면 공간 목록: 폴더마다 기존 카드형 `.space-list` 1장 + 머리는 카드 위 제목 줄(버튼, 3rem·글자는 「채널」 제목과 같은 `--text-xs` 600 — compact `.space-item` 규칙(`--text-lg`)이 특이도로 이기므로 `.app-shell[data-layout='compact'] .space-folder-toggle`로 되돌린다, 실렌더 2026-12-12). 「⋯」 항상 보임(44×44). 메뉴 = 기존 액션 시트(`Dialog` 전체 폭, `MessageActionSheet`와 같은 모양). 길게 누르기(500ms, 기존 메시지 길게 누르기 값 재사용) = 메뉴 | 동일 | — |
 | 권한 | 모든 역할(owner·member) 동일. 봇 계정은 사람 UI 없음 | — | — | — |
 
 #### 2-22-4. 폴더 메뉴(머리 「⋯」·우클릭·Shift+F10·ContextMenu 키·길게 누르기)
@@ -1701,12 +1702,12 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 |---|---|---|---|---|---|
 | 1280 | wide(펼침 260 / 스레드 열림이어도 ≥1120이라 펼침) | 260px | 높이 = 같은 사이드바 `.space-item` 높이(정밀 포인터 32px, coarse 44px) ±0.5, 글자 `--text-xs` | 기존 32px(들여쓰기 0 — 머리 화살표 아래 상태 점 정렬) | 「⋯」 hover/focus 시 24×24 이상, 자리 고정 / 진입점 24×24 이상 |
 | 900 | medium | 260px | 1280과 같음 | 같음 | 같음 |
-| 390 | compact | 전체 화면 | 3rem(48px) 이상, `--text-sm` 600 | 기존 3rem 카드 행 | 「⋯」·진입점 항상 보임 44×44 이상 |
+| 390 | compact | 전체 화면 | 3rem(48px) 이상, `--text-xs` 600(「채널」 제목과 같음) | 기존 3rem 카드 행 | 「⋯」·진입점 항상 보임 44×44 이상 |
 | 1024–1119 + 스레드 / 수동 접기 | wide 레일 | 72px | `visually-hidden` | 기존 레일 44×44, 폴더 순서 평면 | 0 |
 
 - 세 폭 모두 `documentElement.scrollWidth ≤ innerWidth`, 사이드바 가로 스크롤 0. 40자 이름도 머리 1줄.
 - 색: 머리 글자 `--text-muted`(펼침·안 읽음 없음) / `--text`(접힘 + 안 읽음), 화살표 `currentColor`, 합계 배지 기존 `.unread-badge`(`--accent-strong`/`--on-accent-strong`), 빈 문구 `--text-muted`. 비텍스트(화살표·「⋯」·`folder-plus`)는 `--text-muted`가 `--bg-app` 위 3:1 이상(두 스킴, 토큰 린트 쌍 기존). **새 색·간격·크기 토큰 0** — 행 높이는 `.space-item` 재사용.
-- 모션: 화살표 회전 `transition: transform var(--duration-fast)`(기존 모션 토큰), `prefers-reduced-motion: reduce` → 전환 없음. 목록 펼침 애니메이션 없음(높이 전환 0).
+- 모션: 화살표 회전 `transition: transform var(--motion-fast)`(기존 모션 토큰, 실측 0.12s), `prefers-reduced-motion: reduce` → 전환 없음. 목록 펼침 애니메이션 없음(높이 전환 0).
 
 #### 2-22-12. 토큰·에셋 요약
 
@@ -1761,7 +1762,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | FOLDER-AC-18 | `sidebar_folders.changed` 수신 → 목록 통째 교체, 열린 메뉴 닫힘·포커스 연 요소(사라졌으면 FF7), 진행 중이던 이전 GET 응답은 무시 | 컴포넌트(가짜 WS) |
 | FOLDER-AC-19 | 레일(72px): 폴더 머리 `h2.visually-hidden` 텍스트, 사이드바 안 `button[aria-expanded]` 0, 채널 행 순서 = 폴더 순서 평면(접힌 폴더 안 채널 포함), 「⋯」·진입점 0 | 컴포넌트 + ego-browser 1024(스레드 열림) |
 | FOLDER-AC-20 | `Ctrl+Alt+↓` 순서 = 표시 순서, 접힌 폴더 안 건너뜀. `Ctrl+Alt+Shift+↓`는 접힌 폴더 안 안 읽은 채널에 도착하고 그 행이 보임 | 컴포넌트 |
-| FOLDER-AC-21 | 1280·900: 폴더 머리 높이 = 같은 사이드바 `.space-item`(채널 행) 높이 ±0.5px, 머리 글자 계산값 = `.space-section-title` font-size·weight, 합계 배지 오른쪽 끝 = 채널 행 배지 오른쪽 끝 ±1px, 머리 hover 전후 배지 x 변화 0 | ego-browser DOM 측정 |
+| FOLDER-AC-21 | 1280·900: 폴더 머리 높이 = 같은 사이드바 `.space-item`(채널 행) 높이 ±0.5px, 머리 글자 계산값 = `.space-section-title` font-size·weight, 머리 「⋯」 오른쪽 끝 = 「채널」 제목 줄 「새 폴더…」 오른쪽 끝 ±1px, 합계 배지 오른쪽 끝 = 「⋯」 왼쪽 끝 − `--space-1` ±1px(「⋯」 자리는 숨김일 때도 확보 — 머리 hover·포커스 전후 배지 x 변화 0), 「⋯」가 사이드바 안(오른쪽 끝 ≤ 사이드바 오른쪽 안쪽 여백) | ego-browser DOM 측정 |
 | FOLDER-AC-22 | 390: 머리 ≥ 48px, 「⋯」·진입점 `getBoundingClientRect` ≥ 44×44, 세 폭 모두 `scrollWidth ≤ innerWidth`, 40자 이름 머리 1줄(높이 불변) | ego-browser DOM 측정 |
 | FOLDER-AC-23 | 라이트·다크 1280·390 캡처: 새 토큰 0(`pnpm check:design-tokens`), 화살표·「⋯」·`folder-plus` 대비 ≥ 3:1, 머리 글자 ≥ 4.5:1, 포커스 링 보임 | `pnpm check:design-tokens` + 캡처 |
 | FOLDER-AC-24 | `prefers-reduced-motion: reduce` → 화살표 `transition-duration` 계산값 0s | ego-browser 미디어 에뮬레이션 |
