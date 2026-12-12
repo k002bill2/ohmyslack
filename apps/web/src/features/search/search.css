@@ -53,9 +53,6 @@
   display: none;
   appearance: none;
 }
-.search-keys[data-hidden='true'] {
-  visibility: hidden;
-}
 .search-dropdown {
   position: absolute;
   z-index: 40;

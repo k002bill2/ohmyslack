@@ -63,17 +63,18 @@ describe('CMP-44 검색 입력·드롭다운(§2-23-1·2)', () => {
     expect(first?.hasAttribute('maxlength')).toBe(false);
   });
 
-  it('SEARCH-AC-02 SEARCH-AC-03 (QA 측정 대체) 구조: 입력 행 32/40/44px·테두리 --border·면 --bg-app, 키캡은 포커스·값 있으면 visibility hidden(자리 유지)', async () => {
+  it('SEARCH-AC-02 SEARCH-AC-03 구조: 입력 행 32/40/44px·테두리 --border·면 --bg-app, 검색 행에 키캡(kbd) 0개·입력 aria-keyshortcuts 유지', async () => {
     expect(rule('.sidebar-search')).toContain('border: 1px solid var(--border)');
     expect(rule('.sidebar-search')).toContain('background: var(--bg-app)');
     expect(css).toMatch(/@media \(pointer: fine\) and \(width > 640px\) \{\s*\.sidebar-search \{\s*min-height: 32px/);
     expect(rule(".sidebar-search[data-variant='compact']")).toContain('min-height: 44px');
-    expect(rule(".search-keys[data-hidden='true']")).toContain('visibility: hidden');
+    expect(css).not.toContain('.search-keys');
     const { user, input } = setup(1280);
-    const keys = document.querySelector('.search-keys') as HTMLElement;
-    expect(keys.dataset['hidden']).toBe('false');
+    const row = input().closest('.sidebar-search') as HTMLElement;
+    expect(row.querySelectorAll('kbd')).toHaveLength(0);
+    expect(input().getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K');
     await user.click(input());
-    expect(keys.dataset['hidden']).toBe('true');
+    expect(row.querySelectorAll('kbd')).toHaveLength(0);
   });
 
   it('SEARCH-AC-04 Ctrl+K(body·작성기·입력 자신) → 입력 포커스·전체 선택·드롭다운 열림, 모달 열림·조합 중 → 변화 0', async () => {

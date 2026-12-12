@@ -8,7 +8,6 @@ export const SEARCH_COPY = Object.freeze({
   inputLabel: '메시지와 대화 검색',
   placeholder: '검색',
   openButton: '검색',
-  keys: 'Ctrl/⌘ K',
   /** G-226 */
   showResults: (q: string): string => `다음에 대한 결과 표시: ${q}`,
   enterHint: 'Enter',

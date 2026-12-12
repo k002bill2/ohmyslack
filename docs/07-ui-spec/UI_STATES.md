@@ -1992,13 +1992,13 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 접힌 사이드바(72px — 수동 접힘 또는 스레드 열림 + `width < 1120px`) | 같은 자리에 **아이콘 버튼** `.sidebar-search-button`(글리프 `search` 16px, 이름 G-225 `openButton` 「검색」, `title` 같은 값, `aria-keyshortcuts="Control+K Meta+K"`, 40×40 — 접힌 `.sidebar-saved`와 같은 높이) | 누르면 **검색 팝오버** `.search-popover`(★D3): 레일 오른쪽(`inset-inline-start` = 레일 오른쪽 끝 + `--space-2`, 위 = 버튼 위와 같은 줄)에 폭 `min(22.5rem, 100vw - var(--sidebar-w-collapsed) - 2 * var(--space-3))`의 떠 있는 상자(레일 폭을 빼서 오른쪽 끝 ≤ `innerWidth` — 2026-12-13 렌더 실측에서 레일 폭을 빼지 않은 식은 좁은 폭에서 넘쳤다). 안에 같은 검색 입력 + 같은 드롭다운. 비모달(`role` 없음 — 입력 콤보박스가 주 컨트롤), Esc·바깥 클릭·결과 선택 시 닫힘 → 포커스 아이콘 버튼(결과 화면으로 간 경우는 결과 화면 제목) |
 | compact(≤ 640px) 사이드바 화면(「공간」) | **사이드바 머리 오른쪽 검색 아이콘 버튼** `.sidebar-search-button`(44×44, 이름 「검색」) ★D2 | 누르면 **전체 화면 검색** `/search`(compact): 머리 = 「뒤로」(44×44) + 검색 입력(행 전체 폭, 44px) — 탭한 손짓 안에서 입력에 포커스(가상 키보드가 뜨는 것이 의도). 드롭다운은 떠 있지 않고 입력 아래 **본문 흐름 목록**으로 그린다(같은 listbox). Enter → 같은 화면 아래에 결과(머리의 입력은 그대로 남아 고쳐 다시 검색) |
 
-- **「이동…」 제거:** `.sidebar-jump` 버튼·`SpaceSwitcher` Dialog·`overlay === 'switcher'` 분기·`SPACE_SWITCHER_COPY`·`SIDEBAR_SHELL_COPY.jump`/`jumpLabel`은 지운다(`jumpKeys` 키캡 문자열은 검색 행이 재사용). `matchSpaces`·IME 창 훅은 검색 드롭다운이 재사용하므로 `features/search`로 옮긴다(동작 변경 0).
+- **「이동…」 제거:** `.sidebar-jump` 버튼·`SpaceSwitcher` Dialog·`overlay === 'switcher'` 분기·`SPACE_SWITCHER_COPY`·`SIDEBAR_SHELL_COPY.jump`/`jumpLabel`은 지운다. `matchSpaces`·IME 창 훅은 검색 드롭다운이 재사용하므로 `features/search`로 옮긴다(동작 변경 0).
 - **검색 입력 행** `.sidebar-search`(펼친 사이드바):
   - 치수: `.sidebar-jump` 규칙 재사용 — `flex: 1 0 100%`, 높이 **32px**(`pointer: fine` 그리고 `width > 640px`) · **40px**(coarse) · **44px**(compact 전체 화면 머리), 패딩 `0 var(--space-2) 0 var(--space-3)`, 반경 `--radius-lg`, 면 **`--bg-app`**(옛 `.sidebar-jump`의 `--bg-elevated`에서 바꿈 — 2026-12-13 렌더 실측: 라이트에서 `--border`/`--bg-elevated` 2.90 < 3. `--border`의 3:1 보정은 `--bg-app` 기준이라 입력 면을 맞춘다), 아래 `margin-bottom: var(--space-1)`, 글자 `--text-sm`.
   - **테두리 1px `--border`**(기존 `.sidebar-jump`의 `--border-subtle`에서 바꿈 — 이제 실제 입력란이고 그 테두리가 유일한 시각 경계라 3:1 토큰, DESIGN_REFERENCE §1 4항 A1). 포커스: `:focus-within`에 `--focus-ring` 2px 바깥 링(행 전체), 입력 자체 `outline: none`(링이 둘로 보이지 않게).
-  - 구성(왼→오): `search` 글리프 16px(`aria-hidden`, `--text-muted`) → `<input type="search" role="combobox">`(`flex: 1`, 테두리·배경 없음, placeholder G-225 `placeholder` 「검색」, 접근 이름 G-225 `inputLabel` 「메시지와 대화 검색」 — `aria-label`, `autocomplete="off"`, `enterkeyhint="search"`, `spellcheck="false"`, `maxlength` 속성 **없음** — 초과는 문구로 알림 §2-23-2) → 키캡 `<kbd aria-hidden="true">` 「Ctrl K」/「⌘ K」(기존 `jumpKeys`, `.sidebar-jump-keys` 모양). 키캡은 **입력이 비어 있고 포커스가 없을 때만** 보이고, 그 밖에는 `visibility: hidden`(자리 유지 — 입력 폭이 흔들리지 않게).
+  - 구성(왼→오): `search` 글리프 16px(`aria-hidden`, `--text-muted`) → `<input type="search" role="combobox">`(`flex: 1`, 테두리·배경 없음, placeholder G-225 `placeholder` 「검색」, 접근 이름 G-225 `inputLabel` 「메시지와 대화 검색」 — `aria-label`, `autocomplete="off"`, `enterkeyhint="search"`, `spellcheck="false"`, `maxlength` 속성 **없음** — 초과는 문구로 알림 §2-23-2).
   - 브라우저 기본 지우기 단추(`::-webkit-search-cancel-button`)는 숨긴다(★ — 26px 미만 히트 영역·플랫폼마다 모양이 다름). 지우기는 Esc(§2-23-2).
-  - 입력 `aria-keyshortcuts="Control+K Meta+K"`. 키캡이 숨어도 단축키는 이 속성으로 알려진다.
+  - 입력 `aria-keyshortcuts="Control+K Meta+K"`. 보이는 키캡은 두지 않고 단축키는 이 속성으로 알려진다.
 - **`Ctrl/⌘+K`(전역, `useGlobalShortcuts` `onSwitcher` → `onSearch`로 이름 변경):** 조합 중·모달 열림이면 무시(기존 규칙 그대로).
   - 펼친 사이드바: 검색 입력에 포커스 + **입력 전체 선택**(`input.select()`) + 입력이 비어 있지 않으면 드롭다운 열기. 이미 입력에 포커스가 있어도 같은 동작(다시 누르면 전체 선택 — 새 검색어를 바로 칠 수 있게).
   - 접힌 사이드바: 검색 팝오버 열기(열려 있으면 그 입력 전체 선택).
@@ -2134,7 +2134,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 | 부분 | 토큰 |
 |---|---|
-| 검색 입력 행 | 면 `--bg-app` · 테두리 1px `--border`(`--bg-app` 대비 3:1) · 반경 `--radius-lg` · 글자 `--text-sm` `--text` · placeholder·글리프 `--text-muted` · 포커스 `--focus-ring` · 키캡 = 기존 `.sidebar-jump-keys`(`--border-subtle`·`--radius-sm`·`--bg-app`·`--text-xs`) |
+| 검색 입력 행 | 면 `--bg-app` · 테두리 1px `--border`(`--bg-app` 대비 3:1) · 반경 `--radius-lg` · 글자 `--text-sm` `--text` · placeholder·글리프 `--text-muted` · 포커스 `--focus-ring` |
 | 드롭다운·팝오버 | 면 `--bg-app` · 테두리 `--border-subtle` · `--shadow-float` · `--radius-lg` · 활성 `--bg-active` · hover `--bg-hover` · 그룹 라벨 `--text-xs` `--text-muted` · 길이 초과 문구 `--danger-text` |
 | 결과 화면 | 머리말 `--text-lg` · 요약 `--text-sm` `--text-muted` · 정렬 세그먼트 테두리 `--border`·현재 `--bg-active` · 행 `--text-md`/`--text-sm`/`--text-xs` · 구분선 `--border-subtle` · hover `--bg-hover` · 포커스 `--focus-ring` |
 | 강조 `<mark>` | 면 `--warning-bg` · 글자 `--text` · 600 · 아래 2px 막대 `--warning-text`(inset box-shadow) · `--radius-sm` |
@@ -2211,7 +2211,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 |---|---|---|
 | SEARCH-AC-01 | 펼친 사이드바: `.sidebar-jump`·「이동…」 텍스트·`SpaceSwitcher` Dialog DOM 0개. `.sidebar-actions` 첫 대화형 요소 = `input[role=combobox][type=search]`, 접근 이름 G-225 `inputLabel`, `aria-keyshortcuts="Control+K Meta+K"`, `maxlength` 속성 없음 | 컴포넌트 |
 | SEARCH-AC-02 | 검색 행 높이: fine·1280/900 = 32px ±0.5, coarse = 40px ±0.5, compact 전체 화면 입력 = 44px ±0.5. 테두리 색 계산값 = `--border` 값 | ego-browser DOM 측정 |
-| SEARCH-AC-03 | 키캡: 빈 입력·포커스 없음 → `visibility: visible`. 포커스 또는 값 있음 → `hidden`이고 입력 `getBoundingClientRect().width` 변화 0 | ego-browser |
+| SEARCH-AC-03 | 검색 행에 키캡 없음 · `aria-keyshortcuts` 유지 | 단위 테스트 |
 | SEARCH-AC-04 | `Ctrl+K`(포커스 `body`·작성기 각각) → `activeElement` = 검색 입력, 값 「abc」였으면 `selectionStart=0`·`selectionEnd=3`, `aria-expanded="true"`. 입력에 포커스 있을 때 다시 `Ctrl+K` → 같은 결과. 모달 Dialog 열림 → 변화 0. 조합 중 → 변화 0 | 컴포넌트 |
 | SEARCH-AC-05 | 접힌 사이드바(72px): 입력 0개, `button` 이름 「검색」 40×40 ±0.5. 누름·`Ctrl+K` → 팝오버 안 입력 포커스. Esc 2회 → 팝오버 0·포커스 그 버튼 | 컴포넌트 + ego-browser 1024(스레드 열림) |
 | SEARCH-AC-06 | compact 390: 「공간」 머리 검색 버튼 ≥ 44×44 → 탭 → 경로 `/search`, `activeElement` = 입력(44px). `Ctrl+K` → 같은 화면 + 전체 선택. 「뒤로」 → 사이드바, 포커스 검색 버튼 | 컴포넌트 + ego-browser 390 |
@@ -2239,6 +2239,8 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | SEARCH-AC-28 | 라이트·다크: 입력 테두리 대 **입력 자신의 면**(`--bg-app`)·정렬 세그먼트 테두리 대 `--bg-app` 대비 ≥ 3:1, `mark` 글자/면 ≥ 4.5:1, `mark` 아래 막대(`--warning-text`)/`--bg-app` ≥ 3:1, 포커스 링 보임, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 검사 |
 | SEARCH-AC-29 | 모든 전이 뒤(SF1–SF11) `document.activeElement !== document.body` | 컴포넌트 |
 | SEARCH-AC-30 | `Ctrl/⌘+/` 안내 Dialog의 `Ctrl/⌘+K` 줄 = G-236 | 컴포넌트 |
+
+- **변경 이력:** 2026-12-13 search-web-fix1b — 영환님 지시로 검색 행 단축키 키캡 제거(§2-23-1 구성·§2-23-8 토큰 표·SEARCH-AC-03). 단축키 동작·`aria-keyshortcuts`·`Ctrl/⌘+/` 안내 표 줄(G-236)·옵션 0 「Enter」 키캡은 유지.
 
 ---
 

@@ -1920,12 +1920,12 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 
 - 상수: 새 `SEARCH_COPY`(`apps/web/src/features/search/copy.ts`). 함수형 키는 `(인자) => string`. `{원인}`은 기존 `ERROR_COPY` 문장, 숫자는 상수(`SEARCH_TOTAL_CAP`·`Retry-After` 값)에서 문자열로 넣는다 — 문구에 수치 하드코딩 금지.
 - 공통: 검색어는 낫표 「{q}」로 감싸 조사 받침 문제를 피한다(G-216과 같은 방식). 라벨·한 줄 상태는 마침표 없음(톤 5), 두 문장 안내만 가운데 마침표.
-- 대체: G-33(공간 전환기 문구)·`SPACE_SWITCHER_COPY`·`SIDEBAR_SHELL_COPY.jump`/`jumpLabel`은 **폐기**(전환기 제거, U §2-23-1). `jumpKeys` 키캡 문자열은 `SEARCH_COPY.keys`로 옮겨 재사용.
+- 대체: G-33(공간 전환기 문구)·`SPACE_SWITCHER_COPY`·`SIDEBAR_SHELL_COPY.jump`/`jumpLabel`은 **폐기**(전환기 제거, U §2-23-1). `jumpKeys` 키캡 문자열은 `SEARCH_COPY.keys`로 옮겨 재사용했으나 **폐기**(2026-12-13, 영환님 지시로 검색 행 단축키 키캡 제거 — 단축키는 `aria-keyshortcuts`와 G-236 안내 표 줄로만 알림).
 - 상태: G-225–G-236 전부 **승인 필요**(★ 제안). 참고 출처: 일반 관념(메신저 메시지 검색).
 
 | G | 키 | 확정안(★ 제안) | 위치 |
 |---|---|---|---|
-| G-225 | `inputLabel` · `placeholder` · `openButton` · `keys` | 「메시지와 대화 검색」 · 「검색」 · 「검색」 · 기존 `jumpKeys` 값 그대로 | 사이드바 입력 접근 이름 · placeholder · 접힘/compact 아이콘 버튼 이름·`title` · 키캡 |
+| G-225 | `inputLabel` · `placeholder` · `openButton` · ~~`keys`~~ | 「메시지와 대화 검색」 · 「검색」 · 「검색」 · ~~기존 `jumpKeys` 값 그대로~~ **폐기**(2026-12-13 키캡 제거) | 사이드바 입력 접근 이름 · placeholder · 접힘/compact 아이콘 버튼 이름·`title` · ~~키캡~~ |
 | G-226 | `showResults(q)` · `enterHint` · `suggestionsGroup` · `listboxLabel` | 「다음에 대한 결과 표시: {q}」 · 「Enter」 · 「대화」 · 「검색 제안」 | 드롭다운 옵션 0 · 키캡(`aria-hidden`) · 대화 제안 그룹 라벨 · listbox 이름 |
 | G-227 | `tooLong(n)` | 「검색어가 너무 깁니다. {n}자 이하로 줄여 주세요」(`{n}` = `SEARCH_QUERY_MAX` — **CONTRACT_CHANGE_NEEDED**, 상수가 생기기 전엔 쓰지 않음) | 드롭다운 옵션 0 둘째 줄 |
 | G-228 | `title(q)` · `titleIdle` | 「「{q}」 검색 결과」 · 「검색」 | 결과 화면 `h1` |

@@ -258,11 +258,6 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, var
         onKeyDown={onKeyDown}
         {...ime.handlers}
       />
-      {variant !== 'compact' && (
-        <kbd className="sidebar-jump-keys search-keys" aria-hidden="true" data-hidden={focused || draft !== '' ? 'true' : 'false'}>
-          {SEARCH_COPY.keys}
-        </kbd>
-      )}
       {variant !== 'compact' && dropdown}
     </div>
   );
