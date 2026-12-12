@@ -1824,10 +1824,10 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 요소 | 모양 | 토큰 |
 |---|---|---|
 | 원래 자리(소스) | 행 그대로 두고 배경 `--bg-hover` + 1px 점선 테두리 `--border`. **투명도 낮추기 금지**(D3) | `--bg-hover`·`--border` |
-| 끌리는 표지(고스트) | 소스 행과 같은 폭·높이의 떠 있는 카드(이름 1줄 + 폴더면 화살표). `position:fixed`, `pointer-events:none`, 잡은 지점 오프셋 유지. 배경 `--bg-elevated`, 테두리 `--border`, 그림자 `--shadow-float`, 모서리 `--radius-md`. 배지·↳는 넣지 않는다(숫자 중복 낭독·시각 잡음 0). 문서 끝 포털 1개(`aria-hidden="true"`) | `--bg-elevated`·`--shadow-float` |
+| 끌리는 표지(고스트) | 이름 1줄(폴더면 ▸ + 이름) 알약 카드 — 폭 = 내용 폭, 최대 = 소스 행 폭, 높이 = 소스 행 높이. `position:fixed`, `pointer-events:none`. ★ **포인터 오른쪽 아래로 비켜 놓는다**(왼쪽 위 = 포인터 + `--space-3`·`--space-2`, 뷰포트 안으로 고정). 잡은 지점 오프셋을 유지하는 안은 시안(2026-12-12 실렌더 1차)에서 고스트가 대상 행·폴더 머리·「채널」 제목을 덮어 **놓을 곳이 안 보였다** — 그래서 버렸다. 배경 `--bg-elevated`, 테두리 `--border`, 그림자 `--shadow-float`, 모서리 `--radius-md`. 배지·↳는 넣지 않는다(숫자 중복 낭독·시각 잡음 0). 문서 끝 포털 1개(`aria-hidden="true"`) | `--bg-elevated`·`--shadow-float` |
 | 삽입선 | 두 행·두 섹션 사이, 목록 안쪽 폭 전체 2px 선 `--accent-solid`. 행 사이 간격의 가운데에 겹쳐 그린다(**레이아웃 이동 0** — 행을 밀어 자리를 만들지 않는다). 폴더 삽입선은 섹션 경계에 둔다 | `--accent-solid`(비텍스트 3:1 — `--bg-sidebar` 위, 두 스킴) |
-| 대상 머리·「비어 있음」 | 머리 상자 배경 `--accent-bg` + 안쪽 1px `--accent-solid`(기존 선택 강조 규칙 재사용) | 같음 |
-| 대상 「채널」 섹션 | 섹션 상자 전체 같은 강조. 놓으면 빠진다는 뜻 | 같음 |
+| 대상 머리·「비어 있음」 | 머리 상자 배경 `--bg-hover` + 안쪽 **2px 점선** `--accent-solid`(`outline-offset:-2px`, 모서리 `--radius-md`). ★ 기존 「선택된 행」(`--accent-bg` + 1px 실선)과 **다른 모양**이어야 한다 — 시안 1차(같은 모양)에서 현재 대화 「공지」 행이 놓을 곳처럼 읽혔다(2026-12-12 실렌더) | `--bg-hover`·`--accent-solid`(배경을 `--bg-hover-strong`으로 하면 라이트 점선 대비 2.83:1로 미달 — 실측) |
+| 대상 「채널」 섹션 | 섹션 상자 전체(제목 줄 + 목록) 같은 점선 강조. 놓으면 빠진다는 뜻 | 같음 |
 | 놓을 수 없음 | 대상 표시 0 + 커서 `no-drop`. 고스트는 그대로 | — |
 | 커서 | 끌기 중 문서 전체 `grabbing`. 끌기 전 hover 커서는 그대로(버튼 `pointer`) — 모든 행이 `grab`이면 클릭 대상이라는 신호가 흐려짐 | — |
 
@@ -1954,7 +1954,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | DND-AC-13 | 채널 메뉴(폴더 안 채널) → 「위로 이동」·「아래로 이동」 항목 존재, 맨 위 채널의 「위로 이동」 `aria-disabled="true"`(실행 시 요청 0). 「아래로 이동」 → PUT 1회(앵커 = 다음다음 행 또는 `null`), 응답 후 반영, 포커스 = 같은 행, G-222 1회. 「채널」 섹션 채널 메뉴엔 두 항목 0 | 컴포넌트 |
 | DND-AC-14 | 낭독: 시작 1회, 대상 바뀜은 300ms 안정 뒤 1회(같은 대상 재진입 반복 0), 완료 1회. `aria-grabbed`·`aria-dropeffect` 속성 0개, 고스트 `aria-hidden="true"` | 컴포넌트 |
 | DND-AC-15 | 1280: 끄는 동안 사이드바 다른 행·배지의 `getBoundingClientRect()` 변화 0(삽입선·강조가 레이아웃을 밀지 않음), 삽입선 높이 2px·폭 = 목록 안쪽 폭 ±1px, `documentElement.scrollWidth ≤ innerWidth` | ego-browser DOM 측정 |
-| DND-AC-16 | 삽입선·대상 강조 테두리(`--accent-solid`)와 `--bg-sidebar` 대비 ≥ 3:1, 소스 점선(`--border`)과 `--bg-hover` 대비 ≥ 3:1 — 라이트·다크 | 토큰 계산 + 캡처 |
+| DND-AC-16 | 삽입선(`--accent-solid`)과 `--bg-sidebar`, 대상 점선(`--accent-solid`)과 `--bg-hover`, 소스 점선(`--border`)과 `--bg-hover` 대비 ≥ 3:1 — 라이트·다크(시안 실측 2026-12-12: 라이트 3.37·3.28·3.14, 다크 5.73·5.18·3.10). 대상 강조 모양 ≠ 선택된 행 모양(점선 vs 실선) | 토큰 계산 + 캡처 |
 | DND-AC-17 | 자동 스크롤: `.space-sections` 아래 끝 16px에 포인터 유지 → `scrollTop` 증가, 프레임당 ≤ 12px, 끝에서 멈춤. 놓기·취소 뒤 증가 0 | 컴포넌트(가짜 rAF) |
 | DND-AC-18 | `prefers-reduced-motion: reduce`에서 고스트·삽입선·강조 `transition-duration` 계산값 0s(또는 전환 없음), 자동 스크롤은 동작 | ego-browser 미디어 에뮬레이션 |
 | DND-AC-19 | 390 compact: 터치 들기 후 고스트 폭 = 카드 행 폭 ±1px, 메뉴 시트 동작 그대로, 「⋯」·진입점 44×44 유지 | ego-browser DOM 측정 + 실기기 |
