@@ -7,7 +7,8 @@ import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js'
 import { AppShell } from '../../src/features/layout/index.js';
 import type { SearchHitEntry, SearchResult, SearchSort, Space } from '../../src/data';
 import { createSearchSession, SEARCH_COPY, SearchResults } from '../../src/features/search';
-import { SHORTCUT_ROWS } from '../../src/ui/copy.js';
+import { MESSAGE_ANCHOR_COPY, SHORTCUT_ROWS } from '../../src/ui/copy.js';
+import { ANCHOR_GRACE_MS } from '../../src/features/layout/message-anchor.js';
 import { memory, T0 } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 
@@ -365,6 +366,23 @@ describe('CMP-44 결과 화면(§2-23-3·4)', () => {
     expect(links()[0]?.getAttribute('href')).toBe('/c/zz#message-m1');
     view.rerender(<SearchResults {...props} spaces={[{ id: 'zz', kind: 'channel', name: '새채널', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 }]} />);
     expect(links()[0]?.textContent).toContain('채널 · 새채널');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('SEARCH-AC-25 삭제된 대상 행 열기 → 대화 화면 notFound 안내, 「뒤로」 → 그 행 그대로', async () => {
+    const { user, calls, answer, input } = setup(390);
+    await user.click(within(document.querySelector('.sidebar-header') as HTMLElement).getByRole('button', { name: SEARCH_COPY.openButton }));
+    await user.click(input());
+    await user.keyboard('회의{Enter}');
+    const GONE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    await answer(0, page([hit(GONE), hit('m2')]));
+    await user.click(links()[0]!);
+    await act(() => new Promise((r) => setTimeout(r, ANCHOR_GRACE_MS + 100)));
+    expect(hist.pathname()).toBe('/c/c1');
+    expect(screen.getByText(MESSAGE_ANCHOR_COPY.notFound)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(links().map((a) => a.closest('li')?.getAttribute('data-search-id'))).toEqual([GONE, 'm2']);
+    expect(document.activeElement).toBe(links()[0]);
     expect(calls).toHaveLength(1);
   });
 
