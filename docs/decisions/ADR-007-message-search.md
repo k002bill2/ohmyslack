@@ -31,7 +31,15 @@
 
 ## 5. 측정
 
-<!-- PERF_TABLE -->
+2026-12-13, 로컬 테스트 DB(개발 맥, 실행별 스키마), `SEARCH_PERF=1 pnpm exec vitest run --config vitest.int.config.ts apps/server/test/search/search-perf.int.test.ts`(SEARCH-SRV-13). 메시지 100k행(한국어·영문 단어 무작위 혼합, 채널 20개, 요청자는 전부 참여), 인덱스 없음, `ANALYZE` 후. 질의별 예열 1회 제외 20회, 앱 `inject` 왕복(조회 + `total` 계산 포함), relevance·limit 20.
+
+| 질의 | q | total | p50 ms | p95 ms |
+|---|---|---|---|---|
+| 2글자 한국어 | 위젯 | 1000(상한) | 137.5 | 142.8 |
+| 4글자 | 대시보드 | 1000(상한) | 138.3 | 142.1 |
+| 2단어 | 배포 완료 | 575 | 132.5 | 137.8 |
+
+판정: 세 질의 모두 p95 ≤ 300ms(§2 전환 기준 미도달) — 1단계는 인덱스 없이 유지한다. 측정은 개발 맥 1회분(추정 아님, 단 운영 맥 부하·데이터 분포와 다를 수 있음).
 
 ## 6. 기각한 대안
 1. **FTS(`tsvector`/GIN, GPT-Luna 안):** 한국어 형태소 분석기가 없으면 조사 붙은 어절을 놓치고, 분석기 확장은 아래 2와 같은 위험이 있다. 강조용 `ts_headline`은 HTML이라 XSS 경로다(Claude-Fable §4-3).

@@ -416,6 +416,7 @@ PRD:89는 "DB 저장 → 다른 기기 **표시**"를 요구합니다. 수신 �
 | FR-OPS-10 | `FR-OPS-10 Office 문서는 매크로를 실행하지 않고 PNG 페이지로 변환되며 has_macros 문서도 미리보기에 매크로 표지가 붙는다` | 통합 `apps/server/test/attachments/preview-office.int.test.ts`(가짜 변환기) | PR | 같은 파일(판정 MIME 9종 → 고정 필터 `docx`·`docm`·`doc`·`xlsx`·`xlsm`·`xls`·`pptx`·`pptm`·`ppt`·ready·페이지 200·매크로 문서 `has_macros` 유지 — R3.21: 같은 파일 S4 it이 HWP·HWPX·HTML → `hwp`·`hwpx`·`html`, 그 밖 텍스트 `unsupported` — R3.22: HTML은 `sanitize-html`(`apps/server/test/attachments/preview-html.int.test.ts`), 고정 필터 `html`은 폐기), 단위 `apps/server/test/attachments/preview-worker.unit.test.ts`(`PREVIEW_FILTERS` = `preview.sh` 화이트리스트, 목록 밖 필터 실행 0), 웹 `apps/web/test/conversation/attachments/pdf-preview.test.tsx`(Office 매크로 문서 뷰어 머리 「매크로 포함」·UI-PV-1 `PREVIEW_PAGE_MIMES` = 문서 MIME 전부(R3.21 S4))·`apps/web/test/conversation/attachments/text-preview.test.tsx`(Office·HWP 카드 버튼 있음). 실변환 `apps/server/test/attachments/preview-office-real.unit.test.ts`(`PREVIEW_REAL=1`만, CI 제외 — 보조 증거 아님: T-08 ① 열기 이벤트 Basic 매크로 변환 표식 0·③ 위험 사용자 프로필 열기 표식 0·대조 이미지 실행, 외부 링크·폭탄·암호·형식별 표). T-08 ② VBA 게이트: xlsm·docm 변환·위험 프로필 열기 표식 0, Calc ods 모듈 `Rem` 주석, docm odt 유효 zip·Basic 0 / 「대조」 it(`PREVIEW_CONTROL_IMAGE` 없으면 skipped): xlsm 실행·docm odt Basic 적재(docm 이벤트 실행 대조는 needs_validation) — pptm·OLE 바이너리 VBA는 잔여(ADR-005 §7 Q7) | — |
 | FR-OPS-10 | `FR-OPS-10 한글 문서는 H2Orestart 확장으로 PNG 페이지로 변환되고 변환 실패는 conversion_failed로 원본 받기만 남는다` | 통합 `apps/server/test/attachments/preview-hwp.int.test.ts`(가짜 변환기) | PR | (R3.21 S4 — 6-8-3 S4 제목 그대로 이관) 같은 파일(판정 MIME `application/x-hwp`·`application/hwp+zip` → 고정 필터 `hwp`·`hwpx`·ready·페이지 200, 변환 실패 `conversion_failed` 캐시·재조회 변환 0·페이지 404·원본 다운로드 200), 통합 `apps/server/test/attachments/preview-office.int.test.ts` S4 it(HWP·HWPX 필터 — R3.22: HTML은 `sanitize-html`), 단위 `apps/server/test/attachments/preview-worker.unit.test.ts`(`PREVIEW_FILTERS` = `preview.sh` case 목록), 웹 `apps/web/test/conversation/attachments/pdf-preview.test.tsx`(UI-PV-1 HWP 카드 버튼)·`apps/web/test/conversation/attachments/html-preview.test.tsx`(G-195 한글 안내). 실변환 `apps/server/test/attachments/preview-hwp-html-real.unit.test.ts`(`PREVIEW_REAL=1`만, CI 제외 — 보조 증거 아님: HWPX 생성·HWP 5.x 공개 표본 ready, 암호·잘린 파일 `conversion_failed`, 메모리 피크, Java 스크립트 경로). **T-11** `ADD --checksum` 한 자리만 바꾼 Dockerfile 빌드가 ADD 단계 `digest mismatch`로 실패(docprev-s4 실측) | — |
 | FR-OPS-10 | `FR-OPS-10 PDF 카드만 미리보기 버튼이 있고 202는 Retry-After 간격으로 재조회해 ready면 페이지 이미지를 지연 로드하며 닫으면 재조회를 멈춘다` | 웹 컴포넌트 `apps/web/test/conversation/attachments/pdf-preview.test.tsx` | PR | 같은 파일(UI-PV-1 웹 대상 목록 `PREVIEW_PAGE_MIMES`·UI-PV-7 지연 로드 요청 수·UI-PV-8 페이지 n/N·UI-PV-9 truncated·쪽 실패·UI-PV-10 낭독·UI-PV-11 unavailable·expired·UI-PV-12 busy 다시 시도·UI-PV-13 429 `preview_quota_exceeded`·503·504 매핑 표(`PREVIEW_ERROR_CODES` 전부)·UI-PV-14 늦은 응답·닫힘 뒤 재조회 0·재조회 중단 335초·SW `/api` bypass), 웹 `apps/web/test/conversation/attachments/text-preview.test.tsx`(상태 8종 `data-state`, HWP 카드 진입 0). 제목의 「PDF 카드만」은 S2 시점 문구로 fr-coverage 고정 제목이라 그대로 두며, S3부터는 Office 카드도 미리보기 버튼이 있다(Office 행) | — |
+| FR-OPS-06 | `FR-OPS-06 SEARCH-SRV-01 비참여 채널·남의 DM 0건, 탈퇴하면 탈퇴 전 메시지도 0건, 재참여하면 다시 보인다, 스레드 답글 포함` | 통합 `apps/server/test/search/search-access.int.test.ts` | PR | 같은 파일(삭제 메시지·삭제 대화 0건, 수정 본문만); 통합 `apps/server/test/search/search-ko.int.test.ts`(한국어 합성 질의 세트·와일드카드 리터럴·정렬·커서·400·total 상한)·`apps/server/test/search/search-limits.int.test.ts`(429 `Retry-After`·401→400→429·봇 리스너 404·로그 카나리아 0건)·`apps/server/test/conversations/access-matrix.int.test.ts`(새 `account` 라우트 자동 수집); 단위 `apps/server/test/search/search-matches.unit.test.ts`(matches 오프셋·cursor·LIKE 이스케이프). 성능 `apps/server/test/search/search-perf.int.test.ts`(`SEARCH_PERF=1`만, CI 제외 — 보조 증거 아님). 웹은 search 웹 레인(SEARCH-AC-nn) | — |
 
 - FR-BOT-03 지정 테스트(6-2)는 바꾸지 않습니다.
 
@@ -537,7 +538,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 
 ### 6-9. 메시지 검색 1단계 설계·테스트 목록 (search-server, 2026-12-13 — ADR-007·TRD R3.39·PRD FR-OPS-06)
 
-6-6에 넣지 않은 이유는 6-7·6-8과 같다: 6-6은 `check:fr-coverage`가 읽는 표라 지정 테스트 없이 행을 넣으면 판정 모드에서 새 실패가 된다. 서버 구현 레인이 테스트와 **같은 PR에서** 6-6 FR-OPS-06 행을 추가한다.
+6-6 FR-OPS-06 행(지정 테스트 `FR-OPS-06 SEARCH-SRV-01 …`)은 서버 구현 레인이 테스트와 같은 커밋에서 추가했다(`check:fr-coverage`가 읽는 표 — 지정 테스트 없는 행은 판정 모드 실패).
 
 #### 6-9-1. 모듈 구성 (서버 `modules/search/` — 새 모듈)
 
@@ -546,9 +547,10 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | 파일 | 책임 | 경계 |
 |---|---|---|
 | `index.ts` | 모듈 공개 API(라우트 등록 함수·서비스 생성) | `app.ts`가 메인 리스너에만 등록(봇 리스너 등록 0, B9) |
-| `routes.ts` | `GET /api/search` 등록, `access: account` 메타, 쿼리 검증(shared `search.ts` 스키마 → 400 `invalid_query`), 계정별 레이트리밋(버킷 `search`, 400 뒤에 소비 → 429 `search_rate_limited` + `Retry-After`) | 판정 순서 401 → 400 → 429 → 조회(TRD R3.39). 레지스트리 테스트가 새 라우트를 자동 수집 |
-| `service.ts` | 검색어 정규화(NFC·trim·공백 분리)·커서 해석·정렬 선택, repo 결과에 `matches` 계산 결과를 붙여 응답 조립 | 접근 판정은 repo SQL의 멤버십 필터 — `account` 메타 + 멤버십 필터 패턴(`GET /api/conversations`와 같음). 다중 대화 검색이라 단건 `assertAccess`를 반복하지 않는다(B2 우회 아님 — 대화 단위 메타가 아님) |
+| `routes.ts` | `GET /api/search` 등록, `access: account` 메타(`markAccountGuard`), 쿼리 검증(shared `searchQuerySchema` — NFC·trim·공백 분리·검색어 수 — 와 cursor 해석 → 400 `invalid_query`), 서비스의 429 결과에 `Retry-After` 헤더 | 판정 순서 401 → 400 → 429 → 조회(TRD R3.39). 레지스트리 테스트가 새 라우트를 자동 수집 |
+| `service.ts` | 계정별 레이트리밋(메모리 60초 창, 버킷 `search` — 400 뒤에만 소비 → 429 `search_rate_limited`), 페이지(limit+1)·`total`(cap+1) 조회 병렬, repo 결과에 `matches`를 붙여 응답·다음 cursor 조립 | 접근 판정은 repo SQL의 멤버십 필터 — `account` 메타 + 멤버십 필터 패턴(`GET /api/conversations`와 같음). 다중 대화 검색이라 단건 `assertAccess`를 반복하지 않는다(B2 우회 아님 — 대화 단위 메타가 아님) |
 | `repo.ts` | 검색 전용 SQL 1곳: `messages`·`conversations`·`conversation_members` 테이블을 읽는다. 가시성 조건 = `messages/saved-repo.ts` `VISIBLE_FROM`과 같음(메시지·대화 `deleted_at IS NULL`, 요청자 멤버십 `left_at IS NULL`) — 같은 조건을 쓰는 이유를 쿼리 주석으로 남김. 검색어별 `ILIKE … ESCAPE '\'` AND, 파라미터 바인딩, `total` = `count(*) FROM (… LIMIT cap+1)` | 읽기 전용, 마이그레이션 0, 다른 모듈 repo import 0(B1) |
+| `store.ts` | `SearchStore` 인터페이스(페이지·count) — 서비스 단위 테스트·주입 경계 | 타입만 |
 | `cursor.ts` | keyset 커서 인코딩·디코딩(불투명 base64url — 형식·정렬 불일치·범위 위반·19자리 숫자는 400) | 순수 함수(단위 테스트) |
 | `matches.ts` | `body`의 UTF-16 오프셋 계산(검색어별 모든 일치·대소문자 무시·겹침 병합·시작 오름차순) | 순수 함수(단위 테스트). HTML 생성 0 |
 | shared `packages/shared/src/search.ts` | `SEARCH_*` 상수·오류 코드 상수·`searchResponseSchema` | B5 단일 정의(정본 값 TRD §5 R3.39) |
@@ -573,7 +575,28 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 
 #### 6-9-3. 한국어 합성 질의 세트
 
-<!-- SEARCH_KO_TABLE -->
+정본 목록은 `apps/server/test/search/search-ko.int.test.ts` `CASES`(SEARCH-SRV-02·03 — 기대 = 결과 메시지 ID 집합 완전 일치). 본문: M1 「위젯」 · M2 「새 위젯을 추가했어요」 · M3 「대시보드 위젯화 작업」 · M4 「대시보드위젯 배치 완료」 · M5 「APFS 볼륨 확인」 · M6 「apfs snapshot 정리」 · M7 「할인율 100% 적용」 · M8 「파일명 a_b.txt」 · M9 「경로 C:\temp\x」 · M10 「배포 완료 🎉 축하」 · M11 「위 젯 띄어 쓴 말」 · M12 「abc 100x 적용」 · M13 「파일명 aXb.txt」 · M14 「경로 C:tempx」 · M15 「스레드 답글 위젯」(M1의 스레드 답글).
+
+| q | 기대 결과 | 확인 대상 |
+|---|---|---|
+| `위젯` | M1 M2 M3 M4 M15 | 2글자 명사, 조사·접미 붙은 형태 포함(「위 젯」 M11 제외) |
+| `위젯을` | M2 | 조사 붙은 질의 |
+| `위젯화` | M3 | 접미 붙은 질의 |
+| `대시보드 위젯` | M3 M4 | 혼합 AND(띄어쓰기 다른 본문 포함) |
+| `대시보드위젯` | M4 | 붙여 쓴 구문 |
+| `위 젯` | M1 M2 M3 M4 M11 M15 | 띄어 쓴 질의 = 글자별 AND, M11만 구문 일치 +2 → 관련도 첫 행 |
+| `APFS` | M5 M6 | 영문 대문자 |
+| `apfs` | M5 M6 | 영문 소문자 |
+| `ApFs 볼륨` | M5 | 대소문자 혼합 + 한국어 AND |
+| `100%` | M7 | `%` 리터럴(M12 「100x」 불일치) |
+| `%` | M7 | `%` 단독 |
+| `a_b` | M8 | `_` 리터럴(M13 「aXb」 불일치) |
+| `_` | M8 | `_` 단독 |
+| `C:\temp` | M9 | 역슬래시 리터럴(M14 「C:tempx」 불일치) |
+| `🎉` | M10 | 이모지(서로게이트 쌍) |
+| `축하 🎉` | M10 | 이모지 + 한국어 AND, matches `[{6,2},{9,2}]` |
+| `스레드 답글` | M15 | 스레드 답글 포함 |
+| `없는말` | (없음) | 일치 없음 |
 
 ## 7. 위험
 
@@ -669,7 +692,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | R3.24 (docprev-sharp) | 2026-12-11 | 「전체 보기」 글자 가독성(영환님 운영 실사용 2026-12-11)·TRD R3.35: 6-8-2 단계 S6 행 PNG 1920×2700·digest(`:s6-sharp-dev` `sha256:fc143202…`), 6-8-4 실측(1600·2700·3600 시간·메모리·바이트, iOS 시뮬레이터, 가독성). 스냅샷 전용 상한 `PREVIEW_SNAPSHOT_MAX_EDGE_PX` 2700 — PDF·Office·HWP 1600 불변, 마이그레이션 0 |
 | R3.26 (dnd-server) | 2026-12-12 | 폴더 안 채널 순서(TRD R3.38, UI_STATES §2-22-16 ★1안): 6-6 FR-CONV-07 보조 칸에 DND-AC-22 int 항목 추가. 운영 반영: 백업 → `migrate --dry-run`(pending 1 = `0019`) → `migrate`(이전 서버를 띄운 채 먼저 실행해도 안전 — `DEFAULT 0`) → 서버 코드 반영·재시작(`REQUIRED_MIGRATION` = 0019). 6-2·P0 42개 불변 |
 | R3.25 (sidebar-folders-server) | 2026-12-12 | 사이드바 폴더(PRD FR-CONV-07 P1, TRD R3.36, ADR-006): 6-6에 FR-CONV-07 행 추가(지정 `sidebar-folders.int.test.ts`; 웹 `it` 제목은 Designer FOLDER-AC-nn — 웹 레인이 보조 칸 정합). 운영 반영 순서: 백업 → `migrate --dry-run`(pending 1) → `migrate`(`0018`) → 서버 코드 반영·재시작(0018 없이 새 서버가 기동하면 채널 삭제·폴더 라우트가 `42P01`로 실패, 이전 서버는 테이블을 읽지 않으므로 migrate 먼저가 안전). 6-2·P0 42개 불변 |
-| R3.27 (search-server) | 2026-12-13 | 메시지 검색 1단계(PRD FR-OPS-06 P1, TRD R3.39, ADR-007): 2-1 디렉터리에 `modules/search/`, 새 절 6-9(모듈 구성 `index`·`routes`·`service`·`repo`·`cursor`·`matches`, 서버 테스트 ID SEARCH-SRV-01–13, 한국어 합성 질의 세트 자리). 6-6 FR-OPS-06 행은 서버 구현 레인이 테스트와 같은 PR에서. 마이그레이션 0. 6-2·6-6·P0 42개 불변 |
+| R3.27 (search-server) | 2026-12-13 | 메시지 검색 1단계(PRD FR-OPS-06 P1, TRD R3.39, ADR-007): 2-1 디렉터리에 `modules/search/`, 새 절 6-9(모듈 구성 `index`·`routes`·`service`·`repo`·`cursor`·`matches`, 서버 테스트 ID SEARCH-SRV-01–13, 한국어 합성 질의 세트 6-9-3 표), 6-6 FR-OPS-06 행(지정 테스트 `apps/server/test/search/search-access.int.test.ts`). 마이그레이션 0. 6-2·6-6·P0 42개 불변 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).
