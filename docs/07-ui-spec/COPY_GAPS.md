@@ -1834,7 +1834,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G | 키 | 확정안(★ 제안) | 위치 |
 |---|---|---|---|
 | G-205 | `create` | 「새 폴더…」 | 「채널」 제목 줄 아이콘 버튼 접근 이름·툴팁, 채널 메뉴 항목 |
-| G-206 | `createTitle` · `nameLabel` · `nameHint` · `createSubmit` | 「새 폴더」 · 「폴더 이름」 · 「40자까지」 · 「만들기」 | 만들기 Dialog |
+| G-206 | `createTitle` · `nameLabel` · `nameHint` · `createSubmit` | 「새 폴더」 · 「폴더 이름」 · 「40자까지」 · 「만들기」 | 만들기 Dialog(`nameHint` = 입력란 placeholder) |
 | G-207 | `renameTitle` · `renameSubmit` | 「폴더 이름 바꾸기」 · 「저장」 | 이름 바꾸기 Dialog(라벨·보조는 G-206 재사용) |
 | G-208 | `errors.empty` · `errors.tooLong` · `errors.invalidChars` · `errors.nameTaken` · `errors.limit` | 「폴더 이름을 입력해 주세요」 · 「폴더 이름은 40자까지 쓸 수 있습니다」 · 「쓸 수 없는 문자가 들어 있습니다」 · 「같은 이름의 폴더가 이미 있습니다」 · 「폴더는 30개까지 만들 수 있습니다」 | 입력란 아래 `role="alert"`(상한은 Dialog 본문) |
 | G-209 | `deleteTitle` · `deleteBody(name, n)` · `deleteConfirm` | 「폴더 삭제」 · 「「{폴더}」 폴더를 삭제합니다. 안의 채널 {n}개는 「채널」로 돌아가고 채널은 그대로 남습니다.」(n = 0이면 첫 문장만) · 「삭제」 | 삭제 확인 Dialog |
