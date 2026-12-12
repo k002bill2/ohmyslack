@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { z } from 'zod';
-import { markConversationGuard } from '../../http/access.js';
+import { markAccountGuard, markConversationGuard } from '../../http/access.js';
 import { HttpError } from '../../http/errors.js';
 import {
   channelCreateRequestSchema,
@@ -16,6 +16,7 @@ import {
 import { accountGuard, adminGuards, requireAuth } from '../auth/guards.js';
 import type { AuthService } from '../auth/service.js';
 import type { AccessAction, ConversationsService } from './service.js';
+import { registerSidebarFolderRoutes } from './sidebar-folders-routes.js';
 import type { AccessRow } from './store.js';
 
 export interface ConversationRouteDeps {
@@ -174,4 +175,7 @@ export function registerConversationRoutes(app: FastifyInstance, deps: Conversat
   );
 
   app.post('/api/dms', { config: { access: 'account' }, preHandler: account }, (request) => openDm(deps, request));
+
+  const folders = deps.conversations.sidebarFolders;
+  if (folders !== undefined) registerSidebarFolderRoutes(app, { folders, account: markAccountGuard(accountGuard(deps.auth)), readableConversation: guarded('read') });
 }

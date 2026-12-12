@@ -17,7 +17,7 @@ const SERVER_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
 /** 저장소의 마이그레이션 파일 전체(0002_bots 추가, W-18). 출력 순서 = 적용 순서. */
 // 0003_attachments 추가(W-21).
-// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12). 0013_thread_mutes 추가(FR-MSG-15). 0014_message_reminders 추가(FR-MSG-16). 0015_attachment_previews 추가(FR-OPS-10 S2). 0016_attachment_html_renders 추가(FR-OPS-10 S5). 0017_attachment_html_snapshots 추가(FR-OPS-10 좁은 화면 HTML 스냅샷).
+// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12). 0013_thread_mutes 추가(FR-MSG-15). 0014_message_reminders 추가(FR-MSG-16). 0015_attachment_previews 추가(FR-OPS-10 S2). 0016_attachment_html_renders 추가(FR-OPS-10 S5). 0017_attachment_html_snapshots 추가(FR-OPS-10 좁은 화면 HTML 스냅샷). 0018_sidebar_folders 추가(FR-CONV-07).
 const MIGRATIONS = [
   '0001_initial_schema.sql',
   '0002_bots.sql',
@@ -36,6 +36,7 @@ const MIGRATIONS = [
   '0015_attachment_previews.sql',
   '0016_attachment_html_renders.sql',
   '0017_attachment_html_snapshots.sql',
+  '0018_sidebar_folders.sql',
 ];
 const LISTED = MIGRATIONS.map((name) => `${name}\n`).join('');
 const N = MIGRATIONS.length;
@@ -186,6 +187,10 @@ describe('migrate CLI (실DB, 격리 스키마)', () => {
 
   it('0014_message_reminders는 추가형: 0013까지 적용·데이터가 있는 DB에 올려도 기존 열·행 불변, 새 테이블만 생긴다(FR-MSG-16)', async () => {
     await expectAdditive('0014_message_reminders.sql', 'message_reminders');
+  });
+
+  it('0018_sidebar_folders는 추가형: 0017까지 적용·데이터가 있는 DB에 올려도 기존 열·행 불변, 폴더 테이블 2개만 생긴다(FR-CONV-07)', async () => {
+    await expectAdditive('0018_sidebar_folders.sql', 'sidebar_folders', ['sidebar_folder_items']);
   });
 
   it('0017_attachment_html_snapshots는 추가형: 0016까지 적용·데이터가 있는 DB에 올려도 기존 열·행 불변, 스냅샷 테이블 2개만 생긴다(FR-OPS-10 좁은 화면 HTML 스냅샷)', async () => {

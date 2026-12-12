@@ -1,3 +1,5 @@
+import { SIDEBAR_FOLDER_LIMIT, SIDEBAR_FOLDER_NAME_MAX } from '../../../../../packages/shared/src/sidebar-folders.js';
+
 /**
  * W-11a 시안(01·04·09) 반영으로 새로 필요한 사이드바 문구. `ui/copy.ts`는 병렬 레인 충돌 방지로 수정하지 않는다(BRIEF 원칙 4).
  * 정본 COPY 편입 여부는 Jarvis 결정(REPORT 「문구 차이 표」).
@@ -12,4 +14,60 @@ export const SIDEBAR_SHELL_COPY = Object.freeze({
   jump: '이동…',
   jumpKeys: 'Ctrl/⌘ K',
   jumpLabel: '공간 이동 (Ctrl/⌘+K)',
+});
+
+/** 사이드바 폴더(CMP-43, UI_STATES §2-22) 문구 — COPY_GAPS §24 G-205–G-219 키 그대로. 수치는 공유 계약 상수에서 넣는다. */
+export const SIDEBAR_FOLDER_COPY = Object.freeze({
+  /** G-205 */
+  create: '새 폴더…',
+  /** G-206 */
+  createTitle: '새 폴더',
+  nameLabel: '폴더 이름',
+  nameHint: `${SIDEBAR_FOLDER_NAME_MAX}자까지`,
+  createSubmit: '만들기',
+  /** G-207 */
+  renameTitle: '폴더 이름 바꾸기',
+  renameSubmit: '저장',
+  /** G-208 */
+  errors: Object.freeze({
+    empty: '폴더 이름을 입력해 주세요',
+    tooLong: `폴더 이름은 ${SIDEBAR_FOLDER_NAME_MAX}자까지 쓸 수 있습니다`,
+    invalidChars: '쓸 수 없는 문자가 들어 있습니다',
+    nameTaken: '같은 이름의 폴더가 이미 있습니다',
+    limit: `폴더는 ${SIDEBAR_FOLDER_LIMIT}개까지 만들 수 있습니다`,
+  }),
+  /** G-209 */
+  deleteTitle: '폴더 삭제',
+  deleteBody: (name: string, n: number): string =>
+    n === 0 ? `「${name}」 폴더를 삭제합니다.` : `「${name}」 폴더를 삭제합니다. 안의 채널 ${n}개는 「채널」로 돌아가고 채널은 그대로 남습니다.`,
+  deleteConfirm: '삭제',
+  /** G-210 */
+  menuLabel: (name: string): string => `${name} 폴더 메뉴`,
+  rename: '이름 바꾸기…',
+  moveUp: '위로 이동',
+  moveDown: '아래로 이동',
+  remove: '폴더 삭제…',
+  /** G-211 */
+  moveTo: '폴더로 이동',
+  moveToMenu: '폴더로 이동…',
+  removeFromFolder: '폴더에서 빼기',
+  channelMenuLabel: (name: string): string => `${name} 채널 메뉴`,
+  /** G-212 */
+  empty: '비어 있음',
+  /** G-213(멘션 n개는 기존 mentionLabel 재사용) */
+  summaryUnread: '안 읽은 채널 있음',
+  summaryThread: '새 답글 있음',
+  /** G-214(「다시 시도」는 기존 RETRY_LABEL) */
+  loadFailed: '폴더를 불러오지 못해 채널을 한 목록으로 표시합니다',
+  /** G-215 */
+  writeFailed: '폴더 변경을 저장하지 못했습니다',
+  gone: '이미 삭제된 폴더입니다',
+  /** G-216 */
+  created: (name: string): string => `「${name}」 폴더를 만들었습니다`,
+  renamed: (name: string): string => `폴더 이름을 바꿨습니다: ${name}`,
+  deleted: (name: string): string => `「${name}」 폴더를 삭제했습니다`,
+  moved: (channel: string, folder: string): string => `「${channel}」 채널을 「${folder}」 폴더로 옮겼습니다`,
+  removed: (channel: string): string => `「${channel}」 채널을 폴더에서 뺐습니다`,
+  /** G-218 */
+  createFromChannel: (name: string): string => `만들면 「${name}」 채널을 이 폴더로 옮깁니다`,
 });

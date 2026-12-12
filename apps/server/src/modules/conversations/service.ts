@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { HttpError } from '../../http/errors.js';
 import { CHANNEL_NAME_MAX } from '../../shared.js';
 import type { ConversationEvents } from './events.js';
+import { createSidebarFolderService, type SidebarFolderService } from './sidebar-folders-service.js';
 import type { AccessRow, ConversationsStore } from './store.js';
 
 /**
@@ -35,6 +36,8 @@ export interface ConversationsService {
   /** 봇 제거(멱등). 실제로 빠졌을 때만 membershipEnded를 발행한다. */
   removeBot(conversationId: string, botUserId: string): Promise<void>;
   readonly store: ConversationsStore;
+  /** 사이드바 폴더(FR-CONV-07). 저장소에 sidebarFolders가 있을 때만 — 없으면 라우트를 등록하지 않는다. */
+  readonly sidebarFolders?: SidebarFolderService | undefined;
 }
 
 /**
@@ -68,7 +71,7 @@ export function createConversationsService(deps: ConversationsServiceDeps): Conv
   const { store, events, clock } = deps;
   const now = (): Date => new Date(clock());
 
-  return {
+  const service: ConversationsService = {
     store,
     async assertAccess(userId, conversationId, action) {
       const row = await store.findAccess(conversationId, userId, action === 'manage_bots' || action === 'delete');
@@ -127,4 +130,13 @@ export function createConversationsService(deps: ConversationsServiceDeps): Conv
       if (result === 'ended') events.membershipEnded(conversationId, userId);
     },
   };
+  const folderStore = store.sidebarFolders;
+  if (folderStore === undefined) return service;
+  const sidebarFolders = createSidebarFolderService({
+    store: folderStore,
+    clock,
+    assertConversation: (userId, conversationId) => service.assertAccess(userId, conversationId, 'read'),
+    onChanged: (userId, folders) => events.sidebarFoldersChanged(userId, folders),
+  });
+  return { ...service, sidebarFolders };
 }

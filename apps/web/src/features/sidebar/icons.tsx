@@ -121,3 +121,36 @@ export function UnreadsIcon() {
     </svg>
   );
 }
+
+/** 폴더 펼침 화살표(Lucide `chevron-right` 형태, 16 격자 — 24 격자 `m9 18 6-6-6-6`의 2/3). 펼침이면 CSS가 90° 돌린다. */
+export function ChevronRightIcon() {
+  return (
+    <svg {...BASE} className="space-folder-chevron">
+      <path d="m6 12 4-4-4-4" />
+    </svg>
+  );
+}
+
+/** 새 폴더(Lucide `folder-plus` 형태, 16 격자 — 24 격자 경로의 2/3). */
+export function FolderPlusIcon() {
+  return (
+    <svg {...BASE}>
+      <path d="M8 6.67v4" />
+      <path d="M6 8.67h4" />
+      <path d="M13.33 13.33a1.33 1.33 0 0 0 1.34-1.33V5.33A1.33 1.33 0 0 0 13.33 4H8.07a1.33 1.33 0 0 1-1.13-.6L6.4 2.6A1.33 1.33 0 0 0 5.29 2H2.67a1.33 1.33 0 0 0-1.34 1.33V12a1.33 1.33 0 0 0 1.34 1.33Z" />
+    </svg>
+  );
+}
+
+/** 폴더·채널 메뉴(Lucide `ellipsis` — 메시지 「더보기」(MessageItemToolbar)와 같은 채운 점 3개, 16 격자). */
+export function EllipsisIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+      <g fill="currentColor">
+        <circle cx="3.5" cy="8" r="1.2" />
+        <circle cx="8" cy="8" r="1.2" />
+        <circle cx="12.5" cy="8" r="1.2" />
+      </g>
+    </svg>
+  );
+}

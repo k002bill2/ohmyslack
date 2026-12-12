@@ -377,6 +377,16 @@ flowchart LR
 | W-11 PWA·재개 | 기존: FR-CLIENT-04·`check:no-persist-cache`·`QA-FR-CLIENT-04`. 신규: checkpoint 계정 결속(NC-14), SW 갱신(NC-24), HTTP 캐시 실기 확인(NC-02 QA) |
 | 슬라이스 범위 밖 | W-02: NC-01·NC-22(도구)·NC-25·NC-27. W-05b: NC-21. W-12: TM-NET-01·02·04, TM-DB-01 런북 항목과 NC-22(PG·표준 출력 로그). W-13: NC-23, TM-BAK-01 결정 |
 
+### 7-1. 사이드바 폴더(FR-CONV-07, TRD R3.36, ADR-006) — 2026-12-12 Security 리뷰 PASS 반영
+
+| ID | 위협 | 통제 | 검증 |
+|---|---|---|---|
+| SF-1 | 남의 폴더 id 조회·수정·배치(IDOR) | 모든 쓰기 `WHERE user_id = 세션 사용자`, 남의 폴더 404(존재 은폐), 복합 FK `(folder_id,user_id)`로 남의 폴더 배치 구조적 불가 | 통합 `sidebar-folders.int.test.ts` 「남의 폴더 404」 |
+| SF-2 | 대화 id 배치로 존재 탐지 | `assertAccess(read)` + 트랜잭션 안 활성 멤버 재확인, 없는·비멤버·삭제 대화 동일 404, 404는 쓰기 버킷 미소비 | 통합 「비멤버 대화 404」, 단위 「404 버킷 미소비」 |
+| SF-3 | 폴더 이름 저장형 XSS·로그 유출 | 제어문자 거부(shared `normalizeSidebarFolderName`), 웹은 텍스트 노드·속성으로만 렌더, 서버 로그 미기록 | `check:log-leak`, 웹 `folders.test.tsx`, QA 실렌더(`<img onerror>` 텍스트 표시) |
+| SF-4 | 대량 쓰기 자원 소모 | 폴더 30·이름 40자·계정별 60/분·사용자 advisory 잠금. **수용 위험(SEC-SF-L1, 2026-12-12 Jarvis):** 404 경로는 버킷 미소비라 로그인한 본인이 임의 id로 반복 요청 가능 — 영향은 본인 계정의 DB 풀 점유뿐(1인 사용·인증 필요). 필요 시 404 전용 탐색 카운터(응답은 404 유지) | 통합 상한·동시성, 단위 429 |
+| SF-5 | 개인 상태의 봇·타인 노출 | 봇 리스너 라우트 미등록, `sidebar_folders.changed`는 본인 사람 연결만, sync·`conversation_changes` 기록 0 | 통합 「봇 404」·「프레임 0」·「change 불변」 |
+
 ## 8. 브리프 필수 주제 추적표
 
 | 주제(브리프 산출물 4) | 위협 ID |

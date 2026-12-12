@@ -8,6 +8,8 @@ import type { AttachmentSnapshot, AttachmentView, MessageReactionView } from '..
 import type { SttStatus } from './stt.js';
 
 export { createLatestRequests, type LatestRequest, type LatestRequests } from './latest-request.js';
+export type { SidebarFolderView, SidebarFoldersSnapshot, SidebarFoldersStatus } from './sidebar-folders.js';
+import type { SidebarFoldersSnapshot } from './sidebar-folders.js';
 
 export type SpaceKind = 'channel' | 'dm';
 
@@ -143,6 +145,31 @@ export interface Snapshot {
   readonly unreadsRevision?: ReadonlyMap<string, number>;
   /** 「새 글」 전체 세대: snapshot 재초기화(새 기기·410)마다 오른다 — 받은 그룹 전부를 다시 조회한다. 없으면 0. */
   readonly unreadsEpoch?: number;
+  /** 사이드바 폴더(FR-CONV-07, UI_STATES §2-22). 없으면(메모리 구현) 폴더 기능 꺼짐 — 사이드바는 기존과 같다. */
+  readonly sidebarFolders?: SidebarFoldersSnapshot;
+}
+
+/**
+ * 사이드바 폴더 쓰기(TRD R3.36). 2xx 뒤 전체 목록 GET으로 다시 맞춘 다음 끝난다(목록 원천 = 전체 목록, UI_STATES §2-22-3).
+ * 404(다른 기기에서 삭제 등)도 GET으로 다시 맞춘다.
+ */
+export interface SidebarFoldersApi {
+  /** `GET /api/sidebar-folders`(「다시 시도」). */
+  refresh(): Promise<boolean>;
+  /** `POST /api/sidebar-folders` → 새 폴더 id. */
+  create(name: string): Promise<ActionResult<string>>;
+  /** `PATCH /api/sidebar-folders/{id}` `{name}`. */
+  rename(id: string, name: string): Promise<ActionResult<null>>;
+  /** `PATCH …` `{position}`(0-based 목표 인덱스). */
+  move(id: string, position: number): Promise<ActionResult<null>>;
+  /** `PATCH …` `{collapsed}` — 낙관 반영. 더 새 요청에 밀린 결과면 null. */
+  setCollapsed(id: string, collapsed: boolean): Promise<ActionResult<null> | null>;
+  /** `DELETE /api/sidebar-folders/{id}`. */
+  remove(id: string): Promise<ActionResult<null>>;
+  /** `PUT /api/sidebar-folders/{id}/conversations/{conversationId}`. */
+  place(folderId: string, conversationId: string): Promise<ActionResult<null>>;
+  /** `DELETE /api/conversations/{conversationId}/sidebar-folder`. */
+  unplace(conversationId: string): Promise<ActionResult<null>>;
 }
 
 /**
@@ -291,6 +318,8 @@ export interface DataSource extends SpacesApi, MembershipApi {
   ): void;
   /** Web Push 구독 API(W-23, CMP-30). 없으면 PushSettings를 렌더하지 않는다. */
   readonly push?: PushServerApi;
+  /** 사이드바 폴더 쓰기(FR-CONV-07). 없으면 폴더 UI를 렌더하지 않는다. */
+  readonly sidebarFolders?: SidebarFoldersApi;
   /** `POST /api/attachments?conversation_id=`(원시 바이트, W-21). 성공하면 미결속 첨부 — `send`의 `attachmentIds`로 결속한다. */
   uploadAttachment?(conversationId: string, file: Blob, options?: UploadAttachmentOptions): Promise<ActionResult<AttachmentView>>;
   /** `POST /api/attachments/{id}/preview/snapshot`(좁은 화면 HTML 「전체 보기」, TRD §6-1-2 (8)) — 응답은 shared `attachmentSnapshotSchema`로 판정. 메모리 구현은 없음. */

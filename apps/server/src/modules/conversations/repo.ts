@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { withTransaction as inTransaction } from '../../db/pool.js';
+import { createPgSidebarFolderStore } from './sidebar-folders-repo.js';
 import type {
   AddBotResult,
   ConversationKind,
@@ -199,6 +200,7 @@ async function workspaceOf(client: pg.PoolClient, userId: string): Promise<strin
 
 export function createPgConversationsStore(pool: pg.Pool): ConversationsStore {
   return {
+    sidebarFolders: createPgSidebarFolderStore(pool),
     async findAccess(conversationId, userId, withRole = false) {
       const res = await pool.query<{ kind: ConversationKind; active_member: boolean; role?: string | null }>(
         withRole ? ACCESS_ROLE_SQL : ACCESS_SQL,
@@ -223,6 +225,8 @@ export function createPgConversationsStore(pool: pg.Pool): ConversationsStore {
         if ((updated.rowCount ?? 0) === 0) return { commit: false, value: undefined };
         const members = await client.query<{ user_id: string; kind: PeerKind }>(DELETION_RECIPIENTS_SQL, [conversationId]);
         await client.query(END_MEMBERSHIPS_SQL, [conversationId, at]);
+        // 사이드바 폴더 배치(FR-CONV-07, 전 사용자)도 같은 트랜잭션에서 지운다 — 폴더 자체는 남는다.
+        await client.query('DELETE FROM sidebar_folder_items WHERE conversation_id = $1', [conversationId]);
         return { commit: true, value: members.rows.map((r) => ({ userId: r.user_id, kind: r.kind })) };
       });
     },
