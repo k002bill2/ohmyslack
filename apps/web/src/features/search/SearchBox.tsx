@@ -68,7 +68,7 @@ export interface SearchBoxProps {
 
 /** CMP-44 SearchBox — 입력 combobox + 드롭다운(APG combobox 목록 자동완성, §2-23-2). 입력만으로는 서버 요청 0(★D10). */
 export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, variant, onDismiss }: SearchBoxProps) {
-  const draft = useSyncExternalStore(session.subscribe, () => session.get().draft);
+  const draft = useSyncExternalStore(session.subscribe, () => session.get().draft, () => session.get().draft);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);

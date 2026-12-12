@@ -58,7 +58,7 @@ function useUnblockRender(until: number): void {
 
 /** CMP-44 결과 화면(§2-23-3·4). 상태는 `viewOf()` 하나만 — `.search-results[data-state]`. */
 export function SearchResults({ session, spaces, compact, onOpen, onFocusInput, onBack, box }: SearchResultsProps) {
-  const state = useSyncExternalStore(session.subscribe, session.get);
+  const state = useSyncExternalStore(session.subscribe, session.get, session.get);
   const view = viewOf(state);
   const titleId = useId();
   const root = useRef<HTMLElement>(null);
