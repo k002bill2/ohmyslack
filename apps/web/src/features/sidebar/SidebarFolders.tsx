@@ -7,7 +7,7 @@ import { prefixedFailureText } from '../spaces';
 import { SIDEBAR_FOLDER_COPY, SIDEBAR_SHELL_COPY } from './copy.js';
 import { FolderDeleteDialog, FolderNameDialog } from './FolderDialogs.js';
 import { collapsedSummary, groupSpaces, pinBotDms, type FolderGroup } from './folders.js';
-import { ChevronRightIcon, EllipsisIcon, FolderPlusIcon } from './icons.js';
+import { ChevronRightIcon, EllipsisIcon, PlusIcon } from './icons.js';
 import type { SidebarProps } from './Sidebar.js';
 import { SidebarMenu } from './SidebarMenu.js';
 import { SidebarSheet } from './SidebarSheet.js';
@@ -613,7 +613,7 @@ export function FolderedSpaceList(props: ListProps) {
               title={SIDEBAR_FOLDER_COPY.create}
               onClick={() => setDialog({ kind: 'create' })}
             >
-              <FolderPlusIcon />
+              <PlusIcon />
             </button>
           )}
           {grouped.channels.length > 0 && <ul className="space-list">{rows(grouped.channels)}</ul>}
