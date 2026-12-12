@@ -150,7 +150,31 @@ export function createSearchSession({ search, announce, now = Date.now }: Search
       return () => listeners.delete(listener);
     },
     setDraft: (draft) => set({ draft }),
-    run: (q) => firstPage(q, state.q === null ? 'relevance' : state.sort, false, { kind: 'h1' }),
+    run(q) {
+      const sort = state.q === null ? 'relevance' : state.sort;
+      if (!blocked()) {
+        firstPage(q, sort, false, { kind: 'h1' });
+        return;
+      }
+      // 429 대기 중 새 검색어: 요청 0, 새 q 기준 rate_limited(남은 초)로 전이(리뷰 P3-1).
+      const retryAfter = Math.ceil((state.blockedUntil - now()) / 1000);
+      set({
+        q,
+        sort,
+        phase: 'error',
+        resorting: false,
+        error: { kind: 'rate_limited', retryAfter },
+        hits: [],
+        total: 0,
+        capped: false,
+        nextCursor: null,
+        more: 'idle',
+        moreError: null,
+        openedId: null,
+        scrollTop: 0,
+        ...focusOn({ kind: 'h1' }),
+      });
+    },
     setSort(sort) {
       if (state.q === null || sort === state.sort || (state.phase === 'loading' && !state.resorting)) return;
       firstPage(state.q, sort, true, { kind: 'none' });

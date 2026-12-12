@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SearchResult } from '../../src/data';
-import { createSearchSession, SEARCH_COPY, SearchBox } from '../../src/features/search';
+import type { SearchHitEntry, SearchResult } from '../../src/data';
+import { createSearchSession, SEARCH_COPY, SearchBox, SearchResults } from '../../src/features/search';
 
 afterEach(() => cleanup());
 
@@ -115,3 +115,17 @@ describe('QA D4 펼친 사이드바 드롭다운 — 사이드바 overflow 밖(p
   });
 });
 
+describe('리뷰 P3-2 작성자 이름은 렌더 때 해석', () => {
+  it('응답 뒤 이름 목록이 와도 같은 세션 행이 새 이름으로 다시 그려진다(재요청 0)', async () => {
+    const hit = { messageId: 'm1', conversationId: 'c1', seq: 1, threadRootId: null, authorId: 'u1', createdAt: '2026-12-13T00:00:00.000Z', body: '회의 m1', matches: [{ start: 0, length: 2 }] } as SearchHitEntry;
+    const search = vi.fn(() => Promise.resolve<SearchResult>({ ok: true, value: { hits: [hit], nextCursor: null, total: 1, totalCapped: false } }));
+    const session = createSearchSession({ search, announce: () => undefined });
+    await act(async () => session.run('회의'));
+    const props = { session, spaces: [], compact: false, onOpen: () => undefined, onFocusInput: () => undefined };
+    const view = render(<SearchResults {...props} authorOf={() => ({ name: '알 수 없는 사용자', bot: false })} />);
+    expect(document.querySelector('.search-author')?.textContent).toBe('알 수 없는 사용자');
+    view.rerender(<SearchResults {...props} authorOf={(id) => ({ name: id === 'u1' ? '홍길동' : '?', bot: true })} />);
+    expect(document.querySelector('.search-author')?.textContent).toContain('홍길동');
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+});

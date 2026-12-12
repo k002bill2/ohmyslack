@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import type { SearchFailure, Space } from '../../data';
+import type { SearchAuthorFn, SearchFailure, Space } from '../../data';
 import { ERROR_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SEARCH_COPY } from './copy.js';
@@ -11,6 +11,8 @@ export interface SearchResultsProps {
   readonly session: SearchSession;
   readonly spaces: readonly Space[];
   readonly compact: boolean;
+  /** 작성자 ID → 지금 아는 이름·봇(렌더 때 해석, 리뷰 P3-2). 없으면 이름 없음. */
+  readonly authorOf?: SearchAuthorFn;
   /** 행 열기(같은 탭 이동) — 셸이 기존 메시지 이동 경로로 보낸다. */
   readonly onOpen: (href: string, messageId: string) => void;
   /** 「검색 칸으로 이동」(펼침: 사이드바 입력 / 접힘: 팝오버 / compact: 머리 입력). */
@@ -57,7 +59,9 @@ function useUnblockRender(until: number): void {
 }
 
 /** CMP-44 결과 화면(§2-23-3·4). 상태는 `viewOf()` 하나만 — `.search-results[data-state]`. */
-export function SearchResults({ session, spaces, compact, onOpen, onFocusInput, onBack, box }: SearchResultsProps) {
+const NO_AUTHOR: SearchAuthorFn = () => ({ name: '', bot: false });
+
+export function SearchResults({ session, spaces, compact, authorOf = NO_AUTHOR, onOpen, onFocusInput, onBack, box }: SearchResultsProps) {
   const state = useSyncExternalStore(session.subscribe, session.get, session.get);
   const view = viewOf(state);
   const titleId = useId();
@@ -169,7 +173,7 @@ export function SearchResults({ session, spaces, compact, onOpen, onFocusInput, 
           <ul className="saved-list search-list" role="list" aria-labelledby={titleId} aria-busy={loading || state.resorting || state.more === 'loading'}>
             {loading
               ? [0, 1, 2].map((i) => <li key={i} className="skeleton saved-skeleton" aria-hidden="true" />)
-              : state.hits.map((hit) => <SearchHitItem key={hit.messageId} hit={hit} space={spaceOf(hit.conversationId)} onOpen={open} />)}
+              : state.hits.map((hit) => <SearchHitItem key={hit.messageId} hit={hit} space={spaceOf(hit.conversationId)} author={authorOf(hit.authorId)} onOpen={open} />)}
           </ul>
         )}
         {view === 'results' && state.nextCursor !== null && (

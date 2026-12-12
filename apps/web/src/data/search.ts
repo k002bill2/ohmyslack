@@ -17,10 +17,8 @@ export interface SearchHitEntry {
   readonly conversationId: string;
   readonly seq: number;
   readonly threadRootId: string | null;
+  /** 작성자 — 이름·봇 표시는 렌더 때 `SearchAuthorFn`으로 해석한다(이름 목록이 응답보다 늦어도 갱신, 리뷰 P3-2). */
   readonly authorId: string;
-  /** 작성자 이름(G-50·G-51 규칙으로 해석한 값). */
-  readonly author: string;
-  readonly bot: boolean;
   readonly createdAt: string;
   readonly body: string;
   readonly matches: readonly SearchMatchView[];
@@ -43,6 +41,13 @@ export type SearchFailure =
   | { readonly kind: 'contract' };
 
 export type SearchResult = { readonly ok: true; readonly value: SearchPage } | ({ readonly ok: false } & SearchFailure);
+
+/** 작성자 ID → 지금 아는 이름(G-50·G-51)·봇 여부. */
+export interface SearchAuthor {
+  readonly name: string;
+  readonly bot: boolean;
+}
+export type SearchAuthorFn = (authorId: string) => SearchAuthor;
 
 export type SearchFn = (q: string, sort: SearchSort, cursor: string | null) => Promise<SearchResult>;
 
@@ -85,8 +90,6 @@ export function searchFailureOf(e: unknown, online: () => boolean = () => typeof
 
 export interface SearchDeps {
   readonly get: (path: string, options?: RequestOptions) => Promise<unknown>;
-  readonly authorName: (id: string) => string;
-  readonly isBot: (id: string) => boolean;
 }
 
 /**
@@ -112,8 +115,6 @@ export function createSearch(deps: SearchDeps): SearchFn {
             seq: hit.seq,
             threadRootId: hit.thread_root_id,
             authorId: hit.author_id,
-            author: deps.authorName(hit.author_id),
-            bot: deps.isBot(hit.author_id),
             createdAt: hit.created_at,
             body: hit.body,
             matches: hit.matches,

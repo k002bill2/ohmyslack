@@ -1,4 +1,4 @@
-import type { SearchHitEntry, Space } from '../../data';
+import type { SearchAuthor, SearchHitEntry, Space } from '../../data';
 import { BotBadge } from '../../ui/BotBadge.js';
 import { SAVED_COPY } from '../../ui/copy.js';
 import { savedItemHref } from '../saved';
@@ -22,11 +22,13 @@ export function whereOf(space: Space | undefined): string {
 export interface SearchHitItemProps {
   readonly hit: SearchHitEntry;
   readonly space: Space | undefined;
+  /** 렌더 때 해석한 작성자(리뷰 P3-2). */
+  readonly author: SearchAuthor;
   readonly onOpen: (href: string, messageId: string) => void;
 }
 
 /** CMP-44 결과 행: 열기 링크 하나(행 전체). 대화 · 작성자·시각 · 본문 3줄(강조). */
-export function SearchHitItem({ hit, space, onOpen }: SearchHitItemProps) {
+export function SearchHitItem({ hit, space, author, onOpen }: SearchHitItemProps) {
   const href = searchHitHref(hit);
   const part = snippet(hit.body, hit.matches);
   return (
@@ -46,8 +48,8 @@ export function SearchHitItem({ hit, space, onOpen }: SearchHitItemProps) {
         </span>
         <span className="search-meta">
           <span className="search-author">
-            {hit.author}
-            {hit.bot && <BotBadge />}
+            {author.name}
+            {author.bot && <BotBadge />}
           </span>{' '}
           <time className="search-time" dateTime={hit.createdAt} title={FULL.format(new Date(hit.createdAt))}>
             {TIME.format(new Date(hit.createdAt))}

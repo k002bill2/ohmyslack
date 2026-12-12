@@ -35,13 +35,13 @@ describe('snippet(body, matches) — §2-23-3 본문 일부', () => {
 });
 
 describe('createSearch — 데이터 계층(§2-23-4 계약)', () => {
-  const deps = (get: (path: string, options?: unknown) => Promise<unknown>) => ({ get, authorName: () => '홍길동', isBot: () => false });
+  const deps = (get: (path: string, options?: unknown) => Promise<unknown>) => ({ get });
 
   it('SEARCH-AC-10 요청 = /api/search?q=&sort= (limit·cursor 없음), 끊김 판정 제외(reportNetwork:false), snake → camel', async () => {
     const get = vi.fn(async () => pageOf([wire('회의록', [{ start: 0, length: 2 }])], { total: 1 }));
     const result = await createSearch(deps(get))('  회의 ', 'relevance', null);
     expect(get).toHaveBeenCalledWith('/api/search?q=%ED%9A%8C%EC%9D%98&sort=relevance', { reportNetwork: false });
-    expect(result.ok && result.value.hits[0]).toMatchObject({ messageId: U(1), conversationId: U(100), threadRootId: null, author: '홍길동', matches: [{ start: 0, length: 2 }] });
+    expect(result.ok && result.value.hits[0]).toMatchObject({ messageId: U(1), conversationId: U(100), threadRootId: null, authorId: U(200), matches: [{ start: 0, length: 2 }] });
   });
 
   it('SEARCH-AC-23 계약 위반(필드 누락·matches 범위가 body 길이 초과·겹침) → contract, 부분 결과 없음', async () => {
@@ -70,7 +70,7 @@ describe('createSearch — 데이터 계층(§2-23-4 계약)', () => {
       new Response(JSON.stringify({ error: { code: 'search_rate_limited' } }), { status: 429, headers: { 'Content-Type': 'application/json', ...headers } });
     let next = respond({ 'Retry-After': '30' });
     const api = createApi({ fetch: async () => next, onUnauthorized: () => undefined, onNetwork });
-    const search = createSearch({ get: (p, o) => api.get<unknown>(p, o), authorName: () => '', isBot: () => false });
+    const search = createSearch({ get: (p, o) => api.get<unknown>(p, o) });
     expect(await search('회의', 'relevance', null)).toEqual({ ok: false, kind: 'rate_limited', retryAfter: 30 });
     next = respond({});
     expect(await search('회의', 'relevance', null)).toEqual({ ok: false, kind: 'rate_limited', retryAfter: null });
@@ -79,7 +79,7 @@ describe('createSearch — 데이터 계층(§2-23-4 계약)', () => {
 });
 
 type Call = { q: string; sort: SearchSort; cursor: string | null; resolve: (r: SearchResult) => void };
-const hit = (id: string): SearchHitEntry => ({ messageId: id, conversationId: 'c1', seq: 1, threadRootId: null, authorId: 'u', author: 'a', bot: false, createdAt: '2026-12-13T00:00:00.000Z', body: `회의 ${id}`, matches: [{ start: 0, length: 2 }] });
+const hit = (id: string): SearchHitEntry => ({ messageId: id, conversationId: 'c1', seq: 1, threadRootId: null, authorId: 'u', createdAt: '2026-12-13T00:00:00.000Z', body: `회의 ${id}`, matches: [{ start: 0, length: 2 }] });
 const ok = (ids: string[], nextCursor: string | null = null): SearchResult => ({ ok: true, value: { hits: ids.map(hit), nextCursor, total: 42, totalCapped: false } });
 function harness(now = () => 0) {
   const calls: Call[] = [];
@@ -132,6 +132,21 @@ describe('검색 세션 — 늦은 응답·중복 요청(REVIEW 3.13)', () => {
     t = 30_000;
     session.retry();
     expect(calls).toHaveLength(2);
+  });
+
+it('리뷰 P3-1 429 대기 중 새 검색어 → 요청 0, 새 q 기준 rate_limited(남은 초)', async () => {
+    let t = 0;
+    const { calls, session, flush } = harness(() => t);
+    session.run('회의');
+    calls[0]!.resolve({ ok: false, kind: 'rate_limited', retryAfter: 30 });
+    await flush();
+    t = 10_500;
+    session.run('다른');
+    expect(calls).toHaveLength(1);
+    expect(session.get().q).toBe('다른');
+    expect(viewOf(session.get())).toBe('rate_limited');
+    expect(session.get().error).toEqual({ kind: 'rate_limited', retryAfter: 20 });
+    expect(session.get().focus).toEqual({ kind: 'h1' });
   });
 
   it('SEARCH-AC-19 더 보기: 같은 q·sort·cursor, 덧붙임·중복 행 제외, total은 첫 페이지 값 유지', async () => {

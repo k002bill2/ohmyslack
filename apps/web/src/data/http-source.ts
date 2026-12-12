@@ -2314,11 +2314,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         if (!parsed.success) throw new ResponseContractError();
         return { items: parsed.data.items.map((item) => toSavedEntry(item, (id) => author(id) || AUTHOR_NAME_COPY.unknown, (id) => bots.has(id))), nextCursor: parsed.data.next_cursor };
       }),
-    search: createSearch({
-      get: (path, options) => api.get<unknown>(path, options),
-      authorName: (id) => author(id) || AUTHOR_NAME_COPY.unknown,
-      isBot: (id) => bots.has(id),
-    }),
+    search: createSearch({ get: (path, options) => api.get<unknown>(path, options) }),
+    searchAuthor: (id) => ({ name: author(id) || AUTHOR_NAME_COPY.unknown, bot: bots.has(id) }),
     retry: (clientMessageId) => sendController.retry(clientMessageId),
     discard: (clientMessageId) => sendController.discard(clientMessageId),
     async logout() {

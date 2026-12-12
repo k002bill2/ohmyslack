@@ -21,7 +21,7 @@ afterEach(() => {
 
 type Call = { q: string; sort: SearchSort; cursor: string | null; resolve: (r: SearchResult) => void };
 const hit = (id: string, extra: Partial<SearchHitEntry> = {}): SearchHitEntry => ({
-  messageId: id, conversationId: 'c1', seq: 1, threadRootId: null, authorId: 'u1', author: '홍길동', bot: false, createdAt: T0, body: `회의 ${id}`, matches: [{ start: 0, length: 2 }], ...extra,
+  messageId: id, conversationId: 'c1', seq: 1, threadRootId: null, authorId: 'u1', createdAt: T0, body: `회의 ${id}`, matches: [{ start: 0, length: 2 }], ...extra,
 });
 const page = (hits: SearchHitEntry[], extra: { nextCursor?: string | null; total?: number; totalCapped?: boolean } = {}): SearchResult => ({
   ok: true, value: { hits, nextCursor: extra.nextCursor ?? null, total: extra.total ?? hits.length, totalCapped: extra.totalCapped ?? false },

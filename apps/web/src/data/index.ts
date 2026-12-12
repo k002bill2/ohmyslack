@@ -63,8 +63,8 @@ export interface Message {
 }
 
 /** 디자인 §6-4 연결 상태 4종. */
-export type { SearchFailure, SearchFailureCause, SearchFn, SearchHitEntry, SearchMatchView, SearchPage, SearchResult, SearchSort } from './search.js';
-import type { SearchResult, SearchSort } from './search.js';
+export type { SearchAuthor, SearchAuthorFn, SearchFailure, SearchFailureCause, SearchFn, SearchHitEntry, SearchMatchView, SearchPage, SearchResult, SearchSort } from './search.js';
+import type { SearchAuthor, SearchResult, SearchSort } from './search.js';
 
 export type ConnectionState = 'connected' | 'reconnecting' | 'offline' | 'catching-up';
 
@@ -383,6 +383,8 @@ export interface DataSource extends SpacesApi, MembershipApi {
   listSaved?(cursor: string | null): Promise<ActionResult<SavedPage>>;
   /** `GET /api/search?q=&sort=&cursor=`(FR-OPS-06, U §2-23) 한 페이지. 검색어·결과는 어디에도 저장하지 않는다(B7). */
   search?(q: string, sort: SearchSort, cursor: string | null): Promise<SearchResult>;
+  /** 검색 결과 행 작성자 — 렌더 때마다 지금 아는 이름·봇 여부(리뷰 P3-2). */
+  searchAuthor?(authorId: string): SearchAuthor;
   /** `GET /api/stt/status`(음성 입력 지원 판정, U §2-17-1). 계정 준비(CSRF) 뒤에만 호출한다. */
   sttStatus?(): Promise<ActionResult<SttStatus>>;
   /** `POST /api/stt`(녹음 원시 바이트 → 받아쓴 텍스트, 빈 문자열 = 무음). 바이트는 어디에도 저장하지 않는다(B7). */
@@ -440,6 +442,10 @@ export function createMemoryDataSource(seed: Snapshot): MemoryDataSource {
     },
     ...memorySaved(() => snapshot, replace),
     search: (q) => Promise.resolve(memorySearch(snapshot, q)),
+    searchAuthor: (authorId) => {
+      const m = snapshot.messages.find((x) => x.authorId === authorId);
+      return { name: m?.author ?? '', bot: m?.authorKind === 'bot' };
+    },
     ...memoryUnreads(() => snapshot, replace),
   };
 }
@@ -483,8 +489,6 @@ function memorySearch(snap: Snapshot, q: string): SearchResult {
         seq: m.seq ?? 0,
         threadRootId: m.rootId ?? null,
         authorId: m.authorId ?? '',
-        author: m.author,
-        bot: m.authorKind === 'bot',
         createdAt: m.createdAt,
         body: m.body,
         matches: at < 0 ? [] : [{ start: at, length: (terms[0] ?? '').length }],

@@ -1115,6 +1115,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         session={searchSession}
         spaces={snap.spaces}
         compact={bp === 'compact'}
+        {...(dataSource.searchAuthor === undefined ? {} : { authorOf: dataSource.searchAuthor.bind(dataSource) })}
         onFocusInput={openSearch}
         onOpen={(href) => {
           const url = new URL(href, 'https://app.invalid');
