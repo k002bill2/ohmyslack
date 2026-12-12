@@ -353,6 +353,14 @@
   color: var(--text);
   font-weight: 600;
 }
+/* 429 대기(§2-23-4 rate_limited): 「다시 시도」 비활성 모양 — 검색 화면 범위만(공용 ErrorState 다른 사용처 불변). */
+.search-results .error-state button[aria-disabled='true'],
+.search-results .error-state button[aria-disabled='true']:hover {
+  border-color: var(--border-subtle);
+  background: var(--bg-app);
+  color: var(--text-muted);
+  cursor: default;
+}
 .search-more {
   display: flex;
   flex-direction: column;

@@ -577,6 +577,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const focusAfterDelete = useRef(false);
   const prevThread = useRef<string | null>(null);
   const focusComposer = useRef(false);
+  /** 검색 화면 「뒤로」가 history.back()을 불렀음 — popstate 처리기가 도착 경로로 SF11 포커스를 고른다(QA r2 D3). */
+  const searchBack = useRef(false);
   /** 같은 공간을 다시 골라도(전환기) 작성기 포커스 효과가 돌게 하는 카운터(F4). */
   const [focusTick, bumpFocus] = useReducer((n: number) => n + 1, 0);
   /** D §7-3 `Ctrl/⌘+/` 단축키 안내 등 오버레이. (`Ctrl/⌘+K`는 메시지 검색 — UI_STATES §2-23-7) */
@@ -704,6 +706,12 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     () =>
       history?.listen(() => {
         const route = parseRoute(history.pathname());
+        // SF11: 검색 「뒤로」 도착이 대화면 작성기(F4), 「공간」이면 「검색」 내비 행.
+        if (searchBack.current) {
+          searchBack.current = false;
+          if (route.kind === 'conversation') focusComposer.current = true;
+          else if (route.kind === 'root') sidebarFocus.current = { conversationId: null, search: true };
+        }
         setPanelState(panelFrom(history));
         setSettings(settingsFrom(history));
         // 저장 목록 출처는 그 대화로 가는 이동에서만 유지(알림·링크·다른 대화 이동은 지운다).
@@ -1102,8 +1110,14 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         }}
         {...(bp === 'compact'
           ? {
+              // 「뒤로」 = 앱 안 직전 화면(QA r2 D3): 기록이 있으면 history.back()(popstate 처리기가 화면을 맞춘다),
+              // 없으면(직접 진입) `/` replace — 주소가 먼저 같아져 주소 동기화 effect는 push하지 않는다.
               onBack: () => {
+                searchBack.current = true;
+                if (history?.back?.() === true) return;
+                searchBack.current = false;
                 sidebarFocus.current = { conversationId: null, search: true };
+                history?.replace(formatRoute({ kind: 'root' }));
                 setSettings(null);
                 dispatch({ type: 'route', conversationId: null });
               },

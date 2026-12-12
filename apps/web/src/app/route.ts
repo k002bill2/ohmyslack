@@ -95,21 +95,37 @@ export interface RouteHistory {
   hash?(): string;
   push(path: string): void;
   replace(path: string): void;
+  /**
+   * 앱 안 직전 기록으로 뒤로(QA r2 D3): 있으면 `history.back()` 후 true(화면·포커스는 `popstate` 처리기가 맞춘다), 없으면(직접 진입) 이동 없이 false.
+   * 없으면 호출자가 직접 맞춘다.
+   */
+  back?(): boolean;
   /** 앱 안 링크 이동: push 후 `popstate` 구독자에게 알린다(뒤로가기와 같은 경로로 화면·앵커를 맞춘다). 없으면 호출자가 직접 맞춘다. */
   navigate?(path: string): void;
   /** 뒤로·앞으로(`popstate`) 때 호출. 해제 함수를 돌려준다. */
   listen(onPop: () => void): () => void;
 }
 
+/** 앱이 push한 기록 항목 표식(`history.state`) — 이 항목 앞에 앱 안 기록이 있다는 뜻. 경로·검색어 등 다른 값은 두지 않는다. */
+const APP_ENTRY = Object.freeze({ ohmyslackEntry: true });
+const isAppEntry = (state: unknown) =>
+  typeof state === 'object' && state !== null && (state as { ohmyslackEntry?: unknown }).ohmyslackEntry === true;
+
 /** `window.history` 배선. */
 export const browserHistory: RouteHistory = Object.freeze({
   pathname: () => location.pathname,
   search: () => location.search,
   hash: () => location.hash,
-  push: (path: string) => history.pushState(null, '', path),
-  replace: (path: string) => history.replaceState(null, '', path),
+  push: (path: string) => history.pushState(APP_ENTRY, '', path),
+  // replace는 항목의 표식을 그대로 둔다(앱이 push한 항목을 바꿔도 그 앞의 앱 기록은 남아 있다).
+  replace: (path: string) => history.replaceState(isAppEntry(history.state) ? APP_ENTRY : null, '', path),
+  back() {
+    if (!isAppEntry(history.state)) return false;
+    history.back();
+    return true;
+  },
   navigate(path: string) {
-    history.pushState(null, '', path);
+    history.pushState(APP_ENTRY, '', path);
     window.dispatchEvent(new PopStateEvent('popstate'));
   },
   listen(onPop: () => void) {
@@ -121,8 +137,8 @@ export const browserHistory: RouteHistory = Object.freeze({
 export interface MemoryHistory extends RouteHistory {
   /** 쌓인 항목(테스트 확인용 복사본). */
   entries(): readonly string[];
-  /** 브라우저 뒤로가기 흉내: 한 칸 뒤로 가고 `popstate` 구독자에게 알린다. */
-  back(): void;
+  /** 브라우저 뒤로가기 흉내: 한 칸 뒤로 가고 `popstate` 구독자에게 알린다. 첫 항목이면 이동 없이 false. */
+  back(): boolean;
 }
 
 /** 항목에서 `#…`를 뗀다(경로·쿼리 해석용). */
@@ -166,9 +182,10 @@ export function createMemoryHistory(initial = '/'): MemoryHistory {
     },
     entries: () => [...stack],
     back() {
-      if (index === 0) return;
+      if (index === 0) return false;
       index -= 1;
       listeners.forEach((l) => l());
+      return true;
     },
   };
 }
