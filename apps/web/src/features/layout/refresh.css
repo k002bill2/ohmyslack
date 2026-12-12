@@ -770,6 +770,16 @@
   max-height: calc(100vh - 32px);
   overflow-y: auto;
 }
+/* 대화 헤더 「폴더로 이동…」 2단 화면(§2-22-6): 「대화 더보기」 메뉴와 같은 자리·폭(오른쪽 정렬). */
+.header-menu > .sidebar-menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: auto;
+  inset-inline-end: 0;
+  width: 248px;
+  z-index: 3;
+  max-height: 60vh;
+}
 .sidebar-menu-name {
   min-width: 0;
   overflow: hidden;

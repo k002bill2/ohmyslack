@@ -25,6 +25,7 @@ import { useMessageAnchor } from './message-anchor.js';
 import { ShortcutsDialog } from './ShortcutsDialog.js';
 import { useGlobalShortcuts } from './shortcuts.js';
 import { HeaderMenu, type HeaderDelete } from './HeaderMenu.js';
+import { useHeaderFolderMenu, type HeaderFolderMove } from './header-folder-menu.js';
 import { MissingConversation } from './MissingConversation.js';
 import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
 import { useTouchActions } from '../../ui/touch-actions.js';
@@ -192,6 +193,8 @@ function ConversationPane(props: {
   readonly onNotifications?: () => void;
   /** FR-CONV-06 owner 채널 삭제(헤더 더보기 「채널 삭제…」). */
   readonly deletion?: HeaderDelete;
+  /** FR-CONV-07 헤더 더보기 「폴더로 이동…」(폴더 조회 ready일 때만). 채널·참여 중일 때만 항목이 생긴다. */
+  readonly folderMove?: HeaderFolderMove;
 }) {
   const { space, roots, breakpoint, membership, onSeen } = props;
   // 터치 우선 기기는 폭과 무관하게 길게 누르기 → 액션 시트(UI_STATES §2-15-2). 시간 위치는 폭 기준 그대로.
@@ -221,6 +224,8 @@ function ConversationPane(props: {
   const botMenu = useBotChannelMenu(props.botControl, space.id);
   // focus-after-leave: 나가기 성공 뒤 사라진 「대화 더보기」 대신 머리 「다시 참여」로(BODY 유실 방지).
   const onLeave = useFocusAfterLeave(pane, space.id, left, membership?.onLeave);
+  // §2-22-6: 헤더 「폴더로 이동…」(채널·참여 중만). compact·터치는 2단 화면을 시트로.
+  const folderMenu = useHeaderFolderMenu(space.kind === 'channel' && !left ? props.folderMove : undefined, space, touchActions || breakpoint === 'compact');
   // UI_STATES §4-1 메시지 단위 roving tabindex(compact는 보이는 버튼이라 끈다).
   const roving = useMessageRoving(list, roots.map((m) => m.id));
   const rovingOn = breakpoint !== 'compact';
@@ -392,6 +397,7 @@ function ConversationPane(props: {
           {...(onLeave !== undefined && space.kind === 'channel' && !left ? { onLeave } : {})}
           {...(props.deletion === undefined ? {} : { deletion: props.deletion })}
           bots={botMenu.items}
+          {...(folderMenu.screen === undefined ? {} : { folderScreen: folderMenu.screen })}
         />
         {membership && left && <RejoinButton onRejoin={membership.onRejoin} />}
         {props.onCloseThread && (
@@ -409,6 +415,7 @@ function ConversationPane(props: {
       </header>
       {botMenu.failure}
       {botMenu.dialog}
+      {folderMenu.dialog}
       {props.notice}
       {membership && left ? (
         <LeftChannelNotice onRejoin={membership.onRejoin} />
@@ -1171,6 +1178,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       roots={snap.messages.filter((m) => m.conversationId === space.id && m.rootId === undefined)}
       breakpoint={bp}
       inert={bp === 'medium' && threadOpen}
+      {...(dataSource.sidebarFolders === undefined || snap.sidebarFolders?.status !== 'ready'
+        ? {}
+        : { folderMove: { folders: snap.sidebarFolders.folders, api: dataSource.sidebarFolders, announce: setAnnouncement } })}
       drafts={drafts}
       attachmentDrafts={attachmentDrafts}
       onBack={() => {

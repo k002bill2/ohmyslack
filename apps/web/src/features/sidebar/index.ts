@@ -3,3 +3,8 @@ export { Sidebar, type SidebarProps } from './Sidebar.js';
 export { UnreadBadge, mentionLabel, threadDotLabel, BADGE_CAP } from './UnreadBadge.js';
 export { PanelRightIcon } from './icons.js';
 export { cycleOrder } from './folders.js';
+export { SIDEBAR_FOLDER_COPY } from './copy.js';
+export { FolderNameDialog } from './FolderDialogs.js';
+export { SidebarMenu, type SidebarMenuProps } from './SidebarMenu.js';
+export { SidebarSheet } from './SidebarSheet.js';
+export { folderWriteFailedText } from './SidebarFolders.js';
