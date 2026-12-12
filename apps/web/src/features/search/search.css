@@ -20,6 +20,7 @@
 .search-page-head {
   position: relative;
   z-index: 2;
+  display: flex;
   flex: none;
   overflow: visible;
   padding-top: var(--space-4);
@@ -28,10 +29,23 @@
 [data-layout='compact'] .search-page-head {
   padding-top: var(--space-2);
 }
+/* AC-36 열 폭 일치(QA r2 D1): 본문은 스크롤바 거터를 늘 예약하고, 머리는 같은 거터를 빈 ::after(스크롤 컨테이너)로 예약한다.
+   머리 자체는 overflow visible 그대로라 드롭다운 클립 조상이 생기지 않는다. 오버레이 스크롤바면 거터 0. */
+.search-page-head > .search-page-col {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.search-page-head::after {
+  content: '';
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
 .search-page-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overflow-x: hidden;
   padding: var(--space-3) 0 var(--space-6);
 }

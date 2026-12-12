@@ -2285,7 +2285,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | SEARCH-AC-33 (신규 page-spec — QA D3·D2) | compact 390: 드롭다운 `top ≥ 입력 bottom`(같은 줄 아님), 폭 = innerWidth, 옵션 높이 44 ±0.5(구분선 포함). 입력 blur → `aria-expanded="false"`·옵션 0. 결과 → 카드 → 「뒤로」 복귀 → 드롭다운 닫힘 | 컴포넌트 + ego-browser 390 |
 | SEARCH-AC-34 (신규 page-spec) | 대화 화면 → `Ctrl+K` → 「회의」 → 대화 제안 Enter → 새 대화 → 브라우저 「뒤로」 = 처음 대화(`/search` 아님). 대화 → `Ctrl+K` → 검색 Enter → 「뒤로」 = 처음 대화 | 컴포넌트(메모리 라우터) |
 | SEARCH-AC-35 (신규 page-spec) | `/search` Tab 순서: (compact 「뒤로」) → 페이지 입력 → 「관련도순」 → 「최신순」 → 첫 카드 링크. `.search-filter-slot` 안 포커스 가능 요소 0, 보이는 텍스트 0 | 컴포넌트 |
-| SEARCH-AC-36 (신규 page-spec) | 페이지 열: 1280 = 입력·카드 폭 768 ±1(48rem), 900 = 메인 − 48 ±1, 390 카드 = 화면 − 24 ±1. 페이지 머리는 본문 스크롤에도 위치 고정(스크롤 컨테이너 밖) | ego-browser DOM 측정 |
+| SEARCH-AC-36 (신규 page-spec) | 페이지 열: 1280 = 입력·카드 폭 768 ±1(48rem), 900 = 메인 − 48 − 본문 스크롤바 거터(오버레이 스크롤바면 0) ±1이고 입력·카드 폭과 오른쪽 끝이 같음(QA r2 D1 — 머리는 같은 거터를 예약), 390 카드 = 화면 − 24 ±1. 페이지 머리는 본문 스크롤에도 위치 고정(스크롤 컨테이너 밖) | ego-browser DOM 측정 |
 | SEARCH-AC-38 (신규 page-spec — Codex 지적) | 작성자 표시 이름 64자(최대)·대화 이름 80자 결과를 390·900에서: 카드 `scrollWidth ≤ clientWidth`, 메타 줄 1줄(작성자·대화·시각 `top` 차 ≤ 2px), 작성자 폭 ≤ 카드 안쪽 폭의 50% + 1px이고 `title` = 전체 이름, `<time>` 폭이 짧은 이름일 때와 같음 | 컴포넌트 + ego-browser |
 | SEARCH-AC-37 (신규 page-spec) | `/search` 진입 시 사이드바 「검색」 `aria-current="page"`, 다른 내비(저장된 항목·새 글·나중에 알림)는 없음. 스레드 패널 DOM 0 | 컴포넌트 |
 
