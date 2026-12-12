@@ -28,6 +28,13 @@ describe('검색 계약', () => {
     expect(searchQuerySchema.safeParse({ q: 'a', from: 'x' }).success).toBe(false);
   });
 
+  it('SS-02 q에 NUL(U+0000)이 있으면 거부(400 invalid_query — PG 22021·500 방지)', () => {
+    const nul = String.fromCodePoint(0);
+    expect(searchQuerySchema.safeParse({ q: `회${nul}의` }).success).toBe(false);
+    expect(searchQuerySchema.safeParse({ q: `${nul}` }).success).toBe(false);
+    expect(searchQuerySchema.safeParse({ q: '회의' }).success).toBe(true);
+  });
+
   it('FR-OPS-06 응답: SearchHit 필드, total 상한', () => {
     const hit = { message_id: ID, conversation_id: ID, seq: 1, thread_root_id: null, author_id: ID, created_at: '2026-12-13T00:00:00.000Z', body: '위젯', matches: [{ start: 0, length: 2 }] };
     expect(searchResponseSchema.parse({ results: [hit], next_cursor: null, total: 1, total_capped: false }).results[0]).toEqual(hit);

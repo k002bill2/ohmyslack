@@ -44,6 +44,18 @@ describe('createSearch — 데이터 계층(§2-23-4 계약)', () => {
     expect(result.ok && result.value.hits[0]).toMatchObject({ messageId: U(1), conversationId: U(100), threadRootId: null, authorId: U(200), matches: [{ start: 0, length: 2 }] });
   });
 
+  it('SS-02·SS-01 웹: NUL 검색어 → 요청 0·invalid, 503 search_timeout → 기존 일반 오류(failed·server)', async () => {
+    const get = vi.fn(async () => pageOf([]));
+    expect(await createSearch(deps(get))(`회${String.fromCodePoint(0)}의`, 'relevance', null)).toEqual({ ok: false, kind: 'invalid' });
+    expect(get).not.toHaveBeenCalled();
+    const api = createApi({
+      fetch: async () => new Response(JSON.stringify({ error: { code: 'search_timeout' } }), { status: 503, headers: { 'Content-Type': 'application/json' } }),
+      onUnauthorized: () => undefined,
+      onNetwork: () => undefined,
+    });
+    expect(await createSearch({ get: (p, o) => api.get<unknown>(p, o) })('회의', 'relevance', null)).toEqual({ ok: false, kind: 'failed', cause: 'server' });
+  });
+
   it('SEARCH-AC-23 계약 위반(필드 누락·matches 범위가 body 길이 초과·겹침) → contract, 부분 결과 없음', async () => {
     for (const body of [
       { results: [] },

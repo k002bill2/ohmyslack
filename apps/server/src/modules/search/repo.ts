@@ -1,5 +1,29 @@
 import type pg from 'pg';
-import type { SearchPageRequest, SearchRow, SearchStore } from './store.js';
+import { withTransaction } from '../../db/pool.js';
+import { SearchTimeoutError, type SearchPageRequest, type SearchRow, type SearchStore } from './store.js';
+
+/** 검색 쿼리 하나의 시간 상한(트랜잭션 로컬 statement_timeout, 보안 SS-01①). 초과 → 503 `search_timeout`. */
+export const SEARCH_STATEMENT_TIMEOUT_MS = 2000;
+/** PG query_canceled(statement_timeout). */
+const QUERY_CANCELED = '57014';
+
+type Bounded = <R extends pg.QueryResultRow>(sql: string, params: readonly unknown[]) => Promise<pg.QueryResult<R>>;
+
+/** 쿼리를 트랜잭션 로컬 statement_timeout으로 감싼다(reminder-repo와 같은 패턴) — 연결은 withTransaction이 풀에 돌려준다. */
+function boundedQuery(pool: pg.Pool, timeoutMs: number): Bounded {
+  const timeout = String(timeoutMs);
+  return async (sql, params) => {
+    try {
+      return await withTransaction(pool, async (client) => {
+        await client.query("SELECT set_config('statement_timeout', $1, true)", [timeout]);
+        return { commit: true, value: await client.query(sql, [...params]) };
+      });
+    } catch (e) {
+      if (e instanceof Error && 'code' in e && e.code === QUERY_CANCELED) throw new SearchTimeoutError();
+      throw e;
+    }
+  };
+}
 
 /** ILIKE 패턴: \\ % _ 를 이스케이프하고(ESCAPE '\\') 앞뒤 %로 감싼 부분 일치. 값은 항상 바인딩 파라미터로만 넘긴다. */
 export const likePattern = (term: string): string => `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -64,7 +88,7 @@ const toRow = (r: HitRow): SearchRow => ({
   score: Number(r.score),
 });
 
-async function page(pool: pg.Pool, req: SearchPageRequest): Promise<readonly SearchRow[]> {
+async function page(query: Bounded, req: SearchPageRequest): Promise<readonly SearchRow[]> {
   const order = ORDER[req.sort];
   const sql = `SELECT * FROM (${HIT_SELECT} ${VISIBLE_FROM}${termFilter(req.terms.length, order.limit + 1)}) h
     WHERE ${order.after}
@@ -76,20 +100,26 @@ async function page(pool: pg.Pool, req: SearchPageRequest): Promise<readonly Sea
       ? [after?.micros ?? null, after?.sort === 'relevance' ? after.score : null, after?.id ?? null]
       : [after?.micros ?? null, after?.id ?? null];
   const params = [req.userId, likePattern(req.phrase), req.terms.length, ...keyset, req.limit, ...req.terms.map(likePattern)];
-  const res = await pool.query<HitRow>(sql, params);
+  const res = await query<HitRow>(sql, params);
   return res.rows.map(toRow);
 }
 
-async function count(pool: pg.Pool, userId: string, terms: readonly string[], cap: number): Promise<number> {
+async function count(query: Bounded, userId: string, terms: readonly string[], cap: number): Promise<number> {
   const sql = `SELECT count(*)::int AS n FROM (SELECT 1 ${VISIBLE_FROM}${termFilter(terms.length, 3)} LIMIT $2) t`;
-  const res = await pool.query<{ n: number }>(sql, [userId, cap + 1, ...terms.map(likePattern)]);
+  const res = await query<{ n: number }>(sql, [userId, cap + 1, ...terms.map(likePattern)]);
   return res.rows[0]?.n ?? 0;
 }
 
-/** 검색 저장소(TRD R3.39). 인덱스 없이 ILIKE + 접근 필터(ADR-007 1단계), statement_timeout은 기존 풀 설정을 따른다. */
-export function createPgSearchStore(pool: pg.Pool): SearchStore {
+export interface PgSearchStoreOptions {
+  /** 기본 SEARCH_STATEMENT_TIMEOUT_MS(테스트 주입용). */
+  readonly statementTimeoutMs?: number;
+}
+
+/** 검색 저장소(TRD R3.39). 인덱스 없이 ILIKE + 접근 필터(ADR-007 1단계), page·count 각각 트랜잭션 로컬 시간 상한. */
+export function createPgSearchStore(pool: pg.Pool, options: PgSearchStoreOptions = {}): SearchStore {
+  const query = boundedQuery(pool, options.statementTimeoutMs ?? SEARCH_STATEMENT_TIMEOUT_MS);
   return {
-    page: (req) => page(pool, req),
-    count: (userId, terms, cap) => count(pool, userId, terms, cap),
+    page: (req) => page(query, req),
+    count: (userId, terms, cap) => count(query, userId, terms, cap),
   };
 }

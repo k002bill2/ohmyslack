@@ -15,6 +15,7 @@
 - 관련도: 점수 = (전체 구문이 연속으로 일치하면 +2) + 검색어별 등장 여부의 합. 1단계는 AND라 등장 여부 합이 결과마다 검색어 수로 같으므로, 실제 순서는 **구문 일치 우선 → 최신**이다. 동점은 `created_at DESC, id DESC`. 최신순은 `created_at DESC, id DESC`. 둘 다 keyset 커서.
 - 강조: 서버는 HTML·`ts_headline`을 돌려주지 않는다. 본문과 일치 구간 오프셋(`matches`, UTF-16)만 주고 웹이 텍스트 노드를 나눠 그린다(ADR-002 §3, Claude-Fable §4-3 1번).
 - 상한·오류 코드·판정 순서: TRD §3·§5(R3.39) 정본, shared 상수.
+- 시간 상한(보안 SS-01①, 2026-12-13): 검색 page·count 쿼리만 트랜잭션 로컬 `statement_timeout` 2초(`SEARCH_STATEMENT_TIMEOUT_MS`), 초과 503 `search_timeout`. 검색어 NUL은 400 `invalid_query`(SS-02).
 - 전환 기준: 측정 조건(메시지 100k행·20개 대화)에서 p95 > 300ms이면 2단계에서 `pg_trgm` GIN 인덱스 마이그레이션을 추가한다. 1단계 레인은 기준 미달이어도 마이그레이션을 더하지 않고 숫자만 보고한다(§5).
 
 ### 인덱스·확장(`pg_trgm`·`pg_bigm`·FTS)을 지금 들이지 않는 이유

@@ -23,6 +23,14 @@ export interface SearchRow {
   readonly score: number;
 }
 
+/** 검색 쿼리가 `SEARCH_STATEMENT_TIMEOUT_MS`를 넘김(SQLSTATE 57014). 라우트가 503 `search_timeout`으로 바꾼다. */
+export class SearchTimeoutError extends Error {
+  override readonly name = 'SearchTimeoutError';
+  constructor() {
+    super('search_timeout');
+  }
+}
+
 export interface SearchStore {
   page(request: SearchPageRequest): Promise<readonly SearchRow[]>;
   /** 같은 필터의 결과 수, 최대 cap+1까지만 센다. */

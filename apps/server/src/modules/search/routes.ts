@@ -1,9 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { HttpError } from '../../http/errors.js';
-import { SEARCH_ERROR_INVALID_QUERY, SEARCH_ERROR_RATE_LIMITED, searchQuerySchema, splitSearchTerms, type SearchResponse } from '../../shared.js';
+import { SEARCH_ERROR_INVALID_QUERY, SEARCH_ERROR_RATE_LIMITED, SEARCH_ERROR_TIMEOUT, searchQuerySchema, splitSearchTerms, type SearchResponse } from '../../shared.js';
 import { requireAuth } from '../auth/guards.js';
 import { decodeSearchCursor } from './cursor.js';
-import type { SearchInput, SearchService } from './service.js';
+import type { SearchInput, SearchOutcome, SearchService } from './service.js';
+import { SearchTimeoutError } from './store.js';
 
 export interface SearchRouteDeps {
   readonly search: SearchService;
@@ -24,7 +25,14 @@ function parseInput(request: FastifyRequest): SearchInput {
 
 async function handle(search: SearchService, request: FastifyRequest, reply: FastifyReply): Promise<SearchResponse> {
   const userId = requireAuth(request).user.id;
-  const outcome = await search.search(userId, parseInput(request));
+  const input = parseInput(request);
+  let outcome: SearchOutcome;
+  try {
+    outcome = await search.search(userId, input);
+  } catch (e) {
+    if (e instanceof SearchTimeoutError) throw new HttpError(503, SEARCH_ERROR_TIMEOUT);
+    throw e;
+  }
   if (outcome.kind === 'rate_limited') {
     reply.header('retry-after', String(outcome.retryAfterSeconds));
     throw new HttpError(429, SEARCH_ERROR_RATE_LIMITED);

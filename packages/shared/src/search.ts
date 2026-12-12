@@ -18,6 +18,8 @@ export const SEARCH_RATE_PER_MIN = 30;
 
 export const SEARCH_ERROR_INVALID_QUERY = 'invalid_query';
 export const SEARCH_ERROR_RATE_LIMITED = 'search_rate_limited';
+/** 검색 쿼리가 시간 상한을 넘김(503). 웹은 기존 일반 오류(server) 상태로 표시한다. */
+export const SEARCH_ERROR_TIMEOUT = 'search_timeout';
 
 export const SEARCH_SORTS = Object.freeze(['relevance', 'newest'] as const);
 export type SearchSort = (typeof SEARCH_SORTS)[number];
@@ -39,7 +41,9 @@ export const searchQuerySchema = z
           .string()
           .min(1)
           .max(SEARCH_QUERY_MAX)
-          .refine((q) => splitSearchTerms(q).length <= SEARCH_TERMS_MAX),
+          .refine((q) => splitSearchTerms(q).length <= SEARCH_TERMS_MAX)
+          // NUL은 PG text에 넣을 수 없다(22021 → 500·버킷 소비) — 검증 단계에서 400으로 거른다(SS-02).
+          .refine((q) => !q.includes(String.fromCodePoint(0))),
       ),
     sort: z.enum(SEARCH_SORTS).default('relevance'),
     cursor: z.string().min(1).max(500).optional(),
