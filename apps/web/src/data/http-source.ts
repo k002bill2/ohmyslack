@@ -1485,6 +1485,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         void sidebarFolders.refresh();
         // 나중에 알림도 sync에 없다 — 시작·재연결·전경 복귀(visibilitychange) 때 1회(REMIND-AC-09).
         void reminders.refresh();
+      } else if (gen === generation && !ended && listState === 'ready' && sidebarFolders.snapshot().status === 'loading') {
+        // 위 catch와 같은 규칙(예외 없이 ok=false로 끝난 복귀).
+        void sidebarFolders.refresh();
       }
       return ok;
     } catch (e) {
@@ -1497,6 +1500,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       // 서버 불가(네트워크 오류·게이트웨이 응답, F-8): 최신으로 표시하지 않는다. 1회뿐이면 한 번 더 시도해 끊김 판정을 확정한다.
       // 재시도는 복귀 절차당 1회 — 중간 HTTP 성공이 실패 횟수를 초기화해도 무한 재호출하지 않는다(Codex r1 P2).
       if (isUnreachable(e) && !retried) return resume(trigger, true);
+      // 복귀 실패여도 목록이 보이면 첫 폴더 조회는 끝을 낸다(성공 = 폴더, 실패 = 평면 목록 + G-214) — Skeleton이 목록을 계속 가리지 않게.
+      if (listState === 'ready' && sidebarFolders.snapshot().status === 'loading') void sidebarFolders.refresh();
       if (isUnreachable(e)) setConnection('offline');
       return false;
     } finally {

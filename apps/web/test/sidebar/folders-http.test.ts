@@ -54,6 +54,15 @@ describe('sidebar folders http', () => {
     expect(h.ds.getSnapshot().sidebarFolders?.folders).toEqual([{ id: F1, name: '프레임', position: 0, collapsed: false, conversationIds: [CONV] }]);
   });
 
+  it('복귀 절차가 실패해도(ok=false) 첫 폴더 조회는 시작해 Skeleton이 남지 않는다', async () => {
+    const h = withFolders([folder('업무')]);
+    h.server.on('GET /api/sync', () => 'network');
+    h.server.on('GET /api/sync/snapshot', () => 'network');
+    expect(await h.ds.resume()).toBe(false);
+    await settle();
+    expect(h.ds.getSnapshot().sidebarFolders?.status).not.toBe('loading');
+  });
+
   it('쓰기(PUT 배치) 2xx 뒤 전체 목록 GET으로 다시 맞추고, 404면 실패 + 재동기', async () => {
     const h = withFolders([folder('업무')]);
     await h.ds.resume();
