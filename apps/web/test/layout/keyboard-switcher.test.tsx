@@ -69,7 +69,9 @@ describe('FR-CLIENT-01 검색 드롭다운 대화 제안(옛 공간 전환기 Ct
     await user.keyboard('{Control>}k{/Control}');
     await user.keyboard('dev{ArrowDown}');
     fireEvent.keyDown(input(), { key: 'Enter', keyCode: 229, isComposing: true });
-    expect(current()).toBe('general');
+    // Ctrl+K = /search 페이지(UI_STATES §2-23-1 page-spec) — 고르지 않았으면 검색 페이지에 머문다.
+    expect(document.querySelector('.search-screen')).not.toBeNull();
+    expect(current()).toBeNull();
     expect(screen.getByRole('listbox')).toBeTruthy();
   });
 
@@ -80,7 +82,8 @@ describe('FR-CLIENT-01 검색 드롭다운 대화 제안(옛 공간 전환기 Ct
     fireEvent.compositionStart(input());
     fireEvent.compositionEnd(input());
     fireEvent.keyDown(input(), { key: 'Enter' });
-    expect(current()).toBe('general');
+    expect(document.querySelector('.search-screen')).not.toBeNull();
+    expect(current()).toBeNull();
     fireEvent.keyUp(input(), { key: 'Enter' });
     fireEvent.keyDown(input(), { key: 'Enter' });
     expect(current()).toBe('dev');
@@ -93,7 +96,9 @@ describe('FR-CLIENT-01 검색 드롭다운 대화 제안(옛 공간 전환기 Ct
     const first = input().getAttribute('aria-activedescendant');
     const optionZero = options()[0]?.id;
     await user.keyboard('{Control>}{Alt>}{ArrowDown}{/Alt}{/Control}');
-    expect(current()).toBe('dev');
+    // /search에는 선택 공간이 없다 → 사이드바 표시 순서의 첫 공간으로(§2-23-7 「결과 화면에서 누르면 이전/다음 공간」).
+    expect(current()).toBe('general');
+    expect(document.querySelector('.search-screen')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(first).toBe(optionZero);
   });
@@ -119,7 +124,8 @@ describe('FR-CLIENT-01 검색 드롭다운 대화 제안(옛 공간 전환기 Ct
     await wide.keyboard('{Control>}/{/Control}');
     await wide.keyboard('{Control>}k{/Control}');
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(document.activeElement).not.toBe(input());
+    expect(screen.queryByRole('combobox', { name: SEARCH_COPY.inputLabel })).toBeNull();
+    expect(document.querySelector('.search-screen')).toBeNull();
   });
 });
 
