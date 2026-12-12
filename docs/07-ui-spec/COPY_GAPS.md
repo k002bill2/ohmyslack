@@ -1839,7 +1839,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-208 | `errors.empty` · `errors.tooLong` · `errors.invalidChars` · `errors.nameTaken` · `errors.limit` | 「폴더 이름을 입력해 주세요」 · 「폴더 이름은 40자까지 쓸 수 있습니다」 · 「쓸 수 없는 문자가 들어 있습니다」 · 「같은 이름의 폴더가 이미 있습니다」 · 「폴더는 30개까지 만들 수 있습니다」 | 입력란 아래 `role="alert"`(상한은 Dialog 본문) |
 | G-209 | `deleteTitle` · `deleteBody(name, n)` · `deleteConfirm` | 「폴더 삭제」 · 「「{폴더}」 폴더를 삭제합니다. 안의 채널 {n}개는 「채널」로 돌아가고 채널은 그대로 남습니다.」(n = 0이면 첫 문장만) · 「삭제」 | 삭제 확인 Dialog |
 | G-210 | `menuLabel(name)` · `rename` · `moveUp` · `moveDown` · `remove` | 「{폴더} 폴더 메뉴」 · 「이름 바꾸기…」 · 「위로 이동」 · 「아래로 이동」 · 「폴더 삭제…」 | 폴더 머리 「⋯」 접근 이름 · 폴더 메뉴 항목 |
-| G-211 | `moveTo` · `moveToMenu` · `removeFromFolder` | 「폴더로 이동」(그룹 라벨) · 「폴더로 이동…」(대화 헤더 「대화 더보기」 항목) · 「폴더에서 빼기」 | 채널 메뉴·대화 헤더 메뉴 |
+| G-211 | `moveTo` · `moveToMenu` · `removeFromFolder` · `channelMenuLabel(name)` | 「폴더로 이동」(그룹 라벨) · 「폴더로 이동…」(대화 헤더 「대화 더보기」 항목) · 「폴더에서 빼기」 · 「{채널} 채널 메뉴」 | 채널 메뉴·대화 헤더 메뉴·채널 행 「⋯」 접근 이름 |
 | G-212 | `empty` | 「비어 있음」 | 빈 폴더(펼침) 보조 1줄 |
 | G-213 | `summary.mentions(n)` · `summary.unread` · `summary.thread` | 기존 `mentionLabel(n)`(「멘션 n개」) 재사용 · 「안 읽은 채널 있음」 · 「새 답글 있음」 | 접힌 폴더 머리 `visually-hidden` 꼬리(구분자 `COLLAPSED_LABEL_SEPARATOR`) |
 | G-214 | `loadFailed` · `retry` | 「폴더를 불러오지 못해 채널을 한 목록으로 표시합니다」 · 기존 「다시 시도」 재사용 | 폴더 조회 실패 비차단 안내 줄 `role="status"` |
