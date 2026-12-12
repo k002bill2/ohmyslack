@@ -355,6 +355,8 @@ export function FolderedSpaceList(props: ListProps) {
     const collapsed = groups.find((g) => g.folder.id === req.folderId)?.folder.collapsed === true;
     return collapsed && req.conversationId !== selectedId ? { kind: 'folder', id: req.folderId } : { kind: 'channel', id: req.conversationId };
   };
+  // 끄는 중 사이드바가 사라지면(레일 전환·화면 이동) 보류를 풀어 목록이 멈추지 않게 한다.
+  useEffect(() => () => void api.holdUpdates(false), []);
   const drag = useSidebarDrag({
     enabled: dragCapable && menu === null && dialog === null,
     sheet: sheetMode,

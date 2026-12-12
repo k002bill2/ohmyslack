@@ -240,6 +240,10 @@ export function useSidebarDrag(options: SidebarDragOptions) {
     e.preventDefault();
     e.stopPropagation();
   };
+  /** 키보드 활성화(Enter·Space)는 끌기와 무관 — 남아 있는 삼키기를 푼다(클릭이 따라오지 않은 취소 뒤). */
+  const onKeyDownCapture = () => {
+    swallowClick.current = false;
+  };
   /** 터치 누르는 중 contextmenu(안드로이드 길게 누르기)는 막는다 — 메뉴는 뗄 때 연다. 끄는 중 우클릭 = 취소. */
   const onContextMenuCapture = (e: ReactMouseEvent<HTMLElement>) => {
     const p = press.current;
@@ -250,5 +254,5 @@ export function useSidebarDrag(options: SidebarDragOptions) {
   };
 
   // 처리기는 늘 단다: 들린 뒤 뗀 순간 메뉴가 열려 끌기가 꺼져도, 따라오는 클릭 1회는 삼켜야 한다.
-  return { view, lifted, handlers: { onPointerDown, onClickCapture, onContextMenuCapture } };
+  return { view, lifted, handlers: { onPointerDown, onClickCapture, onContextMenuCapture, onKeyDownCapture } };
 }
