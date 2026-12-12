@@ -409,6 +409,27 @@ describe('사이드바 끌어서 옮기기 DND-AC', () => {
     expect(top).toBe(0);
   });
 
+  it('DND-AC-15·19 구조: 고스트·삽입선은 사이드바 밖 body 포털, compact 터치 들기 뒤 고스트 --dnd-w = 소스 행 폭', async () => {
+    installViewport(390);
+    setCoarsePointer(true);
+    await harness({ spaces: [C.a, C.b], folders: [raw(1, 'A', 0, [C.a.id])] });
+    stubLayout();
+    const y0 = box(row(C.b.id)).top + 5;
+    down(row(C.b.id), y0, 'touch');
+    await act(async () => void (await new Promise((r) => setTimeout(r, 600))));
+    move(y0 + 20);
+    move(box(row(C.a.id)).top + 2);
+    const g = ghost() as HTMLElement;
+    const line = document.querySelector<HTMLElement>('.sidebar-drop-line')!;
+    expect(g.parentElement).toBe(document.body);
+    expect(line.parentElement).toBe(document.body);
+    expect(document.querySelector('.space-sections')!.contains(g)).toBe(false);
+    expect(g.style.getPropertyValue('--dnd-w')).toBe(`${box(row(C.b.id)).width}px`);
+    expect(line.getAttribute('aria-hidden')).toBe('true');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await flush();
+  });
+
   it('DND-AC-20 놓기·취소·실패·접힌 머리·사라진 항목 뒤 activeElement ≠ body', async () => {
     const h = await harness({ spaces: [C.a, C.b], folders: [raw(1, 'A', 0, [C.a.id]), raw(2, 'B', 1, [], true)] });
     const checks: boolean[] = [];
