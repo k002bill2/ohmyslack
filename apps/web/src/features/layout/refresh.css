@@ -131,12 +131,14 @@
   min-height: 44px;
 }
 .sidebar-jump-keys {
+  flex: none;
   padding: 0 var(--space-1);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--bg-app);
   font-family: inherit;
   font-size: var(--text-xs);
+  white-space: nowrap;
 }
 .icon-button.sidebar-icon-action,
 .space-folder-menu,

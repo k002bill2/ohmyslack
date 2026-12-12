@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from 'react';
 import type { Space } from '../../data';
 import { HashIcon, SearchIcon } from '../sidebar';
 import { normalizeSearchQuery, SEARCH_QUERY_MAX } from '../../../../../packages/shared/src/search.js';
@@ -10,6 +10,36 @@ import './search.css';
 const JUST_COMPOSED_WINDOW_MS = 100;
 /** 대화 제안 최대 개수(§2-23-2). */
 export const SEARCH_SUGGESTIONS_MAX = 5;
+
+/** 펼친 사이드바 드롭다운 폭 상한(§2-23-8 360px)·화면 오른쪽 여백. */
+const DROPDOWN_MAX_WIDTH_PX = 360;
+const DROPDOWN_EDGE_GAP_PX = 8;
+
+/**
+ * 펼친 사이드바 드롭다운은 사이드바 `overflow-x: hidden` 밖에 그린다(QA D4): `position: fixed` + 입력 상자 좌표.
+ * 열릴 때·창 크기·스크롤(사이드바 포함, capture) 때 다시 잰다. 좌표는 CSSOM으로만 쓴다(CSP style-src 'self').
+ */
+function useFixedDropdown(enabled: boolean, anchor: RefObject<HTMLDivElement | null>, list: RefObject<HTMLUListElement | null>) {
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const place = () => {
+      const box = anchor.current;
+      const el = list.current;
+      if (box === null || el === null) return;
+      const r = box.getBoundingClientRect();
+      el.style.setProperty('left', `${r.left}px`);
+      el.style.setProperty('top', `${r.bottom}px`);
+      el.style.setProperty('width', `${Math.max(0, Math.min(DROPDOWN_MAX_WIDTH_PX, window.innerWidth - r.left - DROPDOWN_EDGE_GAP_PX))}px`);
+    };
+    place();
+    window.addEventListener('resize', place);
+    document.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      document.removeEventListener('scroll', place, true);
+    };
+  }, [enabled, anchor, list]);
+}
 
 /** IME 조합 중 Enter·화살표는 IME가 먼저(D §7-4 순위 1). */
 function composing(e: KeyboardEvent, active: boolean): boolean {
@@ -74,15 +104,18 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, var
   const [active, setActive] = useState(0);
   const listId = useId();
   const list = useRef<HTMLUListElement>(null);
+  const anchor = useRef<HTMLDivElement>(null);
   const ime = useImeWindow();
   const q = normalizeSearchQuery(draft);
-  const open = (focused || variant === 'compact') && q !== '' && !dismissed;
+  // 모든 변형 공통: 포커스 + 빈 아닌 검색어(QA D3 — compact도 blur·결과 복귀 때 닫힘).
+  const open = focused && q !== '' && !dismissed;
   const suggestions = q === '' ? [] : matchSpaces(spaces, titleOf, q).slice(0, SEARCH_SUGGESTIONS_MAX);
   const count = 1 + suggestions.length;
   const current = Math.min(active, count - 1);
   const tooLong = q.length > SEARCH_QUERY_MAX;
   const optionId = (i: number) => `${listId}-${i}`;
   const activeOption = open ? optionId(current) : null;
+  useFixedDropdown(open && variant === 'sidebar', anchor, list);
   useEffect(() => {
     if (activeOption === null) return;
     list.current?.querySelector<HTMLElement>(`[id="${activeOption}"]`)?.scrollIntoView?.({ block: 'nearest' });
@@ -142,7 +175,7 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, var
   };
 
   return (
-    <div className={`sidebar-search search-box`} data-variant={variant}>
+    <div ref={anchor} className={`sidebar-search search-box`} data-variant={variant}>
       <span className="search-glyph" aria-hidden="true">
         <SearchIcon />
       </span>
