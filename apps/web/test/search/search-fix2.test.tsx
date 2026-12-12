@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { browserHistory, createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
+import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
 import type { SearchResult, SearchSort } from '../../src/data';
 import { AppShell } from '../../src/features/layout/index.js';
 import { SEARCH_COPY } from '../../src/features/search';
@@ -84,8 +84,8 @@ describe('QA r2 D2 429 대기 중 「다시 시도」 비활성 모양(§2-23-4 
   });
 });
 
-describe('QA r2 D3 compact 검색 「뒤로」 = 앱 안 직전 화면', () => {
-  it('대화 → Ctrl+K → /search → 「뒤로」 = 처음 대화(기록 push 0, history.back)', async () => {
+describe('QA r3 compact 검색 「뒤로」 = 항상 「공간」(`/` replace, 포커스 「검색」 내비)', () => {
+  it('대화 → Ctrl+K → 「뒤로」 = 「공간」, 포커스 「검색」 내비, 기록 push 0(/search 항목을 replace)', async () => {
     const { user } = setup(390);
     await user.click(screen.getByRole('button', { name: 'general' }));
     expect(hist.pathname()).toBe('/c/c1');
@@ -93,51 +93,64 @@ describe('QA r2 D3 compact 검색 「뒤로」 = 앱 안 직전 화면', () => {
     expect(hist.pathname()).toBe('/search');
     const before = hist.entries();
     await user.click(screen.getByRole('button', { name: '뒤로' }));
-    expect(hist.pathname()).toBe('/c/c1');
-    expect(hist.entries()).toEqual(before);
+    expect(hist.pathname()).toBe('/');
+    expect(hist.entries()).toEqual([...before.slice(0, -1), '/']);
     expect(screen.queryByRole('combobox', { name: SEARCH_COPY.inputLabel })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '#general에 메시지 작성' }));
-  });
-
-  it('직접 /search 진입(앱 안 기록 없음) → 「뒤로」 = / replace(push 아님), 포커스 「검색」 내비', async () => {
-    const { user } = setup(390, '/search');
-    expect(hist.pathname()).toBe('/search');
-    await user.click(screen.getByRole('button', { name: '뒤로' }));
-    expect(hist.pathname()).toBe('/');
-    expect(hist.entries()).toEqual(['/']);
     expect(document.activeElement).toBe(nav());
   });
 
-  it('주 경로(AC-06): 「공간」 → 「검색」 내비 → 「뒤로」 = 「공간」, 포커스 「검색」 내비', async () => {
-    const { user } = setup(390);
+  it('공간 → 검색 내비 → 결과 → 카드 → 대화 → 「뒤로」(결과) → 머리 「뒤로」 = 「공간」(대화로 되돌아가지 않음)', async () => {
+    const { user, input, answer } = setup(390);
     await user.click(nav());
+    await user.click(input());
+    await user.keyboard('회의{Enter}');
+    await answer(0, {
+      ok: true,
+      value: {
+        hits: [{ messageId: 'm1', conversationId: 'c1', seq: 1, threadRootId: null, authorId: 'u1', createdAt: '2026-12-13T00:00:00.000Z', body: '회의 m1', matches: [{ start: 0, length: 2 }] }],
+        nextCursor: null,
+        total: 1,
+        totalCapped: false,
+      },
+    });
+    const card = document.querySelector('a.search-card') as HTMLAnchorElement;
+    expect(card).not.toBeNull();
+    await user.click(card);
+    expect(hist.pathname()).toBe('/c/c1');
+    await user.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(hist.pathname()).toBe('/search');
+    const before = hist.entries();
     await user.click(screen.getByRole('button', { name: '뒤로' }));
     expect(hist.pathname()).toBe('/');
+    expect(hist.entries().length).toBe(before.length);
     expect(document.activeElement).toBe(nav());
   });
 
-  it('가장자리: compact 스레드 열린 대화(/c/c1?thread=m1) → Ctrl+K → 「뒤로」 = 같은 스레드 주소, 포커스 body 아님', async () => {
-    const { user } = setup(390, '/c/c1?thread=m1');
+  it('/settings/members → Ctrl+K → 「뒤로」 = 「공간」, 포커스 BODY 아님(「검색」 내비)', async () => {
+    const { user } = setup(390, '/settings/members');
     await user.keyboard('{Control>}k{/Control}');
     expect(hist.pathname()).toBe('/search');
     await user.click(screen.getByRole('button', { name: '뒤로' }));
-    expect(hist.pathname() + (hist.search?.() ?? '')).toBe('/c/c1?thread=m1');
+    expect(hist.pathname()).toBe('/');
     expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(nav());
   });
 
-  it('RouteHistory.back(): 메모리 = 직전 항목 있으면 true, 없으면 false(이동 0)', () => {
-    const h = createMemoryHistory('/');
-    expect(h.back()).toBe(false);
-    h.push('/search');
-    expect(h.back()).toBe(true);
-    expect(h.pathname()).toBe('/');
+  it('직접 /search 진입 → 「뒤로」 = / replace(push 아님), 포커스 「검색」 내비', async () => {
+    const { user } = setup(390, '/search');
+    await user.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(hist.entries()).toEqual(['/']);
+    expect(document.activeElement).toBe(nav());
   });
+});
 
-  it('browserHistory.back(): 앱이 push한 항목(replace 뒤에도 표식 유지)이면 true, 진입 항목이면 false', () => {
-    history.replaceState(null, '', '/');
-    expect(browserHistory.back?.()).toBe(false);
-    browserHistory.push('/search');
-    browserHistory.replace('/search');
-    expect(browserHistory.back?.()).toBe(true);
+describe('QA r3 D1\' 머리 거터 쌍둥이 = 본문과 같은 scrollbar-width(정밀 포인터 thin 11px)', () => {
+  it('.search-page-head::after는 scrollbar-width를 inherit — :where(*)가 가상 요소에 매칭되지 않아 auto(15px)로 남지 않게', () => {
+    const after = ruleOf(css, '.search-page-head::after');
+    expect(after).toContain('scrollbar-gutter: stable');
+    expect(after).toContain('scrollbar-width: inherit');
+    // 본문 쪽은 base.css :where(*) 규칙을 그대로 받는다 — 본문 규칙에 별도 scrollbar-width 선언이 없어야 inherit 대상(머리)과 같은 값이다.
+    expect(ruleOf(css, '.search-page-body')).not.toContain('scrollbar-width');
+    expect(ruleOf(css, '.search-page-head')).not.toContain('scrollbar-width');
   });
 });

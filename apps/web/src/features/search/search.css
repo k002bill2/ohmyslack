@@ -40,6 +40,8 @@
   flex: none;
   overflow: hidden;
   scrollbar-gutter: stable;
+  /* 가상 요소는 base.css :where(*)의 thin을 받지 않는다 — 부모(머리 = 본문과 같은 값)에서 물려받아 거터 폭을 맞춘다(QA r3 D1'). */
+  scrollbar-width: inherit;
 }
 .search-page-body {
   flex: 1 1 auto;
