@@ -30,6 +30,7 @@ import { historyResponseSchema, messageWriteResponseSchema } from '../../../../p
 import { reactionWriteResponseSchema } from '../../../../packages/shared/src/reactions.js';
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
 import { createSavedState, toSavedEntry } from './saved.js';
+import { createSearch } from './search.js';
 import { createSidebarFolderState } from './sidebar-folders.js';
 import { sidebarFolderSchema, type SidebarFolderPlaceRequest } from '../../../../packages/shared/src/sidebar-folders.js';
 import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/thread-mute.js';
@@ -2313,6 +2314,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         if (!parsed.success) throw new ResponseContractError();
         return { items: parsed.data.items.map((item) => toSavedEntry(item, (id) => author(id) || AUTHOR_NAME_COPY.unknown, (id) => bots.has(id))), nextCursor: parsed.data.next_cursor };
       }),
+    search: createSearch({
+      get: (path, options) => api.get<unknown>(path, options),
+      authorName: (id) => author(id) || AUTHOR_NAME_COPY.unknown,
+      isBot: (id) => bots.has(id),
+    }),
     retry: (clientMessageId) => sendController.retry(clientMessageId),
     discard: (clientMessageId) => sendController.discard(clientMessageId),
     async logout() {
