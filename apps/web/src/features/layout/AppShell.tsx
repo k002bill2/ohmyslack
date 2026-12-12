@@ -572,7 +572,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** 저장 목록에서 연 대화(§2-16-10): 그 대화의 「뒤로」는 저장 목록으로. 메모리만, 다른 진입 경로에서 지운다. */
   const openedFromSaved = useRef<string | null>(null);
   /** compact 대화·저장 목록 「뒤로」로 사이드바에 돌아온 뒤 포커스할 행(방금 연 대화 id, 없으면 첫 대상). */
-  const sidebarFocus = useRef<{ conversationId: string | null } | null>(null);
+  const sidebarFocus = useRef<{ conversationId: string | null; search?: true } | null>(null);
   const shell = useRef<HTMLDivElement>(null);
   const focusAfterDelete = useRef(false);
   const prevThread = useRef<string | null>(null);
@@ -765,9 +765,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     if (want === null || state.conversationId !== null || settings !== null) return;
     sidebarFocus.current = null;
     const root = shell.current;
+    // 검색 화면 「뒤로」만 머리 검색 버튼(SF11). 다른 화면의 기본 대상은 검색 버튼 이전과 같게 그 버튼을 건너뛴다.
     const target =
+      (want.search === true ? root?.querySelector<HTMLElement>('nav .sidebar-search-button') : null) ??
       (want.conversationId === null ? null : root?.querySelector<HTMLElement>(`nav [data-space-id="${CSS.escape(want.conversationId)}"]`)) ??
-      root?.querySelector<HTMLElement>('nav button, nav a');
+      root?.querySelector<HTMLElement>('nav button:not(.sidebar-search-button), nav a');
     target?.focus({ preventScroll: true });
   }, [state.conversationId, settings]);
 
@@ -783,6 +785,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     if (searchSession === null) return;
     if (bp === 'compact') {
       openedFromSaved.current = null;
+      setPanel(null);
       setSettings('search');
     } else if (collapsed) setSearchPopover(true);
     bumpSearchFocus();
@@ -794,6 +797,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** 옵션 0·Enter(§2-23-3): 세션 갱신 + `/search`(이미 `/search`면 주소 그대로). 포커스는 결과 화면 h1(SF3). */
   const runSearch = (q: string) => {
     setSearchPopover(false);
+    setPanel(null);
     openedFromSaved.current = null;
     searchSession?.run(q);
     setSettings('search');
@@ -1130,7 +1134,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         {...(bp === 'compact'
           ? {
               onBack: () => {
-                sidebarFocus.current = { conversationId: null };
+                sidebarFocus.current = { conversationId: null, search: true };
                 setSettings(null);
                 dispatch({ type: 'route', conversationId: null });
               },

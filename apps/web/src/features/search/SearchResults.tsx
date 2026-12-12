@@ -74,7 +74,8 @@ export function SearchResults({ session, spaces, compact, onOpen, onFocusInput, 
       appliedTick.current = state.focusTick;
       if (body.current !== null) body.current.scrollTop = state.scrollTop;
       const opened = state.openedId === null ? null : el.querySelector<HTMLElement>(`[data-search-id="${CSS.escape(state.openedId)}"] .search-link`);
-      (opened ?? el.querySelector<HTMLElement>('h1'))?.focus({ preventScroll: true });
+      if (opened !== null) opened.focus();
+      else el.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
       return;
     }
     if (appliedTick.current === state.focusTick) return;
