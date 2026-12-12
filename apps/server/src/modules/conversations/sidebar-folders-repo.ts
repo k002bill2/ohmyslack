@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { withTransaction as inTransaction, type TxOutcome } from '../../db/pool.js';
-import { SIDEBAR_FOLDER_LIMIT } from '../../shared.js';
+import { SIDEBAR_FOLDER_ITEMS_LIMIT, SIDEBAR_FOLDER_LIMIT } from '../../shared.js';
 import type { SidebarFolderPatch, SidebarFolderResult, SidebarFolderRow, SidebarFolderStore, SidebarFolderWrite } from './sidebar-folders-store.js';
 
 /**
@@ -27,6 +27,8 @@ const NAME_TAKEN_SQL = 'SELECT 1 FROM sidebar_folders WHERE user_id = $1 AND low
 const TARGET_SQL = `SELECT c.kind FROM conversations c
   JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = $2 AND m.left_at IS NULL
   WHERE c.id = $1 AND c.deleted_at IS NULL`;
+const PLACED_SQL = 'SELECT 1 FROM sidebar_folder_items WHERE user_id = $1 AND conversation_id = $2';
+const ITEM_COUNT_SQL = 'SELECT count(*)::int AS n FROM sidebar_folder_items WHERE user_id = $1';
 const ORDER_SQL = 'SELECT id FROM sidebar_folders WHERE user_id = $1 ORDER BY position, id';
 const RENUMBER_SQL = `UPDATE sidebar_folders f SET position = t.ord - 1, updated_at = CASE WHEN f.position <> t.ord - 1 THEN $3 ELSE f.updated_at END
   FROM unnest($2::uuid[]) WITH ORDINALITY AS t(id, ord)
@@ -125,6 +127,11 @@ async function placeIn(client: pg.PoolClient, w: SidebarFolderWrite, folderId: s
   if (kind === undefined) return stop({ kind: 'not_found' });
   if (kind !== 'channel') return stop({ kind: 'target_invalid' });
   if (!w.admit()) return stop({ kind: 'rate_limited' });
+  // 배치 총수 상한(프레임 크기 상한 근거, TRD §5): 새 배치만 센다 — 기존 배치 교체(이동)는 개수 불변.
+  const placed = ((await client.query(PLACED_SQL, [w.userId, conversationId])).rowCount ?? 0) > 0;
+  if (!placed && ((await client.query<{ n: number }>(ITEM_COUNT_SQL, [w.userId])).rows[0]?.n ?? 0) >= SIDEBAR_FOLDER_ITEMS_LIMIT) {
+    return stop({ kind: 'items_limit' });
+  }
   const res = await client.query(
     `INSERT INTO sidebar_folder_items (user_id, conversation_id, folder_id, created_at) VALUES ($1, $2, $3, $4)
      ON CONFLICT (user_id, conversation_id) DO UPDATE SET folder_id = EXCLUDED.folder_id, created_at = EXCLUDED.created_at

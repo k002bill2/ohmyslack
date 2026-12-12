@@ -70,6 +70,7 @@ export function createSidebarFolderService(deps: SidebarFolderServiceDeps): Side
     if (result.kind === 'rate_limited') throw new HttpError(429, 'rate_limited');
     if (result.kind === 'limit') throw new HttpError(409, SIDEBAR_FOLDER_ERROR_CODES.limit);
     if (result.kind === 'name_taken') throw new HttpError(409, SIDEBAR_FOLDER_ERROR_CODES.nameTaken);
+    if (result.kind === 'items_limit') throw new HttpError(409, SIDEBAR_FOLDER_ERROR_CODES.itemsLimit);
     if (!result.changed) return undefined;
     const folders = result.folders.map(toSidebarFolder);
     publish(userId, result.seq, folders);
