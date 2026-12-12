@@ -223,7 +223,8 @@ export const MEMBER_ADMIN_COPY = {
  * 문서 상호 참조((§7-4 …)·(WCAG …))와 강조 표기만 뺐다. P1 후보 행(`↑` 내 마지막 메시지 수정)은 미구현이라 넣지 않는다.
  */
 export const SHORTCUT_ROWS: readonly { readonly keys: string; readonly action: string }[] = Object.freeze([
-  { keys: 'Ctrl/⌘+K', action: '공간 전환기(콤보박스) 열기 — 기본 전환 수단' },
+  /** G-236(UI_STATES §2-23-7): 공간 전환기 폐기 → 메시지 검색. */
+  { keys: 'Ctrl/⌘+K', action: '메시지 검색 열기' },
   { keys: 'Ctrl+Alt+↑ / Ctrl+Alt+↓ (mac ⌃⌥↑/↓)', action: '이전/다음 공간' },
   { keys: 'Ctrl+Alt+Shift+↑ / ↓', action: '읽지 않은 공간만 이동' },
   { keys: 'Enter (작성기)', action: '전송' },
@@ -235,13 +236,6 @@ export const SHORTCUT_ROWS: readonly { readonly keys: string; readonly action: s
   { keys: '메시지에서 R / E / Delete', action: '답글 / 수정(내 것) / 삭제(내 것, 확인 다이얼로그)' },
   { keys: 'Ctrl/⌘+/', action: '키보드 단축키 안내 다이얼로그' },
 ]);
-
-/** 공간 전환기(G-33). */
-export const SPACE_SWITCHER_COPY = {
-  title: '공간 이동',
-  inputLabel: '채널 또는 DM 이름',
-  empty: '일치하는 채널이나 DM이 없습니다',
-} as const;
 
 /** CMP-18 Dialog 닫기 버튼(D §6 아이콘 표 「닫기 / 뒤로」 `x`, UI_STATES §2-8 「Esc·닫기(`x`)」). 아이콘 없이 텍스트로. */
 export const DIALOG_CLOSE_LABEL = '닫기';

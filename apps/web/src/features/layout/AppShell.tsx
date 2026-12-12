@@ -11,6 +11,7 @@ import { MemberAdmin } from '../members';
 import { SessionList } from '../sessions';
 import { prefixedFailureText } from '../spaces';
 import { SavedItems } from '../saved';
+import { createSearchSession, SearchBox, SearchIconButton, SearchRail, SearchResults } from '../search';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { Reminders } from '../reminders';
 import { ThreadPanel } from '../thread';
@@ -31,7 +32,6 @@ import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
 import { useTouchActions } from '../../ui/touch-actions.js';
 import { useFocusAfterLeave } from './focus-after-leave.js';
 import { SpacePanel, type PanelKind } from './SpacePanel.js';
-import { SpaceSwitcher } from './SpaceSwitcher.js';
 import { initialShellState, shellReducer, adjacentSpace } from './shell-state.js';
 import { useSplit } from './useSplit.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
@@ -61,12 +61,12 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
 }
 
 /** 설정 라우트 화면(`/settings/members`·`/settings/sessions`). */
-type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders';
+type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders' | 'search';
 
 /** 주소의 설정 화면(새로고침 복원·뒤로가기). 아니면 null. */
 function settingsFrom(history: RouteHistory | undefined): SettingsKind | null {
   const kind = history === undefined ? null : parseRoute(history.pathname()).kind;
-  return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' || kind === 'reminders' ? kind : null;
+  return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' || kind === 'reminders' || kind === 'search' ? kind : null;
 }
 
 /** 첫 상태: 주소가 `/c/:id`면 그 대화(새로고침 복원). */
@@ -562,7 +562,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const unreadsOpened = useRef<string | null>(null);
   const unreadsOpenedGroup = useRef<{ readonly id: string; readonly order: readonly string[] } | null>(null);
   /** `openedFromSaved`가 가리키는 목록 화면(저장 목록 또는 새 글) — 그 대화의 「뒤로」가 돌아갈 곳. */
-  const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders'>('saved');
+  const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders' | 'search'>('saved');
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
@@ -579,8 +579,23 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const focusComposer = useRef(false);
   /** 같은 공간을 다시 골라도(전환기) 작성기 포커스 효과가 돌게 하는 카운터(F4). */
   const [focusTick, bumpFocus] = useReducer((n: number) => n + 1, 0);
-  /** D §7-3 `Ctrl/⌘+K` 공간 전환기·`Ctrl/⌘+/` 단축키 안내. */
-  const [overlay, setOverlay] = useState<'switcher' | 'shortcuts' | 'notifications' | 'preferences' | null>(null);
+  /** D §7-3 `Ctrl/⌘+/` 단축키 안내 등 오버레이. (`Ctrl/⌘+K`는 메시지 검색 — UI_STATES §2-23-7) */
+  const [overlay, setOverlay] = useState<'shortcuts' | 'notifications' | 'preferences' | null>(null);
+  /** CMP-44 검색 세션(메모리만, ★D1·D9). 데이터 소스 수명에 하나 — 결과 화면을 다시 열어도 같은 세션. */
+  const searchSession = useMemo(
+    () => (dataSource.search === undefined ? null : createSearchSession({ search: (q, sort, cursor) => dataSource.search!(q, sort, cursor), announce: setAnnouncement })),
+    [dataSource, setAnnouncement],
+  );
+  /** 접힌 사이드바 검색 팝오버(★D3). */
+  const [searchPopover, setSearchPopover] = useState(false);
+  /** 검색 입력 포커스 + 전체 선택 요청(SF1·SF9). */
+  const [searchFocusTick, bumpSearchFocus] = useReducer((n: number) => n + 1, 0);
+  // 로그아웃·계정 전환 = 검색 세션 폐기(§2-23-3).
+  const searchAccount = useRef(snap.account?.id);
+  useEffect(() => {
+    if (searchAccount.current !== undefined && searchAccount.current !== snap.account?.id) searchSession?.clear();
+    searchAccount.current = snap.account?.id;
+  }, [snap.account?.id, searchSession]);
 
   const space = snap.spaces.find((s) => s.id === state.conversationId);
   /** 비동기 참여 완료 시점의 선택 대화(렌더 당시 값이 아니라 최신). */
@@ -756,9 +771,39 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     target?.focus({ preventScroll: true });
   }, [state.conversationId, settings]);
 
-  useGlobalShortcuts(bp !== 'compact', {
-    onSwitcher: () => setOverlay('switcher'),
-    onShortcuts: () => setOverlay('shortcuts'),
+  useLayoutEffect(() => {
+    if (searchFocusTick === 0) return;
+    const input = shell.current?.querySelector<HTMLInputElement>('input.search-input');
+    input?.focus();
+    input?.select();
+  }, [searchFocusTick]);
+
+  /** `Ctrl/⌘+K`·「검색 칸으로 이동」(SF1·SF9): 펼침 = 사이드바 입력, 접힘 = 팝오버, compact = 전체 화면 `/search`. */
+  const openSearch = () => {
+    if (searchSession === null) return;
+    if (bp === 'compact') {
+      openedFromSaved.current = null;
+      setSettings('search');
+    } else if (collapsed) setSearchPopover(true);
+    bumpSearchFocus();
+  };
+  const closeSearchPopover = useCallback((focusButton: boolean) => {
+    setSearchPopover(false);
+    if (focusButton) shell.current?.querySelector<HTMLElement>('.sidebar-search-button')?.focus();
+  }, []);
+  /** 옵션 0·Enter(§2-23-3): 세션 갱신 + `/search`(이미 `/search`면 주소 그대로). 포커스는 결과 화면 h1(SF3). */
+  const runSearch = (q: string) => {
+    setSearchPopover(false);
+    openedFromSaved.current = null;
+    searchSession?.run(q);
+    setSettings('search');
+    dispatch({ type: 'route', conversationId: null });
+  };
+
+  // ★D4: compact에서도 `Ctrl/⌘+K`(검색)만 켠다. `Ctrl/⌘+/`는 compact에서 꺼 둔다.
+  useGlobalShortcuts(true, {
+    onSearch: openSearch,
+    ...(bp === 'compact' ? {} : { onShortcuts: () => setOverlay('shortcuts') }),
   });
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -939,13 +984,34 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
             return res;
           },
         };
+  /** 대화 제안 후보 = 사이드바 표시 순서(폴더 → 「채널」 → 「대화」, §2-22) — Ctrl+Alt+↑/↓와 같은 순서. */
+  const searchSpaces = useMemo(() => {
+    const folders = dataSource.sidebarFolders !== undefined && snap.sidebarFolders?.status === 'ready' ? snap.sidebarFolders.folders : [];
+    const byId = new Map(snap.spaces.filter((s) => s.left !== true).map((s) => [s.id, s]));
+    return cycleOrder(snap.spaces, folders, null).all.flatMap((id) => byId.get(id) ?? []);
+  }, [dataSource.sidebarFolders, snap.spaces, snap.sidebarFolders]);
+  const searchBox = (variant: 'sidebar' | 'popover' | 'compact') =>
+    searchSession !== null && (
+      <SearchBox
+        session={searchSession}
+        spaces={searchSpaces}
+        titleOf={spaceTitle}
+        onSearch={runSearch}
+        onPickSpace={(id) => {
+          setSearchPopover(false);
+          goTo(id);
+        }}
+        variant={variant}
+        {...(variant === 'popover' ? { onDismiss: () => closeSearchPopover(true) } : {})}
+      />
+    );
   const sidebar = (
     <Sidebar
       spaces={snap.spaces}
       {...(dataSource.sidebarFolders === undefined || snap.sidebarFolders === undefined
         ? {}
         : { folders: snap.sidebarFolders, folderApi: dataSource.sidebarFolders, announce: setAnnouncement })}
-      selectedId={settings === 'saved' || settings === 'unreads' || settings === 'reminders' ? null : state.conversationId}
+      selectedId={settings === 'saved' || settings === 'unreads' || settings === 'reminders' || settings === 'search' ? null : state.conversationId}
       collapsed={collapsed}
       {...(savedApi === undefined
         ? {}
@@ -999,7 +1065,26 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(dataSource.listMembers && dataSource.startDm ? { onStartDm: () => setPanel('dm') } : {})}
       {...(dataSource.createChannel ? { onCreateChannel: () => setPanel('create') } : {})}
       {...(dataSource.reload ? { onRetryList: () => dataSource.reload?.() } : {})}
-      {...(bp === 'compact' ? {} : { onOpenSwitcher: () => setOverlay('switcher') })}
+      {...(searchSession === null
+        ? {}
+        : bp === 'compact'
+          ? { headerSearch: <SearchIconButton onClick={openSearch} /> }
+          : {
+              search: collapsed ? (
+                <SearchRail
+                  open={searchPopover}
+                  onOpen={() => {
+                    setSearchPopover(true);
+                    bumpSearchFocus();
+                  }}
+                  onClose={closeSearchPopover}
+                >
+                  {searchBox('popover')}
+                </SearchRail>
+              ) : (
+                searchBox('sidebar')
+              ),
+            })}
       {...(split.toggleNav === undefined ? {} : { onToggleCollapse: split.toggleNav })}
       {...(dataSource.listMembers && dataSource.createInvite && dataSource.deactivateMember
         ? { onManageMembers: () => setSettings('members') }
@@ -1019,6 +1104,41 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       onClose={() => setPanel(null)}
       onDone={goTo}
     />
+  );
+  const searchScreen = settings === 'search' && searchSession !== null && (
+    <main className="conversation-pane saved-pane search-pane">
+      <SearchResults
+        session={searchSession}
+        spaces={snap.spaces}
+        compact={bp === 'compact'}
+        onFocusInput={openSearch}
+        onOpen={(href) => {
+          const url = new URL(href, 'https://app.invalid');
+          const route = parseRoute(url.pathname);
+          openedFromSaved.current = route.kind === 'conversation' ? route.conversationId : null;
+          openedFromScreen.current = 'search';
+          if (history?.navigate !== undefined) {
+            history.navigate(href);
+            return;
+          }
+          if (route.kind !== 'conversation') return;
+          setSettings(null);
+          dispatch({ type: 'select-space', conversationId: route.conversationId });
+          const thread = parseThreadParam(url.search);
+          if (thread !== null) dispatch({ type: 'open-thread', rootId: thread });
+        }}
+        {...(bp === 'compact'
+          ? {
+              onBack: () => {
+                sidebarFocus.current = { conversationId: null };
+                setSettings(null);
+                dispatch({ type: 'route', conversationId: null });
+              },
+              box: searchBox('compact'),
+            }
+          : {})}
+      />
+    </main>
   );
   const savedScreen = settings === 'saved' && savedApi !== undefined && (
     <main className="conversation-pane saved-pane">
@@ -1149,7 +1269,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       />
     </main>
   );
-  const memberAdmin = settings !== null && settings !== 'saved' && settings !== 'unreads' && settings !== 'reminders' && (
+  const memberAdmin = settings !== null && settings !== 'saved' && settings !== 'unreads' && settings !== 'reminders' && settings !== 'search' && (
     <div className="member-admin-screen">
       {bp === 'compact' && (
         <button type="button" className="btn btn-secondary" onClick={() => setSettings(null)}>
@@ -1264,7 +1384,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     />
   );
   // 시안 04: compact 공간 목록 위 설치 안내 카드(standalone·미지원이면 InstallCard가 렌더하지 않음).
-  const compactScreen = (bp === 'compact' && spacePanel) || savedScreen || unreadsScreen || remindersScreen || memberAdmin || thread || pane || missing || (
+  const compactScreen = (bp === 'compact' && spacePanel) || searchScreen || savedScreen || unreadsScreen || remindersScreen || memberAdmin || thread || pane || missing || (
     <>
       <InstallCard mode={installPrompt.mode} onInstall={() => void installPrompt.install()} />
       {sidebar}
@@ -1289,21 +1409,10 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         <>
           {sidebar}
           {split.navSplitter}
-          {savedScreen || unreadsScreen || remindersScreen || memberAdmin || pane || missing}
+          {searchScreen || savedScreen || unreadsScreen || remindersScreen || memberAdmin || pane || missing}
           {!members && thread && split.threadSplitter}
           {!members && thread}
           {spacePanel}
-          {overlay === 'switcher' && (
-            <SpaceSwitcher
-              spaces={snap.spaces}
-              titleOf={spaceTitle}
-              onClose={() => setOverlay(null)}
-              onSelect={(id) => {
-                setOverlay(null);
-                goTo(id);
-              }}
-            />
-          )}
           {overlay === 'shortcuts' && <ShortcutsDialog onClose={() => setOverlay(null)} />}
         </>
       )}

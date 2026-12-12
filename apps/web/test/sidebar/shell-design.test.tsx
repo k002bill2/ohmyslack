@@ -55,25 +55,22 @@ describe('사이드바 셸(시안 01·04)', () => {
     expect(screen.getByRole('heading', { level: 1, name: '공간' })).toBeTruthy();
   });
 
-  it('「이동…」 버튼(시안 Main): 목록 앞에서 공간 전환기를 연다, 단축키를 aria-keyshortcuts로 알리고 아이콘·키 표시는 장식', () => {
+  it('검색 진입 자리(옛 「이동…」, UI_STATES §2-23-1): 목록 앞 .sidebar-actions 첫 줄, compact는 머리 오른쪽 — 없으면 렌더하지 않는다', () => {
     const open = vi.fn();
-    const { container } = render(<Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} onOpenSwitcher={open} />);
-    const button = screen.getByRole('button', { name: '공간 이동 (Ctrl/⌘+K)' });
-    expect(button.getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K');
-    expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(container.querySelector('.sidebar-jump-keys')?.getAttribute('aria-hidden')).toBe('true');
-    // 공간 목록보다 앞(Tab 순서).
+    const { container, rerender } = render(
+      <Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} search={<input aria-label="검색 자리" />} />,
+    );
+    const slot = screen.getByRole('textbox', { name: '검색 자리' });
+    expect(container.querySelector('.sidebar-actions')?.firstElementChild).toBe(slot);
     const first = container.querySelector('[data-space-id]');
-    expect(first !== null && button.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    button.click();
+    expect(first !== null && slot.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector('.sidebar-jump')).toBeNull();
+    rerender(<Sidebar spaces={spaces} selectedId={null} collapsed={false} compact onSelect={() => {}} headerSearch={<button type="button" onClick={open}>검색</button>} />);
+    const header = container.querySelector('.sidebar-header');
+    within(header as HTMLElement).getByRole('button', { name: '검색' }).click();
     expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('「이동…」: 접힘(72px 레일)·콜백 없음은 렌더하지 않는다 — 전환기는 Ctrl/⌘+K로 남는다', () => {
-    const { rerender } = render(<Sidebar spaces={spaces} selectedId={null} collapsed onSelect={() => {}} onOpenSwitcher={() => {}} />);
-    expect(screen.queryByRole('button', { name: '공간 이동 (Ctrl/⌘+K)' })).toBeNull();
     rerender(<Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} />);
-    expect(screen.queryByRole('button', { name: '공간 이동 (Ctrl/⌘+K)' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '검색 자리' })).toBeNull();
   });
 
   it('빈 섹션은 렌더하지 않는다', () => {

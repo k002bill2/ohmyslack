@@ -1,16 +1,20 @@
 /**
- * D §7-3 공간 전환기(`Ctrl/⌘+K`, 기본 전환 수단)·단축키 안내(`Ctrl/⌘+/`)·메시지 목록 roving tabindex(W-16 QA F-1).
- * 문구 정본: copy.ts `SPACE_SWITCHER_COPY`(COPY_GAPS G-33)·`DIALOG_TITLES.shortcuts`(G-26)·`SHORTCUT_ROWS`(D §7-3).
+ * D §7-3 `Ctrl/⌘+K`(UI_STATES §2-23-7 — 공간 전환기 폐기, 메시지 검색 열기)·단축키 안내(`Ctrl/⌘+/`)·메시지 목록 roving tabindex(W-16 QA F-1).
+ * 「이름으로 대화 바로 가기」는 검색 드롭다운 대화 제안이 흡수했다(§2-23-2). 문구 정본: `SEARCH_COPY`(G-225–G-236)·`SHORTCUT_ROWS`.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../../src/App.js';
-import { SHORTCUT_ROWS, SPACE_SWITCHER_COPY } from '../../src/ui/copy.js';
+import { SEARCH_COPY } from '../../src/features/search';
+import { SHORTCUT_ROWS } from '../../src/ui/copy.js';
 import { memory } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  history.replaceState(null, '', '/');
+});
 
 function current(): string | null {
   return screen.getByRole('navigation', { name: '공간' }).querySelector('[aria-current="page"] .space-name')?.textContent ?? null;
@@ -24,8 +28,11 @@ async function openGeneral(width: number) {
   return user;
 }
 
-describe('FR-CLIENT-01 공간 전환기 Ctrl/⌘+K', () => {
-  it('wide·medium에서 Ctrl+K·⌘+K가 어디서든(body 포함) 전환기를 열고, 입력으로 걸러 Enter로 고르면 새 공간의 작성기로 간다', async () => {
+const input = () => screen.getByRole('combobox', { name: SEARCH_COPY.inputLabel });
+const options = () => within(screen.getByRole('listbox', { name: SEARCH_COPY.listboxLabel })).getAllByRole('option');
+
+describe('FR-CLIENT-01 검색 드롭다운 대화 제안(옛 공간 전환기 Ctrl/⌘+K)', () => {
+  it('wide·medium에서 Ctrl+K·⌘+K가 어디서든(body 포함) 검색 입력으로 가고, 입력으로 걸러 대화 제안을 Enter로 고르면 새 공간의 작성기로 간다', async () => {
     for (const [width, chord] of [
       [1280, '{Control>}k{/Control}'],
       [800, '{Meta>}k{/Meta}'],
@@ -33,82 +40,62 @@ describe('FR-CLIENT-01 공간 전환기 Ctrl/⌘+K', () => {
       const user = await openGeneral(width);
       (document.activeElement as HTMLElement | null)?.blur();
       await user.keyboard(chord);
-      const dialog = screen.getByRole('dialog', { name: SPACE_SWITCHER_COPY.title });
-      const input = within(dialog).getByRole('combobox', { name: SPACE_SWITCHER_COPY.inputLabel });
-      expect(document.activeElement).toBe(input);
+      expect(document.activeElement).toBe(input());
       await user.keyboard('de');
-      const options = within(dialog).getAllByRole('option');
-      expect(options.map((o) => o.textContent)).toEqual(['#dev']);
-      expect(input.getAttribute('aria-activedescendant')).toBe(options[0]?.id);
-      await user.keyboard('{Enter}');
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(options().map((o) => o.textContent)).toEqual([SEARCH_COPY.showResults('de') + SEARCH_COPY.enterHint, 'dev' + SEARCH_COPY.channelKind]);
+      expect(input().getAttribute('aria-activedescendant')).toBe(options()[0]?.id);
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(screen.queryByRole('listbox')).toBeNull();
       expect(current()).toBe('dev');
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '#dev에 메시지 작성' }));
       cleanup();
     }
   });
 
-  it('↑/↓로 후보를 옮기고, 이미 열린 공간을 골라도 작성기로 간다', async () => {
+  it('↑/↓로 후보를 옮기고(순환 없음), 이미 열린 공간을 골라도 작성기로 간다', async () => {
     const user = await openGeneral(1280);
-    screen.getByRole('button', { name: 'general' }).focus();
     await user.keyboard('{Control>}k{/Control}');
-    const input = screen.getByRole('combobox', { name: SPACE_SWITCHER_COPY.inputLabel });
-    expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)).toEqual(['#general', '#dev', '홍길동']);
-    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}{ArrowUp}');
-    expect(input.getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0]?.id);
+    await user.keyboard('e');
+    expect(options().slice(1).map((o) => o.textContent)).toEqual(['general채널', 'dev채널']);
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}');
+    expect(input().getAttribute('aria-activedescendant')).toBe(options()[1]?.id);
     await user.keyboard('{Enter}');
     expect(current()).toBe('general');
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '#general에 메시지 작성' }));
   });
 
-  it('일치 없음 문구, Esc는 닫고 트리거로 포커스 복귀', async () => {
-    const user = await openGeneral(1280);
-    const trigger = screen.getByRole('button', { name: 'general' });
-    trigger.focus();
-    await user.keyboard('{Control>}k{/Control}');
-    await user.keyboard('zzz');
-    expect(screen.getByText(SPACE_SWITCHER_COPY.empty)).toBeTruthy();
-    expect(screen.queryByRole('option')).toBeNull();
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('dialog', { name: SPACE_SWITCHER_COPY.title })).toBeTruthy();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
-  });
-
   it('IME 조합 중 Enter는 고르지 않는다', async () => {
     const user = await openGeneral(1280);
     await user.keyboard('{Control>}k{/Control}');
-    const input = screen.getByRole('combobox', { name: SPACE_SWITCHER_COPY.inputLabel });
-    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: true });
-    expect(screen.getByRole('dialog', { name: SPACE_SWITCHER_COPY.title })).toBeTruthy();
-  });
-
-  it('한글 확정 직후 Enter(compositionend 뒤 isComposing=false)는 고르지 않고, 조합 중 Tab은 Dialog로 새지 않는다(D §7-4)', async () => {
-    const user = await openGeneral(1280);
-    await user.keyboard('{Control>}k{/Control}');
-    const input = screen.getByRole('combobox', { name: SPACE_SWITCHER_COPY.inputLabel });
-    fireEvent.compositionStart(input);
-    const tab = fireEvent.keyDown(input, { key: 'Tab', keyCode: 229, isComposing: true });
-    expect(tab).toBe(true);
-    expect(document.activeElement).toBe(input);
-    fireEvent.compositionEnd(input);
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(screen.getByRole('dialog', { name: SPACE_SWITCHER_COPY.title })).toBeTruthy();
-    fireEvent.keyUp(input, { key: 'Enter' });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('Dialog가 열린 동안 Ctrl+Alt+↑/↓는 배경 공간을 바꾸지 않고, 수정키 있는 화살표는 후보도 옮기지 않는다', async () => {
-    const user = await openGeneral(1280);
-    await user.keyboard('{Control>}k{/Control}');
-    const input = screen.getByRole('combobox', { name: SPACE_SWITCHER_COPY.inputLabel });
-    const first = input.getAttribute('aria-activedescendant');
-    await user.keyboard('{Control>}{Alt>}{ArrowDown}{/Alt}{/Control}');
+    await user.keyboard('dev{ArrowDown}');
+    fireEvent.keyDown(input(), { key: 'Enter', keyCode: 229, isComposing: true });
     expect(current()).toBe('general');
-    expect(input.getAttribute('aria-activedescendant')).toBe(first);
-    expect(screen.getByRole('dialog', { name: SPACE_SWITCHER_COPY.title })).toBeTruthy();
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  it('한글 확정 직후 Enter(compositionend 뒤 isComposing=false)는 고르지 않고, 그 뒤 Enter는 고른다(D §7-4)', async () => {
+    const user = await openGeneral(1280);
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('dev{ArrowDown}');
+    fireEvent.compositionStart(input());
+    fireEvent.compositionEnd(input());
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(current()).toBe('general');
+    fireEvent.keyUp(input(), { key: 'Enter' });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(current()).toBe('dev');
+  });
+
+  it('검색 입력에서 Ctrl+Alt+↑/↓는 배경 공간 전환(기존 키), 수정키 있는 화살표는 제안 활성을 옮기지 않는다', async () => {
+    const user = await openGeneral(1280);
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('e');
+    const first = input().getAttribute('aria-activedescendant');
+    const optionZero = options()[0]?.id;
+    await user.keyboard('{Control>}{Alt>}{ArrowDown}{/Alt}{/Control}');
+    expect(current()).toBe('dev');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(first).toBe(optionZero);
   });
 
   it('↓로 옮긴 후보는 목록 안에서 보이게 스크롤한다(APG combobox)', async () => {
@@ -120,26 +107,19 @@ describe('FR-CLIENT-01 공간 전환기 Ctrl/⌘+K', () => {
     };
     try {
       await user.keyboard('{Control>}k{/Control}');
-      await user.keyboard('{ArrowDown}{ArrowDown}');
-      expect(calls.at(-1)).toBe('홍길동');
+      await user.keyboard('e{ArrowDown}{ArrowDown}');
+      expect(calls.at(-1)).toBe('dev채널');
     } finally {
       Element.prototype.scrollIntoView = original;
     }
   });
 
-  it('compact와 다른 Dialog가 열린 동안에는 열지 않는다', async () => {
-    installViewport(390);
-    const user = userEvent.setup();
-    render(<App dataSource={memory()} />);
-    await user.keyboard('{Control>}k{/Control}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    cleanup();
-
+  it('다른 Dialog가 열린 동안에는 Ctrl+K가 검색 입력으로 가지 않는다', async () => {
     const wide = await openGeneral(1280);
     await wide.keyboard('{Control>}/{/Control}');
     await wide.keyboard('{Control>}k{/Control}');
-    expect(screen.getAllByRole('dialog').map((d) => d.getAttribute('aria-labelledby') && d.textContent?.slice(0, 7))).toHaveLength(1);
-    expect(screen.queryByRole('dialog', { name: SPACE_SWITCHER_COPY.title })).toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(document.activeElement).not.toBe(input());
   });
 });
 
