@@ -5,7 +5,7 @@ export interface SidebarFolderRow {
   readonly name: string;
   readonly position: number;
   readonly collapsed: boolean;
-  /** 본인이 현재 멤버인 살아 있는 채널만(대화 id 오름차순). 나간·삭제된 채널의 배치 행은 보존하되 여기서 제외. */
+  /** 본인이 현재 멤버인 살아 있는 채널만(폴더 안 position 오름차순, 동률은 대화 id 오름차순 — TRD R3.38). 나간·삭제된 채널의 배치 행은 보존하되 여기서 제외. */
   readonly conversationIds: readonly string[];
 }
 
@@ -58,8 +58,11 @@ export interface SidebarFolderStore {
   create(write: SidebarFolderWrite, folder: { readonly id: string; readonly name: string }): Promise<SidebarFolderResult>;
   update(write: SidebarFolderWrite, folderId: string, patch: SidebarFolderPatch): Promise<SidebarFolderResult>;
   remove(write: SidebarFolderWrite, folderId: string): Promise<SidebarFolderResult>;
-  /** 멱등: 같은 폴더에 이미 있으면 changed false. 다른 폴더에 있으면 교체. */
-  place(write: SidebarFolderWrite, folderId: string, conversationId: string): Promise<SidebarFolderResult>;
+  /**
+   * 넣기·옮기기·폴더 안 재배치. before = 이 대화 바로 앞(그 폴더의 보이는 채널이 아니면·null·undefined = 끝). 대상 폴더를 0..n-1로 재번호(옮기면 원래 폴더도).
+   * 멱등: 같은 폴더에서 결과 순서가 지금과 같으면 changed false. 다른 폴더에 있으면 교체.
+   */
+  place(write: SidebarFolderWrite, folderId: string, conversationId: string, before?: string | null): Promise<SidebarFolderResult>;
   /** 멱등: 배치가 없으면 changed false. */
   unplace(write: SidebarFolderWrite, conversationId: string): Promise<SidebarFolderResult>;
 }

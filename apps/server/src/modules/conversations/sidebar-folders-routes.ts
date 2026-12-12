@@ -1,7 +1,13 @@
 import type { FastifyInstance, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { z } from 'zod';
 import { HttpError } from '../../http/errors.js';
-import { sidebarFolderCreateRequestSchema, sidebarFolderPatchRequestSchema, type SidebarFolder, type SidebarFoldersResponse } from '../../shared.js';
+import {
+  sidebarFolderCreateRequestSchema,
+  sidebarFolderPatchRequestSchema,
+  sidebarFolderPlaceRequestSchema,
+  type SidebarFolder,
+  type SidebarFoldersResponse,
+} from '../../shared.js';
 import { requireAuth } from '../auth/guards.js';
 import type { SidebarFolderService } from './sidebar-folders-service.js';
 
@@ -55,7 +61,9 @@ export function registerSidebarFolderRoutes(app: FastifyInstance, deps: SidebarF
   // 대화 접근 판정은 서비스가 assertAccess로(경로 변수가 폴더·대화 둘이라 conversation 가드의 {id} 규칙을 쓰지 않는다).
   app.put('/api/sidebar-folders/:id/conversations/:conversation_id', { config: { access: 'account' }, preHandler: account }, async (request, reply) => {
     const p = params(placeParams, request);
-    await folders.place(userOf(request), p.id.toLowerCase(), p.conversation_id.toLowerCase());
+    // 본문은 선택(R3.38): 없으면 끝에 넣기(이전 웹과 같은 요청).
+    const anchor = request.body === undefined ? undefined : body(sidebarFolderPlaceRequestSchema, request).before_conversation_id;
+    await folders.place(userOf(request), p.id.toLowerCase(), p.conversation_id.toLowerCase(), anchor?.toLowerCase() ?? anchor);
     return reply.code(204).send();
   });
   app.delete(

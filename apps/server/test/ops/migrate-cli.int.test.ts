@@ -17,7 +17,7 @@ const SERVER_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const TSX = fileURLToPath(new URL('../../../../node_modules/.bin/tsx', import.meta.url));
 /** 저장소의 마이그레이션 파일 전체(0002_bots 추가, W-18). 출력 순서 = 적용 순서. */
 // 0003_attachments 추가(W-21).
-// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12). 0013_thread_mutes 추가(FR-MSG-15). 0014_message_reminders 추가(FR-MSG-16). 0015_attachment_previews 추가(FR-OPS-10 S2). 0016_attachment_html_renders 추가(FR-OPS-10 S5). 0017_attachment_html_snapshots 추가(FR-OPS-10 좁은 화면 HTML 스냅샷). 0018_sidebar_folders 추가(FR-CONV-07).
+// 0004_push 추가(W-23). 0005_attachment_documents 추가(W-26). 0006_session_device_label 추가(W-29). 0007_attachment_bind_order 추가(W-31). 0008_conversation_deletion 추가(FR-CONV-06). 0009_metric_daily 추가(PRD §10 계측). 0010_attachment_text_types 추가(file-types-ext). 0011_message_reactions 추가(FR-MSG-11). 0012_saved_messages 추가(FR-MSG-12). 0013_thread_mutes 추가(FR-MSG-15). 0014_message_reminders 추가(FR-MSG-16). 0015_attachment_previews 추가(FR-OPS-10 S2). 0016_attachment_html_renders 추가(FR-OPS-10 S5). 0017_attachment_html_snapshots 추가(FR-OPS-10 좁은 화면 HTML 스냅샷). 0018_sidebar_folders 추가(FR-CONV-07). 0019_sidebar_folder_item_position 추가(FR-CONV-07 폴더 안 순서, TRD R3.38).
 const MIGRATIONS = [
   '0001_initial_schema.sql',
   '0002_bots.sql',
@@ -37,6 +37,7 @@ const MIGRATIONS = [
   '0016_attachment_html_renders.sql',
   '0017_attachment_html_snapshots.sql',
   '0018_sidebar_folders.sql',
+  '0019_sidebar_folder_item_position.sql',
 ];
 const LISTED = MIGRATIONS.map((name) => `${name}\n`).join('');
 const N = MIGRATIONS.length;
@@ -191,6 +192,68 @@ describe('migrate CLI (실DB, 격리 스키마)', () => {
 
   it('0018_sidebar_folders는 추가형: 0017까지 적용·데이터가 있는 DB에 올려도 기존 열·행 불변, 폴더 테이블 2개만 생긴다(FR-CONV-07)', async () => {
     await expectAdditive('0018_sidebar_folders.sql', 'sidebar_folders', ['sidebar_folder_items']);
+  });
+
+  it('0019_sidebar_folder_item_position: 0018까지 적용·배치가 있는 DB에 올리면 폴더별 position = 대화 id 순 0..n-1(목록 순서 불변), 다른 열 불변, DEFAULT 0·CHECK(FR-CONV-07, DND-AC-22)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'migrate-0019-'));
+    try {
+      const index = MIGRATIONS.indexOf('0019_sidebar_folder_item_position.sql');
+      for (const earlier of MIGRATIONS.slice(0, index)) await copyFile(join(SERVER_DIR, 'migrations', earlier), join(dir, earlier));
+      expect((await run([], dir)).code).toBe(0);
+      const ws = '00000000-0000-4000-8000-0000000000aa';
+      const user = '00000000-0000-4000-8000-0000000000bb';
+      const [f1, f2] = ['00000000-0000-4000-8000-0000000000f1', '00000000-0000-4000-8000-0000000000f2'];
+      const convs = ['c3', 'c1', 'c4', 'c2', 'c5'].map((s) => `00000000-0000-4000-8000-0000000000${s}`);
+      await schema.pool.query("INSERT INTO workspaces (id, name, created_at) VALUES ($1, 'Home', now())", [ws]);
+      await schema.pool.query("INSERT INTO users (id, email_norm, display_name, password_hash, status) VALUES ($1, 'a@x', 'A', 'h', 'active')", [user]);
+      for (const id of convs) {
+        await schema.pool.query("INSERT INTO conversations (id, workspace_id, kind, name, name_norm, created_at) VALUES ($1, $2, 'channel', $3, $3, now())", [id, ws, id]);
+        await schema.pool.query('INSERT INTO conversation_members (conversation_id, user_id, joined_at, joined_seq) VALUES ($1, $2, now(), 0)', [id, user]);
+      }
+      await schema.pool.query("INSERT INTO sidebar_folders (id, user_id, name, position) VALUES ($1, $3, 'one', 0), ($2, $3, 'two', 1)", [f1, f2, user]);
+      // 0018 시절 배치(넣은 순서 ≠ id 순). f1 = c3, c1, c4 / f2 = c2, c5.
+      for (const [conv, folderId] of [[convs[0], f1], [convs[1], f1], [convs[2], f1], [convs[3], f2], [convs[4], f2]]) {
+        await schema.pool.query('INSERT INTO sidebar_folder_items (user_id, conversation_id, folder_id) VALUES ($1, $2, $3)', [user, conv, folderId]);
+      }
+      const { createPgSidebarFolderStore } = await import('../../src/modules/conversations/sidebar-folders-repo.js');
+      const listOf = async () => (await createPgSidebarFolderStore(schema.pool).list(user)).map((f) => [f.name, [...f.conversationIds]]);
+      const otherColumns = async (): Promise<unknown[]> =>
+        (
+          await schema.pool.query(
+            "SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = $1 AND NOT (table_name = 'sidebar_folder_items' AND column_name = 'position') ORDER BY table_name, column_name",
+            [schema.name],
+          )
+        ).rows;
+      const before = await otherColumns();
+      const byId = (folderIds: string[]) => [...folderIds].sort();
+
+      await copyFile(join(SERVER_DIR, 'migrations', '0019_sidebar_folder_item_position.sql'), join(dir, '0019_sidebar_folder_item_position.sql'));
+      const up = await run([], dir);
+      expect(up.code).toBe(0);
+      expect(up.io.out()).toBe(`0019_sidebar_folder_item_position.sql\nMIGRATE OK applied=1 total=${index + 1}\n`);
+      expect(await otherColumns()).toEqual(before);
+      // 백필 = 폴더별 대화 id 순 0..n-1 → GET 순서 = 백필 전(대화 id 오름차순) 순서.
+      expect(await listOf()).toEqual([['one', byId([convs[0], convs[1], convs[2]] as string[])], ['two', byId([convs[3], convs[4]] as string[])]]);
+      const rows = (await schema.pool.query<{ folder_id: string; conversation_id: string; position: number }>('SELECT folder_id, conversation_id, position FROM sidebar_folder_items ORDER BY folder_id, position')).rows;
+      expect(rows.map((r) => [r.folder_id, r.conversation_id, r.position])).toEqual([
+        [f1, convs[1], 0],
+        [f1, convs[0], 1],
+        [f1, convs[2], 2],
+        [f2, convs[3], 0],
+        [f2, convs[4], 1],
+      ]);
+      const col = (await schema.pool.query("SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'sidebar_folder_items' AND column_name = 'position'", [schema.name])).rows;
+      expect(col).toEqual([{ data_type: 'integer', is_nullable: 'NO', column_default: '0' }]);
+      // 롤백한 이전 코드의 INSERT(position 모름)는 DEFAULT 0으로 성공, 음수는 CHECK 위반.
+      await schema.pool.query('DELETE FROM sidebar_folder_items WHERE conversation_id = $1', [convs[4]]);
+      await schema.pool.query('INSERT INTO sidebar_folder_items (user_id, conversation_id, folder_id) VALUES ($1, $2, $3)', [user, convs[4], f2]);
+      await expect(schema.pool.query('UPDATE sidebar_folder_items SET position = -1 WHERE conversation_id = $1', [convs[4]])).rejects.toThrow(/sidebar_folder_items_position_check/);
+      const idx = (await schema.pool.query<{ indexdef: string }>("SELECT indexdef FROM pg_indexes WHERE schemaname = $1 AND tablename = 'sidebar_folder_items'", [schema.name])).rows;
+      expect(idx.some((r) => /btree \(folder_id, "?position"?\)$/.test(r.indexdef))).toBe(true);
+      expect((await run([], dir)).io.out()).toBe(`MIGRATE OK applied=0 total=${index + 1}\n`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('0017_attachment_html_snapshots는 추가형: 0016까지 적용·데이터가 있는 DB에 올려도 기존 열·행 불변, 스냅샷 테이블 2개만 생긴다(FR-OPS-10 좁은 화면 HTML 스냅샷)', async () => {

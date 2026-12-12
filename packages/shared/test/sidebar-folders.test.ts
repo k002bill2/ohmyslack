@@ -8,6 +8,7 @@ import {
   SIDEBAR_FOLDER_NAME_MAX,
   sidebarFolderCreateRequestSchema,
   sidebarFolderPatchRequestSchema,
+  sidebarFolderPlaceRequestSchema,
   sidebarFoldersChangedFrameSchema,
   sidebarFoldersResponseSchema,
 } from '../src/sidebar-folders.js';
@@ -37,6 +38,15 @@ describe('사이드바 폴더 계약', () => {
     const frame = { type: 'sidebar_folders.changed', folders: [folder] };
     expect(sidebarFoldersChangedFrameSchema.parse(frame)).toEqual(frame);
     expect(wsServerFrameSchema.parse(frame)).toEqual(frame);
+  });
+
+  it('FR-CONV-07 넣기 본문(선택): before_conversation_id = uuid·null·생략, 그 밖 형식은 거부', () => {
+    expect(sidebarFolderPlaceRequestSchema.parse({})).toEqual({});
+    expect(sidebarFolderPlaceRequestSchema.parse({ before_conversation_id: null })).toEqual({ before_conversation_id: null });
+    expect(sidebarFolderPlaceRequestSchema.parse({ before_conversation_id: ID })).toEqual({ before_conversation_id: ID });
+    expect(sidebarFolderPlaceRequestSchema.safeParse({ before_conversation_id: 'nope' }).success).toBe(false);
+    expect(sidebarFolderPlaceRequestSchema.safeParse({ before_conversation_id: 1 }).success).toBe(false);
+    expect(sidebarFolderPlaceRequestSchema.safeParse(null).success).toBe(false);
   });
 
   it('FR-CONV-07 배치 총수 상한 프레임이 64 KiB 안: 상한 배치 + 상한 폴더(최대 이름) 직렬화 크기', () => {

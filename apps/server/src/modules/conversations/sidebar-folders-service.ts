@@ -15,7 +15,8 @@ export interface SidebarFolderService {
   create(userId: string, rawName: string): Promise<SidebarFolder>;
   update(userId: string, folderId: string, patch: SidebarFolderPatchRequest): Promise<SidebarFolder>;
   remove(userId: string, folderId: string): Promise<void>;
-  place(userId: string, folderId: string, conversationId: string): Promise<void>;
+  /** before = 그 폴더 안 이 채널 바로 앞(TRD R3.38 앵커). 없음·null = 끝. */
+  place(userId: string, folderId: string, conversationId: string, before?: string | null): Promise<void>;
   unplace(userId: string, conversationId: string): Promise<void>;
 }
 
@@ -96,9 +97,9 @@ export function createSidebarFolderService(deps: SidebarFolderServiceDeps): Side
     async remove(userId, folderId) {
       await settle(userId, await store.remove(writeOf(userId), folderId));
     },
-    async place(userId, folderId, conversationId) {
+    async place(userId, folderId, conversationId, before) {
       await deps.assertConversation(userId, conversationId);
-      await settle(userId, await store.place(writeOf(userId), folderId, conversationId));
+      await settle(userId, await store.place(writeOf(userId), folderId, conversationId, before));
     },
     async unplace(userId, conversationId) {
       await settle(userId, await store.unplace(writeOf(userId), conversationId));

@@ -41,7 +41,7 @@ export function normalizeSidebarFolderName(raw: string): string | undefined {
 
 const folderName = z.string().refine((v) => normalizeSidebarFolderName(v) !== undefined);
 
-/** 폴더 1개. conversation_ids = 본인이 현재 멤버인 살아 있는 채널만(나간·삭제된 채널 배치는 응답에서 제외, 행은 보존), 대화 id 오름차순. */
+/** 폴더 1개. conversation_ids = 본인이 현재 멤버인 살아 있는 채널만(나간·삭제된 채널 배치는 응답에서 제외, 행은 보존), 폴더 안 순서(position 오름차순, 동률은 대화 id 오름차순 — TRD R3.38). 웹은 이 배열 순서 그대로 그린다. */
 export const sidebarFolderSchema = z.object({
   id: z.uuid(),
   name: z.string().min(1),
@@ -74,6 +74,15 @@ export const sidebarFolderPatchRequestSchema = z
   .refine((v) => v.name !== undefined || v.collapsed !== undefined || v.position !== undefined);
 
 export type SidebarFolderPatchRequest = z.infer<typeof sidebarFolderPatchRequestSchema>;
+
+/**
+ * `PUT /api/sidebar-folders/{id}/conversations/{conversation_id}` 선택 본문(TRD R3.38). 본문 없음·`{}`·`before_conversation_id: null` = 그 폴더 끝.
+ * before_conversation_id = 이 채널 **바로 앞**에 넣는다. 그 폴더의 보이는 채널이 아니면(나간·삭제된 채널, 다른 기기에서 옮김) 끝. 자기 자신이면 같은 폴더에서 변화 0.
+ * 숫자 인덱스가 아닌 앵커인 이유: 응답에서 빠진 나간 채널 행도 순서 자리를 차지해 웹 인덱스와 서버 인덱스가 다르다.
+ */
+export const sidebarFolderPlaceRequestSchema = z.object({ before_conversation_id: z.uuid().nullable() }).partial();
+
+export type SidebarFolderPlaceRequest = z.infer<typeof sidebarFolderPlaceRequestSchema>;
 
 /** WS server→client(사람 연결, 그 사용자 본인 연결에만). 폴더 쓰기 커밋 후 최대 1회(더 새 프레임이 이미 나갔으면 생략 — 마지막 프레임은 항상 최신 목록, TRD R3.37). payload = 전체 목록 — 클라이언트는 통째로 교체한다. */
 export const sidebarFoldersChangedFrameSchema = z.object({
