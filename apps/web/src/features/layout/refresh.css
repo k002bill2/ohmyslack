@@ -161,12 +161,13 @@
   font-family: inherit;
   font-size: var(--text-xs);
 }
-.icon-button.sidebar-icon-action {
+.icon-button.sidebar-icon-action,
+.space-folder-menu,
+.space-folder-create,
+.space-row-menu {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-lg);
@@ -174,7 +175,14 @@
   color: var(--text-muted);
   cursor: pointer;
 }
-.icon-button.sidebar-icon-action:hover {
+.icon-button.sidebar-icon-action {
+  width: 44px;
+  height: 44px;
+}
+.icon-button.sidebar-icon-action:hover,
+.space-folder-menu:hover,
+.space-folder-create:hover,
+.space-row-menu:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -655,6 +663,8 @@
  */
 .account-card .icon-button.sidebar-icon-action:hover,
 .app-shell[data-layout='compact'] > .sidebar .icon-button.sidebar-icon-action:hover,
+.app-shell[data-layout='compact'] > .sidebar .space-folder-menu:hover,
+.app-shell[data-layout='compact'] > .sidebar .space-folder-create:hover,
 .app-shell[data-layout='compact'] .header-menu > .icon-button:hover,
 .app-shell[data-layout='compact'] .header-menu > .icon-button[aria-expanded='true'],
 .app-shell[data-layout='compact'] .thread-panel .composer .composer-tool:hover:not(:disabled),
@@ -714,7 +724,6 @@
   flex: none;
   min-width: 44px;
   min-height: 44px;
-  color: var(--text-muted);
 }
 .space-folder-empty {
   margin: 0;
@@ -786,14 +795,14 @@
     min-height: 24px;
     padding: 0;
   }
-  /* 머리 「⋯」는 자리를 늘 확보(visibility) — hover로 합계 배지가 움직이지 않는다. */
+  /* 머리 「⋯」는 자리를 늘 확보(opacity) — hover로 합계 배지가 움직이지 않고, 숨은 동안에도 focus()를 받아 Dialog 닫힘 뒤 복귀한다(FF2). */
   .space-folder-menu {
-    visibility: hidden;
+    opacity: 0;
   }
   .space-folder-title:hover .space-folder-menu,
   .space-folder-title:focus-within .space-folder-menu,
   .space-folder-menu[data-open='true'] {
-    visibility: visible;
+    opacity: 1;
   }
   .space-row-menu {
     position: absolute;

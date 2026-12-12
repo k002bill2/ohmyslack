@@ -344,4 +344,16 @@ describe('사이드바 폴더 FOLDER-AC', () => {
     await click(screen.getByRole('button', { name: SIDEBAR_FOLDER_COPY.renameSubmit }));
     expect(document.activeElement).toBe(folderHead('바뀜'));
   });
+
+  it('FOLDER-AC-25 머리 「⋯」 → 폴더 삭제… → Esc(FF2) 뒤 포커스 = 그 「⋯」, 메뉴는 닫힘(data-open 없음 — 숨김은 opacity라 focus 가능)', async () => {
+    await harness({ spaces: [C.a], folders: [raw(1, '하나', 0)] });
+    const opener = screen.getByRole('button', { name: SIDEBAR_FOLDER_COPY.menuLabel('하나') });
+    await click(opener);
+    await click(screen.getByRole('menuitem', { name: SIDEBAR_FOLDER_COPY.remove }));
+    act(() => void fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }));
+    await flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(opener.hasAttribute('data-open')).toBe(false);
+  });
 });
