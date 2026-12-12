@@ -40,7 +40,8 @@ ohmyslack/
 │  │  │  │  ├─ ops/           # health·로그 마스킹·계측 허용 목록·라우트 접근 레지스트리
 │  │  │  │  ├─ bots/          # 봇 계정·토큰·봇 리스너 조립(R3.3, 정본: TRD §5-2, B9)
 │  │  │  │  ├─ attachments/   # 첨부 메타데이터·바이트(R3.3, 정본: TRD §6-1, B10)
-│  │  │  │  └─ push/          # Web Push 구독·전송(R3.3, 정본: TRD §6-2)
+│  │  │  │  ├─ push/          # Web Push 구독·전송(R3.3, 정본: TRD §6-2)
+│  │  │  │  └─ search/        # 메시지 검색 1단계(읽기 전용, 정본: TRD §3 R3.39·ADR-007)
 │  │  │  ├─ db/               # 연결 풀·트랜잭션 헬퍼(쿼리 계층 세부는 TRD 범위 밖, 착수 시 결정)
 │  │  │  ├─ app.ts            # 플러그인 등록·라우트 조립
 │  │  │  └─ main.ts           # 127.0.0.1 바인드·기동
@@ -534,6 +535,46 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 - (이력 — 「화면 맞춤」은 단계 S6에서 폐기, 아래 다음 항목) 맞춤 보기 성능 근거(docprev-pinch, 2026-12-10 iOS 26.5 시뮬레이터 실측 — 핀치 대신 viewport 배율 z 대리, 합성 대시보드 2.2MB·인라인 svg 1,500, 지표 = WebKit GPU·WebContent 프로세스에 매핑된 IOSurface 합): 「화면 맞춤」 `transform: scale`은 「실제 크기」보다 z=1 +211–221 MB·z=3 +322–371 MB(377 vs 156–166, 720–760 vs 389–398 — iframe 문서를 1280 기준 크기 × 기기 배율로 래스터한 뒤 축소, 확대해도 흐리지 않음). CSS `zoom`은 z=1 279·z=3 608 MB로 초과분을 35–45% 줄이지만 iOS WebKit이 zoom된 iframe 안 미디어 쿼리를 축소 폭(≈386px)으로 판정해 반응형 문서가 1280 레이아웃을 잃으므로 채택 보류(사람 판단) — 당시 `transform` 유지, `apps/web/test/conversation/attachments/html-fit-css.test.ts`가 고정(단계 S6에서 삭제·개정). 시뮬레이터에서 재로드·프로세스 종료 0, 실기기 jetsam 한도 확인은 미실시. **결정(2026-12-10, 실기기 확인): 보기 크기 기본값 = 「실제 크기」, 「화면 맞춤」은 선택(전환 버튼 유지).** 실기기(iPhone)에서 「화면 맞춤」 상태로 핀치하면 재로드되던 것이 「실제 크기」에서는 재현되지 않아, 기본값을 바꿔 메모리 부담을 피한다.
 - 좁은 화면 스냅샷 근거(docprev-snap 스파이크 → 단계 S6, ADR-005 §7 D1-a, 2026-12-10): 「화면 맞춤」은 실기기 iOS에서 회전·핀치 시 메모리로 뷰어가 닫혀(강제 종료) **삭제**하고 「전체 보기」(서버 페이지 PNG)로 대체한다. iOS 시뮬레이터 Safari WebKit 프로세스 IOSurface 합(docprev-snap — 같은 세션 기준선 재측정, 합성 대시보드 2.2 MB·인라인 svg 1,500): 「화면 맞춤」 z=1 369–377 / z=3 720 MB, 「실제 크기」 138–166 / 379–397 MB, 페이지 이미지(스파이크 1920폭 19장, 위쪽 화면) 29–47 / 54–72 MB(빈 페이지 28 MB). 19장을 끝까지 스크롤해 모두 적재해도 z=1 84–109 / z=3 345 MB(1회)로 「실제 크기」 z=3보다 낮다. 엔진 비교(운영 제한 1 GiB·2 CPU·30초): A LibreOffice Writer(grid·svg 소실, A4 91쪽) / B WeasyPrint 57.2(`display:grid` 무시, 30초 KILL) / **C Chromium `--print-to-pdf` ★**(1280 레이아웃·svg·한글 유지) / D Chromium 전체 스크린샷(memory.peak 1 GiB 한도·PNG 0). 구현 실측(로컬 `:s6-dev`, 운영 동일 플래그): 대형 표본(정화 후 2.49 MB) 19쪽 벽시계 12.6초·memory.peak 659 MB·PNG 1138×1600 총 8.2 MB(장당 최대 0.48 MB), 소형(정화 후 166 KB) 2쪽 2.0초·353 MB. 웹 정리: `html-fit.ts` `fitScale`·`HtmlFitMode('fit')`, CSSOM `--doc-scale`·`--doc-fit-width`, `.doc-preview-fit` transform CSS 삭제, `html-fit-css.test.ts`의 transform 고정은 삭제·개정(`useContentWidth`는 재사용). 실기기 jetsam 한도 확인은 미실시(시뮬레이터 대리 지표). **docprev-sharp(R3.24, 2026-12-11 — 「전체 보기」 글자 가독성):** 스냅샷 쪽만 긴 변 `PREVIEW_SNAPSHOT_MAX_EDGE_PX` ★2700(1920×2700, DPR 1.5 — PDF·Office·HWP 1600 불변). 운영 동일 플래그 실측(대형 표본 19쪽, 각 2회): 1600 12.1–13.1초·668–672 MB·총 8.23 MB / ★2700 17.3초(마감 58%)·657–662 MB·총 14.58 MB·장당 최대 0.84 MB / 3600(DPR 2) 23.4–24.3초(78–81% — 여유 기준 70% 초과, 탈락). iOS 시뮬레이터(iPhone 17 Pro, iOS 26.4 런타임) WebKit IOSurface 합: 1138 z=1 32 / z=3 36 MB, 1920 z=1 32–42 / z=3 36 MB(빈 페이지 21), 끝까지 스크롤 z=1 1138 82–104 / 1920 82–175, z=3 1138 144 / 1920 108(1회) — 모두 「실제 크기」 z=3(379–397)보다 낮다. 가독성(390 폭 DPR 3 에뮬, ego): 1138은 2·3배 확대에서 글자 번짐(「지표」 획 뭉개짐), 1920은 3배까지 표 숫자·한글 선명.
 
+### 6-9. 메시지 검색 1단계 설계·테스트 목록 (search-server, 2026-12-13 — ADR-007·TRD R3.39·PRD FR-OPS-06)
+
+6-6에 넣지 않은 이유는 6-7·6-8과 같다: 6-6은 `check:fr-coverage`가 읽는 표라 지정 테스트 없이 행을 넣으면 판정 모드에서 새 실패가 된다. 서버 구현 레인이 테스트와 **같은 PR에서** 6-6 FR-OPS-06 행을 추가한다.
+
+#### 6-9-1. 모듈 구성 (서버 `modules/search/` — 새 모듈)
+
+`routes → service → repo` 한 방향(B1). 다른 모듈의 `repo`를 import하지 않는다.
+
+| 파일 | 책임 | 경계 |
+|---|---|---|
+| `index.ts` | 모듈 공개 API(라우트 등록 함수·서비스 생성) | `app.ts`가 메인 리스너에만 등록(봇 리스너 등록 0, B9) |
+| `routes.ts` | `GET /api/search` 등록, `access: account` 메타, 쿼리 검증(shared `search.ts` 스키마 → 400 `invalid_query`), 계정별 레이트리밋(버킷 `search`, 400 뒤에 소비 → 429 `search_rate_limited` + `Retry-After`) | 판정 순서 401 → 400 → 429 → 조회(TRD R3.39). 레지스트리 테스트가 새 라우트를 자동 수집 |
+| `service.ts` | 검색어 정규화(NFC·trim·공백 분리)·커서 해석·정렬 선택, repo 결과에 `matches` 계산 결과를 붙여 응답 조립 | 접근 판정은 repo SQL의 멤버십 필터 — `account` 메타 + 멤버십 필터 패턴(`GET /api/conversations`와 같음). 다중 대화 검색이라 단건 `assertAccess`를 반복하지 않는다(B2 우회 아님 — 대화 단위 메타가 아님) |
+| `repo.ts` | 검색 전용 SQL 1곳: `messages`·`conversations`·`conversation_members` 테이블을 읽는다. 가시성 조건 = `messages/saved-repo.ts` `VISIBLE_FROM`과 같음(메시지·대화 `deleted_at IS NULL`, 요청자 멤버십 `left_at IS NULL`) — 같은 조건을 쓰는 이유를 쿼리 주석으로 남김. 검색어별 `ILIKE … ESCAPE '\'` AND, 파라미터 바인딩, `total` = `count(*) FROM (… LIMIT cap+1)` | 읽기 전용, 마이그레이션 0, 다른 모듈 repo import 0(B1) |
+| `cursor.ts` | keyset 커서 인코딩·디코딩(불투명 base64url — 형식·정렬 불일치·범위 위반·19자리 숫자는 400) | 순수 함수(단위 테스트) |
+| `matches.ts` | `body`의 UTF-16 오프셋 계산(검색어별 모든 일치·대소문자 무시·겹침 병합·시작 오름차순) | 순수 함수(단위 테스트). HTML 생성 0 |
+| shared `packages/shared/src/search.ts` | `SEARCH_*` 상수·오류 코드 상수·`searchResponseSchema` | B5 단일 정의(정본 값 TRD §5 R3.39) |
+
+#### 6-9-2. 서버 테스트 ID (서버 레인 — `it` 제목 앞에 ID)
+
+- **SEARCH-SRV-01** 권한 범위 0건: 비참여 채널·탈퇴 채널(탈퇴 전 메시지 포함)·삭제 대화·삭제 메시지·남의 DM 결과 0, 재참여 시 다시 보임.
+- **SEARCH-SRV-02** 한국어 합성 질의 세트(6-9-3) — 질의마다 결과 ID 집합이 기대 집합과 일치.
+- **SEARCH-SRV-03** 와일드카드 문자 `%`·`_`·`\` 리터럴 검색.
+- **SEARCH-SRV-04** 관련도·최신순 정렬과 커서 페이지 경계 — 페이지 사이 중복·누락 0.
+- **SEARCH-SRV-05** 잘못된 커서·19자리 숫자 커서 400.
+- **SEARCH-SRV-06** 입력 검증 400 `invalid_query`(빈 `q`·101자·검색어 9개·잘못된 `sort`/`limit`).
+- **SEARCH-SRV-07** 수정된 메시지는 새 본문으로만 찾힌다.
+- **SEARCH-SRV-08** 레이트리밋 429 + `Retry-After`, 검사 순서 401 → 400 → 429.
+- **SEARCH-SRV-09** 봇 리스너에 라우트 없음 404.
+- **SEARCH-SRV-10** 로그 카나리 — 검색어 0건.
+- **SEARCH-SRV-11** `total` 상한·`total_capped`.
+- **SEARCH-SRV-12** `matches` 오프셋(한글·이모지 서로게이트·영문 대소문자·겹침 병합) — 단위.
+- **SEARCH-SRV-13** 성능 opt-in `SEARCH_PERF=1`(100k행, p50/p95) — CI 제외, ADR-007 §5 측정 입력.
+
+웹 쪽 테스트 ID(SEARCH-AC-nn)는 Designer 레인이 UI 명세(`docs/07-ui-spec/`)에서 정한다.
+
+#### 6-9-3. 한국어 합성 질의 세트
+
+<!-- SEARCH_KO_TABLE -->
+
 ## 7. 위험
 
 | ID | 위험 | 영향 | 대응 | 상태 |
@@ -628,6 +669,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | R3.24 (docprev-sharp) | 2026-12-11 | 「전체 보기」 글자 가독성(영환님 운영 실사용 2026-12-11)·TRD R3.35: 6-8-2 단계 S6 행 PNG 1920×2700·digest(`:s6-sharp-dev` `sha256:fc143202…`), 6-8-4 실측(1600·2700·3600 시간·메모리·바이트, iOS 시뮬레이터, 가독성). 스냅샷 전용 상한 `PREVIEW_SNAPSHOT_MAX_EDGE_PX` 2700 — PDF·Office·HWP 1600 불변, 마이그레이션 0 |
 | R3.26 (dnd-server) | 2026-12-12 | 폴더 안 채널 순서(TRD R3.38, UI_STATES §2-22-16 ★1안): 6-6 FR-CONV-07 보조 칸에 DND-AC-22 int 항목 추가. 운영 반영: 백업 → `migrate --dry-run`(pending 1 = `0019`) → `migrate`(이전 서버를 띄운 채 먼저 실행해도 안전 — `DEFAULT 0`) → 서버 코드 반영·재시작(`REQUIRED_MIGRATION` = 0019). 6-2·P0 42개 불변 |
 | R3.25 (sidebar-folders-server) | 2026-12-12 | 사이드바 폴더(PRD FR-CONV-07 P1, TRD R3.36, ADR-006): 6-6에 FR-CONV-07 행 추가(지정 `sidebar-folders.int.test.ts`; 웹 `it` 제목은 Designer FOLDER-AC-nn — 웹 레인이 보조 칸 정합). 운영 반영 순서: 백업 → `migrate --dry-run`(pending 1) → `migrate`(`0018`) → 서버 코드 반영·재시작(0018 없이 새 서버가 기동하면 채널 삭제·폴더 라우트가 `42P01`로 실패, 이전 서버는 테이블을 읽지 않으므로 migrate 먼저가 안전). 6-2·P0 42개 불변 |
+| R3.27 (search-server) | 2026-12-13 | 메시지 검색 1단계(PRD FR-OPS-06 P1, TRD R3.39, ADR-007): 2-1 디렉터리에 `modules/search/`, 새 절 6-9(모듈 구성 `index`·`routes`·`service`·`repo`·`cursor`·`matches`, 서버 테스트 ID SEARCH-SRV-01–13, 한국어 합성 질의 세트 자리). 6-6 FR-OPS-06 행은 서버 구현 레인이 테스트와 같은 PR에서. 마이그레이션 0. 6-2·6-6·P0 42개 불변 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).
