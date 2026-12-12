@@ -1989,12 +1989,12 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 구간·상태 | 진입점 | 형태 |
 |---|---|---|
 | 펼친 사이드바(medium·wide, 260px) | **사이드바 검색 입력 행** `.sidebar-search` — 기존 `.sidebar-jump` 자리(`.sidebar-actions` 첫 줄) | 아래 「검색 입력 행」 |
-| 접힌 사이드바(72px — 수동 접힘 또는 스레드 열림 + `width < 1120px`) | 같은 자리에 **아이콘 버튼** `.sidebar-search-button`(글리프 `search` 16px, 이름 G-225 `openButton` 「검색」, `title` 같은 값, `aria-keyshortcuts="Control+K Meta+K"`, 40×40 — 접힌 `.sidebar-saved`와 같은 높이) | 누르면 **검색 팝오버** `.search-popover`(★D3): 레일 오른쪽(`inset-inline-start` = 레일 오른쪽 끝 + `--space-2`, 위 = 버튼 위와 같은 줄)에 폭 `min(22.5rem, 100vw - 2 * var(--space-3))`의 떠 있는 상자. 안에 같은 검색 입력 + 같은 드롭다운. 비모달(`role` 없음 — 입력 콤보박스가 주 컨트롤), Esc·바깥 클릭·결과 선택 시 닫힘 → 포커스 아이콘 버튼(결과 화면으로 간 경우는 결과 화면 제목) |
+| 접힌 사이드바(72px — 수동 접힘 또는 스레드 열림 + `width < 1120px`) | 같은 자리에 **아이콘 버튼** `.sidebar-search-button`(글리프 `search` 16px, 이름 G-225 `openButton` 「검색」, `title` 같은 값, `aria-keyshortcuts="Control+K Meta+K"`, 40×40 — 접힌 `.sidebar-saved`와 같은 높이) | 누르면 **검색 팝오버** `.search-popover`(★D3): 레일 오른쪽(`inset-inline-start` = 레일 오른쪽 끝 + `--space-2`, 위 = 버튼 위와 같은 줄)에 폭 `min(22.5rem, 100vw - var(--sidebar-w-collapsed) - 2 * var(--space-3))`의 떠 있는 상자(레일 폭을 빼서 오른쪽 끝 ≤ `innerWidth` — 2026-12-13 렌더 실측에서 레일 폭을 빼지 않은 식은 좁은 폭에서 넘쳤다). 안에 같은 검색 입력 + 같은 드롭다운. 비모달(`role` 없음 — 입력 콤보박스가 주 컨트롤), Esc·바깥 클릭·결과 선택 시 닫힘 → 포커스 아이콘 버튼(결과 화면으로 간 경우는 결과 화면 제목) |
 | compact(≤ 640px) 사이드바 화면(「공간」) | **사이드바 머리 오른쪽 검색 아이콘 버튼** `.sidebar-search-button`(44×44, 이름 「검색」) ★D2 | 누르면 **전체 화면 검색** `/search`(compact): 머리 = 「뒤로」(44×44) + 검색 입력(행 전체 폭, 44px) — 탭한 손짓 안에서 입력에 포커스(가상 키보드가 뜨는 것이 의도). 드롭다운은 떠 있지 않고 입력 아래 **본문 흐름 목록**으로 그린다(같은 listbox). Enter → 같은 화면 아래에 결과(머리의 입력은 그대로 남아 고쳐 다시 검색) |
 
 - **「이동…」 제거:** `.sidebar-jump` 버튼·`SpaceSwitcher` Dialog·`overlay === 'switcher'` 분기·`SPACE_SWITCHER_COPY`·`SIDEBAR_SHELL_COPY.jump`/`jumpLabel`은 지운다(`jumpKeys` 키캡 문자열은 검색 행이 재사용). `matchSpaces`·IME 창 훅은 검색 드롭다운이 재사용하므로 `features/search`로 옮긴다(동작 변경 0).
 - **검색 입력 행** `.sidebar-search`(펼친 사이드바):
-  - 치수: `.sidebar-jump` 규칙 재사용 — `flex: 1 0 100%`, 높이 **32px**(`pointer: fine` 그리고 `width > 640px`) · **40px**(coarse) · **44px**(compact 전체 화면 머리), 패딩 `0 var(--space-2) 0 var(--space-3)`, 반경 `--radius-lg`, 면 `--bg-elevated`, 아래 `margin-bottom: var(--space-1)`, 글자 `--text-sm`.
+  - 치수: `.sidebar-jump` 규칙 재사용 — `flex: 1 0 100%`, 높이 **32px**(`pointer: fine` 그리고 `width > 640px`) · **40px**(coarse) · **44px**(compact 전체 화면 머리), 패딩 `0 var(--space-2) 0 var(--space-3)`, 반경 `--radius-lg`, 면 **`--bg-app`**(옛 `.sidebar-jump`의 `--bg-elevated`에서 바꿈 — 2026-12-13 렌더 실측: 라이트에서 `--border`/`--bg-elevated` 2.90 < 3. `--border`의 3:1 보정은 `--bg-app` 기준이라 입력 면을 맞춘다), 아래 `margin-bottom: var(--space-1)`, 글자 `--text-sm`.
   - **테두리 1px `--border`**(기존 `.sidebar-jump`의 `--border-subtle`에서 바꿈 — 이제 실제 입력란이고 그 테두리가 유일한 시각 경계라 3:1 토큰, DESIGN_REFERENCE §1 4항 A1). 포커스: `:focus-within`에 `--focus-ring` 2px 바깥 링(행 전체), 입력 자체 `outline: none`(링이 둘로 보이지 않게).
   - 구성(왼→오): `search` 글리프 16px(`aria-hidden`, `--text-muted`) → `<input type="search" role="combobox">`(`flex: 1`, 테두리·배경 없음, placeholder G-225 `placeholder` 「검색」, 접근 이름 G-225 `inputLabel` 「메시지와 대화 검색」 — `aria-label`, `autocomplete="off"`, `enterkeyhint="search"`, `spellcheck="false"`, `maxlength` 속성 **없음** — 초과는 문구로 알림 §2-23-2) → 키캡 `<kbd aria-hidden="true">` 「Ctrl K」/「⌘ K」(기존 `jumpKeys`, `.sidebar-jump-keys` 모양). 키캡은 **입력이 비어 있고 포커스가 없을 때만** 보이고, 그 밖에는 `visibility: hidden`(자리 유지 — 입력 폭이 흔들리지 않게).
   - 브라우저 기본 지우기 단추(`::-webkit-search-cancel-button`)는 숨긴다(★ — 26px 미만 히트 영역·플랫폼마다 모양이 다름). 지우기는 Esc(§2-23-2).
@@ -2068,7 +2068,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | **results** | 2xx, `results.length ≥ 1` | §2-23-3 | StatusRegion(`aria-live="polite"`) 1회: 「검색 결과 {n}건」 / capped 「검색 결과 {cap}건 이상」(G-229 `announce`) | 행 열기·정렬·더 보기 | — |
 | **empty**(0건) | 2xx, `results.length === 0`(`total === 0`) | 요약 줄 「0건」 + `EmptyState`: 「「{q}」 검색 결과가 없습니다」 + 「참여 중인 대화의 메시지만 찾습니다. 낱말을 줄이거나 다른 낱말로 찾아 보세요」(G-234 — 실제 원인: 범위가 참여 대화뿐, 모든 낱말을 포함해야 함) + 버튼 「검색 칸으로 이동」(입력 포커스 + 전체 선택). 정렬 버튼 숨김 | StatusRegion 「검색 결과 없음」(G-229), 제목 `h2 tabindex=-1` | 버튼 → 입력 | 새 검색 |
 | **invalid**(400 `invalid_query`, 첫 페이지) | 서버가 검색어를 거부(빈 q·길이 초과·검색어 수 초과·잘못된 sort/limit) | `ErrorState`(경고 아이콘) 「이 검색어로는 찾을 수 없습니다. 검색어를 고쳐 다시 검색해 주세요」(G-235 `invalid`) + 버튼 「검색 칸으로 이동」 — **「다시 시도」 없음**(같은 요청은 같은 400, D §6-1 「400 = 입력 수정 필요」) | `role="alert"` 1회 | 버튼 → 입력 포커스 + 전체 선택 | 새 검색 |
-| **rate_limited**(429 `search_rate_limited`) | 계정 버킷 초과 | `ErrorState` 「검색 요청이 너무 많습니다. {s}초 뒤에 다시 시도해 주세요」(G-235 `rateLimited(s)`, `{s}` = `Retry-After` 정수 초 — 없거나 형식이 다르면 `rateLimitedNoWait` 「… 잠시 뒤에 다시 시도해 주세요」) + 「다시 시도」 버튼: **`Retry-After` 초가 지나기 전에는 `aria-disabled="true"`**(누르면 요청 0, 문구 그대로), 지나면 활성(카운트다운 표시 없음 ★ — 1초마다 바뀌는 숫자는 낭독 소음) | `role="alert"` 1회. 활성으로 바뀔 때 낭독 없음 | 시간 뒤 「다시 시도」 → 같은 요청 | 2xx |
+| **rate_limited**(429 `search_rate_limited`) | 계정 버킷 초과 | `ErrorState` 「검색 요청이 너무 많습니다. {s}초 뒤에 다시 시도해 주세요」(G-235 `rateLimited(s)`, `{s}` = `Retry-After` 정수 초 — 없거나 형식이 다르면 `rateLimitedNoWait` 「… 잠시 뒤에 다시 시도해 주세요」) + 「다시 시도」 버튼: **`Retry-After` 초가 지나기 전에는 `aria-disabled="true"`**(누르면 요청 0, 문구 그대로. 모양 = 글자 `--text-muted` + 테두리 `--border-subtle` — 비활성임이 보이게, 문장이 대기 시간을 함께 말함), 지나면 활성(카운트다운 표시 없음 ★ — 1초마다 바뀌는 숫자는 낭독 소음) | `role="alert"` 1회. 활성으로 바뀔 때 낭독 없음 | 시간 뒤 「다시 시도」 → 같은 요청 | 2xx |
 | **failed**(네트워크·타임아웃·5xx·오프라인) | `fetch` 실패·5xx·`timedOut`·`navigator.onLine === false` | `ErrorState` 「검색하지 못했습니다. {원인}」(G-235 `failed`, `{원인}` = `ERROR_COPY` 해당 문장 — 오프라인이면 `offline`, 타임아웃 `timeout`, 5xx `server`) + 「다시 시도」 | `role="alert"` 1회. 「다시 시도」 → loading으로 가고 포커스 `h1`(`body`로 떨어지지 않게) | 「다시 시도」(같은 `q`·`sort` 재요청 — 실제로 loading으로 감) | 2xx |
 | **contract**(응답 계약 위반) | 2xx인데 `safeParse` 실패(`ResponseContractError` — 필드 누락·`matches` 범위 밖 등) | `ErrorState` 「검색 결과를 표시하지 못했습니다. 다시 시도해 주세요」(G-235 `contract`) + 「다시 시도」. 일부 행만 그리지 않는다(★ — 응답 전체를 버림, 부분 표시는 강조 위치를 거짓으로 그릴 수 있음) | `role="alert"` 1회 | 「다시 시도」 | 2xx(정상 응답) |
 | **unauthorized**(401) | 어느 요청이든 | 기존 공통 처리(로그인 화면, 세션 종료 문구). 검색 세션 폐기 | — | — | — |
@@ -2134,7 +2134,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 | 부분 | 토큰 |
 |---|---|
-| 검색 입력 행 | 면 `--bg-elevated` · 테두리 1px `--border`(3:1) · 반경 `--radius-lg` · 글자 `--text-sm` `--text` · placeholder·글리프 `--text-muted` · 포커스 `--focus-ring` · 키캡 = 기존 `.sidebar-jump-keys`(`--border-subtle`·`--radius-sm`·`--bg-app`·`--text-xs`) |
+| 검색 입력 행 | 면 `--bg-app` · 테두리 1px `--border`(`--bg-app` 대비 3:1) · 반경 `--radius-lg` · 글자 `--text-sm` `--text` · placeholder·글리프 `--text-muted` · 포커스 `--focus-ring` · 키캡 = 기존 `.sidebar-jump-keys`(`--border-subtle`·`--radius-sm`·`--bg-app`·`--text-xs`) |
 | 드롭다운·팝오버 | 면 `--bg-app` · 테두리 `--border-subtle` · `--shadow-float` · `--radius-lg` · 활성 `--bg-active` · hover `--bg-hover` · 그룹 라벨 `--text-xs` `--text-muted` · 길이 초과 문구 `--danger-text` |
 | 결과 화면 | 머리말 `--text-lg` · 요약 `--text-sm` `--text-muted` · 정렬 세그먼트 테두리 `--border`·현재 `--bg-active` · 행 `--text-md`/`--text-sm`/`--text-xs` · 구분선 `--border-subtle` · hover `--bg-hover` · 포커스 `--focus-ring` |
 | 강조 `<mark>` | 면 `--warning-bg` · 글자 `--text` · 600 · 아래 2px 막대 `--warning-text`(inset box-shadow) · `--radius-sm` |
@@ -2142,7 +2142,23 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 #### 2-23-10. 렌더 목업 검증 (2026-12-13, 현재 빌드 f71685c6 위 주입 목업)
 
-- 현재 빌드(`ctl up`, 테스트 DB 실행별 스키마, 무작위 포트)를 띄우고 constructable stylesheet(`new CSSStyleSheet()` + `replaceSync` + `document.adoptedStyleSheets` — CSP `style-src 'self'`라 `<style>` 주입 불가)와 DOM 주입으로 검색 행·드롭다운·결과 화면을 **기존 토큰만**으로 그려 390·900·1280 × 라이트·다크 캡처. 캡처·측정 수치는 레인 REPORT(`dev/active/search-spec/`, 저장소 밖 기록)에 있다. 목업은 웹 구현이 아니다 — 최종 판정은 SEARCH-AC의 ego-browser 측정이 한다.
+- 현재 빌드(`ctl up`, 테스트 DB 실행별 스키마, 무작위 포트, **로그인하지 않은 로그인 화면 위** — 공유 세션 쿠키를 건드리지 않으려고)를 띄우고 constructable stylesheet(`new CSSStyleSheet()` + `replaceSync` + `document.adoptedStyleSheets` — CSP `style-src 'self'`라 `<style>` 주입 불가)와 DOM 주입으로 검색 행·드롭다운·결과 화면을 **기존 토큰만**으로 그려 390·900·1280 × 라이트·다크 캡처. 캡처·측정 수치는 레인 REPORT(`dev/active/search-spec/`, 저장소 밖 기록)에 있다. 목업은 웹 구현이 아니다 — 최종 판정은 SEARCH-AC의 ego-browser 측정이 한다.
+- **목업 실측(2026-12-13, 수치는 목업 기준 — 구현에서 다시 잰다):**
+
+| 항목 | 라이트 | 다크 | 비고 |
+|---|---|---|---|
+| `scrollWidth` vs `innerWidth` | 1280=1280 · 1024=1024 · 900=900 · 390=390 | 같음 | 가로 넘침 0 |
+| 검색 입력 행 높이 | 32px(1280·900 fine) · 44px(390) | 같음 | |
+| 드롭다운 | 폭 360 · 오른쪽 끝 368 | 같음 | 260 사이드바 밖으로 겹침 |
+| 접힘 팝오버(1024) | 왼쪽 80 · 오른쪽 440 ≤ 1024 | 같음 | |
+| compact 정렬·「더 보기」·제안 행 | 44px | 같음 | |
+| `--border` 대 입력 면 `--bg-elevated` | **2.90** | 3.68 | 3 미만 → 입력 면을 `--bg-app`으로 바꿈(§2-23-1) |
+| `--border` 대 `--bg-sidebar`(입력 바깥) | 3.14 | 3.43 | |
+| `--border` 대 `--bg-app`(바꾼 입력 면, 토큰 값으로 계산) | 3.22 | 3.43 | ≥ 3 |
+| `mark` 글자 `--text` 대 `--warning-bg` | 15.09 | 13.54 | |
+| `mark` 면 `--warning-bg` 대 `--bg-app` | 1.06 | 1.12 | 면만으로는 안 보임 → 아래 막대 추가 |
+| `mark` 아래 막대 `--warning-text` 대 `--bg-app` | 11.09 | 11.49 | |
+| 본문 줄 수(긴 본문) | 최대 3 | 최대 3 | clamp 동작 |
 
 #### 2-23-11. 확인 필요 (★ 기본값으로 진행)
 
@@ -2220,7 +2236,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | SEARCH-AC-25 | 삭제된 대상 행 열기 → 대화 화면 `MESSAGE_ANCHOR_COPY.notFound` 안내. 「뒤로」 → 그 행 그대로 있음 | 컴포넌트 |
 | SEARCH-AC-26 | 새로고침으로 `/search` 진입 → idle(「검색어를 입력하세요」), `GET /api/search` 0회. localStorage·sessionStorage·IndexedDB·Cache Storage에 검색어 0(`check:no-persist-cache` 포함) | 컴포넌트 + 정적 검사 |
 | SEARCH-AC-27 | 390·900·1280: `scrollWidth ≤ innerWidth`, 드롭다운 오른쪽 끝 ≤ `innerWidth`, compact 버튼·정렬·「더 보기」 ≥ 44px | ego-browser DOM 측정 |
-| SEARCH-AC-28 | 라이트·다크: 입력 테두리·정렬 세그먼트 테두리 대비 ≥ 3:1, `mark` 글자/면 ≥ 4.5:1, `mark` 아래 막대(`--warning-text`)/`--bg-app` ≥ 3:1, 포커스 링 보임, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 검사 |
+| SEARCH-AC-28 | 라이트·다크: 입력 테두리 대 **입력 자신의 면**(`--bg-app`)·정렬 세그먼트 테두리 대 `--bg-app` 대비 ≥ 3:1, `mark` 글자/면 ≥ 4.5:1, `mark` 아래 막대(`--warning-text`)/`--bg-app` ≥ 3:1, 포커스 링 보임, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 검사 |
 | SEARCH-AC-29 | 모든 전이 뒤(SF1–SF11) `document.activeElement !== document.body` | 컴포넌트 |
 | SEARCH-AC-30 | `Ctrl/⌘+/` 안내 Dialog의 `Ctrl/⌘+K` 줄 = G-236 | 컴포넌트 |
 
