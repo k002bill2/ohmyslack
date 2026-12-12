@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { ActionResult, SidebarFolderView, SidebarFoldersApi } from '../../data';
 import { SIDEBAR_FOLDER_LIMIT } from '../../../../../packages/shared/src/sidebar-folders.js';
-import { FolderNameDialog, SIDEBAR_FOLDER_COPY, SidebarMenu, SidebarSheet, folderWriteFailedText } from '../sidebar';
+import { FolderNameDialog, SIDEBAR_FOLDER_COPY, SidebarMenu, folderWriteFailedText } from '../sidebar';
 
 /** 대화 헤더 「폴더로 이동…」에 필요한 최소 폴더 상태·쓰기(UI_STATES §2-22-6). 폴더 조회가 ready일 때만 넘긴다. */
 export interface HeaderFolderMove {
@@ -25,10 +25,10 @@ function focusAfterMove(channelId: string, opener: HTMLElement | null) {
 }
 
 /**
- * 대화 헤더 「대화 더보기」 → 「폴더로 이동…」(채널만, §2-22-6). 메뉴 안 2단 화면(compact·터치는 시트 화면).
+ * 대화 헤더 「대화 더보기」 → 「폴더로 이동…」(채널만, §2-22-6). 모든 폭·포인터에서 같은 팝오버 안 2단 화면 — 별도 시트를 새로 붙이지 않는다(QA folders2 P1-1).
  * 쓰기 결과 반영·낭독·포커스는 응답 시점의 대화가 같을 때만 — 그사이 다른 대화로 옮겼으면 버린다(REVIEW 3.13).
  */
-export function useHeaderFolderMenu(move: HeaderFolderMove | undefined, channel: { readonly id: string; readonly name: string }, sheet: boolean): HeaderFolderMenu {
+export function useHeaderFolderMenu(move: HeaderFolderMove | undefined, channel: { readonly id: string; readonly name: string }): HeaderFolderMenu {
   const [creating, setCreating] = useState(false);
   const scope = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
@@ -64,9 +64,8 @@ export function useHeaderFolderMenu(move: HeaderFolderMove | undefined, channel:
 
   const screen = (el: HTMLElement, close: () => void) => {
     opener.current = el;
-    const View = sheet ? SidebarSheet : SidebarMenu;
     return (
-      <View
+      <SidebarMenu
         label={SIDEBAR_FOLDER_COPY.moveTo}
         opener={el}
         onClose={close}

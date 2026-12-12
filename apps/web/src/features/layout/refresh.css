@@ -814,7 +814,8 @@
   .space-folder-menu[data-open='true'] {
     opacity: 1;
   }
-  /* 덮는 면 = 행 높이 전체·행과 같은 모서리(QA2 P3: 둥근 모서리 사이로 배지 가장자리가 비침). 배지·↳는 자리를 지킨 채 투명(접근 이름 유지). */
+  /* 덮는 면 = 행 높이 전체·행과 같은 모서리(QA2 P3: 둥근 모서리 사이로 배지 가장자리가 비침). 배지·↳는 자리를 지킨 채 투명(접근 이름 유지).
+     면 배경 = 행의 현재 배경(포커스만 = 투명, hover = --bg-hover, 선택 = --accent-bg — 선택이 hover를 이김, QA folders2 P3-1). */
   .space-row-menu {
     position: absolute;
     top: 0;
@@ -822,7 +823,13 @@
     inset-inline-end: 0;
     padding-inline: var(--space-1);
     border-radius: var(--radius-md);
+    background: transparent;
+  }
+  .space-list > li:hover > .space-row-menu {
     background: var(--bg-hover);
+  }
+  .space-list > li > .space-selected ~ .space-row-menu {
+    background: var(--accent-bg);
   }
   .space-list > li:hover > .space-row-menu,
   .space-list > li:focus-within > .space-row-menu {

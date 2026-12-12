@@ -27,3 +27,21 @@ describe('FOLDER2-04 채널 행 「⋯」 덮는 면', () => {
     expect(fine).toMatch(/li:hover > \.space-item:has\(~ \.space-row-menu\) > :is\(\.unread-badge, \.thread-dot\),\s*\.space-list > li:focus-within > \.space-item:has\(~ \.space-row-menu\) > :is\(\.unread-badge, \.thread-dot\)\s*\{\s*opacity:\s*0;\s*\}/);
   });
 });
+
+/** 선택자 그대로의 규칙 본문(마지막 선언). */
+const ruleBody = (selector: string) => {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return Array.from(fine.matchAll(new RegExp(`\n {2}${esc} \\{([^}]*)\\}`, 'g')), (m) => m[1]!).at(-1) ?? '';
+};
+
+describe('FOLDER2-07 채널 행 「⋯」 배경 = 행의 현재 배경(새 토큰 0)', () => {
+  it('FOLDER2-07 덮는 면 기본 = 투명(포커스만), hover 행 = --bg-hover, 선택 행 = 선택 배경 --accent-bg(hover보다 뒤 — 선택이 이김)', () => {
+    expect(coverRule()).toMatch(/background:\s*transparent;/);
+    expect(coverRule()).not.toMatch(/--bg-hover/);
+    const hover = '.space-list > li:hover > .space-row-menu';
+    const selected = '.space-list > li > .space-selected ~ .space-row-menu';
+    expect(ruleBody(hover)).toMatch(/background:\s*var\(--bg-hover\);/);
+    expect(ruleBody(selected)).toMatch(/background:\s*var\(--accent-bg\);/);
+    expect(fine.lastIndexOf(`\n  ${selected} {`)).toBeGreaterThan(fine.lastIndexOf(`\n  ${hover} {`));
+  });
+});
