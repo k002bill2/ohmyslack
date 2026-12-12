@@ -1,0 +1,51 @@
+/** 사이드바 폴더 저장소 경계(FR-CONV-07, TRD §2 sidebar_folders·sidebar_folder_items). 개인 상태라 conversation_changes·sync에 쓰지 않는다. */
+
+export interface SidebarFolderRow {
+  readonly id: string;
+  readonly name: string;
+  readonly position: number;
+  readonly collapsed: boolean;
+  /** 본인이 현재 멤버인 살아 있는 채널만(대화 id 오름차순). 나간·삭제된 채널의 배치 행은 보존하되 여기서 제외. */
+  readonly conversationIds: readonly string[];
+}
+
+/** 쓰기 공통 입력. at = 서비스 시계. admit = 존재·대상 판정을 통과한 뒤에만 부르는 쓰기 상한 검사(검사·기록 동기). */
+export interface SidebarFolderWrite {
+  readonly userId: string;
+  readonly at: Date;
+  readonly admit: () => boolean;
+}
+
+export interface SidebarFolderPatch {
+  readonly name?: string | undefined;
+  readonly collapsed?: boolean | undefined;
+  readonly position?: number | undefined;
+}
+
+export type SidebarFolderResult =
+  /** changed = 커밋한 변경 있음(프레임 발행 대상). folderId = 대상 폴더. */
+  | { readonly kind: 'ok'; readonly changed: boolean; readonly folderId: string | undefined }
+  /** 없는·남의 폴더, 접근 못 하는 대화(존재 은폐). */
+  | { readonly kind: 'not_found' }
+  /** channel이 아닌 대화(DM). */
+  | { readonly kind: 'target_invalid' }
+  | { readonly kind: 'rate_limited' }
+  /** 사용자당 폴더 상한(SIDEBAR_FOLDER_LIMIT) 이상에서의 새 폴더. */
+  | { readonly kind: 'limit' }
+  /** 사용자 안에서 trim+대소문자 무시 이름 중복. */
+  | { readonly kind: 'name_taken' };
+
+/**
+ * 모든 쓰기는 사용자 advisory 잠금으로 직렬화한다(상한·이름 중복·position 재번호 경합 방지).
+ * 판정 순서: 404(존재 은폐) → 400(대상) → 429(쓰기 상한) → 409(상한·중복).
+ */
+export interface SidebarFolderStore {
+  list(userId: string): Promise<readonly SidebarFolderRow[]>;
+  create(write: SidebarFolderWrite, folder: { readonly id: string; readonly name: string }): Promise<SidebarFolderResult>;
+  update(write: SidebarFolderWrite, folderId: string, patch: SidebarFolderPatch): Promise<SidebarFolderResult>;
+  remove(write: SidebarFolderWrite, folderId: string): Promise<SidebarFolderResult>;
+  /** 멱등: 같은 폴더에 이미 있으면 changed false. 다른 폴더에 있으면 교체. */
+  place(write: SidebarFolderWrite, folderId: string, conversationId: string): Promise<SidebarFolderResult>;
+  /** 멱등: 배치가 없으면 changed false. */
+  unplace(write: SidebarFolderWrite, conversationId: string): Promise<SidebarFolderResult>;
+}

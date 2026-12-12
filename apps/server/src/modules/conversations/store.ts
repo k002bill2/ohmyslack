@@ -1,3 +1,5 @@
+import type { SidebarFolderStore } from './sidebar-folders-store.js';
+
 /** 대화 공간 저장소 경계. 운영은 `repo.ts`(pg 트랜잭션), 단위 테스트는 메모리 구현을 쓴다. */
 export type ConversationKind = 'channel' | 'dm';
 /** 사용자 종류(`users.kind`). DM 상대 표시(봇 배지·고정)에 쓴다. */
@@ -82,6 +84,8 @@ export type CreateChannelResult = { readonly ok: true } | { readonly ok: false; 
 export type OpenDmResult = { readonly ok: true; readonly id: string } | { readonly ok: false };
 
 export interface ConversationsStore {
+  /** 사이드바 폴더(FR-CONV-07, 개인 상태). 운영 pg 저장소만 — 메모리 구현은 생략(라우트 미등록). */
+  readonly sidebarFolders?: SidebarFolderStore;
   /** withRole이면 워크스페이스 역할도 함께 읽는다(같은 쿼리 1개). */
   findAccess(conversationId: string, userId: string, withRole?: boolean): Promise<AccessRow | undefined>;
   /** 봇 멤버십 UPSERT(joinIn과 같은 규칙). 대상이 대화와 같은 워크스페이스의 활성 봇이 아니면 invalid_target(변경 0). */
