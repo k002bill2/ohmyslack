@@ -15,6 +15,7 @@ export * from './messages.js';
 export * from './reactions.js';
 export * from './saved.js';
 export * from './thread-mute.js';
+export * from './sidebar-folders.js';
 export * from './reminders.js';
 export * from './sync.js';
 export * from './realtime.js';
