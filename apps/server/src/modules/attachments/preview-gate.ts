@@ -42,6 +42,11 @@ export interface PreviewGate {
   /** 'pending' = 대기·실행 중 작업 있음, 'timeout' = 실행 마감 기억 중(504), 'unavailable' = docker 불가 기억 중(503), undefined = 없음. */
   state(key: string): 'pending' | 'timeout' | 'unavailable' | undefined;
   submit(key: string, userId: string, job: PreviewJob): SubmitResult;
+  /**
+   * 지금까지 끝난(실행 후 결과 저장까지 마친) 작업 수 — 단조 증가. 호출자가 비동기 캐시 읽기 전후로 비교해, 그 사이 작업이 끝났으면
+   * 읽은 「캐시 없음」이 낡았을 수 있음을 안다(같은 첨부 두 번 변환 방지, FR-OPS-10).
+   */
+  settledCount(): number;
   /** 실행 중 작업에 마감 신호를 보내고 대기 작업을 버린 뒤, 실행 중 작업이 끝날 때까지(2차 마감 상한) 기다린다(서버 종료). */
   close(): Promise<void>;
 }
@@ -81,6 +86,7 @@ export function createPreviewGate(options: PreviewGateOptions = {}): PreviewGate
   const waiting: Entry[] = [];
   const memo = new Map<string, number>();
   let running = 0;
+  let settledJobs = 0;
   let closed = false;
   let unavailableUntil = Number.NEGATIVE_INFINITY;
   const dockerDown = (): boolean => now() < unavailableUntil;
@@ -123,6 +129,7 @@ export function createPreviewGate(options: PreviewGateOptions = {}): PreviewGate
       // 실행 마감으로 끝난 작업만 기억한다(대기 상한 초과·일반 실패는 기억 0).
       if (outcome === 'timeout') memo.set(entry.key, now() + memoMs);
       if (outcome === 'unavailable') unavailableUntil = now() + unavailableMemoMs;
+      settledJobs += 1;
       if (jobs.get(entry.key) === entry) jobs.delete(entry.key);
       running -= 1;
       resolveFinished();
@@ -161,6 +168,7 @@ export function createPreviewGate(options: PreviewGateOptions = {}): PreviewGate
       entry.waitTimer = timers.set(() => drop(entry), waitMax + 1);
       return 'accepted';
     },
+    settledCount: () => settledJobs,
     async close() {
       closed = true;
       for (const entry of waiting.splice(0)) {

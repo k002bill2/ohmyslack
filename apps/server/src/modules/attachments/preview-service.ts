@@ -21,7 +21,9 @@ import { createByteWindow, HUMAN_UPLOAD_BYTES_WINDOW_MS } from './upload-limits.
 /**
  * 미리보기 상태 판정(정본: TRD §6-1-2 (2)·(3)·(5), DEV_DESIGN 6-8-1). 모든 요청은 즉시 응답한다(폴링 모델).
  * 순서: 기능 꺼짐(503) → 원본 만료 → 대상 형식 → DB 캐시 → 가용성(503) → 작업 중(202) → 실행 마감 기억(504) → docker 불가 기억(503)
- * → 일일 생성 바이트 상한(429) → 새 작업(202)·혼잡(503). 캐시가 가용성보다 먼저라 Docker 장애 중에도 이미 만든 결과는 보인다(QA P3). 꺼짐은 캐시보다 먼저다(SEC-02).
+ * → 캐시 읽는 사이 끝난 작업 있음(202) → 일일 생성 바이트 상한(429) → 새 작업(202)·혼잡(503).
+ * 작업은 결과를 커밋한 뒤에 게이트에서 빠지므로, 캐시 읽기 전후 `gate.settledCount()`가 같을 때만 「캐시 없음」을 믿고 새 작업을 낸다
+ * (다르면 방금 끝난 작업의 결과를 놓쳤을 수 있다 — 202, 다음 폴링이 캐시를 읽는다). 캐시가 가용성보다 먼저라 Docker 장애 중에도 이미 만든 결과는 보인다(QA P3). 꺼짐은 캐시보다 먼저다(SEC-02).
  * `unsupported`·`expired`는 매 요청 계산하고 저장하지 않는다(S3·S4에서 대상 형식이 늘어도 캐시 무효화가 필요 없게).
  * HTML(ADR-005 §7 D1 원안 복귀): 같은 게이트·상한으로 `sanitize-html` 작업을 돌리고 캐시는 `attachment_html_renders`만 본다 — 완료는 200 `rendered`,
  * 본문은 `/render`(sandbox iframe 전용). S4가 남긴 HTML PNG 행(`attachment_previews`)은 `/preview`·페이지 모두 읽지 않는다.
@@ -235,6 +237,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const filter = filterOf(meta.mime);
       if (filter === undefined) return unavailable('unsupported');
       if (filter === 'sanitize-html' && meta.byteSize > PREVIEW_HTML_MAX_BYTES) return unavailable('too_large');
+      const settledBefore = gate.settledCount();
       const cached = await cachedReply(meta, filter);
       if (cached !== undefined) return cached;
       if (!deps.available) throw previewUnavailable();
@@ -242,6 +245,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       if (state === 'pending') return PENDING;
       if (state === 'timeout') throw new HttpError(504, 'preview_timeout');
       if (state === 'unavailable') throw previewUnavailable();
+      if (gate.settledCount() !== settledBefore) return PENDING;
       const allowed = quota.check(userId, 1, clock());
       if (!allowed.ok) throw new PreviewQuotaError(allowed.retryAfterSeconds);
       if (gate.submit(meta.id, userId, job(meta, filter, userId)) === 'busy') throw new PreviewBusyError();
@@ -270,10 +274,12 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const html = await store.getHtml(meta.id);
       if (html === undefined) throw new HttpError(409, 'preview_not_ready');
       if (html.status === 'failed') return { status: 200, body: { status: 'unavailable', code: 'conversion_failed' } };
+      const settledBefore = gate.settledCount();
       const current = await snapshotState(meta.id);
       if (current.status === 'pending') return SNAPSHOT_PENDING;
       if (current.status !== 'none') return { status: 200, body: current };
       if (!deps.available || gate.state(snapshotKey(meta.id)) === 'unavailable') throw previewUnavailable();
+      if (gate.settledCount() !== settledBefore) return SNAPSHOT_PENDING;
       const allowed = quota.check(userId, 1, clock());
       if (!allowed.ok) throw new PreviewQuotaError(allowed.retryAfterSeconds);
       if (gate.submit(snapshotKey(meta.id), userId, snapshotJob(meta, userId)) === 'busy') throw new PreviewBusyError();
