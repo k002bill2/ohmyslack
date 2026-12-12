@@ -33,7 +33,7 @@ describe('QA D1 펼친 사이드바 검색 행 fine 32px — 키캡 한 줄', ()
 
 describe('QA D2 compact 옵션 행 총 44px', () => {
   it('compact 옵션은 border-bottom 대신 inset 구분선(높이에 더하지 않음)', () => {
-    const r = ruleOf(css, ".sidebar-search[data-variant='compact'] .search-option");
+    const r = ruleOf(css, ".search-dropdown[data-variant='compact'] .search-option");
     expect(r).toContain('min-height: 44px');
     expect(r).not.toContain('border-bottom');
     expect(r).toContain('box-shadow: inset 0 -1px 0 var(--border-subtle)');
@@ -41,9 +41,17 @@ describe('QA D2 compact 옵션 행 총 44px', () => {
 });
 
 describe('QA D3 compact 드롭다운 — 입력 아래 전체 폭, blur면 닫힘', () => {
-  it('CSS: compact 상자는 줄바꿈, 드롭다운은 다음 줄 전체 폭', () => {
-    expect(ruleOf(css, ".sidebar-search[data-variant='compact']")).toContain('flex-wrap: wrap');
-    expect(ruleOf(css, ".sidebar-search[data-variant='compact'] .search-dropdown")).toContain('flex: 1 0 100%');
+  it('compact 목록은 테두리 상자(.sidebar-search) 밖 바로 다음 형제 — 본문 흐름(static), 입력과 같은 폭', async () => {
+    expect(ruleOf(css, ".search-dropdown[data-variant='compact']")).toContain('position: static');
+    const user = userEvent.setup();
+    const { input } = box('compact');
+    await user.click(input);
+    await user.keyboard('회의');
+    const list = screen.getByRole('listbox');
+    const wrap = input.closest('.sidebar-search');
+    expect(wrap?.contains(list)).toBe(false);
+    expect(wrap?.nextElementSibling).toBe(list);
+    expect(input.getAttribute('aria-controls')).toBe(list.id);
   });
 
   it('compact: 입력 중 열림 → blur 뒤 닫힘·aria-expanded=false', async () => {
@@ -78,6 +86,7 @@ describe('QA D3 compact 드롭다운 — 입력 아래 전체 폭, blur면 닫�
 describe('QA D4 펼친 사이드바 드롭다운 — 사이드바 overflow 밖(position: fixed)', () => {
   const rect = (left: number, bottom: number) => ({ left, right: left + 240, top: bottom - 32, bottom, width: 240, height: 32, x: left, y: bottom - 32, toJSON: () => ({}) }) as DOMRect;
 
+  // 사이드바 scrollWidth ≤ clientWidth는 jsdom이 0/0이라 직접 못 잰다 → fixed 구조 + 좌표 테스트로 대체(실측은 delta QA).
   it('CSS: sidebar 변형 드롭다운은 position: fixed', () => {
     expect(ruleOf(css, ".sidebar-search[data-variant='sidebar'] .search-dropdown")).toContain('position: fixed');
   });

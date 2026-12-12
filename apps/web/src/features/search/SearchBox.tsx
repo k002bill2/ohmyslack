@@ -174,7 +174,58 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, var
     }
   };
 
-  return (
+  const dropdown = open && (
+    <ul ref={list} id={listId} role="listbox" aria-label={SEARCH_COPY.listboxLabel} className="search-dropdown" data-variant={variant}>
+      <li
+        id={optionId(0)}
+        role="option"
+        aria-selected={current === 0}
+        {...(tooLong ? { 'aria-disabled': true } : {})}
+        className="search-option search-option-results"
+        onPointerDown={(e) => e.preventDefault()}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => choose(0)}
+      >
+        <span className="search-option-row">
+          <span className="search-glyph" aria-hidden="true">
+            <SearchIcon />
+          </span>
+          <span className="search-option-label">{SEARCH_COPY.showResults(q)}</span>
+          <kbd className="sidebar-jump-keys search-enter" aria-hidden="true">
+            {SEARCH_COPY.enterHint}
+          </kbd>
+        </span>
+        {tooLong && <span className="search-too-long">{SEARCH_COPY.tooLong()}</span>}
+      </li>
+      {suggestions.length > 0 && (
+        <li role="presentation" className="search-group-label">
+          {SEARCH_COPY.suggestionsGroup}
+        </li>
+      )}
+      {suggestions.map((space, i) => (
+        <li
+          key={space.id}
+          id={optionId(i + 1)}
+          role="option"
+          aria-selected={current === i + 1}
+          className="search-option"
+          data-unread={space.unreadCount > 0 ? 'true' : 'false'}
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => choose(i + 1)}
+        >
+          <span className="search-option-row">
+            <span className="search-glyph" aria-hidden="true">
+              {space.kind === 'channel' ? <HashIcon /> : null}
+            </span>
+            <span className="search-option-label">{space.name}</span>
+            <span className="search-option-kind">{space.kind === 'channel' ? SEARCH_COPY.channelKind : SEARCH_COPY.dmKind}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+  const box = (
     <div ref={anchor} className={`sidebar-search search-box`} data-variant={variant}>
       <span className="search-glyph" aria-hidden="true">
         <SearchIcon />
@@ -212,57 +263,16 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, var
           {SEARCH_COPY.keys}
         </kbd>
       )}
-      {open && (
-        <ul ref={list} id={listId} role="listbox" aria-label={SEARCH_COPY.listboxLabel} className="search-dropdown">
-          <li
-            id={optionId(0)}
-            role="option"
-            aria-selected={current === 0}
-            {...(tooLong ? { 'aria-disabled': true } : {})}
-            className="search-option search-option-results"
-            onPointerDown={(e) => e.preventDefault()}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => choose(0)}
-          >
-            <span className="search-option-row">
-              <span className="search-glyph" aria-hidden="true">
-                <SearchIcon />
-              </span>
-              <span className="search-option-label">{SEARCH_COPY.showResults(q)}</span>
-              <kbd className="sidebar-jump-keys search-enter" aria-hidden="true">
-                {SEARCH_COPY.enterHint}
-              </kbd>
-            </span>
-            {tooLong && <span className="search-too-long">{SEARCH_COPY.tooLong()}</span>}
-          </li>
-          {suggestions.length > 0 && (
-            <li role="presentation" className="search-group-label">
-              {SEARCH_COPY.suggestionsGroup}
-            </li>
-          )}
-          {suggestions.map((space, i) => (
-            <li
-              key={space.id}
-              id={optionId(i + 1)}
-              role="option"
-              aria-selected={current === i + 1}
-              className="search-option"
-              data-unread={space.unreadCount > 0 ? 'true' : 'false'}
-              onPointerDown={(e) => e.preventDefault()}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(i + 1)}
-            >
-              <span className="search-option-row">
-                <span className="search-glyph" aria-hidden="true">
-                  {space.kind === 'channel' ? <HashIcon /> : null}
-                </span>
-                <span className="search-option-label">{space.name}</span>
-                <span className="search-option-kind">{space.kind === 'channel' ? SEARCH_COPY.channelKind : SEARCH_COPY.dmKind}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {variant !== 'compact' && dropdown}
     </div>
+  );
+  // compact: 목록은 테두리 상자 밖, 입력 아래 본문 흐름(§2-23-8, QA D3).
+  return variant === 'compact' ? (
+    <>
+      {box}
+      {dropdown}
+    </>
+  ) : (
+    box
   );
 }
