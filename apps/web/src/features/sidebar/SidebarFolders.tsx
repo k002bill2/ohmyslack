@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { applyDropOverlays, insertBefore, type ActionFailure, type SidebarDrop, type Space, type SidebarFoldersApi, type SidebarFoldersSnapshot, type SidebarFolderView } from '../../data';
 import { SIDEBAR_FOLDER_ERROR_CODES, SIDEBAR_FOLDER_LIMIT } from '../../../../../packages/shared/src/sidebar-folders.js';
@@ -7,7 +7,7 @@ import { prefixedFailureText } from '../spaces';
 import { SIDEBAR_FOLDER_COPY, SIDEBAR_SHELL_COPY } from './copy.js';
 import { FolderDeleteDialog, FolderNameDialog } from './FolderDialogs.js';
 import { collapsedSummary, groupSpaces, pinBotDms, type FolderGroup } from './folders.js';
-import { ChevronRightIcon, EllipsisIcon, PlusIcon } from './icons.js';
+import { ChevronRightIcon, EllipsisIcon } from './icons.js';
 import type { SidebarProps } from './Sidebar.js';
 import { SidebarMenu } from './SidebarMenu.js';
 import { SidebarSheet } from './SidebarSheet.js';
@@ -39,7 +39,15 @@ function summaryTail(s: ReturnType<typeof collapsedSummary>): string {
   return parts.map((p) => `${COLLAPSED_LABEL_SEPARATOR}${p}`).join('');
 }
 
-type ListProps = SidebarProps & { readonly folders: SidebarFoldersSnapshot; readonly folderApi: SidebarFoldersApi };
+/** 상단 동작 줄 「새 폴더…」(Sidebar 소유)와의 연결: 켜지면 만들기 Dialog, 닫히면 onClosed, FF4·FF7 폴백 포커스 = button. */
+export interface FolderCreateLink {
+  readonly open: boolean;
+  readonly onClosed: () => void;
+  readonly button: RefObject<HTMLButtonElement | null>;
+}
+
+type ListProps = SidebarProps & { readonly folders: SidebarFoldersSnapshot; readonly folderApi: SidebarFoldersApi; readonly folderCreate: FolderCreateLink };
+const CREATE_DIALOG: DialogState = { kind: 'create' };
 
 /** 끌기 시작·스크롤 때 대상 판정용 상자를 잰다(§2-22-16-8 「행 상자는 끌기 시작 때 한 번 재고, 스크롤 시 다시 잰다」). */
 function measureLayout(root: HTMLElement, channelsTitleId: string): DropLayout {
@@ -195,7 +203,7 @@ function FolderSection({ group, rail, sheet, rows, menuOpen, onToggle, onMenu, d
 }
 
 /**
- * CMP-43 사이드바 폴더 목록(UI_STATES §2-22): 폴더(position 순) → 「채널」(폴더 밖 채널 + 「새 폴더…」) → 「대화」.
+ * CMP-43 사이드바 폴더 목록(UI_STATES §2-22): 폴더(position 순) → 「채널」(폴더 밖 채널) → 「대화」. 「새 폴더…」 버튼은 상단 동작 줄(Sidebar).
  * 폴더 조회 실패면 평면 목록 + G-214 안내(진입점·채널 메뉴 폴더 항목 숨김). 쓰기 결과 포커스는 FF1–FF8.
  */
 export function FolderedSpaceList(props: ListProps) {
@@ -212,7 +220,8 @@ export function FolderedSpaceList(props: ListProps) {
   const channelsTitleId = useId();
   const dmsTitleId = useId();
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [localDialog, setDialog] = useState<DialogState | null>(null);
+  const dialog = localDialog ?? (props.folderCreate.open ? CREATE_DIALOG : null);
   const pendingFocus = useRef<FocusTarget | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const announce = (text: string) => props.announce?.(text);
@@ -221,7 +230,7 @@ export function FolderedSpaceList(props: ListProps) {
   const findTarget = (t: FocusTarget): HTMLElement | null => {
     const el = root.current;
     if (el === null) return null;
-    if (t.kind === 'entry') return el.querySelector<HTMLElement>('.space-folder-create');
+    if (t.kind === 'entry') return props.folderCreate.button.current;
     if (t.kind === 'folder') return el.querySelector<HTMLElement>(`.space-folder-toggle[data-folder-id="${CSS.escape(t.id)}"]`);
     return el.querySelector<HTMLElement>(`.space-item[data-space-id="${CSS.escape(t.id)}"]`);
   };
@@ -493,7 +502,10 @@ export function FolderedSpaceList(props: ListProps) {
 
   const dialogView = (() => {
     if (dialog === null) return null;
-    const close = () => setDialog(null);
+    const close = () => {
+      setDialog(null);
+      if (props.folderCreate.open) props.folderCreate.onClosed();
+    };
     if (dialog.kind === 'create') {
       let createdId: string | null = null;
       const channelId = dialog.channelId;
@@ -605,17 +617,6 @@ export function FolderedSpaceList(props: ListProps) {
           <h2 id={channelsTitleId} className={rail ? 'visually-hidden' : 'space-section-title'}>
             {SIDEBAR_SHELL_COPY.sectionChannels}
           </h2>
-          {ready && !rail && (
-            <button
-              type="button"
-              className="icon-button space-folder-create"
-              aria-label={SIDEBAR_FOLDER_COPY.create}
-              title={SIDEBAR_FOLDER_COPY.create}
-              onClick={() => setDialog({ kind: 'create' })}
-            >
-              <PlusIcon />
-            </button>
-          )}
           {grouped.channels.length > 0 && <ul className="space-list">{rows(grouped.channels)}</ul>}
         </section>
       )}

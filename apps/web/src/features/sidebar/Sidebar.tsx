@@ -1,15 +1,15 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { Account, ListState, Space } from '../../data';
 import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
 import { ClockIcon } from '../../ui/icons.js';
 import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, REMINDER_COPY, SAVED_COPY, UNREADS_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
-import { SIDEBAR_SHELL_COPY } from './copy.js';
-import { AppMark, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon, UsersIcon } from './icons.js';
+import { SIDEBAR_FOLDER_COPY, SIDEBAR_SHELL_COPY } from './copy.js';
+import { AppMark, FolderPlusIcon, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon, UsersIcon } from './icons.js';
 import { BADGE_CAP } from './UnreadBadge.js';
 import { SpaceListItem } from './SpaceListItem.js';
 import { pinBotDms } from './folders.js';
-import { FolderedSpaceList } from './SidebarFolders.js';
+import { FolderedSpaceList, type FolderCreateLink } from './SidebarFolders.js';
 import type { SidebarFoldersApi, SidebarFoldersSnapshot } from '../../data';
 import { SmartphoneIcon } from '../sessions';
 import { Skeleton } from '../../ui/Skeleton.js';
@@ -70,7 +70,7 @@ export interface SidebarProps {
 export { pinBotDms };
 
 /** 목록 본문: 로딩·오류·빈(관리자/비관리자)·기본(UI_STATES §2-3). */
-function SpaceListBody(props: SidebarProps) {
+function SpaceListBody(props: SidebarProps & { readonly folderCreate: FolderCreateLink }) {
   const { spaces, listState = 'ready', account } = props;
   // QA14: 실제 목록과 같은 컨테이너·클래스(.space-sections > ul.space-list > .space-item) — 여백·폭·높이(반응형 포함)를 같은 규칙에서.
   // §2-22-3 로딩: 대화 목록과 폴더 첫 조회가 둘 다 끝날 때까지 Skeleton(평면 → 재묶음 이동 0, FOLDER-AC-08).
@@ -156,9 +156,9 @@ function UnreadsLink({ spaces, collapsed, unreadsCurrent, onOpenUnreads }: Sideb
 }
 
 /** 아이콘 단독 버튼: 접근 이름·툴팁 = 기존 문구(§3-4 「아이콘 단독 버튼이면 aria-label」). */
-function IconAction({ label, onClick, children }: { readonly label: string; readonly onClick: () => void; readonly children: ReactNode }) {
+function IconAction({ label, onClick, children, ref }: { readonly label: string; readonly onClick: () => void; readonly children: ReactNode; readonly ref?: Ref<HTMLButtonElement> }) {
   return (
-    <button type="button" className="icon-button sidebar-icon-action" aria-label={label} title={label} onClick={onClick}>
+    <button ref={ref} type="button" className="icon-button sidebar-icon-action" aria-label={label} title={label} onClick={onClick}>
       {children}
     </button>
   );
@@ -186,9 +186,15 @@ function AccountCard({ account, children }: { readonly account: Account; readonl
  * 상단 「채널 찾기」·「DM 시작」(+ owner 「채널 만들기」), 하단 내 계정(표시 이름 + 「로그아웃」).
  * 하단 `.sidebar-account`에 owner 전용 「멤버 관리」 진입점(W-10h).
  * W-11a(시안 01·04·09): 앱 심볼 헤더(compact는 「공간」 제목), 섹션 「채널」·「대화」, 계정 카드.
+ * 「새 폴더…」(UI_STATES §2-22-2 ★1): 상단 동작 줄 맨 오른쪽. 열림 상태는 여기, 만들기 Dialog는 FolderedSpaceList가 렌더한다.
  */
 export function Sidebar(props: SidebarProps) {
   const { collapsed, account } = props;
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const createFolderButton = useRef<HTMLButtonElement>(null);
+  // 폴더 목록이 그려질 때만(조회 성공·펼친 사이드바·대화 1개 이상) — 로딩·조회 실패·레일이면 0(UI_STATES 1601).
+  const folderCreateShown = !collapsed && props.folderApi !== undefined && props.folders?.status === 'ready' && props.spaces.length > 0;
+  const folderCreate: FolderCreateLink = { open: createFolderOpen, onClosed: () => setCreateFolderOpen(false), button: createFolderButton };
   return (
     <nav className="sidebar" aria-label={SIDEBAR_SHELL_COPY.spaces} data-collapsed={collapsed ? 'true' : 'false'}>
       <header className="sidebar-header">
@@ -271,8 +277,13 @@ export function Sidebar(props: SidebarProps) {
             <PlusIcon />
           </IconAction>
         )}
+        {folderCreateShown && (
+          <IconAction ref={createFolderButton} label={SIDEBAR_FOLDER_COPY.create} onClick={() => setCreateFolderOpen(true)}>
+            <FolderPlusIcon />
+          </IconAction>
+        )}
       </div>
-      <SpaceListBody {...props} />
+      <SpaceListBody {...props} folderCreate={folderCreate} />
       {props.onToggleCollapse && collapsed && (
         <div className="sidebar-expand">
           <IconAction label={SIDEBAR_TOGGLE_COPY.expand} onClick={props.onToggleCollapse}>

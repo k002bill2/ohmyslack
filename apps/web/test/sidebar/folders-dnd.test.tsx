@@ -185,7 +185,7 @@ describe('사이드바 끌어서 옮기기 DND-AC', () => {
   it('DND-AC-06 DM·나간 채널·「⋯」·「새 폴더…」에서 끌기 0. 채널을 「대화」 위에 놓음 → 커서 no-drop, 요청 0 + 취소', async () => {
     const left = ch(5, '떠남', { left: true });
     const h = await harness({ spaces: [C.a, left, D1], folders: [raw(1, 'A', 0)] });
-    for (const el of [row(D1.id), row(left.id), document.querySelector('.space-folder-menu')!, document.querySelector('.space-folder-create')!]) {
+    for (const el of [row(D1.id), row(left.id), document.querySelector('.space-folder-menu')!, screen.getByRole('button', { name: SIDEBAR_FOLDER_COPY.create })]) {
       stubLayout();
       down(el, 5);
       move(20);

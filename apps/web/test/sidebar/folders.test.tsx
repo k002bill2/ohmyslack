@@ -26,18 +26,17 @@ const click = async (el: Element) => {
 const strip = (html: string) => html.replace(/ (id|aria-labelledby|aria-controls)="[^"]*"/g, '');
 
 describe('사이드바 폴더 FOLDER-AC', () => {
-  it('FOLDER-AC-01 폴더 0개: 섹션·행·클래스가 기능 전과 같고 추가 요소는 「새 폴더…」 버튼 1개', async () => {
+  it('FOLDER-AC-01 폴더 0개: 섹션·행·클래스가 기능 전과 같고 추가 요소는 상단 동작 줄 「새 폴더…」 버튼 1개', async () => {
     const before = render(<Sidebar spaces={[C.a, C.c, D1]} selectedId={null} collapsed={false} onSelect={() => undefined} />);
     const plain = strip(before.container.querySelector('.space-sections')!.outerHTML);
     before.unmount();
     await harness({ spaces: [C.a, C.c, D1], folders: [] });
     const entry = screen.getByRole('button', { name: SIDEBAR_FOLDER_COPY.create });
-    const clone = document.querySelector('.space-sections')!.cloneNode(true) as HTMLElement;
-    clone.querySelector('.space-folder-create')!.remove();
-    expect(strip(clone.outerHTML)).toBe(plain);
-    expect(entry.closest('section')?.querySelector('h2')?.textContent).toBe('채널');
+    expect(strip(document.querySelector('.space-sections')!.outerHTML)).toBe(plain);
+    expect(entry.parentElement?.className).toBe('sidebar-actions');
     const paths = [...entry.querySelectorAll('svg path')].map((p) => p.getAttribute('d'));
-    expect(paths).toEqual(['M8 3v10M3 8h10']);
+    expect(paths).toHaveLength(3);
+    expect(paths.slice(0, 2)).toEqual(['M8 6.67v4', 'M6 8.67h4']);
   });
 
   // 폴더 안 순서: 「대화 목록 순서」 → `conversation_ids`(서버 position) 순서로 대체(UI_STATES §2-22-16-0 ★1안, dnd-web).
@@ -331,7 +330,8 @@ describe('사이드바 폴더 FOLDER-AC', () => {
     expect([...nav.querySelectorAll('h2.visually-hidden')].map((h) => h.textContent)).toEqual(['접힘', '열림', '채널']);
     expect(nav.querySelectorAll('button[aria-expanded]')).toHaveLength(0);
     expect([...nav.querySelectorAll<HTMLElement>('.space-item[data-space-id]')].map((r) => r.dataset['spaceId'])).toEqual([C.b.id, C.a.id, C.c.id]);
-    expect(nav.querySelectorAll('.space-folder-menu, .space-row-menu, .space-folder-create, .space-folder-empty')).toHaveLength(0);
+    expect(nav.querySelectorAll('.space-folder-menu, .space-row-menu, .space-folder-empty')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: SIDEBAR_FOLDER_COPY.create })).toBeNull();
   });
 
   it('FOLDER-AC-25 메뉴 Esc(FF1)·Dialog 취소(FF2)·이름 바꾸기 성공(FF3) 뒤 activeElement는 body가 아니다', async () => {
