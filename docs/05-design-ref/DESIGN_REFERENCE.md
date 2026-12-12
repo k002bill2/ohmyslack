@@ -157,6 +157,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 수정 / 삭제 | `pencil` / `trash` | ✅ (`trash-2`는 raw 경로 404 → `trash` 사용) |
 | 더보기 | `ellipsis` | ✅ |
 | 검색(P1)·설정·로그아웃·추가·참여·나가기 | `search`·`settings`·`log-out`·`plus`·`log-in`·`door-open` 계열 | ✅ / ⚠️ `log-in`·`door-open`은 빌드 시 확인 |
+| 메시지 검색(CMP-44 — 사이드바 입력 행 글리프·접힘/compact 「검색」 아이콘 버튼·드롭다운 「결과 표시」 행) | `search` (재사용) | ✅ 새 아이콘 0 — 기존 `ui/icons.tsx` `SearchIcon` 16px(옛 「이동…」 행 글리프). 강조 `<mark>`는 아이콘 없이 `--warning-bg` 면 + 굵기. 2026-12-13 search-spec, UI_STATES §2-23-9 |
 | 멤버·관리자 | `users`·`shield` 계열 | ⚠️ 빌드 시 확인 |
 | 기기(세션 목록 진입·행) | `smartphone` / `laptop` | ✅ / ✅ (`laptop` raw 200, Claude-Fable §5-3 2026-11-10) |
 | 코드 복사 / 복사됨 / 복사 실패 | `copy` / `check` / `x` | ✅ raw SVG 200 (2026-11-22) |

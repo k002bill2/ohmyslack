@@ -1963,8 +1963,6 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | DND-AC-21 | 새 의존성 0(`apps/web/package.json` `dependencies` = react·react-dom), 새 토큰 0(`pnpm check:design-tokens`) | diff + 정적 검사 |
 | DND-AC-22 | (서버 레인 ★1안) PUT 앵커 본문: 같은 폴더 재배치 → 순서 바뀜 + 프레임 1회 + GET `conversation_ids` = position 순. 앵커가 폴더 밖·나간 채널 → 끝. 본문 없음 → 끝(기존 동작). 0019 백필 후 기존 사용자 GET 순서 = 백필 전 순서 | int(서버 레인) |
 
----
-
 ### 2-23. CMP-44 `MessageSearch` — 메시지 검색 1단계 (search-spec 2026-12-13, 서버 계약 = 레인 공유 계약 `packages/shared/src/search.ts`·TRD R3.39·ADR-007(서버 레인 소유), P FR-OPS-06, 문구 COPY_GAPS G-225–G-236)
 
 1단계 = 내가 참여 중인 대화의 메시지 본문(루트 + 스레드 답글, 봇 작성 포함) 검색. 사이드바 「이동…」(`.sidebar-jump` → 공간 전환기 `SpaceSwitcher`)을 **없애고** 같은 자리를 검색 입력으로 바꾼다. 전환기의 「이름으로 대화 바로 가기」 기능은 검색 드롭다운의 대화 제안(최대 5개)이 흡수한다. 웹 구현 레인은 이 절을 그대로 따른다. 서버 계약·상수 값은 서버 레인 소관이며 이 절은 **이름만** 인용한다(값을 새로 정하지 않음).
@@ -2116,7 +2114,117 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `Tab` | 결과 화면 | 머리말(compact 뒤로·입력) → 정렬 버튼 2 → 결과 행 링크 … → 「더 보기」. 행마다 정류장 1개 |
 | `Enter` | 결과 행 링크 | 열기(링크 기본) |
 | `Ctrl+Alt+↑/↓` | 전역 | 기존 그대로(검색과 무관 — 결과 화면에서 누르면 사이드바 표시 순서의 이전/다음 공간) |
-| `Ctrl/⌘+/` 안내 Dialog | — | 「공간 전환」 줄을 「검색」(G-236)으로 바꿈 |
+| `Ctrl/⌘+/` 안내 Dialog | — | 「공간 전환기」 줄을 「검색」(G-236)으로 바꿈 |
+
+#### 2-23-8. 반응형·측정 기준 (390 · 900 · 1280, 라이트·다크; 구간 §3-1)
+
+| 폭 | 검색 진입 | 드롭다운 | 결과 화면 |
+|---|---|---|---|
+| **1280 (wide)** | 펼친 사이드바 260px 첫 줄 입력 행 32px(fine)/40px(coarse). 스레드 열림 + `< 1120px` 아님 → 펼침 유지 | 입력 아래 폭 360px(22.5rem), 메인 위로 겹침 | 메인 640px(스레드 닫힘 기준 260 + 1020 → 본문 폭 전부). 행 폭 = 메인 폭, 별도 `max-inline-size` 없음(저장 목록과 같음). 결과 화면에서는 스레드 패널 없음 |
+| **1024–1119 + 스레드 열림** | 사이드바 접힘 72px → 아이콘 버튼 40×40 → 팝오버 | 팝오버 입력 아래 같은 폭 | 결과 화면에선 스레드가 닫히므로 사이드바는 다시 펼침(§3-3 T3) |
+| **900 (medium)** | 펼친 사이드바 260px 입력 행 | 360px, 메인(640) 위로 겹침 — 오른쪽 끝 ≤ `innerWidth - 12px` | 메인 640px. 요약 줄이 좁으면 정렬 세그먼트가 다음 줄로 내려감(`flex-wrap`), 가로 넘침 0 |
+| **390 (compact)** | 「공간」 머리 오른쪽 검색 아이콘 44×44 → `/search` 전체 화면. 머리 = 「뒤로」 44×44 + 그 아래 입력 44px(전체 폭 − 좌우 `--space-3`) | 입력 아래 본문 흐름 전체 폭 목록, 행 44px | 같은 화면 아래 결과. 요약 줄: 수 왼쪽, 정렬 세그먼트 오른쪽(각 버튼 ≥ 44px 높이) — 좁으면 줄바꿈. 행 패딩 `var(--space-3)`. 「더 보기」 44px. 대화로 이동 = 화면 전환(push), 「뒤로」 1회 = 결과(스크롤·포커스 복원), 2회 = 사이드바 |
+
+- **결과 행 높이·줄 수:** 1줄(대화) 1줄 말줄임 · 2줄(작성자·시각) 1줄 말줄임 · 3줄(본문) **최대 3줄 + 「…」**(★D7). 행 최대 높이 = 패딩 2 × `--space-3` + 메타 2줄 + 본문 3 × `--leading-body` × `--text-md`. 같은 결과의 행 높이는 폭에 따라서만 바뀐다(강조 `<mark>` 600 굵기·패딩 0이라 줄 높이 불변).
+- **가로 넘침:** 세 폭 모두 `document.documentElement.scrollWidth ≤ innerWidth`. 드롭다운·팝오버 오른쪽 끝 ≤ `innerWidth`.
+- **200% 확대:** 1280 창 → 640 CSS px = compact 표현(정상, §3-1).
+- **모션:** 드롭다운·팝오버 열림·닫힘 애니메이션 없음(D §3-5). 앵커 강조는 기존 `prefers-reduced-motion` 규칙 그대로.
+
+#### 2-23-9. 토큰·에셋 요약 (새 토큰 0, 새 에셋 파일 0)
+
+| 부분 | 토큰 |
+|---|---|
+| 검색 입력 행 | 면 `--bg-elevated` · 테두리 1px `--border`(3:1) · 반경 `--radius-lg` · 글자 `--text-sm` `--text` · placeholder·글리프 `--text-muted` · 포커스 `--focus-ring` · 키캡 = 기존 `.sidebar-jump-keys`(`--border-subtle`·`--radius-sm`·`--bg-app`·`--text-xs`) |
+| 드롭다운·팝오버 | 면 `--bg-app` · 테두리 `--border-subtle` · `--shadow-float` · `--radius-lg` · 활성 `--bg-active` · hover `--bg-hover` · 그룹 라벨 `--text-xs` `--text-muted` · 길이 초과 문구 `--danger-text` |
+| 결과 화면 | 머리말 `--text-lg` · 요약 `--text-sm` `--text-muted` · 정렬 세그먼트 테두리 `--border`·현재 `--bg-active` · 행 `--text-md`/`--text-sm`/`--text-xs` · 구분선 `--border-subtle` · hover `--bg-hover` · 포커스 `--focus-ring` |
+| 강조 `<mark>` | 면 `--warning-bg` · 글자 `--text` · 600 · `--radius-sm` |
+| 아이콘 | `search`(기존 `SearchIcon`, 16px, 재사용) — 새 글리프 0. DESIGN_REFERENCE §3-4 「검색」 줄 갱신 |
+
+#### 2-23-10. 렌더 목업 검증 (2026-12-13, 현재 빌드 f71685c6 위 주입 목업)
+
+- 현재 빌드(`ctl up`, 테스트 DB 실행별 스키마, 무작위 포트)를 띄우고 constructable stylesheet(`new CSSStyleSheet()` + `replaceSync` + `document.adoptedStyleSheets` — CSP `style-src 'self'`라 `<style>` 주입 불가)와 DOM 주입으로 검색 행·드롭다운·결과 화면을 **기존 토큰만**으로 그려 390·900·1280 × 라이트·다크 캡처. 캡처·측정 수치는 레인 REPORT(`dev/active/search-spec/`, 저장소 밖 기록)에 있다. 목업은 웹 구현이 아니다 — 최종 판정은 SEARCH-AC의 ego-browser 측정이 한다.
+
+#### 2-23-11. 확인 필요 (★ 기본값으로 진행)
+
+| # | 질문 | ★ 기본값 |
+|---|---|---|
+| 1 | 검색어 길이 상한·검색어 수 상한(8)의 상수 이름이 계약에 없다 | **CONTRACT_CHANGE_NEEDED:** shared가 `SEARCH_QUERY_MAX`·`SEARCH_TERMS_MAX`를 내보내 달라. 그 전까지 웹은 클라이언트 길이 판정(G-227)을 끄고 400 `invalid_query`(G-235)로만 처리. 9개 이상 검색어가 400인지 무시인지도 계약에 없음 — 서버 레인 확인 |
+| 2 | 강조 면 `--warning-bg`는 이름이 「경고」 | 새 토큰 0 원칙으로 재사용(대비·의미 충돌 없음 — 경고 띠는 글자 `--warning-text`와 함께만 쓰임). 전용 토큰 `--highlight-bg`가 필요하면 DESIGN_REFERENCE §3-3 개정(Designer) |
+| 3 | `SEARCH_SNIPPET_LEAD` 40 | 웹 상수(★ 40 UTF-16). 실제 본문으로 3줄 안에 첫 일치가 들어오는지 web 레인 측정 후 조정 |
+| 4 | 결과 실시간 갱신 | 1단계 없음(계약). 2단계 후보 |
+| 5 | compact `Ctrl/⌘+K` | ★D4 켬(그 하나만) |
+
+#### 2-23-12. ★ 결정 목록 (번호로 뒤집기)
+
+| # | 결정 | ★ 선택 | 대안 |
+|---|---|---|---|
+| D1 | 검색어 위치 | 메모리 `searchSession`, 경로 `/search`(검색어 없음) | `/search?q=` |
+| D2 | compact 진입 | 사이드바 머리 검색 아이콘 → 전체 화면 검색 | 사이드바 목록 위 입력 행(44px) |
+| D3 | 접힌 사이드바 진입 | 아이콘 → 레일 옆 팝오버 | 아이콘 → 사이드바를 잠시 펼침 |
+| D4 | compact `Ctrl/⌘+K` | 켬 | 끔(현행 규칙 유지) |
+| D5 | 빈 입력 드롭다운 | 닫힘(내용 없음) | 안내 한 줄 |
+| D6 | 정렬 컨트롤 | 2버튼 세그먼트(`aria-pressed`) | `<select>` |
+| D7 | 본문 줄 수 | 최대 3줄 + 「…」, 첫 일치 앞 40자에서 자름 | 2줄 |
+| D8 | 강조 낭독 | `<mark>`만(별도 문구 없음) | 숨긴 「일치:」 접두 |
+| D9 | 복귀 | 메모리 결과·스크롤·포커스 복원(재요청 0) | 복귀 시 재요청 |
+| D10 | 입력 중 서버 검색 | 하지 않음(Enter 때만) | 디바운스 미리보기 |
+| D11 | 대화 제안 선택 뒤 입력 | 비움 | 유지 |
+
+#### 2-23-13. Developer 구현 파일 제안 (웹 레인)
+
+| 파일 | 만들기/고치기 | 내용 |
+|---|---|---|
+| `apps/web/src/features/search/index.ts` | 새 | 공개 API(`SearchBox`·`SearchResults`·`SEARCH_COPY`·`useSearchSession`) — B8 |
+| `features/search/SearchBox.tsx` | 새 | 입력 combobox + 드롭다운(펼침·팝오버·compact 공용), `matchSpaces`·`useImeWindow` 이전 |
+| `features/search/SearchResults.tsx`·`SearchHitItem.tsx`·`Highlighted.tsx` | 새 | 결과 화면·행·강조(텍스트 노드 분할) |
+| `features/search/snippet.ts` | 새 | 순수 함수 `snippet(body, matches)`(줄바꿈 → 공백, 앞 자르기, 오프셋 이동, 서로게이트 보호) |
+| `features/search/session.ts` | 새 | 메모리 세션(q·sort·pages·total·scroll·openedId), `createLatestRequests` 사용 |
+| `features/search/copy.ts`·`search.css` | 새 | G-225–G-236 상수·스타일(토큰만) |
+| `apps/web/src/data/`(HTTP 소스) | 고침 | `search(q, sort, cursor)` — shared 스키마 `safeParse`, `ResponseContractError`, 429 `Retry-After` 전달 |
+| `apps/web/src/app/route.ts` | 고침 | `{ kind: 'search' }` ↔ `/search` |
+| `features/sidebar/Sidebar.tsx` | 고침 | `.sidebar-jump`·`onOpenSwitcher` 제거 → 검색 행/아이콘(펼침·접힘·compact 머리) |
+| `features/layout/AppShell.tsx`·`shortcuts.ts`·`refresh.css` | 고침 | `overlay 'switcher'`·`SpaceSwitcher` 제거, `onSwitcher` → `onSearch`, compact에서 `Ctrl/⌘+K`만 켬, 결과 화면 라우트·`restoreFocusId` |
+| `features/layout/SpaceSwitcher.tsx` | 지움 | (`matchSpaces`·IME 훅은 search로 이동) |
+| `apps/web/src/ui/copy.ts` | 고침 | `SPACE_SWITCHER_COPY` 제거, 단축키 표 줄(G-236), `SIDEBAR_SHELL_COPY.jump`·`jumpLabel` 제거 |
+| `apps/web/test/search/*.test.tsx` | 새 | SEARCH-AC 컴포넌트 기준 |
+| `apps/web/test/layout/`(전환기 테스트) | 고침 | 전환기 테스트 → 검색 드롭다운 대화 제안 테스트로 |
+
+#### 2-23-14. 수용 기준 (web 레인·QA 체크용 — 웹 레인은 ID를 `it` 제목에 그대로 쓴다)
+
+| ID | 기준(주어진 상태 → 관찰 결과) | 검증 방법 |
+|---|---|---|
+| SEARCH-AC-01 | 펼친 사이드바: `.sidebar-jump`·「이동…」 텍스트·`SpaceSwitcher` Dialog DOM 0개. `.sidebar-actions` 첫 대화형 요소 = `input[role=combobox][type=search]`, 접근 이름 G-225 `inputLabel`, `aria-keyshortcuts="Control+K Meta+K"`, `maxlength` 속성 없음 | 컴포넌트 |
+| SEARCH-AC-02 | 검색 행 높이: fine·1280/900 = 32px ±0.5, coarse = 40px ±0.5, compact 전체 화면 입력 = 44px ±0.5. 테두리 색 계산값 = `--border` 값 | ego-browser DOM 측정 |
+| SEARCH-AC-03 | 키캡: 빈 입력·포커스 없음 → `visibility: visible`. 포커스 또는 값 있음 → `hidden`이고 입력 `getBoundingClientRect().width` 변화 0 | ego-browser |
+| SEARCH-AC-04 | `Ctrl+K`(포커스 `body`·작성기 각각) → `activeElement` = 검색 입력, 값 「abc」였으면 `selectionStart=0`·`selectionEnd=3`, `aria-expanded="true"`. 입력에 포커스 있을 때 다시 `Ctrl+K` → 같은 결과. 모달 Dialog 열림 → 변화 0. 조합 중 → 변화 0 | 컴포넌트 |
+| SEARCH-AC-05 | 접힌 사이드바(72px): 입력 0개, `button` 이름 「검색」 40×40 ±0.5. 누름·`Ctrl+K` → 팝오버 안 입력 포커스. Esc 2회 → 팝오버 0·포커스 그 버튼 | 컴포넌트 + ego-browser 1024(스레드 열림) |
+| SEARCH-AC-06 | compact 390: 「공간」 머리 검색 버튼 ≥ 44×44 → 탭 → 경로 `/search`, `activeElement` = 입력(44px). `Ctrl+K` → 같은 화면 + 전체 선택. 「뒤로」 → 사이드바, 포커스 검색 버튼 | 컴포넌트 + ego-browser 390 |
+| SEARCH-AC-07 | 입력 「  」(공백만) → `aria-expanded="false"`, listbox 옵션 0. 「회의」 → 옵션 0 텍스트 = G-226 `showResults('회의')`, `aria-activedescendant` = 옵션 0 id | 컴포넌트 |
+| SEARCH-AC-08 | 대화 제안: 이름에 「a」가 든 대화 7개 → 옵션 1–5 = 사이드바 표시 순서 앞 5개, 각 옵션에 「채널」/「DM」 텍스트. 일치 0개 → 그룹 라벨 0·옵션 1개(옵션 0만) | 컴포넌트 |
+| SEARCH-AC-09 | `↓` 2회 → 활성 옵션 2, 끝에서 `↓` → 변화 0(순환 없음). `Enter`(대화 활성) → 그 대화 선택, `activeElement` = 그 대화 작성기, 입력 값 `''`, `GET /api/search` 0회 | 컴포넌트 |
+| SEARCH-AC-10 | `Enter`(옵션 0) → `GET /api/search?q=회의&sort=relevance` 1회(`limit`·`cursor` 없음 또는 기본), 경로 `/search`(검색어가 URL·`history.state`에 없음), `activeElement` = 결과 `h1` | 컴포넌트(가짜 데이터 소스) |
+| SEARCH-AC-11 | IME: `compositionstart` → `keydown Enter`(`isComposing=true`) → 요청 0. `compositionend` 직후 100ms 안 `Enter` → 요청 0. 그 뒤 `Enter` → 요청 1 | 컴포넌트 |
+| SEARCH-AC-12 | `Esc`(열림) → 닫힘·값 유지. 다시 `Esc` → 값 `''`. 포커스 입력 유지(`body` 아님). 옵션 클릭 → 같은 Enter 결과, 입력 blur 없음(`pointerdown` 기본 막음) | 컴포넌트 |
+| SEARCH-AC-13 | 입력하는 동안(Enter 전) `GET /api/search` 0회 | 컴포넌트 |
+| SEARCH-AC-14 | 결과 2xx(`total=42`) → 요약 「42건」, StatusRegion 「검색 결과 42건」 1회. `total_capped=true` → 「{SEARCH_TOTAL_CAP 천 단위 쉼표}건 이상」 + 낭독 `announceCapped` | 컴포넌트 |
+| SEARCH-AC-15 | 결과 행: 링크 1개/행, `href` = `/c/{conversation_id}#message-{message_id}`(답글이면 `?thread={thread_root_id}` 포함), 1줄에 「채널 · 이름」 또는 「DM · 이름」, 답글이면 「스레드 답글」 텍스트, `<time datetime>` = `created_at` | 컴포넌트 |
+| SEARCH-AC-16 | 강조: `body='가나다 회의 라'`, `matches=[{start:4,length:2}]` → `mark` 1개, `textContent='회의'`, 행 `innerHTML` 대입 0(텍스트 노드 분할). `mark` 계산값 font-weight 600·배경 = `--warning-bg`. 첫 일치가 120자 뒤 → 본문 텍스트가 「…」로 시작하고 `mark`가 3줄 박스 안(`mark.getBoundingClientRect().bottom ≤ 본문 박스 bottom`) | 컴포넌트 + ego-browser |
+| SEARCH-AC-17 | 본문 3줄 초과 → 본문 박스 높이 ≤ 3 × 계산 line-height + 1px, `-webkit-line-clamp` 3 | ego-browser 1280·390 |
+| SEARCH-AC-18 | 정렬 「최신순」 누름 → `sort=newest` 첫 페이지 1회, `aria-pressed` 전환, `activeElement` = 그 버튼, 목록 `scrollTop=0`. 이미 눌린 버튼 → 요청 0. 늦게 온 이전 정렬 응답 → 무시(목록 = 최신 요청 결과) | 컴포넌트 |
+| SEARCH-AC-19 | 「더 보기」(`next_cursor='c1'`) → `cursor=c1` 같은 `q`·`sort` 1회, 행 덧붙음, 요약 수 불변, `activeElement` = 새 첫 행 링크. `next_cursor=null` → 버튼 0 | 컴포넌트 |
+| SEARCH-AC-20 | 행 열기 → 대화 이동 → 「뒤로」 → `/search`에서 `GET /api/search` 추가 0회, 같은 행 수·같은 정렬, `activeElement` = 연 행 링크, 목록 스크롤 위치 ±1px | 컴포넌트 + ego-browser 390 |
+| SEARCH-AC-21 | 상태: 0건 → G-234 제목·「검색 칸으로 이동」(누르면 입력 포커스). 400 → G-235 `invalid` + `role=alert`, 「다시 시도」 0개. 네트워크 실패·5xx·오프라인 → G-235 `failed` + 「다시 시도」(누르면 요청 +1, 포커스 `h1`) | 컴포넌트 |
+| SEARCH-AC-22 | 429 `Retry-After: 30` → G-235 `rateLimited(30)`, 「다시 시도」 `aria-disabled="true"`이고 누르면 요청 0. 가짜 타이머 30초 후 활성, 누르면 요청 +1. `Retry-After` 없음 → `rateLimitedNoWait` | 컴포넌트(가짜 타이머) |
+| SEARCH-AC-23 | 계약 위반(`matches` 범위가 `body` 길이 초과, 필드 누락) → G-235 `contract`, 결과 행 0개(부분 표시 없음) | 컴포넌트 |
+| SEARCH-AC-24 | 대화 목록에 없는 `conversation_id` → 1줄 「알 수 없는 대화」, 링크는 정상 `href`. 목록 도착 후 → 이름으로 바뀌고 요청 0 | 컴포넌트 |
+| SEARCH-AC-25 | 삭제된 대상 행 열기 → 대화 화면 `MESSAGE_ANCHOR_COPY.notFound` 안내. 「뒤로」 → 그 행 그대로 있음 | 컴포넌트 |
+| SEARCH-AC-26 | 새로고침으로 `/search` 진입 → idle(「검색어를 입력하세요」), `GET /api/search` 0회. localStorage·sessionStorage·IndexedDB·Cache Storage에 검색어 0(`check:no-persist-cache` 포함) | 컴포넌트 + 정적 검사 |
+| SEARCH-AC-27 | 390·900·1280: `scrollWidth ≤ innerWidth`, 드롭다운 오른쪽 끝 ≤ `innerWidth`, compact 버튼·정렬·「더 보기」 ≥ 44px | ego-browser DOM 측정 |
+| SEARCH-AC-28 | 라이트·다크: 입력 테두리·정렬 세그먼트 테두리 대비 ≥ 3:1, `mark` 글자/면 ≥ 4.5:1, 포커스 링 보임, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 검사 |
+| SEARCH-AC-29 | 모든 전이 뒤(SF1–SF11) `document.activeElement !== document.body` | 컴포넌트 |
+| SEARCH-AC-30 | `Ctrl/⌘+/` 안내 Dialog의 `Ctrl/⌘+K` 줄 = G-236 | 컴포넌트 |
+
+---
 
 ## 3. 구간별 레이아웃·패널 전환 (정본: D §5, §8, §4-2)
 
