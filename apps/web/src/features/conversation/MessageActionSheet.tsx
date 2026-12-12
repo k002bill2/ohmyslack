@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Dialog } from '../../ui/Dialog.js';
+import { LONG_PRESS_MS, MOVE_TOLERANCE_PX } from '../../ui/touch-actions.js';
 import { QUICK_REACTIONS } from '../../../../../packages/shared/src/index.js';
 import { CANCEL_LABEL, MESSAGE_ACTION_COPY, MESSAGE_MENU_COPY, REACTION_COPY } from '../../ui/copy.js';
 import { SmilePlusIcon } from './MessageItemReactions.js';
@@ -156,8 +157,6 @@ export function MessageActionSheet({ author, body, canReply, canEdit, canDelete,
   );
 }
 
-const LONG_PRESS_MS = 500;
-const MOVE_TOLERANCE_PX = 10;
 const IGNORE_TARGETS = 'a, button, textarea, input';
 
 /**
