@@ -136,6 +136,8 @@ export class FakeServer {
     this.on('GET /api/members', () => ({ status: 200, body: { members: [{ id: PEER, display_name: 'B', role: 'member' }] } }));
     this.on(`GET /api/conversations/${CONV}/messages`, () => ({ status: 200, body: { messages: [], has_more: false } }));
     this.on('GET /api/sync/snapshot', () => ({ status: 200, body: { snapshot_cursor: 0, conversation_id: CONV, messages: [], has_more: false, next_before_seq: null } }));
+    // 사이드바 폴더(FR-CONV-07): 실제 서버처럼 경로가 있다 — 없으면 404 → 폴더 조회 실패 안내(role=status)가 화면에 하나 더 생긴다.
+    this.on('GET /api/sidebar-folders', () => ({ status: 200, body: { folders: [] } }));
   }
 
   on(route: string, handler: Handler) {

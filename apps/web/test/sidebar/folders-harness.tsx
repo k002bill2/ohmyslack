@@ -12,14 +12,14 @@ export interface RawFolder {
   readonly name: string;
   readonly position: number;
   readonly collapsed: boolean;
-  readonly conversation_ids: readonly string[];
+  readonly conversation_ids: string[];
 }
 export const raw = (n: number, name: string, position: number, ids: readonly string[] = [], collapsed = false): RawFolder => ({
   id: uuid(n),
   name,
   position,
   collapsed,
-  conversation_ids: ids,
+  conversation_ids: [...ids],
 });
 export const ch = (n: number, name: string, extra: Partial<Space> = {}): Space => ({
   id: uuid(1000 + n),
