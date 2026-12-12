@@ -28,9 +28,9 @@ const click = async (el: HTMLElement) => {
 
 describe('「새 폴더…」 상단 동작 줄', () => {
   it.each([
-    ['owner', owner, '채널 만들기'],
-    ['member', member, 'DM 시작'],
-  ] as const)('%s: .sidebar-actions 마지막 버튼, 바로 앞 = %s, folder-plus 글리프, 접근 이름·툴팁 G-205', async (_, account, before) => {
+    ['owner', '채널 만들기', owner],
+    ['member', 'DM 시작', member],
+  ] as const)('%s: .sidebar-actions 마지막 버튼, 바로 앞 = 「%s」, folder-plus 글리프, 접근 이름·툴팁 G-205', async (_, before, account) => {
     await harness({ spaces: [C], folders: [], extra: { ...top, account } });
     const btn = entry()!;
     const buttons = actionButtons();

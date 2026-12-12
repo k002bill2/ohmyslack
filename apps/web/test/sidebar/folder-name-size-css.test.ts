@@ -11,7 +11,10 @@ import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ch, harness, raw } from './folders-harness.js';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  for (const el of document.querySelectorAll('body > .app-shell')) el.remove();
+});
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../../src');
 const FILES = ['ui/base.css', 'features/layout/layout.css', 'features/layout/refresh.css'];
@@ -122,21 +125,19 @@ describe('폴더 머리 이름 글자 크기 = 채널 이름(FOLDER-AC-21)', () 
     ['compact · coarse', 'compact', { pointer: 'coarse', width: 390 }],
     ['compact · 정밀 포인터', 'compact', { pointer: 'fine', width: 390 }],
   ] as const)('%s', async (_, layout, ctx) => {
-    const { head, headButton, name, shell } = await mount(layout);
+    const { head, headButton, name } = await mount(layout);
     const channel = fontSize(name, ctx);
     expect(channel).toMatch(/^var\(--text-/);
     expect(fontSize(head, ctx)).toBe(channel);
     expect(fontSize(headButton, ctx)).toBe(channel);
-    shell.remove();
   });
 
   it('해석기 자기 점검: 채널 이름은 wide = --text-md, compact = --text-lg(layout.css 정본)', async () => {
     const wide = await mount('wide');
     expect(fontSize(wide.name, { pointer: 'fine', width: 1280 })).toBe('var(--text-md)');
-    wide.shell.remove();
     cleanup();
+    wide.shell.remove();
     const compact = await mount('compact');
     expect(fontSize(compact.name, { pointer: 'coarse', width: 390 })).toBe('var(--text-lg)');
-    compact.shell.remove();
   });
 });
