@@ -213,15 +213,30 @@ describe('# 글리프 상태 색(계단식 해석)', () => {
   const env = { fine: true, width: 1280 };
   const status = (row: Element) => row.querySelector('.space-status') as Element;
 
-  it('채널 #: 원 해제(배경 없음·모서리 0·높이 auto), 폭 1ch 가운데, 읽음 = --text-muted', () => {
+  it('채널 #: 원 해제(배경 없음·모서리 0·높이 auto), 가운데, 읽음 = --text-muted', () => {
     const { channel } = mount('wide');
     const s = status(channel);
     expect(computed(s, env, 'background', single('background'))).toBe('none');
     expect(computed(s, env, 'border-radius', single('border-radius'))).toBe('0');
     expect(computed(s, env, 'height', single('height'))).toBe('auto');
-    expect(computed(s, env, 'width', single('width'))).toBe('1ch');
     expect(computed(s, env, 'text-align', single('text-align'))).toBe('center');
     expect(computed(s, env, 'color', single('color'))).toBe('var(--text-muted)');
+  });
+  it('채널 # 칸 폭: 굵기와 무관한 고정 폭(ch 아님), 읽음·안 읽음·선택 동일', () => {
+    const { channel } = mount('wide');
+    const s = status(channel);
+    const widths = () => ['inline-size', 'min-inline-size', 'width'].map((p) => computed(s, env, p, single(p)));
+    const read = widths();
+    channel.classList.add('space-unread');
+    const unread = widths();
+    channel.classList.add('space-selected');
+    const selected = widths();
+    expect(read[0]).toBe('0.75em');
+    expect(read[1]).toBe('0.75em');
+    expect(computed(s, env, 'flex', single('flex'))).toBe('none');
+    for (const v of [...read, ...unread, ...selected]) expect(v ?? '').not.toMatch(/ch\b/);
+    expect(unread).toEqual(read);
+    expect(selected).toEqual(read);
   });
   it('안 읽음 = --text 700, 선택 = --accent-text 700', () => {
     const { channel } = mount('wide');

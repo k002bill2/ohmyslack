@@ -863,9 +863,11 @@ body {
 .space-selected .space-status {
   background: var(--accent-solid);
 }
-/* 채널 행 # 글리프(UI_STATES §2-3, 영환님 2026-12-13): 원 해제, 글자색으로 상태 — 읽음 muted, 안 읽음 --text, 선택 --accent-text. 폭 1ch 고정(이름 시작 x 일정). */
+/* 채널 행 # 글리프(UI_STATES §2-3, 영환님 2026-12-13): 원 해제, 글자색으로 상태 — 읽음 muted, 안 읽음 --text, 선택 --accent-text. 폭은 굵기와 무관한 em 고정(ch는 700에서 넓어져 이름 시작 x가 움직임). */
 .space-status[data-glyph='hash'] {
-  width: 1ch;
+  flex: none;
+  inline-size: 0.75em;
+  min-inline-size: 0.75em;
   height: auto;
   border-radius: 0;
   background: none;
