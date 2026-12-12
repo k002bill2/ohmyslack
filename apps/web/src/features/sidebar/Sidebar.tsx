@@ -5,7 +5,8 @@ import { ClockIcon } from '../../ui/icons.js';
 import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, REMINDER_COPY, SAVED_COPY, UNREADS_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SIDEBAR_SHELL_COPY } from './copy.js';
-import { AppMark, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SettingsIcon, UnreadsIcon, UsersIcon } from './icons.js';
+import { AppMark, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon, UsersIcon } from './icons.js';
+import { SEARCH_COPY } from '../search';
 import { BADGE_CAP } from './UnreadBadge.js';
 import { SpaceListItem } from './SpaceListItem.js';
 import { pinBotDms } from './folders.js';
@@ -44,10 +45,10 @@ export interface SidebarProps {
   readonly onStartDm?: () => void;
   /** owner 전용 「채널 만들기」 Dialog 열기. */
   readonly onCreateChannel?: () => void;
-  /** CMP-44 검색 진입(UI_STATES §2-23-1): 펼침 = 입력 행, 접힘 = 아이콘 + 팝오버. `.sidebar-actions` 첫 줄(「이동…」 자리). */
-  readonly search?: ReactNode;
-  /** compact 「공간」 머리 오른쪽 검색 아이콘 버튼(★D2). */
-  readonly headerSearch?: ReactNode;
+  /** CMP-44 「검색」 내비 링크(UI_STATES §2-23-1, page-spec ★P2): `.sidebar-actions` 첫 행(「저장된 항목」 위). 없으면 렌더하지 않는다. */
+  readonly onOpenSearch?: () => void;
+  /** 지금 `/search` 화면이면 true(`aria-current="page"`). */
+  readonly searchCurrent?: boolean;
   /** R4 사이드바 접기/펼치기(wide, §5-2 자동 접힘 중이 아닐 때만). */
   readonly onToggleCollapse?: () => void;
   /** 오류 상태 「다시 시도」. */
@@ -202,16 +203,33 @@ export function Sidebar(props: SidebarProps) {
         ) : (
           <span className={collapsed ? 'visually-hidden' : 'sidebar-app-name'}>{APP_NAME}</span>
         )}
-        {props.headerSearch}
         {props.onToggleCollapse && !collapsed && (
           <IconAction label={SIDEBAR_TOGGLE_COPY.collapse} onClick={props.onToggleCollapse}>
             <PanelLeftIcon />
           </IconAction>
         )}
       </header>
-      {/* 검색 입력(CMP-44, 옛 「이동…」 자리) + 공간 작업은 아이콘 버튼(접근 이름 = 기존 문구, 툴팁 같은 값). */}
+      {/* 「검색」 내비(CMP-44, 옛 「이동…」 자리) + 공간 작업은 아이콘 버튼(접근 이름 = 기존 문구, 툴팁 같은 값). */}
       <div className="sidebar-actions">
-        {props.search}
+        {props.onOpenSearch && (
+          <a
+            href="/search"
+            className="sidebar-saved sidebar-search-nav"
+            aria-keyshortcuts="Control+K Meta+K"
+            {...(props.searchCurrent === true ? { 'aria-current': 'page' as const } : {})}
+            {...(collapsed ? { title: SEARCH_COPY.openButton } : {})}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              props.onOpenSearch?.();
+            }}
+          >
+            <span className="sidebar-search-glyph" aria-hidden="true">
+              <SearchIcon />
+            </span>
+            <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{SEARCH_COPY.openButton}</span>
+          </a>
+        )}
         {props.onOpenSaved && (
           <a
             href="/saved"

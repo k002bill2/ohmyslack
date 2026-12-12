@@ -55,23 +55,27 @@ describe('사이드바 셸(시안 01·04)', () => {
     expect(screen.getByRole('heading', { level: 1, name: '공간' })).toBeTruthy();
   });
 
-  it('검색 진입 자리(옛 「이동…」, UI_STATES §2-23-1): 목록 앞 .sidebar-actions 첫 줄, compact는 머리 오른쪽 — 없으면 렌더하지 않는다', () => {
+  it('「검색」 내비 링크(UI_STATES §2-23-1 page-spec): .sidebar-actions 첫 행(저장된 항목 위)·단축키·aria-current, compact 머리 검색 버튼 0 — 없으면 렌더하지 않는다', () => {
     const open = vi.fn();
     const { container, rerender } = render(
-      <Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} search={<input aria-label="검색 자리" />} />,
+      <Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} onOpenSearch={open} onOpenSaved={() => {}} />,
     );
-    const slot = screen.getByRole('textbox', { name: '검색 자리' });
-    expect(container.querySelector('.sidebar-actions')?.firstElementChild).toBe(slot);
-    const first = container.querySelector('[data-space-id]');
-    expect(first !== null && slot.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const link = screen.getByRole('link', { name: '검색' });
+    expect(container.querySelector('.sidebar-actions')?.firstElementChild).toBe(link);
+    expect(link.getAttribute('href')).toBe('/search');
+    expect(link.getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K');
+    expect(link.hasAttribute('aria-current')).toBe(false);
+    expect(link.nextElementSibling?.getAttribute('href')).toBe('/saved');
     expect(container.querySelector('.sidebar-jump')).toBeNull();
-    rerender(<Sidebar spaces={spaces} selectedId={null} collapsed={false} compact onSelect={() => {}} headerSearch={<button type="button" onClick={open}>검색</button>} />);
-    const header = container.querySelector('.sidebar-header');
-    within(header as HTMLElement).getByRole('button', { name: '검색' }).click();
+    link.click();
     expect(open).toHaveBeenCalledTimes(1);
+    rerender(<Sidebar spaces={spaces} selectedId={null} collapsed={false} compact onSelect={() => {}} onOpenSearch={open} searchCurrent />);
+    expect(screen.getByRole('link', { name: '검색' }).getAttribute('aria-current')).toBe('page');
+    expect(within(container.querySelector('.sidebar-header') as HTMLElement).queryByRole('button', { name: '검색' })).toBeNull();
     rerender(<Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} />);
-    expect(screen.queryByRole('textbox', { name: '검색 자리' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '검색' })).toBeNull();
   });
+
 
   it('빈 섹션은 렌더하지 않는다', () => {
     render(<Sidebar spaces={[space('dev', 'channel')]} selectedId={null} collapsed={false} onSelect={() => {}} />);

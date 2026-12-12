@@ -11,7 +11,7 @@ import { MemberAdmin } from '../members';
 import { SessionList } from '../sessions';
 import { prefixedFailureText } from '../spaces';
 import { SavedItems } from '../saved';
-import { createSearchSession, SearchBox, SearchIconButton, SearchRail, SearchResults } from '../search';
+import { createSearchSession, SearchResults } from '../search';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { Reminders } from '../reminders';
 import { ThreadPanel } from '../thread';
@@ -586,8 +586,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     () => (dataSource.search === undefined ? null : createSearchSession({ search: (q, sort, cursor) => dataSource.search!(q, sort, cursor), announce: setAnnouncement })),
     [dataSource, setAnnouncement],
   );
-  /** 접힌 사이드바 검색 팝오버(★D3). */
-  const [searchPopover, setSearchPopover] = useState(false);
   /** 검색 입력 포커스 + 전체 선택 요청(SF1·SF9). */
   const [searchFocusTick, bumpSearchFocus] = useReducer((n: number) => n + 1, 0);
   // 로그아웃·계정 전환 = 검색 세션 폐기(§2-23-3).
@@ -765,11 +763,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     if (want === null || state.conversationId !== null || settings !== null) return;
     sidebarFocus.current = null;
     const root = shell.current;
-    // 검색 화면 「뒤로」만 머리 검색 버튼(SF11). 다른 화면의 기본 대상은 검색 버튼 이전과 같게 그 버튼을 건너뛴다.
+    // 검색 화면 「뒤로」만 「검색」 내비 행(SF11). 다른 화면의 기본 대상은 검색 내비 이전과 같게 그 행을 건너뛴다.
     const target =
-      (want.search === true ? root?.querySelector<HTMLElement>('nav .sidebar-search-button') : null) ??
+      (want.search === true ? root?.querySelector<HTMLElement>('nav .sidebar-search-nav') : null) ??
       (want.conversationId === null ? null : root?.querySelector<HTMLElement>(`nav [data-space-id="${CSS.escape(want.conversationId)}"]`)) ??
-      root?.querySelector<HTMLElement>('nav button:not(.sidebar-search-button), nav a');
+      root?.querySelector<HTMLElement>('nav button, nav a:not(.sidebar-search-nav)');
     target?.focus({ preventScroll: true });
   }, [state.conversationId, settings]);
 
@@ -780,23 +778,22 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     input?.select();
   }, [searchFocusTick]);
 
-  /** `Ctrl/⌘+K`·「검색 칸으로 이동」(SF1·SF9): 펼침 = 사이드바 입력, 접힘 = 팝오버, compact = 전체 화면 `/search`. */
+  /**
+   * `Ctrl/⌘+K`·「검색」 내비·「검색 칸으로 이동」(SF1·SF9, page-spec): `/search`가 아니면 push(스레드·공간 패널 닫힘),
+   * 이미 `/search`면 경로 변화 0. 어느 쪽이든 페이지 머리 입력 포커스 + 전체 선택.
+   */
   const openSearch = () => {
     if (searchSession === null) return;
-    if (bp === 'compact') {
+    if (settings !== 'search') {
       openedFromSaved.current = null;
       setPanel(null);
       setSettings('search');
-    } else if (collapsed) setSearchPopover(true);
+      dispatch({ type: 'route', conversationId: null });
+    }
     bumpSearchFocus();
   };
-  const closeSearchPopover = useCallback((focusButton: boolean) => {
-    setSearchPopover(false);
-    if (focusButton) shell.current?.querySelector<HTMLElement>('.sidebar-search-button')?.focus();
-  }, []);
   /** 옵션 0·Enter(§2-23-3): 세션 갱신 + `/search`(이미 `/search`면 주소 그대로). 포커스는 결과 화면 h1(SF3). */
   const runSearch = (q: string) => {
-    setSearchPopover(false);
     setPanel(null);
     openedFromSaved.current = null;
     searchSession?.run(q);
@@ -994,21 +991,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     const byId = new Map(snap.spaces.filter((s) => s.left !== true).map((s) => [s.id, s]));
     return cycleOrder(snap.spaces, folders, null).all.flatMap((id) => byId.get(id) ?? []);
   }, [dataSource.sidebarFolders, snap.spaces, snap.sidebarFolders]);
-  const searchBox = (variant: 'sidebar' | 'popover' | 'compact') =>
-    searchSession !== null && (
-      <SearchBox
-        session={searchSession}
-        spaces={searchSpaces}
-        titleOf={spaceTitle}
-        onSearch={runSearch}
-        onPickSpace={(id) => {
-          setSearchPopover(false);
-          goTo(id);
-        }}
-        variant={variant}
-        {...(variant === 'popover' ? { onDismiss: () => closeSearchPopover(true) } : {})}
-      />
-    );
+  /** 대화 제안 선택(★D13): `/search` 기록 항목을 그 대화 경로로 바꾼다(「뒤로」 = 검색 전 화면). 주소가 먼저 같아져 주소 동기화 effect는 push하지 않는다. */
+  const pickSearchSpace = (conversationId: string) => {
+    if (history !== undefined && settings === 'search') history.replace(formatRoute({ kind: 'conversation', conversationId }));
+    goTo(conversationId);
+  };
   const sidebar = (
     <Sidebar
       spaces={snap.spaces}
@@ -1069,26 +1056,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(dataSource.listMembers && dataSource.startDm ? { onStartDm: () => setPanel('dm') } : {})}
       {...(dataSource.createChannel ? { onCreateChannel: () => setPanel('create') } : {})}
       {...(dataSource.reload ? { onRetryList: () => dataSource.reload?.() } : {})}
-      {...(searchSession === null
-        ? {}
-        : bp === 'compact'
-          ? { headerSearch: <SearchIconButton onClick={openSearch} /> }
-          : {
-              search: collapsed ? (
-                <SearchRail
-                  open={searchPopover}
-                  onOpen={() => {
-                    setSearchPopover(true);
-                    bumpSearchFocus();
-                  }}
-                  onClose={closeSearchPopover}
-                >
-                  {searchBox('popover')}
-                </SearchRail>
-              ) : (
-                searchBox('sidebar')
-              ),
-            })}
+      {...(searchSession === null ? {} : { onOpenSearch: openSearch, searchCurrent: settings === 'search' })}
       {...(split.toggleNav === undefined ? {} : { onToggleCollapse: split.toggleNav })}
       {...(dataSource.listMembers && dataSource.createInvite && dataSource.deactivateMember
         ? { onManageMembers: () => setSettings('members') }
@@ -1114,7 +1082,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       <SearchResults
         session={searchSession}
         spaces={snap.spaces}
-        compact={bp === 'compact'}
+        input={{ spaces: searchSpaces, titleOf: spaceTitle, onSearch: runSearch, onPickSpace: pickSearchSpace }}
         {...(dataSource.searchAuthor === undefined ? {} : { authorOf: dataSource.searchAuthor.bind(dataSource) })}
         onFocusInput={openSearch}
         onOpen={(href) => {
@@ -1139,7 +1107,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
                 setSettings(null);
                 dispatch({ type: 'route', conversationId: null });
               },
-              box: searchBox('compact'),
             }
           : {})}
       />

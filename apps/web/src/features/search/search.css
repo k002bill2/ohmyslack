@@ -1,33 +1,76 @@
-/* CMP-44 메시지 검색(UI_STATES §2-23). 기존 토큰만(§2-23-9). 참고 출처: 일반 관념(메신저 메시지 검색). */
-.sidebar-search {
-  position: relative;
+/* CMP-44 메시지 검색 — 전용 검색 페이지(UI_STATES §2-23 ★P2). 기존 토큰만(§2-23-9). 참고 출처: 일반 관념(메신저 메시지 검색). */
+.search-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+/* 페이지 열: 머리·본문이 같은 48rem 왼쪽 정렬 열(§2-23-3, ★#6). */
+.search-page-col {
   box-sizing: border-box;
-  flex: 1 0 100%;
+  max-inline-size: calc(48rem + 2 * var(--space-6));
+  padding-inline: var(--space-6);
+}
+[data-layout='compact'] .search-page-col {
+  max-inline-size: none;
+  padding-inline: var(--space-3);
+}
+/* 페이지 머리: 스크롤하지 않음, 드롭다운이 본문 위로 겹치게 overflow visible + z-index. */
+.search-page-head {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  overflow: visible;
+  padding-top: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+[data-layout='compact'] .search-page-head {
+  padding-top: var(--space-2);
+}
+.search-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--space-3) 0 var(--space-6);
+}
+/* 검색 입력(§2-23-1): landmark 상자 = 드롭다운 기준(position: relative). */
+.search-field {
+  position: relative;
+}
+.search-field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.search-box {
+  box-sizing: border-box;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
   min-height: 40px;
-  margin-bottom: var(--space-1);
   padding: 0 var(--space-2) 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-app);
   color: var(--text);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
 }
-.sidebar-search:focus-within {
+.search-box:focus-within {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-@media (pointer: fine) and (width > 640px) {
-  .sidebar-search {
-    min-height: 32px;
-  }
-}
-.sidebar-search[data-variant='compact'] {
+[data-layout='compact'] .search-box {
   min-height: 44px;
-  margin: 0;
+}
+[data-layout='compact'] .search-back {
+  flex: none;
+  width: 44px;
+  height: 44px;
 }
 .search-glyph {
   display: inline-flex;
@@ -53,16 +96,16 @@
   display: none;
   appearance: none;
 }
+/* 드롭다운 = 입력 행 바로 아래, 폭 = 입력 폭(§2-23-2). 조상 .search-page-head는 overflow: visible이라 메인 안에서 결과 위로 겹친다(옛 D4 구조적 제거). */
 .search-dropdown {
   position: absolute;
   z-index: 40;
-  top: 100%;
-  inset-inline-start: -1px;
+  top: calc(100% + var(--space-1));
+  inset-inline: 0;
   box-sizing: border-box;
-  width: min(22.5rem, calc(100vw - var(--space-3) * 2));
   max-height: min(24rem, 70dvh);
   overflow-y: auto;
-  margin: var(--space-1) 0 0;
+  margin: 0;
   padding: var(--space-1);
   list-style: none;
   border: 1px solid var(--border-subtle);
@@ -71,14 +114,15 @@
   box-shadow: var(--shadow-float);
   color: var(--text);
 }
-.sidebar-search[data-variant='sidebar'] .search-dropdown {
-  position: fixed;
-}
-.search-dropdown[data-variant='compact'] {
+/* compact: 떠 있지 않고 입력 행 아래 블록 흐름, 화면 전체 폭(열 좌우 패딩만큼 바깥으로). */
+[data-layout='compact'] .search-dropdown {
   position: static;
-  width: auto;
   max-height: none;
+  margin: var(--space-2) calc(-1 * var(--space-3)) 0;
+  padding: 0;
   border: 0;
+  border-block: 1px solid var(--border-subtle);
+  border-radius: 0;
   box-shadow: none;
 }
 .search-option {
@@ -95,8 +139,10 @@
     min-height: 40px;
   }
 }
-.search-dropdown[data-variant='compact'] .search-option {
+[data-layout='compact'] .search-option {
+  box-sizing: border-box;
   min-height: 44px;
+  padding: 0 var(--space-3);
   border-radius: 0;
   box-shadow: inset 0 -1px 0 var(--border-subtle);
 }
@@ -124,6 +170,9 @@
   font-weight: 600;
 }
 .search-enter {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
   visibility: hidden;
 }
 .search-option[aria-selected='true'] .search-enter {
@@ -141,41 +190,32 @@
   color: var(--danger-text);
   font-size: var(--text-xs);
 }
-.search-rail {
-  position: relative;
+.search-title {
+  margin: var(--space-3) 0 0;
+  overflow: hidden;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sidebar[data-collapsed='true'] .icon-button.sidebar-search-button {
-  width: 40px;
-  height: 40px;
-}
-.search-popover {
-  position: fixed;
-  z-index: 40;
-  inset-inline-start: calc(var(--sidebar-w-collapsed) + var(--space-2));
-  box-sizing: border-box;
-  width: min(22.5rem, calc(100vw - var(--sidebar-w-collapsed) - 2 * var(--space-3)));
-  padding: var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-app);
-  box-shadow: var(--shadow-float);
-}
-.search-compact-box {
-  padding: 0 var(--space-3) var(--space-2);
-}
+/* 요약 줄: 수 → 필터 빈 자리(2단계) → 정렬. 좁으면 정렬이 다음 줄로. */
 .search-summary {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   min-height: 32px;
-  padding: var(--space-2) var(--space-4);
+  margin-top: var(--space-2);
+  padding-bottom: var(--space-2);
 }
 .search-count {
   color: var(--text-muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+}
+.search-filter-slot {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .search-sort {
   display: inline-flex;
@@ -210,50 +250,77 @@
 [data-layout='compact'] .search-more-button {
   min-height: 44px;
 }
-.search-item {
-  border-bottom: 1px solid var(--border-subtle);
-}
-.search-link {
+.search-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.search-skeleton {
+  min-height: 88px;
+  border-radius: var(--radius-md);
+}
+/* 결과 카드(★D14): 테두리 카드, 메타 한 줄 + 본문 3줄. */
+.search-card {
+  display: block;
   padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
   color: var(--text);
   text-decoration: none;
 }
-[data-layout='compact'] .search-link {
-  padding: var(--space-3);
-}
-.search-link:hover {
+.search-card:hover {
   background: var(--bg-hover);
 }
-.search-link:focus-visible {
+.search-card:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
-.search-where {
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* 메타 한 줄: 대화 표기가 먼저 줄고, 작성자는 50%에서 말줄임, 시각은 줄지 않는다. */
 .search-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
   white-space: nowrap;
 }
 .search-author {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-inline-size: 50%;
   color: var(--text);
   font-size: var(--text-sm);
   font-weight: 600;
 }
-.search-time {
+.search-author-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-where {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--text-xs);
+  text-overflow: ellipsis;
+}
+.search-time {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 .search-body {
   display: -webkit-box;
+  margin-top: var(--space-1);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;

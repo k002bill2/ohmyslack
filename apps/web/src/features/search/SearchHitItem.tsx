@@ -27,14 +27,14 @@ export interface SearchHitItemProps {
   readonly onOpen: (href: string, messageId: string) => void;
 }
 
-/** CMP-44 결과 행: 열기 링크 하나(행 전체). 대화 · 작성자·시각 · 본문 3줄(강조). */
+/** CMP-44 결과 카드(§2-23-3, ★D14): 열기 링크 하나(카드 전체). 메타 한 줄(작성자 → 대화 표기 → 시각) + 본문 3줄(강조). */
 export function SearchHitItem({ hit, space, author, onOpen }: SearchHitItemProps) {
   const href = searchHitHref(hit);
   const part = snippet(hit.body, hit.matches);
   return (
     <li className="search-item" data-search-id={hit.messageId}>
       <a
-        className="search-link"
+        className="search-link search-card"
         href={href}
         onClick={(e) => {
           if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -42,15 +42,15 @@ export function SearchHitItem({ hit, space, author, onOpen }: SearchHitItemProps
           onOpen(href, hit.messageId);
         }}
       >
-        <span className="search-where">
-          <span className="search-where-name">{whereOf(space)}</span>
-          {hit.threadRootId !== null && <span>{SAVED_COPY.threadReply}</span>}
-        </span>
         <span className="search-meta">
-          <span className="search-author">
-            {author.name}
+          <span className="search-author" {...(author.name === '' ? {} : { title: author.name })}>
+            <span className="search-author-name">{author.name}</span>
             {author.bot && <BotBadge />}
-          </span>{' '}
+          </span>
+          <span className="search-where">
+            {whereOf(space)}
+            {hit.threadRootId !== null && SAVED_COPY.threadReply}
+          </span>
           <time className="search-time" dateTime={hit.createdAt} title={FULL.format(new Date(hit.createdAt))}>
             {TIME.format(new Date(hit.createdAt))}
           </time>

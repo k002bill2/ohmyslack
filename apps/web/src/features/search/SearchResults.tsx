@@ -1,26 +1,30 @@
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from 'react';
 import type { SearchAuthorFn, SearchFailure, Space } from '../../data';
 import { ERROR_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SEARCH_COPY } from './copy.js';
+import { SearchBox, type SearchBoxProps } from './SearchBox.js';
 import { SearchHitItem } from './SearchHitItem.js';
 import { viewOf, type SearchSession, type SearchState } from './session.js';
 import './search.css';
 
+/** 페이지 머리 입력(§2-23-1) — 세션·「뒤로」 슬롯은 결과 화면이 채운다. */
+export type SearchPageInputProps = Omit<SearchBoxProps, 'session' | 'lead'>;
+
 export interface SearchResultsProps {
   readonly session: SearchSession;
+  /** 결과 카드의 대화 이름 해석용 공간 목록. */
   readonly spaces: readonly Space[];
-  readonly compact: boolean;
+  /** 페이지 머리 검색 입력·드롭다운(§2-23-1·2, page-spec — 결과 화면이 소유). */
+  readonly input: SearchPageInputProps;
   /** 작성자 ID → 지금 아는 이름·봇(렌더 때 해석, 리뷰 P3-2). 없으면 이름 없음. */
   readonly authorOf?: SearchAuthorFn;
   /** 행 열기(같은 탭 이동) — 셸이 기존 메시지 이동 경로로 보낸다. */
   readonly onOpen: (href: string, messageId: string) => void;
-  /** 「검색 칸으로 이동」(펼침: 사이드바 입력 / 접힘: 팝오버 / compact: 머리 입력). */
+  /** 「검색 칸으로 이동」(SF9) — 페이지 머리 입력 포커스 + 전체 선택. */
   readonly onFocusInput: () => void;
-  /** compact 머리 「뒤로」(사이드바로). */
+  /** compact 머리 「뒤로」(입력 왼쪽 같은 줄). */
   readonly onBack?: () => void;
-  /** compact 머리 아래 검색 입력. */
-  readonly box?: ReactNode;
 }
 
 /** `{원인}` 문장(G-235 failed). 오프라인 전용 ERROR_COPY 문장이 없어 네트워크 문장을 쓴다. */
@@ -61,7 +65,7 @@ function useUnblockRender(until: number): void {
 /** CMP-44 결과 화면(§2-23-3·4). 상태는 `viewOf()` 하나만 — `.search-results[data-state]`. */
 const NO_AUTHOR: SearchAuthorFn = () => ({ name: '', bot: false });
 
-export function SearchResults({ session, spaces, compact, authorOf = NO_AUTHOR, onOpen, onFocusInput, onBack, box }: SearchResultsProps) {
+export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, onOpen, onFocusInput, onBack }: SearchResultsProps) {
   const state = useSyncExternalStore(session.subscribe, session.get, session.get);
   const view = viewOf(state);
   const titleId = useId();
@@ -70,7 +74,7 @@ export function SearchResults({ session, spaces, compact, authorOf = NO_AUTHOR, 
   const appliedTick = useRef<number | null>(null);
   useUnblockRender(state.blockedUntil);
 
-  // 진입: 뒤로 복귀면 메모리 스크롤·방금 연 행(SF5), 아니면 h1(SF3). 이후엔 세션의 포커스 요청(tick)만 따른다.
+  // 진입: 뒤로 복귀면 메모리 스크롤·방금 연 행(SF5), idle(새로고침·직접 진입)이면 페이지 입력(AC-26), 아니면 h1(SF3). 이후엔 세션의 포커스 요청(tick)만 따른다.
   useLayoutEffect(() => {
     const el = root.current;
     if (el === null) return;
@@ -79,6 +83,7 @@ export function SearchResults({ session, spaces, compact, authorOf = NO_AUTHOR, 
       if (body.current !== null) body.current.scrollTop = state.scrollTop;
       const opened = state.openedId === null ? null : el.querySelector<HTMLElement>(`[data-search-id="${CSS.escape(state.openedId)}"] .search-link`);
       if (opened !== null) opened.focus();
+      else if (state.q === null) el.querySelector<HTMLElement>('input.search-input')?.focus();
       else el.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
       return;
     }
@@ -105,100 +110,106 @@ export function SearchResults({ session, spaces, compact, authorOf = NO_AUTHOR, 
   const showSummary = view === 'loading' || view === 'results' || view === 'empty';
   const spaceOf = (id: string) => spaces.find((s) => s.id === id && s.left !== true);
 
+  const back = onBack === undefined ? null : (
+    <button type="button" className="icon-button conversation-back search-back" aria-label="뒤로" title="뒤로" onClick={onBack}>
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+        <path d="m10 3.5-4.5 4.5 4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
+
+  // 페이지 머리(입력 → h1 → 요약 줄)는 스크롤하지 않고, 본문만 스크롤한다(§2-23-3, AC-36). 머리·본문은 같은 48rem 열.
   return (
-    <section ref={root} className="saved-screen search-screen" aria-labelledby={titleId}>
-      <header className="conversation-header saved-header search-header">
-        {onBack !== undefined && (
-          <button type="button" className="icon-button conversation-back" aria-label="뒤로" title="뒤로" onClick={onBack}>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-              <path d="m10 3.5-4.5 4.5 4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        )}
-        <h1 id={titleId} className="conversation-title saved-title search-title" tabIndex={-1} {...(state.q === null ? {} : { title: state.q })}>
-          {state.q === null ? SEARCH_COPY.titleIdle : SEARCH_COPY.title(state.q)}
-        </h1>
-      </header>
-      {box !== undefined && <div className="search-compact-box">{box}</div>}
-      <div ref={body} className="saved-body search-results" data-state={view}>
-        {showSummary && (
-          <div className="search-summary">
-            <span className="search-count">
-              {loading ? '' : view === 'empty' ? SEARCH_COPY.count(0) : state.capped ? SEARCH_COPY.countCapped() : SEARCH_COPY.count(state.total)}
-            </span>
-            {view !== 'empty' && (
-              <div role="group" aria-label={SEARCH_COPY.sortLabel} className="search-sort">
-                {(['relevance', 'newest'] as const).map((sort) => (
-                  <button
-                    key={sort}
-                    type="button"
-                    className="search-sort-button"
-                    aria-pressed={state.sort === sort}
-                    {...(loading ? { 'aria-disabled': true } : {})}
-                    onClick={() => {
-                      if (!loading) session.setSort(sort);
-                    }}
-                  >
-                    {sort === 'relevance' ? SEARCH_COPY.sortRelevance : SEARCH_COPY.sortNewest}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {view === 'idle' && (
-          <div className="saved-empty empty-state search-empty">
-            <h2 tabIndex={-1}>{SEARCH_COPY.idleTitle}</h2>
-            <p>{SEARCH_COPY.idleBody}</p>
-            {!compact && focusInputButton}
-          </div>
-        )}
-        {view === 'empty' && state.q !== null && (
-          <div className="saved-empty empty-state search-empty">
-            <h2 tabIndex={-1}>{SEARCH_COPY.emptyTitle(state.q)}</h2>
-            <p>{SEARCH_COPY.emptyBody}</p>
-            {focusInputButton}
-          </div>
-        )}
-        {view === 'invalid' && (
-          <>
-            <ErrorState message={errorText(state)} />
-            {focusInputButton}
-          </>
-        )}
-        {(view === 'failed' || view === 'contract' || view === 'rate_limited') && (
-          <ErrorState message={errorText(state)} onRetry={() => session.retry()} retryBlocked={view === 'rate_limited' && blocked} />
-        )}
-        {(view === 'loading' || view === 'results') && (
-          <ul className="saved-list search-list" role="list" aria-labelledby={titleId} aria-busy={loading || state.resorting || state.more === 'loading'}>
-            {loading
-              ? [0, 1, 2].map((i) => <li key={i} className="skeleton saved-skeleton" aria-hidden="true" />)
-              : state.hits.map((hit) => <SearchHitItem key={hit.messageId} hit={hit} space={spaceOf(hit.conversationId)} author={authorOf(hit.authorId)} onOpen={open} />)}
-          </ul>
-        )}
-        {view === 'results' && state.nextCursor !== null && (
-          <div className="saved-more search-more">
-            {state.moreError !== null && (
-              <p className="saved-note" role="status">
-                {SEARCH_COPY.moreFailed(moreCause(state.moreError))}
-              </p>
-            )}
-            {state.moreError?.kind === 'invalid' ? (
-              <button type="button" className="btn btn-secondary search-more-button" onClick={() => session.retry()}>
-                {SEARCH_COPY.rerun}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-secondary saved-more-button search-more-button"
-                {...(state.more === 'loading' ? { 'aria-busy': true, 'aria-disabled': true } : {})}
-                onClick={() => session.more()}
-              >
-                {SEARCH_COPY.more}
-              </button>
-            )}
-          </div>
-        )}
+    <section ref={root} className="search-screen" aria-labelledby={titleId}>
+      <div className="search-page-head">
+        <div className="search-page-col">
+          <SearchBox session={session} {...input} lead={back} />
+          <h1 id={titleId} className="search-title" tabIndex={-1} {...(state.q === null ? {} : { title: state.q })}>
+            {state.q === null ? SEARCH_COPY.titleIdle : SEARCH_COPY.title(state.q)}
+          </h1>
+          {showSummary && (
+            <div className="search-summary">
+              <span className="search-count">
+                {loading ? '' : view === 'empty' ? SEARCH_COPY.count(0) : state.capped ? SEARCH_COPY.countCapped() : SEARCH_COPY.count(state.total)}
+              </span>
+              <div className="search-filter-slot" data-slot="filters" />
+              {view !== 'empty' && (
+                <div role="group" aria-label={SEARCH_COPY.sortLabel} className="search-sort">
+                  {(['relevance', 'newest'] as const).map((sort) => (
+                    <button
+                      key={sort}
+                      type="button"
+                      className="search-sort-button"
+                      aria-pressed={state.sort === sort}
+                      {...(loading ? { 'aria-disabled': true } : {})}
+                      onClick={() => {
+                        if (!loading) session.setSort(sort);
+                      }}
+                    >
+                      {sort === 'relevance' ? SEARCH_COPY.sortRelevance : SEARCH_COPY.sortNewest}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      <div ref={body} className="search-page-body search-results" data-state={view}>
+        <div className="search-page-col">
+          {view === 'idle' && (
+            <div className="saved-empty empty-state search-empty">
+              <h2 tabIndex={-1}>{SEARCH_COPY.idleTitle}</h2>
+              <p>{SEARCH_COPY.idleBody}</p>
+            </div>
+          )}
+          {view === 'empty' && state.q !== null && (
+            <div className="saved-empty empty-state search-empty">
+              <h2 tabIndex={-1}>{SEARCH_COPY.emptyTitle(state.q)}</h2>
+              <p>{SEARCH_COPY.emptyBody}</p>
+              {focusInputButton}
+            </div>
+          )}
+          {view === 'invalid' && (
+            <>
+              <ErrorState message={errorText(state)} />
+              {focusInputButton}
+            </>
+          )}
+          {(view === 'failed' || view === 'contract' || view === 'rate_limited') && (
+            <ErrorState message={errorText(state)} onRetry={() => session.retry()} retryBlocked={view === 'rate_limited' && blocked} />
+          )}
+          {(view === 'loading' || view === 'results') && (
+            <ul className="search-list" role="list" aria-labelledby={titleId} aria-busy={loading || state.resorting || state.more === 'loading'}>
+              {loading
+                ? [0, 1, 2].map((i) => <li key={i} className="skeleton search-skeleton" aria-hidden="true" />)
+                : state.hits.map((hit) => <SearchHitItem key={hit.messageId} hit={hit} space={spaceOf(hit.conversationId)} author={authorOf(hit.authorId)} onOpen={open} />)}
+            </ul>
+          )}
+          {view === 'results' && state.nextCursor !== null && (
+            <div className="saved-more search-more">
+              {state.moreError !== null && (
+                <p className="saved-note" role="status">
+                  {SEARCH_COPY.moreFailed(moreCause(state.moreError))}
+                </p>
+              )}
+              {state.moreError?.kind === 'invalid' ? (
+                <button type="button" className="btn btn-secondary search-more-button" onClick={() => session.retry()}>
+                  {SEARCH_COPY.rerun}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary saved-more-button search-more-button"
+                  {...(state.more === 'loading' ? { 'aria-busy': true, 'aria-disabled': true } : {})}
+                  onClick={() => session.more()}
+                >
+                  {SEARCH_COPY.more}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

@@ -40,7 +40,8 @@ export const SEARCH_COPY = Object.freeze({
   rerun: '다시 검색',
   /** G-233 */
   idleTitle: '검색어를 입력하세요',
-  idleBody: '사이드바 검색 칸에 낱말을 넣고 Enter를 누르면 여기에 결과가 나옵니다',
+  /** G-237(page-spec — 옛 G-233 idleBody 대체) */
+  idleBody: '위 검색 칸에 낱말을 넣고 Enter를 누르면 여기에 결과가 나옵니다',
   focusInput: '검색 칸으로 이동',
   /** G-234 */
   emptyTitle: (q: string): string => `「${q}」 검색 결과가 없습니다`,
