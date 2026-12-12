@@ -33,8 +33,8 @@ async function folder(app: FastifyInstance, who: Session, name: string): Promise
   return res.json<SidebarFolder>();
 }
 
-const place = (app: FastifyInstance, who: Session, folderId: string, conversationId: string) =>
-  req(app, 'PUT', `${BASE}/${folderId}/conversations/${conversationId}`, who);
+const place = (app: FastifyInstance, who: Session, folderId: string, conversationId: string, body?: Record<string, unknown>) =>
+  req(app, 'PUT', `${BASE}/${folderId}/conversations/${conversationId}`, who, body);
 const unplace = (app: FastifyInstance, who: Session, conversationId: string) => req(app, 'DELETE', `/api/conversations/${conversationId}/sidebar-folder`, who);
 
 const changeCount = async (c: ConvIntContext): Promise<number> =>
@@ -152,7 +152,8 @@ describe('사이드바 폴더', () => {
     expect((await place(c.app, a, f1.id, ch1)).statusCode).toBe(204);
     expect((await place(c.app, a, f1.id, ch1)).statusCode).toBe(204);
     expect((await place(c.app, a, f1.id, ch2)).statusCode).toBe(204);
-    expect(summary(await list(c.app, a))).toEqual([['하나', 0, [ch1, ch2].sort()], ['둘', 1, []]]);
+    // 본문 없는 넣기 = 폴더 끝(R3.38 — 넣은 순서).
+    expect(summary(await list(c.app, a))).toEqual([['하나', 0, [ch1, ch2]], ['둘', 1, []]]);
     // 이동 = 기존 배치 교체(대화 1개는 폴더 1개).
     expect((await place(c.app, a, f2.id, ch2)).statusCode).toBe(204);
     expect(summary(await list(c.app, a))).toEqual([['하나', 0, [ch1]], ['둘', 1, [ch2]]]);
@@ -194,6 +195,141 @@ describe('사이드바 폴더', () => {
     expect((await c.schema.pool.query('SELECT 1 FROM sidebar_folder_items WHERE conversation_id = $1', [ch1])).rowCount).toBe(0);
     expect(summary(await list(c.app, a))).toEqual([['하나', 0, []]]);
     expect(summary(await list(c.app, b))).toEqual([['B 폴더', 0, []]]);
+  });
+
+  it('DND-AC-22 FR-CONV-07 같은 폴더 앵커 재배치: 순서 바뀜 + 프레임 1회 + GET position 순, 같은 자리·자기 앵커는 변화 0·프레임 0', async () => {
+    const l = (lc = await setupBotListener({ humanWs: true }));
+    const a = await as(l.conv.app, 'a');
+    const ws = await connected(`ws://127.0.0.1:${l.mainPort}`, { token: a.token });
+    try {
+      const [x, y, z] = [await createChannel(l.conv.app, a, 'order-x'), await createChannel(l.conv.app, a, 'order-y'), await createChannel(l.conv.app, a, 'order-z')];
+      const f = await folder(l.conv.app, a, '순서');
+      for (const id of [x, y, z]) expect((await place(l.conv.app, a, f.id, id)).statusCode).toBe(204);
+      expect((await list(l.conv.app, a))[0]?.conversation_ids).toEqual([x, y, z]);
+      const framesOf = () => ws.frames.filter((fr) => fr.type === 'sidebar_folders.changed');
+      await ws.waitFor(() => framesOf().length === 4);
+
+      // z를 x 앞으로 → [z, x, y], 프레임 1회(같은 순서).
+      expect((await place(l.conv.app, a, f.id, z, { before_conversation_id: x })).statusCode).toBe(204);
+      await ws.waitFor(() => framesOf().length === 5);
+      expect(framesOf().at(-1)).toEqual({ type: 'sidebar_folders.changed', folders: [{ ...f, conversation_ids: [z, x, y] }] });
+      expect((await list(l.conv.app, a))[0]?.conversation_ids).toEqual([z, x, y]);
+
+      // 같은 자리(이미 x 앞)·자기 자신 앵커·본문 없음이 아닌 null(이미 끝인 y) → 변화 0·프레임 0.
+      expect((await place(l.conv.app, a, f.id, z, { before_conversation_id: x })).statusCode).toBe(204);
+      expect((await place(l.conv.app, a, f.id, x, { before_conversation_id: x })).statusCode).toBe(204);
+      expect((await place(l.conv.app, a, f.id, y, { before_conversation_id: null })).statusCode).toBe(204);
+      expect((await place(l.conv.app, a, f.id, y)).statusCode).toBe(204);
+      // 표식: 다음 실제 변화 프레임이 6번째(위 4건은 프레임 0).
+      expect((await req(l.conv.app, 'PATCH', `${BASE}/${f.id}`, a, { collapsed: true })).statusCode).toBe(200);
+      await ws.waitFor((fr) => fr.type === 'sidebar_folders.changed' && fr.folders[0]?.collapsed === true);
+      expect(framesOf()).toHaveLength(6);
+      expect((await list(l.conv.app, a))[0]?.conversation_ids).toEqual([z, x, y]);
+      expect((await l.conv.schema.pool.query('SELECT conversation_id, position FROM sidebar_folder_items WHERE folder_id = $1 ORDER BY position', [f.id])).rows).toEqual([
+        { conversation_id: z, position: 0 },
+        { conversation_id: x, position: 1 },
+        { conversation_id: y, position: 2 },
+      ]);
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('DND-AC-22 FR-CONV-07 앵커가 폴더 밖·나간 채널·본문 없음 → 끝, 다른 폴더로 앵커 지정 이동, 본문 형식 오류 400', async () => {
+    const c = (ctx = await setupConvInt());
+    const owner = await as(c.app, 'a');
+    // 행위자 = 멤버 B(채널을 나갈 수 있는 비소유자). 채널은 소유자 A가 만들고 B가 참여한다.
+    const a = await as(c.app, 'b');
+    const [p, q, r, s, gone] = [
+      await createChannel(c.app, owner, 'anchor-p'),
+      await createChannel(c.app, owner, 'anchor-q'),
+      await createChannel(c.app, owner, 'anchor-r'),
+      await createChannel(c.app, owner, 'anchor-s'),
+      await createChannel(c.app, owner, 'anchor-gone'),
+    ];
+    for (const id of [p, q, r, s, gone]) expect((await req(c.app, 'POST', `/api/conversations/${id}/join`, a)).statusCode).toBe(200);
+    const f1 = await folder(c.app, a, '하나');
+    const f2 = await folder(c.app, a, '둘');
+    for (const id of [p, gone, q]) expect((await place(c.app, a, f1.id, id)).statusCode).toBe(204);
+    expect((await place(c.app, a, f2.id, r)).statusCode).toBe(204);
+    // 나간 채널(gone): 행은 f1에 남고 응답에서 빠진다 — 앵커로 써도 끝.
+    expect((await req(c.app, 'DELETE', `/api/conversations/${gone}/membership`, a)).statusCode).toBe(204);
+    expect((await list(c.app, a))[0]?.conversation_ids).toEqual([p, q]);
+
+    expect((await place(c.app, a, f1.id, s, { before_conversation_id: gone })).statusCode).toBe(204);
+    expect((await list(c.app, a))[0]?.conversation_ids).toEqual([p, q, s]);
+    // 폴더 밖 앵커(r은 f2) → 끝. 이미 끝이라 변화 0.
+    expect((await place(c.app, a, f1.id, s, { before_conversation_id: r })).statusCode).toBe(204);
+    // 없는 대화 앵커 → 끝: p를 끝으로.
+    expect((await place(c.app, a, f1.id, p, { before_conversation_id: '00000000-0000-4000-8000-000000000000' })).statusCode).toBe(204);
+    expect((await list(c.app, a))[0]?.conversation_ids).toEqual([q, s, p]);
+
+    // 다른 폴더로 앵커 지정 이동: r을 f1의 s 앞으로(교체 + 위치). f2는 비고, f1은 0..n-1(숨은 행 포함).
+    expect((await place(c.app, a, f1.id, r, { before_conversation_id: s.toUpperCase() })).statusCode).toBe(204);
+    expect(summary(await list(c.app, a))).toEqual([['하나', 0, [q, r, s, p]], ['둘', 1, []]]);
+    const positions = (await c.schema.pool.query<{ position: number }>('SELECT position FROM sidebar_folder_items WHERE folder_id = $1 ORDER BY position', [f1.id])).rows;
+    expect(positions.map((row) => row.position)).toEqual([0, 1, 2, 3, 4]);
+    // 다른 폴더로 본문 없이 이동 → 그 폴더 끝.
+    expect((await place(c.app, a, f2.id, q)).statusCode).toBe(204);
+    expect((await place(c.app, a, f2.id, s)).statusCode).toBe(204);
+    expect(summary(await list(c.app, a))).toEqual([['하나', 0, [r, p]], ['둘', 1, [q, s]]]);
+
+    // 본문 형식 오류 400(기존 코드), 경로 형식 404가 먼저.
+    const bad = await place(c.app, a, f1.id, q, { before_conversation_id: 'nope' });
+    expect(bad.statusCode).toBe(400);
+    expect(code(bad)).toBe('invalid_request');
+    expect((await place(c.app, a, 'nope', q, { before_conversation_id: 'nope' })).statusCode).toBe(404);
+    expect(summary(await list(c.app, a))).toEqual([['하나', 0, [r, p]], ['둘', 1, [q, s]]]);
+  });
+
+  it('DND-AC-22 FR-CONV-07 구 코드 INSERT(position DEFAULT 0) 중복 행: GET 순서 결정적(position, id), 다음 쓰기에서 0..n-1 재번호', async () => {
+    const c = (ctx = await setupConvInt());
+    const a = await as(c.app, 'a');
+    const ids = [await createChannel(c.app, a, 'legacy-1'), await createChannel(c.app, a, 'legacy-2'), await createChannel(c.app, a, 'legacy-3')];
+    const f = await folder(c.app, a, '구버전');
+    // 구 코드 INSERT는 position을 모른다 → DEFAULT 0 3행.
+    for (const id of ids) {
+      await c.schema.pool.query('INSERT INTO sidebar_folder_items (user_id, conversation_id, folder_id, created_at) VALUES ($1, $2, $3, now())', [c.ids.a, id, f.id]);
+    }
+    const sorted = [...ids].sort();
+    expect((await list(c.app, a))[0]?.conversation_ids).toEqual(sorted);
+    expect((await list(c.app, a))[0]?.conversation_ids).toEqual(sorted);
+    const [first, second, third] = sorted as [string, string, string];
+    expect((await place(c.app, a, f.id, third, { before_conversation_id: second })).statusCode).toBe(204);
+    expect((await list(c.app, a))[0]?.conversation_ids).toEqual([first, third, second]);
+    const rows = (await c.schema.pool.query<{ conversation_id: string; position: number }>('SELECT conversation_id, position FROM sidebar_folder_items WHERE folder_id = $1 ORDER BY position', [f.id])).rows;
+    expect(rows).toEqual([
+      { conversation_id: first, position: 0 },
+      { conversation_id: third, position: 1 },
+      { conversation_id: second, position: 2 },
+    ]);
+  });
+
+  it('DND-AC-22 FR-CONV-07 동시 재배치 2건: 마지막 프레임 = 최종 GET 순서', async () => {
+    const l = (lc = await setupBotListener({ humanWs: true }));
+    const a = await as(l.conv.app, 'a');
+    const ws = await connected(`ws://127.0.0.1:${l.mainPort}`, { token: a.token });
+    try {
+      const [x, y, z] = [await createChannel(l.conv.app, a, 'race-x'), await createChannel(l.conv.app, a, 'race-y'), await createChannel(l.conv.app, a, 'race-z')];
+      const f = await folder(l.conv.app, a, '경합');
+      for (const id of [x, y, z]) expect((await place(l.conv.app, a, f.id, id)).statusCode).toBe(204);
+      const [one, two] = await Promise.all([
+        place(l.conv.app, a, f.id, z, { before_conversation_id: x }),
+        place(l.conv.app, a, f.id, y, { before_conversation_id: x }),
+      ]);
+      expect([one.statusCode, two.statusCode]).toEqual([204, 204]);
+      const final = (await list(l.conv.app, a))[0]?.conversation_ids;
+      expect(final).toHaveLength(3);
+      expect(final?.at(-1)).toBe(x);
+      await ws.waitFor((fr) => fr.type === 'sidebar_folders.changed' && JSON.stringify(fr.folders[0]?.conversation_ids) === JSON.stringify(final));
+      // 표식 뒤에도 마지막 프레임 = 최종 목록(오래된 프레임이 뒤에 오지 않음).
+      expect((await req(l.conv.app, 'PATCH', `${BASE}/${f.id}`, a, { collapsed: true })).statusCode).toBe(200);
+      await ws.waitFor((fr) => fr.type === 'sidebar_folders.changed' && fr.folders[0]?.collapsed === true);
+      const changed = ws.frames.filter((fr) => fr.type === 'sidebar_folders.changed');
+      expect(changed.at(-2)).toEqual({ type: 'sidebar_folders.changed', folders: [{ ...f, conversation_ids: final }] });
+    } finally {
+      ws.close();
+    }
   });
 
   it('FR-CONV-07 sidebar_folders.changed는 본인의 두 연결에 전체 목록, 다른 사용자·봇 연결 0, 봇 리스너 폴더 라우트 404', async () => {

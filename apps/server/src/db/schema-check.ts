@@ -7,7 +7,7 @@ import { DB_POOL_TIMEOUT_CODE, isPoolTimeout } from './pool.js';
  */
 
 /** 코드가 기대하는 최신 마이그레이션 파일 이름 — 유일한 지정 지점. 단위 테스트가 migrations 디렉터리 최신 파일과 같음을 강제한다. */
-export const REQUIRED_MIGRATION = '0018_sidebar_folders.sql';
+export const REQUIRED_MIGRATION = '0019_sidebar_folder_item_position.sql';
 
 /**
  * 기동 시 DB 연결 오류 재시도 상한(review4 P2-1): 재부팅 직후 Postgres 컨테이너보다 서버가 먼저 뜨는 순서 어긋남만 흡수한다.
