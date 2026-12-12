@@ -37,6 +37,7 @@ export { isAtBottom, PIN_THRESHOLD_PX, pinToBottom, usePinBottom } from './pin-b
 export { contentShift, firstVisibleItem, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, useScrollAnchor } from './scroll-anchor.js';
 export { useMessageRoving } from './message-keys.js';
 export { MessageMenu, type MessageMenuItem, type MessageMenuProps } from './MessageMenu.js';
+export { useLongPress } from './MessageActionSheet.js';
 export { plainSegments, type PlainSegment } from './plain-text.js';
 export { saveFailureNote } from './use-save.js';
 export { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from './attachments/composer-upload.js';

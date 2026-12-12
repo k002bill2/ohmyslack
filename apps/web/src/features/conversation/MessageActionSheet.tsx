@@ -164,10 +164,13 @@ const IGNORE_TARGETS = 'a, button, textarea, input';
  * 길게 누르기(~500ms). 손을 떼거나·취소·이탈·10px 넘게 움직이거나·스크롤하면 취소.
  * 시트가 열리면 앱이 inert라 pointerup이 안 올 수 있어 발화 시점에 정리까지 끝낸다.
  * `contextmenu`는 누르는 동안에만 막는다(텍스트 선택 방해 최소화).
+ * 안쪽 링크·버튼·입력에서 시작한 누르기는 무시한다 — 단 핸들러를 단 요소 자신이 버튼이면(사이드바 행·폴더 머리) 그 버튼은 대상이다.
+ * 발화한 누르기를 뗀 뒤 오는 클릭 한 번은 삼킨다(행 선택·폴더 토글이 함께 일어나지 않게).
  */
-export function useLongPress(enabled: boolean, onFire: () => void) {
+export function useLongPress(enabled: boolean, onFire: (at: { readonly x: number; readonly y: number }) => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const origin = useRef({ x: 0, y: 0 });
+  const fired = useRef(false);
   const fire = useRef(onFire);
   fire.current = onFire;
 
@@ -181,15 +184,18 @@ export function useLongPress(enabled: boolean, onFire: () => void) {
 
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     cancel();
+    fired.current = false;
     if (!enabled || e.button !== 0 || e.isPrimary === false) return;
     // portal(삭제 확인 Dialog 등)의 합성 이벤트는 React 트리로 올라온다 — DOM상 항목 안에서 시작한 누르기만.
     if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
-    if (e.target instanceof Element && e.target.closest(IGNORE_TARGETS) !== null) return;
+    const inner = e.target instanceof Element ? e.target.closest(IGNORE_TARGETS) : null;
+    if (inner !== null && inner !== e.currentTarget) return;
     origin.current = { x: e.clientX, y: e.clientY };
     window.addEventListener('scroll', cancel, true);
     timer.current = setTimeout(() => {
       cancel();
-      fire.current();
+      fired.current = true;
+      fire.current(origin.current);
     }, LONG_PRESS_MS);
   };
 
@@ -204,7 +210,14 @@ export function useLongPress(enabled: boolean, onFire: () => void) {
     if (timer.current !== null) e.preventDefault();
   };
 
+  const onClickCapture = (e: { preventDefault: () => void; stopPropagation: () => void }) => {
+    if (!fired.current) return;
+    fired.current = false;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   return enabled
-    ? { onPointerDown, onPointerMove, onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel, onContextMenu }
+    ? { onPointerDown, onPointerMove, onPointerUp: cancel, onPointerCancel: cancel, onPointerLeave: cancel, onContextMenu, onClickCapture }
     : {};
 }

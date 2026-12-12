@@ -1,14 +1,42 @@
-import type { KeyboardEvent, MouseEvent } from 'react';
+import { useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import type { Space } from '../../data';
 import { BotBadge, withBotLabel } from '../../ui/BotBadge.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { COLLAPSED_LABEL_SEPARATOR, LEFT_CHANNEL_COPY } from '../../ui/copy.js';
 import { SIDEBAR_FOLDER_COPY } from './copy.js';
 import { EllipsisIcon } from './icons.js';
+import { useLongPress } from '../conversation';
 import { UnreadBadge, mentionLabel, threadDotLabel } from './UnreadBadge.js';
 
 /** 채널 메뉴 열기(§2-22-6): 연 요소와 (우클릭이면) 누른 자리. */
 export type OpenRowMenu = (spaceId: string, opener: HTMLElement, at?: { readonly x: number; readonly y: number }) => void;
+
+/**
+ * 행·폴더 머리의 메뉴 열기 핸들러. 항상 메뉴 키(Shift+F10·ContextMenu)·우클릭(§2-22-9).
+ * `sheet`(compact·터치)면 길게 누르기(500ms, 메시지와 같은 값)도 = 메뉴 — 브라우저 contextmenu가 안 뜨는 기기(iOS PWA)에서도 열린다.
+ * 안드로이드는 길게 누르기와 contextmenu가 함께 올 수 있다 — 둘 다 같은 메뉴 상태를 여는 멱등 호출(자리 `at` 포함)이다.
+ */
+export function useMenuHandlers(sheet: boolean, enabled: boolean, open: (opener: HTMLElement, at?: { readonly x: number; readonly y: number }) => void) {
+  const opener = useRef<HTMLElement | null>(null);
+  const press = useLongPress(sheet && enabled, (at) => {
+    if (opener.current !== null) open(opener.current, at);
+  });
+  const keys = menuKeyHandlers(open);
+  if (!enabled) return {};
+  if (!sheet) return keys;
+  return {
+    ...press,
+    onKeyDown: keys.onKeyDown,
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      opener.current = e.currentTarget;
+      press.onPointerDown?.(e);
+    },
+    onContextMenu: (e: MouseEvent<HTMLElement>) => {
+      press.onContextMenu?.(e);
+      keys.onContextMenu(e);
+    },
+  };
+}
 
 /** 행에서 메뉴 키(Shift+F10·ContextMenu)·우클릭이면 메뉴를 연다(§2-22-9). */
 export function menuKeyHandlers(open: (opener: HTMLElement, at?: { readonly x: number; readonly y: number }) => void) {
@@ -35,7 +63,7 @@ export function collapsedLabel(space: Space): string {
 }
 
 /** CMP-03 SpaceListItem — 굵게(unread)·배지(멘션)·점(새 답글) 세 표시는 독립(UI_STATES §2-3). */
-export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, onMenu, menuButton }: {
+export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, onMenu, menuButton, sheet = false }: {
   readonly space: Space;
   readonly selected: boolean;
   readonly collapsed: boolean;
@@ -47,8 +75,10 @@ export function SpaceListItem({ space, selected, collapsed, onSelect, onRejoin, 
   readonly onMenu?: OpenRowMenu;
   /** 행 「⋯」(정밀 포인터 hover·포커스 때만 보임, tabindex -1). 폴더가 1개 이상일 때만. */
   readonly menuButton?: boolean;
+  /** compact·터치: 길게 누르기 = 채널 메뉴(시트). */
+  readonly sheet?: boolean;
 }) {
-  const menuKeys = onMenu === undefined ? {} : menuKeyHandlers((opener, at) => onMenu(space.id, opener, at));
+  const menuKeys = useMenuHandlers(sheet, onMenu !== undefined, (opener, at) => onMenu?.(space.id, opener, at));
   const left = space.left === true;
   // QA D3: 비활성 DM 상대는 이름만 말줄임, 「(비활성)」은 항상 보이고 전체 이름은 title로.
   const split = !collapsed && isSplitName(space.name, space.peerInactiveName);
