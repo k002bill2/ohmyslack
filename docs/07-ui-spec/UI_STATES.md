@@ -2051,7 +2051,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
   - 영역 글자 크기 3단계(`--text-md`·`--text-sm`·`--text-xs`) + 머리말 `--text-lg` = 4 이내. 패딩 `var(--space-3) var(--space-4)`, 행 사이 1px `--border-subtle`, hover `--bg-hover`, 포커스 `--focus-ring` 2px 안쪽 링(`outline-offset: -2px`). 행 높이는 내용대로(최소 = 1줄 + 2줄 + 본문 1줄), 최대 = 1·2줄 + 본문 3줄.
   - **본문 일부 만들기(순수 함수 `snippet(body, matches)`):** ① 줄바꿈(`\n`)을 공백 1개로 바꾼다(길이 1:1이라 오프셋 유지). 서식 기호(FR-MSG-10)는 **지우지 않고 원문 그대로** 보인다(★ — 지우면 `matches` 오프셋이 어긋난다. 저장 목록의 평문 변환과 다른 이유). ② 첫 일치가 `SEARCH_SNIPPET_LEAD`(웹 상수 ★ 40 UTF-16) 보다 뒤에 있으면, 첫 일치 앞 40자 지점에서 가장 가까운 앞쪽 공백 다음부터 자르고 앞에 「…」(G-231 `ellipsis`, 강조 아님)를 붙인다 — 세 줄 말줄임에 일치 구간이 잘려 보이지 않는 일을 막는다. 잘라낸 만큼 `matches` 오프셋을 뺀다. 서로게이트 쌍 가운데서 자르지 않는다. ③ `matches`를 `[start, start+length)`로 텍스트 노드 분할, 일치 구간은 `<mark class="search-mark">`. 범위가 본문 길이를 넘거나 정렬·겹침 규칙을 어기는 항목은 `safeParse` 단계 계약 위반(§2-23-4)으로 본다(★ — 조용히 고치지 않음).
-  - **강조 `.search-mark`:** 면 `--warning-bg`(amber 3) + 글자 `--text` + **굵기 600**(색만으로 구분하지 않음, 1.4.1) + `border-radius: var(--radius-sm)`, 패딩 0(줄 높이 불변). 대비: `--text`(slate 12) on `--warning-bg` — 라이트·다크 모두 4.5:1 이상(렌더 실측은 §2-23-10). 새 토큰 0. `--accent-bg`(teal 3)는 본문 @멘션 블록과 겹쳐 쓰지 않는다. 스크린리더용 「강조」 문구 없음(★D8 — `<mark>` 기본 낭독에 맡김. 대안: 시각적으로 숨긴 「일치:」 접두 — 행 이름이 길어져 제외).
+  - **강조 `.search-mark`:** 면 `--warning-bg`(amber 3) + 글자 `--text` + **굵기 600**(색만으로 구분하지 않음, 1.4.1) + **아래 2px 막대 `box-shadow: inset 0 -2px 0 var(--warning-text)`**(2026-12-13 렌더 목업: 다크에서 amber 3 면이 `--bg-app`과 거의 구분되지 않아 추가 — 막대는 배경 대비 3:1 이상, 렌더 실측 §2-23-10) + `border-radius: var(--radius-sm)`, 패딩 0(줄 높이 불변). 대비: `--text`(slate 12) on `--warning-bg` — 라이트·다크 모두 4.5:1 이상(렌더 실측은 §2-23-10). 새 토큰 0. `--accent-bg`(teal 3)는 본문 @멘션 블록과 겹쳐 쓰지 않는다. 스크린리더용 「강조」 문구 없음(★D8 — `<mark>` 기본 낭독에 맡김. 대안: 시각적으로 숨긴 「일치:」 접두 — 행 이름이 길어져 제외).
   - **링크 `href`:** `messageLinkIn(conversation_id, thread_root_id)`와 같은 형식 `/c/:id(?thread=:root)#message-:message_id` → 기존 앵커 이동(`useMessageAnchor`): 원문이면 대화 화면에서 그 메시지로 가운데 스크롤·잠깐 강조, 답글이면 스레드 패널을 열고 그 답글로. 활성화는 클릭·Enter(링크 기본). 같은 탭(Ctrl/⌘ 클릭은 브라우저 새 탭 — 새 탭엔 검색 메모리가 없음, 정상). 링크 접근 이름 = 보이는 텍스트 그대로(`aria-label`로 덮지 않음, 2.5.3).
 - **이동 후 복귀(★D9 메모리):** 행을 열면 `searchSession.openedId = message_id`와 목록 스크롤 위치를 기록한다. 대화 화면 「뒤로」(compact 머리 「뒤로」·브라우저 뒤로) → `/search` 재진입 시 **요청 없이** 메모리의 결과·페이지·정렬·스크롤 위치를 그대로 그리고, 포커스는 방금 연 행 링크(`restoreFocusId` — 저장·새 글 화면과 같은 경로, AppShell 1189행 규칙). 그 행이 없으면(다른 검색 실행 등) `h1`. 사이드바·다른 화면으로 갔다가 `/search`로 다시 와도 같은 세션(앱을 새로고침할 때까지). 로그아웃·401·계정 전환 = 세션 폐기.
 - **정렬 전환:** 누르면 같은 `q`로 첫 페이지 재요청(`cursor` 없음). 기존 목록은 로딩 동안 `aria-busy="true"`로 남기고(깜빡임 방지, 클릭은 막지 않음), 응답이 오면 통째 교체 + 목록 맨 위로 스크롤. 포커스는 누른 정렬 버튼에 유지. 이전 요청의 늦은 응답은 버린다(`createLatestRequests`). 이미 눌린 정렬 버튼 = 요청 0.
@@ -2137,7 +2137,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 검색 입력 행 | 면 `--bg-elevated` · 테두리 1px `--border`(3:1) · 반경 `--radius-lg` · 글자 `--text-sm` `--text` · placeholder·글리프 `--text-muted` · 포커스 `--focus-ring` · 키캡 = 기존 `.sidebar-jump-keys`(`--border-subtle`·`--radius-sm`·`--bg-app`·`--text-xs`) |
 | 드롭다운·팝오버 | 면 `--bg-app` · 테두리 `--border-subtle` · `--shadow-float` · `--radius-lg` · 활성 `--bg-active` · hover `--bg-hover` · 그룹 라벨 `--text-xs` `--text-muted` · 길이 초과 문구 `--danger-text` |
 | 결과 화면 | 머리말 `--text-lg` · 요약 `--text-sm` `--text-muted` · 정렬 세그먼트 테두리 `--border`·현재 `--bg-active` · 행 `--text-md`/`--text-sm`/`--text-xs` · 구분선 `--border-subtle` · hover `--bg-hover` · 포커스 `--focus-ring` |
-| 강조 `<mark>` | 면 `--warning-bg` · 글자 `--text` · 600 · `--radius-sm` |
+| 강조 `<mark>` | 면 `--warning-bg` · 글자 `--text` · 600 · 아래 2px 막대 `--warning-text`(inset box-shadow) · `--radius-sm` |
 | 아이콘 | `search`(기존 `SearchIcon`, 16px, 재사용) — 새 글리프 0. DESIGN_REFERENCE §3-4 「검색」 줄 갱신 |
 
 #### 2-23-10. 렌더 목업 검증 (2026-12-13, 현재 빌드 f71685c6 위 주입 목업)
@@ -2208,7 +2208,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | SEARCH-AC-13 | 입력하는 동안(Enter 전) `GET /api/search` 0회 | 컴포넌트 |
 | SEARCH-AC-14 | 결과 2xx(`total=42`) → 요약 「42건」, StatusRegion 「검색 결과 42건」 1회. `total_capped=true` → 「{SEARCH_TOTAL_CAP 천 단위 쉼표}건 이상」 + 낭독 `announceCapped` | 컴포넌트 |
 | SEARCH-AC-15 | 결과 행: 링크 1개/행, `href` = `/c/{conversation_id}#message-{message_id}`(답글이면 `?thread={thread_root_id}` 포함), 1줄에 「채널 · 이름」 또는 「DM · 이름」, 답글이면 「스레드 답글」 텍스트, `<time datetime>` = `created_at` | 컴포넌트 |
-| SEARCH-AC-16 | 강조: `body='가나다 회의 라'`, `matches=[{start:4,length:2}]` → `mark` 1개, `textContent='회의'`, 행 `innerHTML` 대입 0(텍스트 노드 분할). `mark` 계산값 font-weight 600·배경 = `--warning-bg`. 첫 일치가 120자 뒤 → 본문 텍스트가 「…」로 시작하고 `mark`가 3줄 박스 안(`mark.getBoundingClientRect().bottom ≤ 본문 박스 bottom`) | 컴포넌트 + ego-browser |
+| SEARCH-AC-16 | 강조: `body='가나다 회의 라'`, `matches=[{start:4,length:2}]` → `mark` 1개, `textContent='회의'`, 행 `innerHTML` 대입 0(텍스트 노드 분할). `mark` 계산값 font-weight 600·배경 = `--warning-bg`·`box-shadow`에 `--warning-text` 값 포함. 첫 일치가 120자 뒤 → 본문 텍스트가 「…」로 시작하고 `mark`가 3줄 박스 안(`mark.getBoundingClientRect().bottom ≤ 본문 박스 bottom`) | 컴포넌트 + ego-browser |
 | SEARCH-AC-17 | 본문 3줄 초과 → 본문 박스 높이 ≤ 3 × 계산 line-height + 1px, `-webkit-line-clamp` 3 | ego-browser 1280·390 |
 | SEARCH-AC-18 | 정렬 「최신순」 누름 → `sort=newest` 첫 페이지 1회, `aria-pressed` 전환, `activeElement` = 그 버튼, 목록 `scrollTop=0`. 이미 눌린 버튼 → 요청 0. 늦게 온 이전 정렬 응답 → 무시(목록 = 최신 요청 결과) | 컴포넌트 |
 | SEARCH-AC-19 | 「더 보기」(`next_cursor='c1'`) → `cursor=c1` 같은 `q`·`sort` 1회, 행 덧붙음, 요약 수 불변, `activeElement` = 새 첫 행 링크. `next_cursor=null` → 버튼 0 | 컴포넌트 |
@@ -2220,7 +2220,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | SEARCH-AC-25 | 삭제된 대상 행 열기 → 대화 화면 `MESSAGE_ANCHOR_COPY.notFound` 안내. 「뒤로」 → 그 행 그대로 있음 | 컴포넌트 |
 | SEARCH-AC-26 | 새로고침으로 `/search` 진입 → idle(「검색어를 입력하세요」), `GET /api/search` 0회. localStorage·sessionStorage·IndexedDB·Cache Storage에 검색어 0(`check:no-persist-cache` 포함) | 컴포넌트 + 정적 검사 |
 | SEARCH-AC-27 | 390·900·1280: `scrollWidth ≤ innerWidth`, 드롭다운 오른쪽 끝 ≤ `innerWidth`, compact 버튼·정렬·「더 보기」 ≥ 44px | ego-browser DOM 측정 |
-| SEARCH-AC-28 | 라이트·다크: 입력 테두리·정렬 세그먼트 테두리 대비 ≥ 3:1, `mark` 글자/면 ≥ 4.5:1, 포커스 링 보임, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 검사 |
+| SEARCH-AC-28 | 라이트·다크: 입력 테두리·정렬 세그먼트 테두리 대비 ≥ 3:1, `mark` 글자/면 ≥ 4.5:1, `mark` 아래 막대(`--warning-text`)/`--bg-app` ≥ 3:1, 포커스 링 보임, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 검사 |
 | SEARCH-AC-29 | 모든 전이 뒤(SF1–SF11) `document.activeElement !== document.body` | 컴포넌트 |
 | SEARCH-AC-30 | `Ctrl/⌘+/` 안내 Dialog의 `Ctrl/⌘+K` 줄 = G-236 | 컴포넌트 |
 
