@@ -63,7 +63,7 @@ export function MessageSquareIcon() {
   );
 }
 
-/** 추가(Lucide `plus`) — 「채널 만들기」. */
+/** 추가(Lucide `plus`) — 「채널 만들기」·「새 폴더…」. */
 export function PlusIcon() {
   return (
     <svg {...BASE}>
@@ -127,17 +127,6 @@ export function ChevronRightIcon() {
   return (
     <svg {...BASE} className="space-folder-chevron">
       <path d="m6 12 4-4-4-4" />
-    </svg>
-  );
-}
-
-/** 새 폴더(Lucide `folder-plus` 형태, 16 격자 — 24 격자 경로의 2/3). */
-export function FolderPlusIcon() {
-  return (
-    <svg {...BASE}>
-      <path d="M8 6.67v4" />
-      <path d="M6 8.67h4" />
-      <path d="M13.33 13.33a1.33 1.33 0 0 0 1.34-1.33V5.33A1.33 1.33 0 0 0 13.33 4H8.07a1.33 1.33 0 0 1-1.13-.6L6.4 2.6A1.33 1.33 0 0 0 5.29 2H2.67a1.33 1.33 0 0 0-1.34 1.33V12a1.33 1.33 0 0 0 1.34 1.33Z" />
     </svg>
   );
 }

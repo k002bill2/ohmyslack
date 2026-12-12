@@ -36,6 +36,8 @@ describe('사이드바 폴더 FOLDER-AC', () => {
     clone.querySelector('.space-folder-create')!.remove();
     expect(strip(clone.outerHTML)).toBe(plain);
     expect(entry.closest('section')?.querySelector('h2')?.textContent).toBe('채널');
+    const paths = [...entry.querySelectorAll('svg path')].map((p) => p.getAttribute('d'));
+    expect(paths).toEqual(['M8 3v10M3 8h10']);
   });
 
   // 폴더 안 순서: 「대화 목록 순서」 → `conversation_ids`(서버 position) 순서로 대체(UI_STATES §2-22-16-0 ★1안, dnd-web).
