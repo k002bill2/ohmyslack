@@ -169,6 +169,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 사이드바 폴더 펼침 화살표(CMP-43) | `chevron-right` (펼침이면 90° 회전, 아이콘 1개) | ⚠️ 빌드 시 확인 — 16 격자 인라인 SVG(선 1.5, `features/sidebar/icons.tsx` 규칙)로 Lucide 형태를 다시 그림. 2026-12-12 sidebar-folders-design, U §2-22-12 |
 | 새 폴더(CMP-43, 「채널」 제목 줄) | `folder-plus` | ⚠️ 빌드 시 확인 — 같은 16 격자 인라인 SVG. 「채널 만들기」 `plus`와 다른 글리프(권한 기능 오인 방지). U §2-22-2 |
 | 폴더 메뉴(CMP-43 머리 「⋯」) | `ellipsis` (재사용) | ✅ 기존 「더보기」 행과 같은 글리프 — 새 아이콘 0. `folder` 글리프는 폴더 머리에 쓰지 않음(U §2-22-12) |
+| 사이드바 드래그로 순서 변경(CMP-43) | 없음 — `grip-vertical`(끌기 핸들) **미채택** | ✅ 새 아이콘 0 — 행·폴더 머리 전체를 끈다(260px에서 이름 폭 유지). 끌기 표지는 기존 토큰(점선 `--border`·삽입선 `--accent-solid`·고스트 `--shadow-float`)과 커서 `grabbing`만. 2026-12-12 folders-dnd-design, U §2-22-16-2·§2-22-16-3 |
 | 오류·경고 | **확인 필요** — `circle-alert`·`alert-circle`·`triangle-alert` 모두 raw 경로 404. 빌드 시 패키지 내 실제 이름으로 확정 | ⚠️ |
 
 - 아이콘은 **항상 접근 가능한 이름**을 동반합니다: 텍스트 라벨이 있으면 `aria-hidden="true"`, 아이콘 단독 버튼이면 `aria-label`.
