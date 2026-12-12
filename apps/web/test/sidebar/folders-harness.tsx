@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { vi } from 'vitest';
 import type { ActionResult, SidebarDrop, Space, SidebarFoldersApi } from '../../src/data';
 import { createSidebarFolderState } from '../../src/data/sidebar-folders.js';
-import { Sidebar } from '../../src/features/sidebar';
+import { Sidebar, type SidebarProps } from '../../src/features/sidebar';
 
 export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export interface RawFolder {
@@ -44,6 +44,8 @@ export interface HarnessOptions {
   readonly onSelect?: (id: string) => void;
   /** compact(≤640) 전체 화면 목록. */
   readonly compact?: boolean;
+  /** 그 밖의 Sidebar 속성(계정·상단 동작 등). */
+  readonly extra?: Partial<SidebarProps>;
 }
 
 export async function harness(opts: HarnessOptions) {
@@ -173,7 +175,7 @@ export async function harness(opts: HarnessOptions) {
   let rerender: () => void = () => undefined;
   function View() {
     const snap = useSyncExternalStore(subscribe, () => state.snapshot());
-    return <Sidebar spaces={props.spaces} selectedId={props.selectedId} collapsed={props.collapsed} onSelect={opts.onSelect ?? (() => undefined)} folders={snap} folderApi={api} announce={announce} {...(opts.compact === true ? { compact: true } : {})} />;
+    return <Sidebar spaces={props.spaces} selectedId={props.selectedId} collapsed={props.collapsed} onSelect={opts.onSelect ?? (() => undefined)} folders={snap} folderApi={api} announce={announce} {...(opts.compact === true ? { compact: true } : {})} {...opts.extra} />;
   }
   const utils = render(<View />);
   rerender = () => utils.rerender(<View />);
