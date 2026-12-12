@@ -1921,11 +1921,12 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 - 상수: 새 `SEARCH_COPY`(`apps/web/src/features/search/copy.ts`). 함수형 키는 `(인자) => string`. `{원인}`은 기존 `ERROR_COPY` 문장, 숫자는 상수(`SEARCH_TOTAL_CAP`·`Retry-After` 값)에서 문자열로 넣는다 — 문구에 수치 하드코딩 금지.
 - 공통: 검색어는 낫표 「{q}」로 감싸 조사 받침 문제를 피한다(G-216과 같은 방식). 라벨·한 줄 상태는 마침표 없음(톤 5), 두 문장 안내만 가운데 마침표.
 - 대체: G-33(공간 전환기 문구)·`SPACE_SWITCHER_COPY`·`SIDEBAR_SHELL_COPY.jump`/`jumpLabel`은 **폐기**(전환기 제거, U §2-23-1). `jumpKeys` 키캡 문자열은 `SEARCH_COPY.keys`로 옮겨 재사용.
-- 상태: G-225–G-236 전부 **승인 필요**(★ 제안). 참고 출처: 일반 관념(메신저 메시지 검색).
+- 상태: G-225–G-237 전부 **승인 필요**(★ 제안). 참고 출처: 일반 관념(메신저 메시지 검색).
+- (page-spec 개정 2026-12-13) 검색 전용 페이지(U §2-23 ★P2)로 바뀌며 키캡 문자열 `keys` 폐기, idle 본문을 G-237로 대체. 나머지 문구는 그대로.
 
 | G | 키 | 확정안(★ 제안) | 위치 |
 |---|---|---|---|
-| G-225 | `inputLabel` · `placeholder` · `openButton` · `keys` | 「메시지와 대화 검색」 · 「검색」 · 「검색」 · 기존 `jumpKeys` 값 그대로 | 사이드바 입력 접근 이름 · placeholder · 접힘/compact 아이콘 버튼 이름·`title` · 키캡 |
+| G-225 | `inputLabel` · `placeholder` · `openButton` · ~~`keys`~~ | 「메시지와 대화 검색」 · 「검색」 · 「검색」 · ~~기존 `jumpKeys` 값~~(page-spec 폐기 — 키캡 제거) | 검색 페이지 입력 접근 이름 · placeholder · 사이드바 「검색」 내비 라벨(접힘이면 `aria-label`·`title`) (page-spec 개정 2026-12-13) |
 | G-226 | `showResults(q)` · `enterHint` · `suggestionsGroup` · `listboxLabel` | 「다음에 대한 결과 표시: {q}」 · 「Enter」 · 「대화」 · 「검색 제안」 | 드롭다운 옵션 0 · 키캡(`aria-hidden`) · 대화 제안 그룹 라벨 · listbox 이름 |
 | G-227 | `tooLong(n)` | 「검색어가 너무 깁니다. {n}자 이하로 줄여 주세요」(`{n}` = `SEARCH_QUERY_MAX` — **CONTRACT_CHANGE_NEEDED**, 상수가 생기기 전엔 쓰지 않음) | 드롭다운 옵션 0 둘째 줄 |
 | G-228 | `title(q)` · `titleIdle` | 「「{q}」 검색 결과」 · 「검색」 | 결과 화면 `h1` |
@@ -1933,10 +1934,11 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-230 | `sortLabel` · `sortRelevance` · `sortNewest` | 「정렬」 · 「관련도순」 · 「최신순」 | 정렬 세그먼트(`role=group` 이름 · 버튼) |
 | G-231 | `unknownConversation` · `ellipsis` | 「알 수 없는 대화」 · 「…」 | 결과 행 1줄(이름 미해석) · 본문 앞 자름 표시. 대화 표기·「스레드 답글」은 G-96 재사용 |
 | G-232 | `more` · `moreFailed(cause)` · `cursorExpired` · `rerun` | 「더 보기」(G-99와 같은 말) · 「더 불러오지 못했습니다. {원인}」 · 「검색을 다시 실행해 주세요」 · 「다시 검색」 | 목록 끝 버튼 · 버튼 위 `role=status` · 커서 400 원인 · 커서 400일 때 버튼 |
-| G-233 | `idleTitle` · `idleBody` · `focusInput` | 「검색어를 입력하세요」 · 「사이드바 검색 칸에 낱말을 넣고 Enter를 누르면 여기에 결과가 나옵니다」 · 「검색 칸으로 이동」 | idle `EmptyState`(compact는 `idleBody` 대신 머리 입력이 보여 안내 생략 가능) · 빈·오류 상태 버튼 |
+| G-233 | `idleTitle` · ~~`idleBody`~~ · `focusInput` | 「검색어를 입력하세요」 · ~~「사이드바 검색 칸에…」~~(G-237로 대체) · 「검색 칸으로 이동」 | idle `EmptyState` · 빈·400 상태 버튼(page-spec: idle에는 버튼 없음) |
 | G-234 | `emptyTitle(q)` · `emptyBody` | 「「{q}」 검색 결과가 없습니다」 · 「참여 중인 대화의 메시지만 찾습니다. 낱말을 줄이거나 다른 낱말로 찾아 보세요」 | 0건 `EmptyState` |
 | G-235 | `invalid` · `rateLimited(s)` · `rateLimitedNoWait` · `failed(cause)` · `contract` | 「이 검색어로는 찾을 수 없습니다. 검색어를 고쳐 다시 검색해 주세요」 · 「검색 요청이 너무 많습니다. {s}초 뒤에 다시 시도해 주세요」 · 「검색 요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요」 · 「검색하지 못했습니다. {원인}」 · 「검색 결과를 표시하지 못했습니다. 다시 시도해 주세요」 | 결과 화면 `ErrorState`(400·429·네트워크/5xx/오프라인·계약 위반). 「다시 시도」 버튼은 기존 문구 |
 | G-236 | `shortcut`(단축키 안내 표 `Ctrl/⌘+K` 줄 `action`) | 「메시지 검색 열기」 | `Ctrl/⌘+/` 안내 Dialog(기존 「공간 전환기(콤보박스) 열기 — 기본 전환 수단」 대체) |
+| G-237 | `idleBody` | 「위 검색 칸에 낱말을 넣고 Enter를 누르면 여기에 결과가 나옵니다」 | idle `EmptyState` 본문 — 입력이 같은 페이지 머리로 옮겨져 「사이드바 검색 칸」이 사실이 아니게 됨(page-spec 2026-12-13) |
 
 ### G-225 입력 이름·placeholder ★
 - 근거: 접근 이름은 무엇을 찾는지(메시지 본문 + 대화 이름 제안) 둘 다 말하고, placeholder는 짧게 「검색」 — placeholder가 이름을 대신하지 않는다(U §4-4). 아이콘 버튼 이름도 같은 「검색」이라 접힘·compact·펼침이 한 낱말로 이어진다.
@@ -1946,6 +1948,11 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 ### G-226 「결과 표시」 첫 행 ★
 - 근거: Enter 한 번이 무엇을 하는지 행 자체가 말한다(「표시」 = 결과 화면으로 감). 검색어를 그대로 되풀이해 오타를 Enter 전에 보게 한다. 그룹 라벨 「대화」는 사이드바 「대화」 섹션과 같은 낱말이나, 채널도 포함한다는 점은 각 행의 「채널」/「DM」 텍스트가 보완.
 - 대안: 「“{q}” 검색」 — 동사만 있어 결과가 어디에 나오는지 빠짐.
+- ★: 권장.
+
+### G-237 idle 본문 ★ (page-spec)
+- 근거: 입력이 결과와 같은 페이지 머리에 있으므로 위치를 「위 검색 칸」으로 말한다. 행동(낱말 넣고 Enter)과 결과 위치(여기)를 그대로 유지.
+- 대안: 문장 없이 제목만 — 처음 쓰는 사람에게 Enter가 필요하다는 정보가 빠짐.
 - ★: 권장.
 
 ### G-229 결과 수 ★
