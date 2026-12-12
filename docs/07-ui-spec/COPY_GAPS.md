@@ -1843,6 +1843,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-212 | `empty` | 「비어 있음」 | 빈 폴더(펼침) 보조 1줄 |
 | G-213 | `summary.mentions(n)` · `summary.unread` · `summary.thread` | 기존 `mentionLabel(n)`(「멘션 n개」) 재사용 · 「안 읽은 채널 있음」 · 「새 답글 있음」 | 접힌 폴더 머리 `visually-hidden` 꼬리(구분자 `COLLAPSED_LABEL_SEPARATOR`) |
 | G-214 | `loadFailed` · `retry` | 「폴더를 불러오지 못해 채널을 한 목록으로 표시합니다」 · 기존 「다시 시도」 재사용 | 폴더 조회 실패 비차단 안내 줄 `role="status"` |
+| G-224 | `errors.itemsLimit` | 「폴더에 넣을 수 있는 채널은 500개까지입니다」(상수 `SIDEBAR_FOLDER_ITEMS_LIMIT`) | 새 배치 409 `sidebar_folder_items_limit` — StatusRegion(이동 실패), TRD R3.37 |
 | G-215 | `writeFailed` · `gone` | 「폴더 변경을 저장하지 못했습니다」 + 원인(`ERROR_COPY` 네트워크·429·5xx 문장, 두 문장이라 마침표) · 「이미 삭제된 폴더입니다」 | StatusRegion(메뉴 동작·접기 실패), Dialog 404 |
 | G-216 | `created(name)` · `renamed(name)` · `deleted(name)` · `moved(channel, folder)` · `removed(channel)` | 「「{폴더}」 폴더를 만들었습니다」 · 「폴더 이름을 바꿨습니다: {폴더}」 · 「「{폴더}」 폴더를 삭제했습니다」 · 「「{채널}」 채널을 「{폴더}」 폴더로 옮겼습니다」 · 「「{채널}」 채널을 폴더에서 뺐습니다」 | StatusRegion 성공 낭독 1회 |
 | G-217 | `expandedHint` | (문구 없음 — `aria-expanded`가 「펼침/접힘」을 낭독하므로 새 문자열 0) ★ | 폴더 머리 |

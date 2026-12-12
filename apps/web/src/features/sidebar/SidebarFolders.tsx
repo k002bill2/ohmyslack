@@ -1,6 +1,6 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { ActionFailure, Space, SidebarFoldersApi, SidebarFoldersSnapshot, SidebarFolderView } from '../../data';
-import { SIDEBAR_FOLDER_LIMIT } from '../../../../../packages/shared/src/sidebar-folders.js';
+import { SIDEBAR_FOLDER_ERROR_CODES, SIDEBAR_FOLDER_LIMIT } from '../../../../../packages/shared/src/sidebar-folders.js';
 import { COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, RETRY_LABEL } from '../../ui/copy.js';
 import { prefixedFailureText } from '../spaces';
 import { SIDEBAR_FOLDER_COPY, SIDEBAR_SHELL_COPY } from './copy.js';
@@ -19,9 +19,10 @@ type MenuState = { readonly kind: 'folder' | 'channel'; readonly id: string; rea
 type DialogState = { readonly kind: 'create'; readonly channelId?: string } | { readonly kind: 'rename' | 'delete'; readonly id: string; readonly name: string };
 type FocusTarget = { readonly kind: 'folder' | 'channel'; readonly id: string } | { readonly kind: 'entry' };
 
-/** G-215: 「폴더 변경을 저장하지 못했습니다」 + 원인(404 = 「이미 삭제된 폴더입니다」, 시간 초과 = 미확인 문장). */
+/** G-215: 「폴더 변경을 저장하지 못했습니다」 + 원인(404 = 「이미 삭제된 폴더입니다」, 409 배치 상한 = G-224, 시간 초과 = 미확인 문장). */
 export function folderWriteFailedText(f: ActionFailure): string {
   if (f.status === 404) return SIDEBAR_FOLDER_COPY.gone;
+  if (f.status === 409 && f.code === SIDEBAR_FOLDER_ERROR_CODES.itemsLimit) return SIDEBAR_FOLDER_COPY.errors.itemsLimit;
   return prefixedFailureText(`${SIDEBAR_FOLDER_COPY.writeFailed}.`, ERROR_COPY.timeout, f);
 }
 
