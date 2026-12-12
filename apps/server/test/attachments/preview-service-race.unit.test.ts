@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AttachmentMeta } from '../../src/modules/attachments/repo.js';
 import type { AttachmentsService } from '../../src/modules/attachments/service.js';
-import { createPreviewGate } from '../../src/modules/attachments/preview-gate.js';
+import { createPreviewGate, type PreviewGate } from '../../src/modules/attachments/preview-gate.js';
 import type { CachedHtml, CachedPreview, PreviewStore, PreviewToSave } from '../../src/modules/attachments/preview-repo.js';
 import { createPreviewService, type PreviewService } from '../../src/modules/attachments/preview-service.js';
 import { PREVIEW_HTML_MIME } from '../../src/shared.js';
@@ -93,13 +93,80 @@ function heldStore() {
   };
 }
 
-function setup(): { service: PreviewService; fake: FakeConverter; cache: ReturnType<typeof heldStore>; gate: ReturnType<typeof createPreviewGate> } {
+function setup(wrap: (gate: PreviewGate) => PreviewGate = (gate) => gate): { service: PreviewService; fake: FakeConverter; cache: ReturnType<typeof heldStore>; gate: ReturnType<typeof createPreviewGate> } {
   const cache = heldStore();
   const fake = fakeConverter(() => readyPages(2));
   const gate = createPreviewGate({ now: () => NOW });
   const attachments = { read: async (m: AttachmentMeta) => ({ meta: m, bytes: Buffer.from('%PDF-1.4\n%two\n') }) } as unknown as AttachmentsService;
-  const service = createPreviewService({ attachments, store: cache.store, gate, converter: fake.converter, enabled: true, available: true, clock: () => NOW });
+  const service = createPreviewService({ attachments, store: cache.store, gate: wrap(gate), converter: fake.converter, enabled: true, available: true, clock: () => NOW });
   return { service, fake, cache, gate };
+}
+
+/** 캐시를 읽을 때마다 어느 첨부든 작업 하나가 끝난 것처럼 보이는 게이트 — 읽기가 끝내 안정되지 않는다. */
+function neverStable(gate: PreviewGate): PreviewGate {
+  let settled = 0;
+  return { state: (key) => gate.state(key), submit: (key, userId, job) => gate.submit(key, userId, job), settledCount: () => (settled += 1), close: () => gate.close() };
+}
+
+/**
+ * 캐시 읽기(get)와 결과 저장(saveIfAlive)을 각각 붙잡는 저장소. 두 I/O가 같은 틱 근처에 끝나는 상황을 만든다:
+ * 한쪽을 풀고 offset 마이크로태스크 뒤 다른 쪽을 푼다(QA P3-1 탐침 방식).
+ */
+async function gapTrial(offset: number, saveFirst: boolean): Promise<{ readonly status: number; readonly calls: number }> {
+  const previews = new Map<string, PreviewToSave>();
+  let releaseGet: (() => void) | undefined;
+  let releaseSave: (() => void) | undefined;
+  let holdGet = false;
+  let holdSave = false;
+  const hold = (set: (release: () => void) => void): Promise<void> => new Promise<void>((resolve) => set(resolve));
+  const store: PreviewStore = {
+    get: async (id) => {
+      const p = previews.get(id);
+      if (holdGet) {
+        holdGet = false;
+        await hold((r) => (releaseGet = r));
+      }
+      return p === undefined ? undefined : p.status === 'failed' ? p : { status: 'ready', pageCount: p.pages.length, truncated: p.truncated, pages: p.pages };
+    },
+    saveIfAlive: async (id, preview) => {
+      if (!previews.has(id)) previews.set(id, preview);
+      if (holdSave) {
+        holdSave = false;
+        await hold((r) => (releaseSave = r));
+      }
+      return true;
+    },
+    getHtml: async () => undefined,
+    html: async () => undefined,
+    saveHtmlIfAlive: async () => true,
+    page: async () => undefined,
+    getSnapshot: async () => undefined,
+    snapshotPage: async () => undefined,
+    saveSnapshotIfAlive: async () => true,
+  };
+  const fake = fakeConverter(() => readyPages(2));
+  const gate = createPreviewGate({ now: () => NOW });
+  const attachments = { read: async (m: AttachmentMeta) => ({ meta: m, bytes: Buffer.from('%PDF-1.4\n%gap\n') }) } as unknown as AttachmentsService;
+  const service = createPreviewService({ attachments, store, gate, converter: fake.converter, enabled: true, available: true, clock: () => NOW });
+  const doc = meta('pdf-gap', 'application/pdf');
+  expect((await service.preview(doc, 'u1')).status).toBe(202);
+
+  holdGet = true;
+  holdSave = true;
+  const poll = service.preview(doc, 'u1');
+  fake.open();
+  for (let i = 0; i < 200 && (releaseGet === undefined || releaseSave === undefined); i += 1) await new Promise((resolve) => setImmediate(resolve));
+  const [first, second] = saveFirst ? [releaseSave, releaseGet] : [releaseGet, releaseSave];
+  if (first === undefined || second === undefined) throw new Error('캐시 읽기와 결과 저장이 둘 다 붙잡히지 않았다');
+  first();
+  for (let k = 0; k < offset; k += 1) await Promise.resolve();
+  second();
+
+  const reply = await poll;
+  await untilSettled(gate, doc.id);
+  const calls = fake.calls.length;
+  await service.close();
+  return { status: reply.status, calls };
 }
 
 /** 작업이 결과를 저장하고 게이트에서 빠질 때까지(= 키가 pending이 아니게 될 때까지) 마이크로태스크를 돈다. */
@@ -213,6 +280,35 @@ describe('미리보기 캐시 확인 ↔ 작업 종료 경합(FR-OPS-10)', () =>
     expect(fake.calls).toHaveLength(2);
     expect(await service.preview(doc, 'u1')).toMatchObject({ status: 200, body: { status: 'ready', page_count: 2 } });
     expect(fake.calls).toHaveLength(2);
+    await service.close();
+  });
+
+  it('FR-OPS-10 캐시 읽기가 끝난 직후 호출부가 재개하기 전에 같은 첨부 작업이 끝나도 두 번째 변환을 만들지 않는다', async () => {
+    const trials: { readonly offset: number; readonly saveFirst: boolean; readonly status: number; readonly calls: number }[] = [];
+    for (const saveFirst of [true, false]) {
+      for (let offset = 0; offset <= 8; offset += 1) trials.push({ offset, saveFirst, ...(await gapTrial(offset, saveFirst)) });
+    }
+    expect(trials.filter((t) => t.calls !== 1)).toEqual([]);
+  });
+
+  it('FR-OPS-10 캐시 읽기가 끝내 안정되지 않으면 GET은 작업을 제출하지 않고 202를 준다', async () => {
+    const { service, fake, gate } = setup(neverStable);
+    const doc = meta('pdf-6', 'application/pdf');
+    expect(await service.preview(doc, 'u1')).toEqual({ status: 202, body: { status: 'pending' } });
+    expect(gate.state(doc.id)).toBeUndefined();
+    expect(fake.calls).toHaveLength(0);
+    await service.close();
+  });
+
+  it('FR-OPS-10 스냅샷 캐시 읽기가 끝내 안정되지 않아도 스냅샷 POST는 작업을 제출한다(작업 없는 202 없음)', async () => {
+    const { service, fake, cache, gate } = setup(neverStable);
+    const doc = meta('html-3', PREVIEW_HTML_MIME);
+    cache.htmls.set(doc.id, Buffer.from('<!doctype html><p>z</p>'));
+    expect(await service.snapshot(doc, 'u1')).toEqual({ status: 202, body: { status: 'pending' } });
+    expect(gate.state(`${doc.id}:snap`)).toBe('pending');
+    fake.open();
+    await untilSettled(gate, `${doc.id}:snap`);
+    expect(fake.calls.map((c) => c.filter)).toEqual(['html-snap']);
     await service.close();
   });
 });

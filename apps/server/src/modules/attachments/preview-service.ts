@@ -111,19 +111,31 @@ const snapshotKey = (attachmentId: string): string => `${attachmentId}:snap`;
 /** 캐시 읽는 사이 작업이 끝나 다시 읽는 최대 횟수(첫 읽기 제외). */
 const STABLE_READ_RETRIES = 3;
 
+interface StableRead<T> {
+  readonly value: T;
+  /** 마지막 읽기 직전의 `settledCount()`. */
+  readonly before: number;
+  /** 이미 쓴 다시 읽기 횟수(첫 읽기 제외, 상한 STABLE_READ_RETRIES). */
+  readonly tries: number;
+}
+
 /**
- * 읽는 동안 게이트에서 끝난 작업이 없을 때까지 캐시를 다시 읽는다(FR-OPS-10). `stable` = 마지막 읽기 전후 `settledCount()`가 같음.
- * 반환 직후 동기 코드(게이트 상태·제출)까지는 작업이 끝날 수 없으므로 stable한 「캐시 없음」으로 제출해도 같은 첨부를 두 번 변환하지 않는다.
+ * 읽는 동안 게이트에서 끝난 작업이 없을 때까지 캐시를 다시 읽는다(FR-OPS-10). 안정 여부는 여기서 판정하지 않는다 — 이 함수가 끝나고
+ * 호출부가 재개하기까지 마이크로태스크가 지나므로 그 사이 작업이 끝날 수 있다. 호출부가 제출 직전 동기 지점에서 `isStable`로 확인한다.
  */
-async function readStable<T>(gate: PreviewGate, read: () => Promise<T>): Promise<{ readonly value: T; readonly stable: boolean }> {
+async function readStable<T>(gate: PreviewGate, read: () => Promise<T>, triesSoFar = 0): Promise<StableRead<T>> {
   let before = gate.settledCount();
   let value = await read();
-  for (let tries = 0; gate.settledCount() !== before && tries < STABLE_READ_RETRIES; tries += 1) {
+  let tries = triesSoFar;
+  for (; gate.settledCount() !== before && tries < STABLE_READ_RETRIES; tries += 1) {
     before = gate.settledCount();
     value = await read();
   }
-  return { value, stable: gate.settledCount() === before };
+  return { value, before, tries };
 }
+
+/** 마지막 읽기 이후 끝난 작업이 없음 — 동기 코드로 바로 제출할 때만 의미가 있다(await를 넘기면 다시 확인). */
+const isStable = (gate: PreviewGate, read: StableRead<unknown>): boolean => gate.settledCount() === read.before;
 
 /** 변환 결과 → 페이지 캐시 저장 모양. 페이지 필터가 정화 HTML을 내면 계약 위반 — conversion_failed. */
 function pagesToSave(result: Exclude<ConversionResult, { kind: 'timeout' | 'unavailable' }>): PreviewToSave {
@@ -254,15 +266,17 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const filter = filterOf(meta.mime);
       if (filter === undefined) return unavailable('unsupported');
       if (filter === 'sanitize-html' && meta.byteSize > PREVIEW_HTML_MAX_BYTES) return unavailable('too_large');
-      const { value: cached, stable } = await readStable(gate, () => cachedReply(meta, filter));
+      const read = await readStable(gate, () => cachedReply(meta, filter));
+      const cached = read.value;
       if (cached !== undefined) return cached;
       if (!deps.available) throw previewUnavailable();
       const state = gate.state(meta.id);
       if (state === 'pending') return PENDING;
       if (state === 'timeout') throw new HttpError(504, 'preview_timeout');
       if (state === 'unavailable') throw previewUnavailable();
-      // 연속 종료로 안정되지 않으면 제출하지 않는다 — 웹이 GET을 계속 폴링하므로 다음 요청이 다시 판정한다.
-      if (!stable) return PENDING;
+      // 마지막 읽기 이후 작업이 끝났으면(연속 종료·재개 전 1틱 포함) 제출하지 않는다 — 웹이 GET을 계속 폴링하므로 다음 요청이 다시 판정한다.
+      // 이 확인부터 제출까지 await가 없어 그 사이 작업이 끝날 수 없다.
+      if (!isStable(gate, read)) return PENDING;
       const allowed = quota.check(userId, 1, clock());
       if (!allowed.ok) throw new PreviewQuotaError(allowed.retryAfterSeconds);
       if (gate.submit(meta.id, userId, job(meta, filter, userId)) === 'busy') throw new PreviewBusyError();
@@ -291,8 +305,11 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const html = await store.getHtml(meta.id);
       if (html === undefined) throw new HttpError(409, 'preview_not_ready');
       if (html.status === 'failed') return { status: 200, body: { status: 'unavailable', code: 'conversion_failed' } };
-      // 안정되지 않아도 제출한다 — 웹은 POST를 한 번만 보내므로 202만 주면 GET이 'none'(스냅샷 실패)을 본다. 중복 변환 1회는 낭비일 뿐 결과는 맞다.
-      const { value: current } = await readStable(gate, () => snapshotState(meta.id));
+      // 재개한 뒤에도 안정되지 않았으면 같은 재시도 한도 안에서 다시 읽는다. 끝내 안정되지 않아도 제출한다 — 웹은 POST를 한 번만 보내므로
+      // 202만 주면 GET이 'none'(스냅샷 실패)을 본다. 중복 변환 1회는 낭비일 뿐 결과는 맞다.
+      let read = await readStable(gate, () => snapshotState(meta.id));
+      while (!isStable(gate, read) && read.tries < STABLE_READ_RETRIES) read = await readStable(gate, () => snapshotState(meta.id), read.tries + 1);
+      const current = read.value;
       if (current.status === 'pending') return SNAPSHOT_PENDING;
       if (current.status !== 'none') return { status: 200, body: current };
       if (!deps.available || gate.state(snapshotKey(meta.id)) === 'unavailable') throw previewUnavailable();
