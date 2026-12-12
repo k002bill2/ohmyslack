@@ -804,11 +804,14 @@
   .space-folder-menu[data-open='true'] {
     opacity: 1;
   }
+  /* 덮는 면 = 행 높이 전체·행과 같은 모서리(QA2 P3: 둥근 모서리 사이로 배지 가장자리가 비침). 배지·↳는 자리를 지킨 채 투명(접근 이름 유지). */
   .space-row-menu {
     position: absolute;
-    top: 50%;
-    inset-inline-end: var(--space-1);
-    transform: translateY(-50%);
+    top: 0;
+    bottom: 0;
+    inset-inline-end: 0;
+    padding-inline: var(--space-1);
+    border-radius: var(--radius-md);
     background: var(--bg-hover);
   }
   .space-list > li:hover > .space-row-menu,
@@ -816,6 +819,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+  .space-list > li:hover > .space-item:has(~ .space-row-menu) > :is(.unread-badge, .thread-dot),
+  .space-list > li:focus-within > .space-item:has(~ .space-row-menu) > :is(.unread-badge, .thread-dot) {
+    opacity: 0;
   }
 }
 .app-shell[data-layout='compact'] .space-folder-title .space-folder-toggle {
