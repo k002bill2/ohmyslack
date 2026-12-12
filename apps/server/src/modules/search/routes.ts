@@ -1,0 +1,41 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
+import { HttpError } from '../../http/errors.js';
+import { SEARCH_ERROR_INVALID_QUERY, SEARCH_ERROR_RATE_LIMITED, searchQuerySchema, splitSearchTerms, type SearchResponse } from '../../shared.js';
+import { requireAuth } from '../auth/guards.js';
+import { decodeSearchCursor } from './cursor.js';
+import type { SearchInput, SearchService } from './service.js';
+
+export interface SearchRouteDeps {
+  readonly search: SearchService;
+  /** 계정 가드(쿠키 세션, markAccountGuard 표식). GET이라 CSRF 없음. */
+  readonly account: preHandlerAsyncHookHandler;
+}
+
+/** 입력 검증(400). 레이트리밋보다 먼저라 400은 버킷을 소비하지 않는다. */
+function parseInput(request: FastifyRequest): SearchInput {
+  const parsed = searchQuerySchema.safeParse(request.query);
+  if (!parsed.success) throw new HttpError(400, SEARCH_ERROR_INVALID_QUERY);
+  const { q, sort, cursor, limit } = parsed.data;
+  const after = cursor === undefined ? undefined : decodeSearchCursor(cursor, sort);
+  if (cursor !== undefined && after === undefined) throw new HttpError(400, SEARCH_ERROR_INVALID_QUERY);
+  const terms = splitSearchTerms(q);
+  return { terms, phrase: terms.join(' '), sort, limit, ...(after === undefined ? {} : { after }) };
+}
+
+async function handle(search: SearchService, request: FastifyRequest, reply: FastifyReply): Promise<SearchResponse> {
+  const userId = requireAuth(request).user.id;
+  const outcome = await search.search(userId, parseInput(request));
+  if (outcome.kind === 'rate_limited') {
+    reply.header('retry-after', String(outcome.retryAfterSeconds));
+    throw new HttpError(429, SEARCH_ERROR_RATE_LIMITED);
+  }
+  return outcome.response;
+}
+
+/**
+ * 메시지 검색 라우트(TRD R3.39, FR-OPS-06 1단계). 사람 메인 리스너 전용 — 봇 리스너에는 등록하지 않는다.
+ * 검사 순서: 인증 401(가드) → 입력 400 → 상한 429 → 조회. 로그에는 라우트 패턴만 남고 쿼리스트링(검색어)은 남지 않는다.
+ */
+export function registerSearchRoutes(app: FastifyInstance, deps: SearchRouteDeps): void {
+  app.get('/api/search', { config: { access: 'account' }, preHandler: deps.account }, (request, reply) => handle(deps.search, request, reply));
+}

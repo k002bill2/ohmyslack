@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import cookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import { registerAccessRegistry, type RegisteredRoute } from './http/access.js';
+import { markAccountGuard, registerAccessRegistry, type RegisteredRoute } from './http/access.js';
 import { errorBody, toHttpError } from './http/errors.js';
 import { frameworkErrorHandler, normalizeHost, notifyDenied, registerRequestGuards, registerResponseHeaders } from './http/security.js';
 import { createAuthEvents, type AuthEvents } from './modules/auth/events.js';
@@ -38,12 +38,12 @@ import { authDeniedMetric } from './modules/ops/auth-denied.js';
 import { createClientMetricLimiter, registerClientMetricsRoutes } from './modules/ops/client-metrics.js';
 import { createOpsLogger, type OpsLogger } from './modules/ops/logger.js';
 import { guardedRecorder, noopMetrics, type MetricsRecorder } from './modules/ops/metrics.js';
-import { SESSION_COOKIE } from './modules/auth/guards.js';
+import { accountGuard, SESSION_COOKIE } from './modules/auth/guards.js';
 import { createPushService, registerPushRoutes, type PushOptions, type PushService, type PushStore } from './modules/push/index.js';
 import { registerRealtime, type RealtimeOptions } from './modules/realtime/index.js';
 import { registerStatic } from './static/index.js';
 import { registerSttRoutes, type SttConfig } from './modules/stt/index.js';
-
+import { createSearchService, registerSearchRoutes, type SearchStore } from './modules/search/index.js';
 export interface AppOptions {
   /** 정확한 허용 Origin(스킴·호스트·포트). 기본값은 골격 테스트용 `http://localhost`. */
   readonly allowedOrigin?: string;
@@ -69,6 +69,8 @@ export interface AppOptions {
    * enabled가 false면 항상 503 `preview_unavailable`(기능 꺼짐 — 캐시 포함), available이 false면 캐시가 없는 첨부만 503(Docker 불가).
    */
   readonly preview?: PreviewOptions;
+  /** 메시지 검색 저장소(TRD R3.39). authStore와 함께 주어질 때만 `GET /api/search`를 메인 리스너에 등록한다(봇 리스너 미등록). */
+  readonly searchStore?: SearchStore;
   /** Web Push 구독 저장소(TRD §6-2). authStore와 함께 주어질 때만 push 라우트·전송을 켠다. */
   readonly pushStore?: PushStore;
   /** VAPID 설정·전송 함수·예약 주입. config가 없으면 push 비활성(라우트 404). */
@@ -99,6 +101,7 @@ const OPTION_KEYS: ReadonlySet<string> = new Set([
   'syncStore',
   'readEvents',
   'attachmentsStore',
+  'searchStore',
   'pushStore',
   'push',
   'clock',
@@ -272,6 +275,10 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
       registerClientMetricsRoutes(scope, { auth, metrics, limiter: metricLimiter });
       if (push !== undefined) registerPushRoutes(scope, { auth, push });
       if (options.stt !== undefined) registerSttRoutes(scope, { auth, config: options.stt, clock, logger });
+      if (options.searchStore !== undefined) {
+        const search = createSearchService({ store: options.searchStore, clock });
+        registerSearchRoutes(scope, { search, account: markAccountGuard(accountGuard(auth)) });
+      }
       if (membersStore !== undefined) registerMemberRoutes(scope, { auth, store: membersStore, events: authEvents, clock });
       if (conversations !== undefined) {
         registerConversationRoutes(scope, { auth, conversations });
