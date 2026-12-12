@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { wsServerFrameSchema } from '../src/realtime.js';
 import {
   normalizeSidebarFolderName,
+  SIDEBAR_FOLDER_ERROR_CODES,
+  SIDEBAR_FOLDER_ITEMS_LIMIT,
   SIDEBAR_FOLDER_LIMIT,
   SIDEBAR_FOLDER_NAME_MAX,
   sidebarFolderCreateRequestSchema,
@@ -35,5 +37,17 @@ describe('사이드바 폴더 계약', () => {
     const frame = { type: 'sidebar_folders.changed', folders: [folder] };
     expect(sidebarFoldersChangedFrameSchema.parse(frame)).toEqual(frame);
     expect(wsServerFrameSchema.parse(frame)).toEqual(frame);
+  });
+
+  it('FR-CONV-07 배치 총수 상한 프레임이 64 KiB 안: 상한 배치 + 상한 폴더(최대 이름) 직렬화 크기', () => {
+    expect(SIDEBAR_FOLDER_ERROR_CODES.itemsLimit).toBe('sidebar_folder_items_limit');
+    const perFolder = Math.ceil(SIDEBAR_FOLDER_ITEMS_LIMIT / SIDEBAR_FOLDER_LIMIT);
+    const folders = Array.from({ length: SIDEBAR_FOLDER_LIMIT }, () => ({
+      ...folder,
+      name: '가'.repeat(SIDEBAR_FOLDER_NAME_MAX),
+      conversation_ids: Array.from({ length: perFolder }, () => ID),
+    }));
+    const frame = sidebarFoldersChangedFrameSchema.parse({ type: 'sidebar_folders.changed', folders });
+    expect(new TextEncoder().encode(JSON.stringify(frame)).length).toBeLessThan(64 * 1024);
   });
 });

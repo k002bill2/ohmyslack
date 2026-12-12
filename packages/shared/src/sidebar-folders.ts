@@ -9,15 +9,19 @@ import { z } from 'zod';
 /** 사용자당 폴더 상한(TRD §5). 새 폴더가 이 수 이상이면 409 `sidebar_folder_limit`. */
 export const SIDEBAR_FOLDER_LIMIT = 30;
 
+/** 사용자당 배치 행 상한(TRD §5, 나간 채널 행 포함). 새 배치가 이 수 이상이면 409 `sidebar_folder_items_limit` — 기존 배치 교체(이동)는 개수 불변이라 허용. 프레임 64 KiB 상한 근거. */
+export const SIDEBAR_FOLDER_ITEMS_LIMIT = 500;
+
 /** 폴더 이름 최대 길이(문자 수, trim 후). trim 후 1자 이상, 제어문자 거부. */
 export const SIDEBAR_FOLDER_NAME_MAX = 40;
 
 /** 사람 계정별 폴더 쓰기(만들기·바꾸기·삭제·배치·빼기, 멱등 요청 포함) 상한(TRD §5, 메모리 60초 창, 버킷 `sidebar_folder`). 초과 429 `rate_limited`. */
 export const SIDEBAR_FOLDER_WRITES_PER_MINUTE = 60;
 
-/** 오류 코드(TRD §3). limit·name_taken = 409, target_invalid = 400(DM 등 channel이 아닌 대화). */
+/** 오류 코드(TRD §3). limit·items_limit·name_taken = 409, target_invalid = 400(DM 등 channel이 아닌 대화). */
 export const SIDEBAR_FOLDER_ERROR_CODES = Object.freeze({
   limit: 'sidebar_folder_limit',
+  itemsLimit: 'sidebar_folder_items_limit',
   nameTaken: 'sidebar_folder_name_taken',
   targetInvalid: 'sidebar_folder_target_invalid',
 } as const);
@@ -71,7 +75,7 @@ export const sidebarFolderPatchRequestSchema = z
 
 export type SidebarFolderPatchRequest = z.infer<typeof sidebarFolderPatchRequestSchema>;
 
-/** WS server→client(사람 연결, 그 사용자 본인 연결에만). 폴더 쓰기 커밋 후 1회. payload = 전체 목록 — 클라이언트는 통째로 교체한다. */
+/** WS server→client(사람 연결, 그 사용자 본인 연결에만). 폴더 쓰기 커밋 후 최대 1회(더 새 프레임이 이미 나갔으면 생략 — 마지막 프레임은 항상 최신 목록, TRD R3.37). payload = 전체 목록 — 클라이언트는 통째로 교체한다. */
 export const sidebarFoldersChangedFrameSchema = z.object({
   type: z.literal('sidebar_folders.changed'),
   folders: z.array(sidebarFolderSchema).max(SIDEBAR_FOLDER_LIMIT),

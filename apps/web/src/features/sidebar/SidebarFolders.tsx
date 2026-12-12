@@ -1,6 +1,6 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { ActionFailure, Space, SidebarFoldersApi, SidebarFoldersSnapshot, SidebarFolderView } from '../../data';
-import { SIDEBAR_FOLDER_LIMIT } from '../../../../../packages/shared/src/sidebar-folders.js';
+import { SIDEBAR_FOLDER_ERROR_CODES, SIDEBAR_FOLDER_LIMIT } from '../../../../../packages/shared/src/sidebar-folders.js';
 import { COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, RETRY_LABEL } from '../../ui/copy.js';
 import { prefixedFailureText } from '../spaces';
 import { SIDEBAR_FOLDER_COPY, SIDEBAR_SHELL_COPY } from './copy.js';
@@ -9,7 +9,9 @@ import { collapsedSummary, groupSpaces, pinBotDms, type FolderGroup } from './fo
 import { ChevronRightIcon, EllipsisIcon, FolderPlusIcon } from './icons.js';
 import type { SidebarProps } from './Sidebar.js';
 import { SidebarMenu } from './SidebarMenu.js';
-import { menuKeyHandlers, SpaceListItem, type OpenRowMenu } from './SpaceListItem.js';
+import { SidebarSheet } from './SidebarSheet.js';
+import { SpaceListItem, useMenuHandlers, type OpenRowMenu } from './SpaceListItem.js';
+import { useTouchActions } from '../../ui/touch-actions.js';
 import { BADGE_CAP, mentionLabel } from './UnreadBadge.js';
 
 type At = { readonly x: number; readonly y: number };
@@ -17,9 +19,10 @@ type MenuState = { readonly kind: 'folder' | 'channel'; readonly id: string; rea
 type DialogState = { readonly kind: 'create'; readonly channelId?: string } | { readonly kind: 'rename' | 'delete'; readonly id: string; readonly name: string };
 type FocusTarget = { readonly kind: 'folder' | 'channel'; readonly id: string } | { readonly kind: 'entry' };
 
-/** G-215: 「폴더 변경을 저장하지 못했습니다」 + 원인(404 = 「이미 삭제된 폴더입니다」, 시간 초과 = 미확인 문장). */
+/** G-215: 「폴더 변경을 저장하지 못했습니다」 + 원인(404 = 「이미 삭제된 폴더입니다」, 409 배치 상한 = G-224, 시간 초과 = 미확인 문장). */
 export function folderWriteFailedText(f: ActionFailure): string {
   if (f.status === 404) return SIDEBAR_FOLDER_COPY.gone;
+  if (f.status === 409 && f.code === SIDEBAR_FOLDER_ERROR_CODES.itemsLimit) return SIDEBAR_FOLDER_COPY.errors.itemsLimit;
   return prefixedFailureText(`${SIDEBAR_FOLDER_COPY.writeFailed}.`, ERROR_COPY.timeout, f);
 }
 
@@ -36,9 +39,11 @@ function summaryTail(s: ReturnType<typeof collapsedSummary>): string {
 type ListProps = SidebarProps & { readonly folders: SidebarFoldersSnapshot; readonly folderApi: SidebarFoldersApi };
 
 /** 폴더 1개 섹션(§2-22-1). 레일(72px)이면 머리는 `h2.visually-hidden` 텍스트, 채널은 접힘과 무관하게 평면. */
-function FolderSection({ group, rail, rows, menuOpen, onToggle, onMenu }: {
+function FolderSection({ group, rail, sheet, rows, menuOpen, onToggle, onMenu }: {
   readonly group: FolderGroup;
   readonly rail: boolean;
+  /** compact·터치: 머리 길게 누르기 = 폴더 메뉴(시트). */
+  readonly sheet: boolean;
   readonly rows: (spaces: readonly Space[]) => React.ReactNode;
   readonly menuOpen: boolean;
   readonly onToggle: (folder: SidebarFolderView, listId: string) => void;
@@ -47,6 +52,7 @@ function FolderSection({ group, rail, rows, menuOpen, onToggle, onMenu }: {
   const headId = useId();
   const listId = useId();
   const { folder } = group;
+  const keys = useMenuHandlers(sheet, !rail, (opener, at) => onMenu(folder.id, opener, at));
   if (rail) {
     return (
       <section className="space-section space-folder" aria-labelledby={headId}>
@@ -59,7 +65,6 @@ function FolderSection({ group, rail, rows, menuOpen, onToggle, onMenu }: {
   }
   const summary = collapsedSummary(group.hidden);
   const shown = folder.collapsed;
-  const keys = menuKeyHandlers((opener, at) => onMenu(folder.id, opener, at));
   return (
     <section className="space-section space-folder" aria-labelledby={headId} data-folder-id={folder.id}>
       <h2 className="space-section-title space-folder-title">
@@ -116,6 +121,10 @@ function FolderSection({ group, rail, rows, menuOpen, onToggle, onMenu }: {
 export function FolderedSpaceList(props: ListProps) {
   const { folders: snap, folderApi: api, spaces, selectedId } = props;
   const rail = props.collapsed;
+  // §2-22-3 compact 행: compact·터치 우선 기기는 메뉴를 액션 시트로, 길게 누르기로도 연다(메시지 액션과 같은 판정).
+  const touch = useTouchActions();
+  const sheetMode = touch || props.compact === true;
+  const MenuView = sheetMode ? SidebarSheet : SidebarMenu;
   const ready = snap.status === 'ready';
   const list = ready ? snap.folders : [];
   const grouped = groupSpaces(spaces, list, selectedId);
@@ -197,9 +206,18 @@ export function FolderedSpaceList(props: ListProps) {
     requestFocus({ kind: 'channel', id: spaceId });
   };
 
-  const openMenu: OpenRowMenu = (id, opener, at) => setMenu({ kind: 'channel', id, opener, ...(at === undefined ? {} : { at }) });
-  const openFolderMenu = (id: string, opener: HTMLElement, at?: At) =>
+  // 시트는 Dialog가 열릴 때의 포커스를 복귀 대상으로 잡는다 — 터치 누르기는 포커스를 옮기지 않으므로 연 요소에 먼저 둔다(FF1·FF2).
+  const focusOpener = (opener: HTMLElement) => {
+    if (sheetMode) opener.focus({ preventScroll: true });
+  };
+  const openMenu: OpenRowMenu = (id, opener, at) => {
+    focusOpener(opener);
+    setMenu({ kind: 'channel', id, opener, ...(at === undefined ? {} : { at }) });
+  };
+  const openFolderMenu = (id: string, opener: HTMLElement, at?: At) => {
+    focusOpener(opener);
     setMenu((m) => (m?.kind === 'folder' && m.id === id && at === undefined ? null : { kind: 'folder', id, opener, ...(at === undefined ? {} : { at }) }));
+  };
 
   const rowMenu = ready ? openMenu : undefined;
   const rows = (items: readonly Space[]) =>
@@ -211,7 +229,7 @@ export function FolderedSpaceList(props: ListProps) {
         collapsed={rail}
         onSelect={props.onSelect}
         {...(props.onRejoin ? { onRejoin: props.onRejoin } : {})}
-        {...(rowMenu !== undefined && space.kind === 'channel' && space.left !== true ? { onMenu: rowMenu, menuButton: list.length > 0 } : {})}
+        {...(rowMenu !== undefined && space.kind === 'channel' && space.left !== true ? { onMenu: rowMenu, menuButton: list.length > 0, sheet: sheetMode } : {})}
       />
     ));
 
@@ -223,7 +241,7 @@ export function FolderedSpaceList(props: ListProps) {
       const folder = list[at];
       if (folder === undefined) return null;
       return (
-        <SidebarMenu
+        <MenuView
           label={SIDEBAR_FOLDER_COPY.menuLabel(folder.name)}
           opener={menu.opener}
           {...(menu.at === undefined ? {} : { at: menu.at })}
@@ -243,7 +261,7 @@ export function FolderedSpaceList(props: ListProps) {
       ...(current !== undefined ? [{ key: 'unplace', label: SIDEBAR_FOLDER_COPY.removeFromFolder, onSelect: () => void unplaceChannel(menu.id) }] : []),
     ];
     return (
-      <SidebarMenu
+      <MenuView
         label={SIDEBAR_FOLDER_COPY.channelMenuLabel(nameOf(menu.id))}
         opener={menu.opener}
         {...(menu.at === undefined ? {} : { at: menu.at })}
@@ -335,6 +353,7 @@ export function FolderedSpaceList(props: ListProps) {
           key={group.folder.id}
           group={group}
           rail={rail}
+          sheet={sheetMode}
           rows={rows}
           menuOpen={menu?.kind === 'folder' && menu.id === group.folder.id}
           onToggle={onToggle}

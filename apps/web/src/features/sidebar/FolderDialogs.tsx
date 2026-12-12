@@ -42,7 +42,6 @@ export function FolderNameDialog(props: FolderNameDialogProps) {
   const [error, setError] = useState<NameError | null>(props.atLimit === true ? { kind: 'limit' } : null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const hintId = useId();
   const errorId = useId();
   useEffect(() => {
     if (props.mode === 'rename') input.current?.select();
@@ -90,23 +89,22 @@ export function FolderNameDialog(props: FolderNameDialogProps) {
           </div>
         </>
       ) : (
-        <form className="folder-name-form" onSubmit={onSubmit} noValidate>
+        <form className="dialog-form folder-name-form" onSubmit={onSubmit} noValidate>
           {props.channelName !== undefined && <p className="folder-dialog-text">{SIDEBAR_FOLDER_COPY.createFromChannel(props.channelName)}</p>}
           <label htmlFor={inputId}>{SIDEBAR_FOLDER_COPY.nameLabel}</label>
           <input
             ref={input}
             id={inputId}
+            className="field"
             type="text"
             value={name}
             autoComplete="off"
             aria-invalid={fieldError !== null ? 'true' : undefined}
-            aria-describedby={fieldError !== null ? `${hintId} ${errorId}` : hintId}
+            placeholder={SIDEBAR_FOLDER_COPY.nameHint}
+            {...(fieldError !== null ? { 'aria-describedby': errorId } : {})}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={onKeyDown}
           />
-          <p id={hintId} className="field-hint">
-            {SIDEBAR_FOLDER_COPY.nameHint}
-          </p>
           {fieldError !== null && (
             <p id={errorId} role="alert" className="field-error">
               {fieldError}

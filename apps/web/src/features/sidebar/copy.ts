@@ -1,4 +1,4 @@
-import { SIDEBAR_FOLDER_LIMIT, SIDEBAR_FOLDER_NAME_MAX } from '../../../../../packages/shared/src/sidebar-folders.js';
+import { SIDEBAR_FOLDER_ITEMS_LIMIT, SIDEBAR_FOLDER_LIMIT, SIDEBAR_FOLDER_NAME_MAX } from '../../../../../packages/shared/src/sidebar-folders.js';
 
 /**
  * W-11a 시안(01·04·09) 반영으로 새로 필요한 사이드바 문구. `ui/copy.ts`는 병렬 레인 충돌 방지로 수정하지 않는다(BRIEF 원칙 4).
@@ -35,6 +35,8 @@ export const SIDEBAR_FOLDER_COPY = Object.freeze({
     invalidChars: '쓸 수 없는 문자가 들어 있습니다',
     nameTaken: '같은 이름의 폴더가 이미 있습니다',
     limit: `폴더는 ${SIDEBAR_FOLDER_LIMIT}개까지 만들 수 있습니다`,
+    /** G-224: 새 배치 409 `sidebar_folder_items_limit`(TRD R3.37). */
+    itemsLimit: `폴더에 넣을 수 있는 채널은 ${SIDEBAR_FOLDER_ITEMS_LIMIT}개까지입니다`,
   }),
   /** G-209 */
   deleteTitle: '폴더 삭제',
