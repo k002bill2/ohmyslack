@@ -9,11 +9,15 @@ export interface SidebarFolderRow {
   readonly conversationIds: readonly string[];
 }
 
-/** 쓰기 공통 입력. at = 서비스 시계. admit = 존재·대상 판정을 통과한 뒤에만 부르는 쓰기 상한 검사(검사·기록 동기). */
+/**
+ * 쓰기 공통 입력. at = 서비스 시계. admit = 존재·대상 판정을 통과한 뒤에만 부르는 쓰기 상한 검사(검사·기록 동기).
+ * seq = 사용자 잠금 안에서 커밋 직전 목록을 읽을 때 부르는 단조 증가 번호 — 잠금(=커밋) 순서를 서비스에 알려 늦게 재개된 오래된 프레임을 버리게 한다.
+ */
 export interface SidebarFolderWrite {
   readonly userId: string;
   readonly at: Date;
   readonly admit: () => boolean;
+  readonly seq: () => number;
 }
 
 export interface SidebarFolderPatch {
@@ -23,8 +27,16 @@ export interface SidebarFolderPatch {
 }
 
 export type SidebarFolderResult =
-  /** changed = 커밋한 변경 있음(프레임 발행 대상). folderId = 대상 폴더. */
-  | { readonly kind: 'ok'; readonly changed: boolean; readonly folderId: string | undefined }
+  /** 변화 없는 멱등 쓰기(프레임 0). folderId = 대상 폴더. */
+  | { readonly kind: 'ok'; readonly changed: false; readonly folderId: string | undefined }
+  /** 커밋한 변경 있음. folders = 같은 트랜잭션·잠금 안에서 커밋 직전에 읽은 전체 목록, seq = 그 시점의 write.seq(). */
+  | {
+      readonly kind: 'ok';
+      readonly changed: true;
+      readonly folderId: string | undefined;
+      readonly folders: readonly SidebarFolderRow[];
+      readonly seq: number;
+    }
   /** 없는·남의 폴더, 접근 못 하는 대화(존재 은폐). */
   | { readonly kind: 'not_found' }
   /** channel이 아닌 대화(DM). */

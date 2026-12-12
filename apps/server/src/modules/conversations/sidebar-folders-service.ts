@@ -9,7 +9,7 @@ import {
 } from '../../shared.js';
 import type { SidebarFolderResult, SidebarFolderRow, SidebarFolderStore } from './sidebar-folders-store.js';
 
-/** 사이드바 폴더(FR-CONV-07). 쓰기 성공(변경 있음) 후 본인 전체 목록을 onChanged로 넘긴다(허브가 본인 사람 연결에만 보냄). */
+/** 사이드바 폴더(FR-CONV-07). 쓰기 성공(변경 있음) 후 커밋 직전 스냅샷 전체 목록을 커밋 순서대로 onChanged로 넘긴다(허브가 본인 사람 연결에만 보냄). */
 export interface SidebarFolderService {
   list(userId: string): Promise<readonly SidebarFolder[]>;
   create(userId: string, rawName: string): Promise<SidebarFolder>;
@@ -52,24 +52,32 @@ export function createSidebarFolderService(deps: SidebarFolderServiceDeps): Side
     windows.set(userId, admitted ? [...recent, at] : recent);
     return admitted;
   };
-  const writeOf = (userId: string) => ({ userId, at: new Date(clock()), admit: () => take(userId) });
+  /** 프레임 순서(TRD §4): seq는 저장소가 사용자 잠금 안에서 커밋 직전에 받는 단조 번호라 커밋 순서와 같다. 사용자별 마지막 발행 번호보다 낮은 프레임은 버린다. */
+  let nextSeq = 0;
+  const published = new Map<string, number>();
+  const writeOf = (userId: string) => ({ userId, at: new Date(clock()), admit: () => take(userId), seq: () => (nextSeq += 1) });
   const list = async (userId: string): Promise<readonly SidebarFolder[]> => (await store.list(userId)).map(toSidebarFolder);
+  const publish = (userId: string, seq: number, folders: readonly SidebarFolder[]): void => {
+    if (seq <= (published.get(userId) ?? 0)) return;
+    published.set(userId, seq);
+    deps.onChanged(userId, folders);
+  };
 
-  /** 오류 매핑 + 변경 시 프레임. 존재 은폐: 404는 버킷을 소비하지 않는다(저장소가 admit 전에 판정). */
-  const settle = async (userId: string, result: SidebarFolderResult): Promise<readonly SidebarFolder[] | undefined> => {
+  /** 오류 매핑 + 변경 시 프레임(커밋 후 발행, 목록은 커밋 직전 스냅샷). 존재 은폐: 404는 버킷을 소비하지 않는다(저장소가 admit 전에 판정). */
+  const settle = (userId: string, result: SidebarFolderResult): readonly SidebarFolder[] | undefined => {
     if (result.kind === 'not_found') throw new HttpError(404, 'not_found');
     if (result.kind === 'target_invalid') throw new HttpError(400, SIDEBAR_FOLDER_ERROR_CODES.targetInvalid);
     if (result.kind === 'rate_limited') throw new HttpError(429, 'rate_limited');
     if (result.kind === 'limit') throw new HttpError(409, SIDEBAR_FOLDER_ERROR_CODES.limit);
     if (result.kind === 'name_taken') throw new HttpError(409, SIDEBAR_FOLDER_ERROR_CODES.nameTaken);
     if (!result.changed) return undefined;
-    const folders = await list(userId);
-    deps.onChanged(userId, folders);
+    const folders = result.folders.map(toSidebarFolder);
+    publish(userId, result.seq, folders);
     return folders;
   };
   const pick = (folders: readonly SidebarFolder[] | undefined, folderId: string): SidebarFolder => {
     const found = folders?.find((f) => f.id === folderId);
-    // 커밋 직후 같은 사용자의 다른 삭제가 끼어든 경우만 — 존재 은폐 규칙과 같은 404.
+    // 만들기·바꾸기는 항상 변경을 커밋하고 같은 트랜잭션 목록에 대상이 있다 — 없으면 존재 은폐 규칙과 같은 404.
     if (found === undefined) throw new HttpError(404, 'not_found');
     return found;
   };

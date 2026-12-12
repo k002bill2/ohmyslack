@@ -32,9 +32,28 @@ const RENUMBER_SQL = `UPDATE sidebar_folders f SET position = t.ord - 1, updated
   FROM unnest($2::uuid[]) WITH ORDINALITY AS t(id, ord)
   WHERE f.id = t.id AND f.user_id = $1 AND f.position <> t.ord - 1`;
 
+interface ListRow {
+  readonly id: string;
+  readonly name: string;
+  readonly position: number;
+  readonly collapsed: boolean;
+  readonly conversation_ids: string[];
+}
+
+async function readList(db: pg.Pool | pg.PoolClient, userId: string): Promise<SidebarFolderRow[]> {
+  const res = await db.query<ListRow>(LIST_SQL, [userId]);
+  return res.rows.map((r) => ({ id: r.id, name: r.name, position: r.position, collapsed: r.collapsed, conversationIds: r.conversation_ids }));
+}
+
 type Tx = TxOutcome<SidebarFolderResult>;
 const stop = (value: SidebarFolderResult): Tx => ({ commit: false, value });
-const done = (folderId: string | undefined, changed = true): Tx => ({ commit: changed, value: { kind: 'ok', changed, folderId } });
+const unchanged = (folderId: string | undefined): Tx => ({ commit: false, value: { kind: 'ok', changed: false, folderId } });
+
+/** 변경 커밋: 프레임에 실을 목록을 같은 트랜잭션·사용자 잠금 안에서 커밋 직전에 읽고, 그 순서 번호를 함께 돌려준다. */
+async function done(client: pg.PoolClient, w: SidebarFolderWrite, folderId: string | undefined): Promise<Tx> {
+  const folders = await readList(client, w.userId);
+  return { commit: true, value: { kind: 'ok', changed: true, folderId, folders, seq: w.seq() } };
+}
 
 async function owned(client: pg.PoolClient, folderId: string, userId: string): Promise<boolean> {
   return ((await client.query(OWNED_SQL, [folderId, userId])).rowCount ?? 0) > 0;
@@ -64,7 +83,7 @@ async function createIn(client: pg.PoolClient, w: SidebarFolderWrite, folder: { 
     'INSERT INTO sidebar_folders (id, user_id, name, position, collapsed, created_at, updated_at) VALUES ($1, $2, $3, $4, false, $5, $5)',
     [folder.id, w.userId, folder.name, ids.length, w.at],
   );
-  return done(folder.id);
+  return done(client, w, folder.id);
 }
 
 /** position 이동: 대상을 빼고 목표 인덱스(범위 밖은 끝)에 넣은 순서. */
@@ -85,7 +104,7 @@ async function updateIn(client: pg.PoolClient, w: SidebarFolderWrite, folderId: 
   );
   const ids = await orderedIds(client, w.userId);
   await renumber(client, w.userId, patch.position === undefined ? ids : moved(ids, folderId, patch.position), w.at);
-  return done(folderId);
+  return done(client, w, folderId);
 }
 
 async function removeIn(client: pg.PoolClient, w: SidebarFolderWrite, folderId: string): Promise<Tx> {
@@ -95,7 +114,7 @@ async function removeIn(client: pg.PoolClient, w: SidebarFolderWrite, folderId: 
   // 배치 행은 복합 FK ON DELETE CASCADE로 함께 지워진다. 채널 자체는 그대로(「채널」 섹션으로 복귀).
   await client.query('DELETE FROM sidebar_folders WHERE id = $1 AND user_id = $2', [folderId, w.userId]);
   await renumber(client, w.userId, await orderedIds(client, w.userId), w.at);
-  return done(folderId);
+  return done(client, w, folderId);
 }
 
 async function placeIn(client: pg.PoolClient, w: SidebarFolderWrite, folderId: string, conversationId: string): Promise<Tx> {
@@ -112,30 +131,19 @@ async function placeIn(client: pg.PoolClient, w: SidebarFolderWrite, folderId: s
      WHERE sidebar_folder_items.folder_id <> EXCLUDED.folder_id`,
     [w.userId, conversationId, folderId, w.at],
   );
-  return done(folderId, (res.rowCount ?? 0) > 0);
+  return (res.rowCount ?? 0) > 0 ? done(client, w, folderId) : unchanged(folderId);
 }
 
 async function unplaceIn(client: pg.PoolClient, w: SidebarFolderWrite, conversationId: string): Promise<Tx> {
   await lockUser(client, w.userId);
   if (!w.admit()) return stop({ kind: 'rate_limited' });
   const res = await client.query('DELETE FROM sidebar_folder_items WHERE user_id = $1 AND conversation_id = $2', [w.userId, conversationId]);
-  return done(undefined, (res.rowCount ?? 0) > 0);
-}
-
-interface ListRow {
-  readonly id: string;
-  readonly name: string;
-  readonly position: number;
-  readonly collapsed: boolean;
-  readonly conversation_ids: string[];
+  return (res.rowCount ?? 0) > 0 ? done(client, w, undefined) : unchanged(undefined);
 }
 
 export function createPgSidebarFolderStore(pool: pg.Pool): SidebarFolderStore {
   return {
-    async list(userId) {
-      const res = await pool.query<ListRow>(LIST_SQL, [userId]);
-      return res.rows.map((r): SidebarFolderRow => ({ id: r.id, name: r.name, position: r.position, collapsed: r.collapsed, conversationIds: r.conversation_ids }));
-    },
+    list: (userId) => readList(pool, userId),
     create: (w, folder) => inTransaction(pool, (client) => createIn(client, w, folder)),
     update: (w, folderId, patch) => inTransaction(pool, (client) => updateIn(client, w, folderId, patch)),
     remove: (w, folderId) => inTransaction(pool, (client) => removeIn(client, w, folderId)),

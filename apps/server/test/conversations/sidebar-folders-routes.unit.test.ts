@@ -75,9 +75,10 @@ function fakePool(script: { owned: boolean; ids: string[]; kind?: string; taken?
 }
 
 describe('사이드바 폴더 저장소 판정 순서', () => {
-  const w = (admitted: boolean) => ({ userId: 'u', at: new Date(0), admit: () => admitted });
+  const w = (admitted: boolean) => ({ userId: 'u', at: new Date(0), admit: () => admitted, seq: () => 7 });
+  const changed = (folderId: string | undefined) => ({ kind: 'ok', changed: true, folderId, folders: [], seq: 7 });
 
-  it('FR-CONV-07 404(폴더·대화) → 400(DM) → 429 → 409(상한·중복), 성공은 changed', async () => {
+  it('FR-CONV-07 404(폴더·대화) → 400(DM) → 429 → 409(상한·중복), 성공은 changed와 잠금 안 목록·순서 번호', async () => {
     const seen: string[] = [];
     const missing = createPgSidebarFolderStore(fakePool({ owned: false, ids: [] }, seen));
     expect(await missing.update(w(true), ID, { collapsed: true })).toEqual({ kind: 'not_found' });
@@ -90,8 +91,8 @@ describe('사이드바 폴더 저장소 판정 순서', () => {
     expect(await dm.place(w(false), ID, CONV)).toEqual({ kind: 'target_invalid' });
     const channel = createPgSidebarFolderStore(fakePool({ owned: true, ids: [ID], kind: 'channel' }, seen));
     expect(await channel.place(w(false), ID, CONV)).toEqual({ kind: 'rate_limited' });
-    expect(await channel.place(w(true), ID, CONV)).toEqual({ kind: 'ok', changed: true, folderId: ID });
-    expect(await channel.unplace(w(true), CONV)).toEqual({ kind: 'ok', changed: true, folderId: undefined });
+    expect(await channel.place(w(true), ID, CONV)).toEqual(changed(ID));
+    expect(await channel.unplace(w(true), CONV)).toEqual(changed(undefined));
     expect(await channel.unplace(w(false), CONV)).toEqual({ kind: 'rate_limited' });
     const full = createPgSidebarFolderStore(fakePool({ owned: true, ids: Array.from({ length: 30 }, (_, i) => String(i)) }, seen));
     expect(await full.create(w(true), { id: ID, name: 'x' })).toEqual({ kind: 'limit' });
@@ -100,9 +101,9 @@ describe('사이드바 폴더 저장소 판정 순서', () => {
     expect(await taken.create(w(true), { id: ID, name: 'x' })).toEqual({ kind: 'name_taken' });
     expect(await taken.update(w(true), ID, { name: 'x' })).toEqual({ kind: 'name_taken' });
     const ok = createPgSidebarFolderStore(fakePool({ owned: true, ids: [ID, CONV] }, seen));
-    expect(await ok.create(w(true), { id: ID, name: 'x' })).toEqual({ kind: 'ok', changed: true, folderId: ID });
-    expect(await ok.update(w(true), ID, { position: 5 })).toEqual({ kind: 'ok', changed: true, folderId: ID });
-    expect(await ok.remove(w(true), ID)).toEqual({ kind: 'ok', changed: true, folderId: ID });
+    expect(await ok.create(w(true), { id: ID, name: 'x' })).toEqual(changed(ID));
+    expect(await ok.update(w(true), ID, { position: 5 })).toEqual(changed(ID));
+    expect(await ok.remove(w(true), ID)).toEqual(changed(ID));
     expect(await ok.list('u')).toEqual([]);
     expect(seen.some((s) => s.includes('pg_advisory_xact_lock'))).toBe(true);
   });

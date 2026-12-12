@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSidebarFolderService } from '../../src/modules/conversations/sidebar-folders-service.js';
-import type { SidebarFolderResult, SidebarFolderStore, SidebarFolderWrite } from '../../src/modules/conversations/sidebar-folders-store.js';
+import type { SidebarFolderResult, SidebarFolderRow, SidebarFolderStore, SidebarFolderWrite } from '../../src/modules/conversations/sidebar-folders-store.js';
 import { SIDEBAR_FOLDER_WRITES_PER_MINUTE, type SidebarFolder } from '../../src/shared.js';
 
 /** FR-CONV-07 서비스 규칙(오류 매핑·쓰기 상한·프레임 발행). 저장소는 판정 순서만 흉내 낸다. 참고 출처: 일반 관념. */
@@ -11,11 +11,12 @@ function fakeStore(known: boolean, result?: SidebarFolderResult): SidebarFolderS
   const gate = (w: SidebarFolderWrite, folderId: string | undefined): SidebarFolderResult => {
     if (!known) return { kind: 'not_found' };
     if (!w.admit()) return { kind: 'rate_limited' };
-    return result ?? { kind: 'ok', changed: true, folderId };
+    return result ?? { kind: 'ok', changed: true, folderId, folders: rows(), seq: w.seq() };
   };
   let lastId = ID;
+  const rows = () => [{ id: lastId, name: '업무', position: 0, collapsed: false, conversationIds: [CONV] }];
   return {
-    list: async () => [{ id: lastId, name: '업무', position: 0, collapsed: false, conversationIds: [CONV] }],
+    list: async () => rows(),
     create: async (w, folder) => {
       lastId = folder.id;
       return gate(w, folder.id);
@@ -68,5 +69,89 @@ describe('사이드바 폴더 서비스', () => {
     const created = service(fakeStore(true));
     expect(await created.svc.create('u', ' 업무 ')).toEqual({ id: expect.any(String), name: '업무', position: 0, collapsed: false, conversation_ids: [CONV] });
     expect(created.frames).toHaveLength(1);
+  });
+});
+
+/** 커밋 순서(잠금 순서)와 서비스 재개 순서를 따로 조종하는 저장소. 커밋 때 그 시점 목록을 담고, list()는 호출 시점 스냅샷을 release() 때 늦게 돌려준다. */
+function racingStore() {
+  let state: SidebarFolderRow[] = [];
+  const pendingLists: (() => void)[] = [];
+  const gates = new Map<string, { commit: () => void; deliver: () => void }>();
+  const defer = (): { promise: Promise<void>; resolve: () => void } => {
+    let resolve = (): void => undefined;
+    const promise = new Promise<void>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+  const store: SidebarFolderStore = {
+    list: async () => {
+      const snapshot = state;
+      const d = defer();
+      pendingLists.push(d.resolve);
+      await d.promise;
+      return snapshot;
+    },
+    create: async () => ({ kind: 'not_found' }),
+    update: async (w, id, patch) => {
+      const commit = defer();
+      const deliver = defer();
+      gates.set(String(patch.collapsed), { commit: commit.resolve, deliver: deliver.resolve });
+      await commit.promise;
+      state = [{ id, name: '업무', position: 0, collapsed: patch.collapsed ?? false, conversationIds: [] }];
+      const committed: SidebarFolderResult = { kind: 'ok', changed: true, folderId: id, folders: state, seq: w.seq() };
+      await deliver.promise;
+      return committed;
+    },
+    remove: async () => ({ kind: 'not_found' }),
+    place: async () => ({ kind: 'not_found' }),
+    unplace: async () => ({ kind: 'not_found' }),
+  };
+  const gate = (key: boolean) => gates.get(String(key))!;
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+  const releaseListsNewestFirst = (): void => {
+    for (const release of pendingLists.splice(0).reverse()) release();
+  };
+  return { store, gate, tick, releaseListsNewestFirst };
+}
+
+describe('사이드바 폴더 프레임 순서', () => {
+  it('FR-CONV-07 겹친 두 쓰기에서 먼저 커밋한 쪽 응답이 늦어도 마지막 프레임은 최신 목록', async () => {
+    const r = racingStore();
+    const { svc, frames } = service(r.store);
+    const first = svc.update('u', ID, { collapsed: true });
+    const second = svc.update('u', ID, { collapsed: false });
+    await r.tick();
+    r.gate(true).commit();
+    await r.tick();
+    r.gate(true).deliver();
+    await r.tick();
+    r.gate(false).commit();
+    await r.tick();
+    r.gate(false).deliver();
+    await r.tick();
+    r.releaseListsNewestFirst();
+    await Promise.all([first, second]);
+    expect(frames.at(-1)?.[0]?.collapsed).toBe(false);
+  });
+
+  it('FR-CONV-07 나중에 커밋한 쓰기가 먼저 재개되면 먼저 커밋한 쪽의 오래된 프레임은 버린다', async () => {
+    const r = racingStore();
+    const { svc, frames } = service(r.store);
+    const first = svc.update('u', ID, { collapsed: true });
+    const second = svc.update('u', ID, { collapsed: false });
+    await r.tick();
+    r.gate(true).commit();
+    await r.tick();
+    r.gate(false).commit();
+    await r.tick();
+    r.gate(false).deliver();
+    await r.tick();
+    r.gate(true).deliver();
+    await r.tick();
+    r.releaseListsNewestFirst();
+    const [a, b] = await Promise.all([first, second]);
+    expect([a.collapsed, b.collapsed]).toEqual([true, false]);
+    expect(frames.map((f) => f[0]?.collapsed)).toEqual([false]);
   });
 });
