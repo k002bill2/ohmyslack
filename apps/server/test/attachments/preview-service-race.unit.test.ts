@@ -122,7 +122,8 @@ describe('미리보기 캐시 확인 ↔ 작업 종료 경합(FR-OPS-10)', () =>
     await untilSettled(gate, doc.id);
     held.release();
 
-    expect((await poll).status).toBe(202);
+    // 읽는 사이 작업이 끝났으므로 캐시를 다시 읽어 방금 커밋된 결과를 돌려준다(새 작업 0).
+    expect(await poll).toMatchObject({ status: 200, body: { status: 'ready', page_count: 2 } });
     expect(fake.calls).toHaveLength(1);
     expect(await service.preview(doc, 'u1')).toMatchObject({ status: 200, body: { status: 'ready', page_count: 2 } });
     expect(fake.calls).toHaveLength(1);
@@ -140,7 +141,7 @@ describe('미리보기 캐시 확인 ↔ 작업 종료 경합(FR-OPS-10)', () =>
     await untilSettled(gate, doc.id);
     held.release();
 
-    expect((await slow).status).toBe(202);
+    expect(await slow).toMatchObject({ status: 200, body: { status: 'ready' } });
     expect(fake.calls).toHaveLength(1);
     expect(await service.preview(doc, 'u1')).toMatchObject({ status: 200, body: { status: 'ready' } });
     expect(fake.calls).toHaveLength(1);
@@ -162,10 +163,56 @@ describe('미리보기 캐시 확인 ↔ 작업 종료 경합(FR-OPS-10)', () =>
     await untilSettled(gate, `${doc.id}:snap`);
     held.release();
 
-    expect((await poll).status).toBe(202);
+    expect(await poll).toMatchObject({ status: 200, body: { status: 'ready', page_count: 2 } });
     expect(fake.calls).toHaveLength(1);
     expect(await service.snapshot(doc, 'u1')).toMatchObject({ status: 200, body: { status: 'ready', page_count: 2 } });
     expect(fake.calls).toHaveLength(1);
+    await service.close();
+  });
+
+  it('FR-OPS-10 스냅샷 캐시를 읽는 사이 다른 첨부 작업이 끝나도 스냅샷 작업을 제출한다(오판 실패 없음)', async () => {
+    const { service, fake, cache, gate } = setup();
+    const other = meta('pdf-3', 'application/pdf');
+    const doc = meta('html-2', PREVIEW_HTML_MIME);
+    cache.htmls.set(doc.id, Buffer.from('<!doctype html><p>y</p>'));
+    expect((await service.preview(other, 'u2')).status).toBe(202);
+
+    const held = cache.hold(1);
+    const post = service.snapshot(doc, 'u1');
+    await held.reached;
+    fake.open();
+    await untilSettled(gate, other.id);
+    held.release();
+
+    expect(await post).toEqual({ status: 202, body: { status: 'pending' } });
+    // 웹은 POST를 한 번만 보내고 GET /preview의 rendered.snapshot만 본다 — 'none'이면 스냅샷 실패로 표시된다.
+    const polled = await service.preview(doc, 'u1');
+    expect(polled.status).toBe(200);
+    const snapshot = polled.body.status === 'rendered' ? polled.body.snapshot?.status : undefined;
+    expect(['pending', 'ready']).toContain(snapshot);
+    await untilSettled(gate, `${doc.id}:snap`);
+    expect(fake.calls.map((c) => c.filter)).toEqual(['pdf', 'html-snap']);
+    await service.close();
+  });
+
+  it('FR-OPS-10 미리보기 캐시를 읽는 사이 다른 첨부 작업이 끝나면 다시 읽고 바로 작업을 제출한다', async () => {
+    const { service, fake, cache, gate } = setup();
+    const other = meta('pdf-4', 'application/pdf');
+    const doc = meta('pdf-5', 'application/pdf');
+    expect((await service.preview(other, 'u2')).status).toBe(202);
+
+    const held = cache.hold();
+    const poll = service.preview(doc, 'u1');
+    await held.reached;
+    fake.open();
+    await untilSettled(gate, other.id);
+    held.release();
+
+    expect((await poll).status).toBe(202);
+    await untilSettled(gate, doc.id);
+    expect(fake.calls).toHaveLength(2);
+    expect(await service.preview(doc, 'u1')).toMatchObject({ status: 200, body: { status: 'ready', page_count: 2 } });
+    expect(fake.calls).toHaveLength(2);
     await service.close();
   });
 });
