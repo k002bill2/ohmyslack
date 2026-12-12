@@ -197,7 +197,7 @@ describe('사이드바 폴더', () => {
     expect(summary(await list(c.app, b))).toEqual([['B 폴더', 0, []]]);
   });
 
-  it('DND-AC-22 FR-CONV-07 같은 폴더 앵커 재배치: 순서 바뀜 + 프레임 1회 + GET position 순, 같은 자리·자기 앵커는 변화 0·프레임 0', async () => {
+  it('FR-CONV-07 DND-AC-22 같은 폴더 앵커 재배치: 순서 바뀜 + 프레임 1회 + GET position 순, 같은 자리·자기 앵커는 변화 0·프레임 0', async () => {
     const l = (lc = await setupBotListener({ humanWs: true }));
     const a = await as(l.conv.app, 'a');
     const ws = await connected(`ws://127.0.0.1:${l.mainPort}`, { token: a.token });
@@ -235,7 +235,7 @@ describe('사이드바 폴더', () => {
     }
   });
 
-  it('DND-AC-22 FR-CONV-07 앵커가 폴더 밖·나간 채널·본문 없음 → 끝, 다른 폴더로 앵커 지정 이동, 본문 형식 오류 400', async () => {
+  it('FR-CONV-07 DND-AC-22 앵커가 폴더 밖·나간 채널·본문 없음 → 끝, 다른 폴더로 앵커 지정 이동, 본문 형식 오류 400', async () => {
     const c = (ctx = await setupConvInt());
     const owner = await as(c.app, 'a');
     // 행위자 = 멤버 B(채널을 나갈 수 있는 비소유자). 채널은 소유자 A가 만들고 B가 참여한다.
@@ -282,7 +282,7 @@ describe('사이드바 폴더', () => {
     expect(summary(await list(c.app, a))).toEqual([['하나', 0, [r, p]], ['둘', 1, [q, s]]]);
   });
 
-  it('DND-AC-22 FR-CONV-07 구 코드 INSERT(position DEFAULT 0) 중복 행: GET 순서 결정적(position, id), 다음 쓰기에서 0..n-1 재번호', async () => {
+  it('FR-CONV-07 DND-AC-22 구 코드 INSERT(position DEFAULT 0) 중복 행: GET 순서 결정적(position, id), 다음 쓰기에서 0..n-1 재번호', async () => {
     const c = (ctx = await setupConvInt());
     const a = await as(c.app, 'a');
     const ids = [await createChannel(c.app, a, 'legacy-1'), await createChannel(c.app, a, 'legacy-2'), await createChannel(c.app, a, 'legacy-3')];
@@ -305,7 +305,7 @@ describe('사이드바 폴더', () => {
     ]);
   });
 
-  it('DND-AC-22 FR-CONV-07 동시 재배치 2건: 마지막 프레임 = 최종 GET 순서', async () => {
+  it('FR-CONV-07 DND-AC-22 동시 재배치 2건: 마지막 프레임 = 최종 GET 순서', async () => {
     const l = (lc = await setupBotListener({ humanWs: true }));
     const a = await as(l.conv.app, 'a');
     const ws = await connected(`ws://127.0.0.1:${l.mainPort}`, { token: a.token });
@@ -319,8 +319,8 @@ describe('사이드바 폴더', () => {
       ]);
       expect([one.statusCode, two.statusCode]).toEqual([204, 204]);
       const final = (await list(l.conv.app, a))[0]?.conversation_ids;
-      expect(final).toHaveLength(3);
-      expect(final?.at(-1)).toBe(x);
+      // 가능한 직렬화 결과는 둘뿐: z 먼저 → [z, y, x], y 먼저 → [y, z, x].
+      expect([[z, y, x], [y, z, x]]).toContainEqual(final);
       await ws.waitFor((fr) => fr.type === 'sidebar_folders.changed' && JSON.stringify(fr.folders[0]?.conversation_ids) === JSON.stringify(final));
       // 표식 뒤에도 마지막 프레임 = 최종 목록(오래된 프레임이 뒤에 오지 않음).
       expect((await req(l.conv.app, 'PATCH', `${BASE}/${f.id}`, a, { collapsed: true })).statusCode).toBe(200);
