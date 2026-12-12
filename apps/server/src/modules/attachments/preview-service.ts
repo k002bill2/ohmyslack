@@ -21,7 +21,9 @@ import { createByteWindow, HUMAN_UPLOAD_BYTES_WINDOW_MS } from './upload-limits.
 /**
  * 미리보기 상태 판정(정본: TRD §6-1-2 (2)·(3)·(5), DEV_DESIGN 6-8-1). 모든 요청은 즉시 응답한다(폴링 모델).
  * 순서: 기능 꺼짐(503) → 원본 만료 → 대상 형식 → DB 캐시 → 가용성(503) → 작업 중(202) → 실행 마감 기억(504) → docker 불가 기억(503)
- * → 일일 생성 바이트 상한(429) → 새 작업(202)·혼잡(503). 캐시가 가용성보다 먼저라 Docker 장애 중에도 이미 만든 결과는 보인다(QA P3). 꺼짐은 캐시보다 먼저다(SEC-02).
+ * → 일일 생성 바이트 상한(429) → 새 작업(202)·혼잡(503).
+ * 작업은 결과를 커밋한 뒤에 게이트에서 빠지므로, DB 캐시는 `readStable`로 읽는다 — 읽는 사이 `gate.settledCount()`가 바뀌면(어느 첨부든
+ * 작업이 끝남) 방금 커밋된 결과를 놓쳤을 수 있어 캐시를 다시 읽고, 전후 값이 같은 읽기의 「캐시 없음」만 믿고 새 작업을 낸다. 캐시가 가용성보다 먼저라 Docker 장애 중에도 이미 만든 결과는 보인다(QA P3). 꺼짐은 캐시보다 먼저다(SEC-02).
  * `unsupported`·`expired`는 매 요청 계산하고 저장하지 않는다(S3·S4에서 대상 형식이 늘어도 캐시 무효화가 필요 없게).
  * HTML(ADR-005 §7 D1 원안 복귀): 같은 게이트·상한으로 `sanitize-html` 작업을 돌리고 캐시는 `attachment_html_renders`만 본다 — 완료는 200 `rendered`,
  * 본문은 `/render`(sandbox iframe 전용). S4가 남긴 HTML PNG 행(`attachment_previews`)은 `/preview`·페이지 모두 읽지 않는다.
@@ -105,6 +107,23 @@ const PENDING: PreviewReply = Object.freeze({ status: 202, body: Object.freeze({
 const SNAPSHOT_PENDING: SnapshotReply = Object.freeze({ status: 202, body: Object.freeze({ status: 'pending' as const }) });
 /** 스냅샷 게이트 키 — 같은 첨부의 정화 작업(키 = 첨부 ID)에 합류하거나 그 마감 기억에 막히지 않게 분리한다. */
 const snapshotKey = (attachmentId: string): string => `${attachmentId}:snap`;
+
+/** 캐시 읽는 사이 작업이 끝나 다시 읽는 최대 횟수(첫 읽기 제외). */
+const STABLE_READ_RETRIES = 3;
+
+/**
+ * 읽는 동안 게이트에서 끝난 작업이 없을 때까지 캐시를 다시 읽는다(FR-OPS-10). `stable` = 마지막 읽기 전후 `settledCount()`가 같음.
+ * 반환 직후 동기 코드(게이트 상태·제출)까지는 작업이 끝날 수 없으므로 stable한 「캐시 없음」으로 제출해도 같은 첨부를 두 번 변환하지 않는다.
+ */
+async function readStable<T>(gate: PreviewGate, read: () => Promise<T>): Promise<{ readonly value: T; readonly stable: boolean }> {
+  let before = gate.settledCount();
+  let value = await read();
+  for (let tries = 0; gate.settledCount() !== before && tries < STABLE_READ_RETRIES; tries += 1) {
+    before = gate.settledCount();
+    value = await read();
+  }
+  return { value, stable: gate.settledCount() === before };
+}
 
 /** 변환 결과 → 페이지 캐시 저장 모양. 페이지 필터가 정화 HTML을 내면 계약 위반 — conversion_failed. */
 function pagesToSave(result: Exclude<ConversionResult, { kind: 'timeout' | 'unavailable' }>): PreviewToSave {
@@ -235,13 +254,15 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const filter = filterOf(meta.mime);
       if (filter === undefined) return unavailable('unsupported');
       if (filter === 'sanitize-html' && meta.byteSize > PREVIEW_HTML_MAX_BYTES) return unavailable('too_large');
-      const cached = await cachedReply(meta, filter);
+      const { value: cached, stable } = await readStable(gate, () => cachedReply(meta, filter));
       if (cached !== undefined) return cached;
       if (!deps.available) throw previewUnavailable();
       const state = gate.state(meta.id);
       if (state === 'pending') return PENDING;
       if (state === 'timeout') throw new HttpError(504, 'preview_timeout');
       if (state === 'unavailable') throw previewUnavailable();
+      // 연속 종료로 안정되지 않으면 제출하지 않는다 — 웹이 GET을 계속 폴링하므로 다음 요청이 다시 판정한다.
+      if (!stable) return PENDING;
       const allowed = quota.check(userId, 1, clock());
       if (!allowed.ok) throw new PreviewQuotaError(allowed.retryAfterSeconds);
       if (gate.submit(meta.id, userId, job(meta, filter, userId)) === 'busy') throw new PreviewBusyError();
@@ -270,7 +291,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const html = await store.getHtml(meta.id);
       if (html === undefined) throw new HttpError(409, 'preview_not_ready');
       if (html.status === 'failed') return { status: 200, body: { status: 'unavailable', code: 'conversion_failed' } };
-      const current = await snapshotState(meta.id);
+      // 안정되지 않아도 제출한다 — 웹은 POST를 한 번만 보내므로 202만 주면 GET이 'none'(스냅샷 실패)을 본다. 중복 변환 1회는 낭비일 뿐 결과는 맞다.
+      const { value: current } = await readStable(gate, () => snapshotState(meta.id));
       if (current.status === 'pending') return SNAPSHOT_PENDING;
       if (current.status !== 'none') return { status: 200, body: current };
       if (!deps.available || gate.state(snapshotKey(meta.id)) === 'unavailable') throw previewUnavailable();
