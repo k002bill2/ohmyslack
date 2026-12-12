@@ -31,7 +31,7 @@ import { reactionWriteResponseSchema } from '../../../../packages/shared/src/rea
 import { SAVED_PAGE_LIMIT_DEFAULT, savedListResponseSchema, savedWriteResponseSchema } from '../../../../packages/shared/src/saved.js';
 import { createSavedState, toSavedEntry } from './saved.js';
 import { createSidebarFolderState } from './sidebar-folders.js';
-import { sidebarFolderSchema } from '../../../../packages/shared/src/sidebar-folders.js';
+import { sidebarFolderSchema, type SidebarFolderPlaceRequest } from '../../../../packages/shared/src/sidebar-folders.js';
 import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/thread-mute.js';
 import { createThreadMuteState } from './thread-mutes.js';
 import { reminderWriteResponseSchema } from '../../../../packages/shared/src/reminders.js';
@@ -1775,9 +1775,9 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (!sidebarFolderSchema.safeParse(await api.patch<unknown>(folderPath(id), body)).success) throw new ResponseContractError();
     return null;
   };
-  // PUT 앵커 본문(§2-22-16-0 ★1안): shared 요청 스키마(`sidebarFolderPlaceRequestSchema`, 서버 레인)가 들어오면 이 객체의 타입을 그 스키마로 맞춘다.
+  // PUT 앵커 본문(§2-22-16-0 ★1안, TRD R3.38): 타입은 shared 요청 스키마 입력 타입.
   const putPlacement = (folderId: string, conversationId: string, before?: string | null) => async (): Promise<null> => {
-    const body = before === undefined ? {} : { before_conversation_id: before };
+    const body: SidebarFolderPlaceRequest = before === undefined ? {} : { before_conversation_id: before };
     await api.put<unknown>(`${folderPath(folderId)}/conversations/${encodeURIComponent(conversationId)}`, body);
     return null;
   };
