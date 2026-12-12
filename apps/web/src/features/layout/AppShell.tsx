@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer,
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
 import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
-import { PanelRightIcon, Sidebar } from '../sidebar';
+import { PanelRightIcon, Sidebar, cycleOrder } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, ERROR_COPY, HISTORY_COPY, PREFERENCES_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
@@ -761,8 +761,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
     const unread = new Set(snap.spaces.filter((s) => s.unreadCount > 0).map((s) => s.id));
+    // D7(UI_STATES §2-22-9): 표시 순서. 접힌 폴더 안은 건너뛰고, 「읽지 않은 공간만」은 접힌 폴더 안도 포함.
+    const folders = dataSource.sidebarFolders !== undefined && snap.sidebarFolders?.status === 'ready' ? snap.sidebarFolders.folders : [];
+    const order = cycleOrder(snap.spaces, folders, state.conversationId);
     const next = adjacentSpace(
-      snap.spaces.map((s) => s.id),
+      e.shiftKey ? order.all : order.visible,
       state.conversationId,
       e.key === 'ArrowDown' ? 1 : -1,
       e.shiftKey ? (id) => unread.has(id) : undefined,
@@ -932,6 +935,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const sidebar = (
     <Sidebar
       spaces={snap.spaces}
+      {...(dataSource.sidebarFolders === undefined || snap.sidebarFolders === undefined
+        ? {}
+        : { folders: snap.sidebarFolders, folderApi: dataSource.sidebarFolders, announce: setAnnouncement })}
       selectedId={settings === 'saved' || settings === 'unreads' || settings === 'reminders' ? null : state.conversationId}
       collapsed={collapsed}
       {...(savedApi === undefined

@@ -2,3 +2,4 @@
 export { Sidebar, type SidebarProps } from './Sidebar.js';
 export { UnreadBadge, mentionLabel, threadDotLabel, BADGE_CAP } from './UnreadBadge.js';
 export { PanelRightIcon } from './icons.js';
+export { cycleOrder } from './folders.js';
