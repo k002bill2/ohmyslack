@@ -2,7 +2,7 @@
 import { act, render } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { vi } from 'vitest';
-import type { ActionResult, Space, SidebarFoldersApi } from '../../src/data';
+import type { ActionResult, SidebarDrop, Space, SidebarFoldersApi } from '../../src/data';
 import { createSidebarFolderState } from '../../src/data/sidebar-folders.js';
 import { Sidebar } from '../../src/features/sidebar';
 
@@ -47,7 +47,9 @@ export interface HarnessOptions {
 export async function harness(opts: HarnessOptions) {
   let server: RawFolder[] = [...(opts.folders ?? [])];
   let next = 500;
-  const calls = { get: 0, post: [] as string[], patch: [] as unknown[], put: [] as string[][], del: [] as string[] };
+  const calls = { get: 0, post: [] as string[], patch: [] as unknown[], put: [] as string[][], del: [] as string[], before: [] as (string | null | undefined)[], drops: [] as SidebarDrop[] };
+  /** 끌어 놓기 응답을 붙잡아 둔다(풀면 응답). 없으면 바로 응답. */
+  let dropGate: Promise<void> | null = null;
   const fail: { post?: Hook; patch?: Hook; put?: Hook; del?: Hook } = {};
   let collapsePatch: ((id: string, collapsed: boolean) => Promise<ActionResult<null>>) | null = null;
   let getMode = opts.firstGet;
@@ -71,6 +73,18 @@ export async function harness(opts: HarnessOptions) {
     () => listeners.forEach((l) => l()),
   );
   const renumber = (list: RawFolder[]) => list.map((f, i) => ({ ...f, position: i }));
+  /** 서버 PUT 앵커 규칙(§2-22-16-0 ★1안): 앵커 앞, 없거나 폴더 밖이면 끝. */
+  const serverPlace = (folderId: string, conversationId: string, before: string | null) => {
+    server = server.map((f) => {
+      const rest = f.conversation_ids.filter((c) => c !== conversationId);
+      if (f.id !== folderId) return { ...f, conversation_ids: rest };
+      const at = before === null ? -1 : rest.indexOf(before);
+      return { ...f, conversation_ids: at === -1 ? [...rest, conversationId] : [...rest.slice(0, at), conversationId, ...rest.slice(at)] };
+    });
+  };
+  const serverUnplace = (conversationId: string) => {
+    server = server.map((f) => ({ ...f, conversation_ids: f.conversation_ids.filter((c) => c !== conversationId) }));
+  };
   const write = async <T,>(hook: Hook, run: () => T): Promise<ActionResult<T>> => {
     const failed = hook?.();
     if (failed !== undefined) {
@@ -118,21 +132,35 @@ export async function harness(opts: HarnessOptions) {
         server = renumber(server.filter((f) => f.id !== id));
         return null;
       }),
-    place: (folderId, conversationId) =>
+    place: (folderId, conversationId, before) =>
       write(fail.put, () => {
         calls.put.push([folderId, conversationId]);
-        server = server.map((f) => ({
-          ...f,
-          conversation_ids: f.id === folderId ? [...f.conversation_ids.filter((c) => c !== conversationId), conversationId].sort() : f.conversation_ids.filter((c) => c !== conversationId),
-        }));
+        calls.before.push(before);
+        serverPlace(folderId, conversationId, before ?? null);
         return null;
       }),
     unplace: (conversationId) =>
       write(fail.del, () => {
         calls.del.push(conversationId);
-        server = server.map((f) => ({ ...f, conversation_ids: f.conversation_ids.filter((c) => c !== conversationId) }));
+        serverUnplace(conversationId);
         return null;
       }),
+    // 실제 데이터층(state.drop)에 요청만 메모리 서버로: 2xx 뒤 GET 하지 않는다(http-source와 같음 — 프레임·3초 GET이 맞춘다).
+    drop: (d) =>
+      state.drop(d, async () => {
+        calls.drops.push(d);
+        if (dropGate !== null) await dropGate;
+        const failed = (d.kind === 'move' ? fail.patch : d.kind === 'place' ? fail.put : fail.del)?.();
+        if (failed !== undefined) return failed;
+        if (d.kind === 'move') {
+          const moving = server.find((f) => f.id === d.folderId)!;
+          const rest = server.filter((f) => f.id !== d.folderId);
+          server = renumber([...rest.slice(0, d.position), moving, ...rest.slice(d.position)]);
+        } else if (d.kind === 'place') serverPlace(d.folderId, d.conversationId, d.before);
+        else serverUnplace(d.conversationId);
+        return { ok: true, value: null };
+      }),
+    holdUpdates: (on) => state.holdUpdates(on),
   };
   const announce = vi.fn<(text: string) => void>();
   const subscribe = (l: () => void) => {
@@ -162,6 +190,17 @@ export async function harness(opts: HarnessOptions) {
     server: () => server,
     setServer: (list: RawFolder[]) => (server = list),
     setCollapsePatch: (fn: typeof collapsePatch) => (collapsePatch = fn),
+    /** 끌어 놓기 응답 보류 — 돌려준 함수로 푼다. */
+    gateDrops: () => {
+      let open: () => void = () => undefined;
+      dropGate = new Promise<void>((r) => (open = r));
+      return () => {
+        dropGate = null;
+        open();
+      };
+    },
+    /** 프레임(sidebar_folders.changed) 도착 흉내: 지금 서버 목록으로 통째로 교체. */
+    frame: () => act(() => state.replace(server.map((f) => ({ ...f, conversation_ids: [...f.conversation_ids] })))),
     releaseGet: async () => {
       await act(async () => release?.());
       await flush();

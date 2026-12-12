@@ -1775,6 +1775,16 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (!sidebarFolderSchema.safeParse(await api.patch<unknown>(folderPath(id), body)).success) throw new ResponseContractError();
     return null;
   };
+  // PUT 앵커 본문(§2-22-16-0 ★1안): shared 요청 스키마(`sidebarFolderPlaceRequestSchema`, 서버 레인)가 들어오면 이 객체의 타입을 그 스키마로 맞춘다.
+  const putPlacement = (folderId: string, conversationId: string, before?: string | null) => async (): Promise<null> => {
+    const body = before === undefined ? {} : { before_conversation_id: before };
+    await api.put<unknown>(`${folderPath(folderId)}/conversations/${encodeURIComponent(conversationId)}`, body);
+    return null;
+  };
+  const unplaceFolder = (conversationId: string) => async (): Promise<null> => {
+    await api.del<unknown>(`/api/conversations/${encodeURIComponent(conversationId)}/sidebar-folder`);
+    return null;
+  };
   /** 저장 쓰기: 2xx 응답대로 반영(낙관적 표시 없음). 404는 저장 불가 → 집합에서 뺀다. 미확인은 ids 재조회로 맞춘다(G-105b). */
   const attemptSaved = async (messageId: string, on: boolean): Promise<ActionResult<null>> => {
     const result = await attempt(async () => {
@@ -2215,10 +2225,15 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           return result;
         }),
       remove: (id) => folderWrite(async () => (await api.del<unknown>(folderPath(id)), null)),
-      place: (folderId, conversationId) =>
-        folderWrite(async () => (await api.put<unknown>(`${folderPath(folderId)}/conversations/${encodeURIComponent(conversationId)}`, {}), null)),
-      unplace: (conversationId) =>
-        folderWrite(async () => (await api.del<unknown>(`/api/conversations/${encodeURIComponent(conversationId)}/sidebar-folder`), null)),
+      place: (folderId, conversationId, before) => folderWrite(putPlacement(folderId, conversationId, before)),
+      drop: (d) =>
+        sidebarFolders.drop(d, () => {
+          if (d.kind === 'move') return attempt(patchFolder(d.folderId, { position: d.position }));
+          if (d.kind === 'place') return attempt(putPlacement(d.folderId, d.conversationId, d.before));
+          return attempt(unplaceFolder(d.conversationId));
+        }),
+      holdUpdates: (on) => sidebarFolders.holdUpdates(on),
+      unplace: (conversationId) => folderWrite(unplaceFolder(conversationId)),
     },
     save: (messageId) => attemptSaved(messageId, true),
     unsave: (messageId) => attemptSaved(messageId, false),
