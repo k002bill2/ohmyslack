@@ -224,8 +224,8 @@ function ConversationPane(props: {
   const botMenu = useBotChannelMenu(props.botControl, space.id);
   // focus-after-leave: 나가기 성공 뒤 사라진 「대화 더보기」 대신 머리 「다시 참여」로(BODY 유실 방지).
   const onLeave = useFocusAfterLeave(pane, space.id, left, membership?.onLeave);
-  // §2-22-6: 헤더 「폴더로 이동…」(채널·참여 중만). compact·터치는 2단 화면을 시트로.
-  const folderMenu = useHeaderFolderMenu(space.kind === 'channel' && !left ? props.folderMove : undefined, space, touchActions || breakpoint === 'compact');
+  // §2-22-6: 헤더 「폴더로 이동…」(채널·참여 중만). 2단 화면은 「대화 더보기」 팝오버 안.
+  const folderMenu = useHeaderFolderMenu(space.kind === 'channel' && !left ? props.folderMove : undefined, space);
   // UI_STATES §4-1 메시지 단위 roving tabindex(compact는 보이는 버튼이라 끈다).
   const roving = useMessageRoving(list, roots.map((m) => m.id));
   const rovingOn = breakpoint !== 'compact';

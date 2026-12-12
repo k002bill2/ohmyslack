@@ -18,7 +18,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-function setup(opts: { readonly sheet?: boolean; readonly row?: boolean; readonly folders?: readonly SidebarFolderView[] } = {}) {
+function setup(opts: { readonly row?: boolean; readonly folders?: readonly SidebarFolderView[] } = {}) {
   const calls = { place: [] as string[][], unplace: [] as string[], create: [] as string[] };
   let placeImpl: () => Promise<ActionResult<null>> = () => Promise.resolve({ ok: true, value: null });
   const announce = vi.fn<(t: string) => void>();
@@ -41,7 +41,7 @@ function setup(opts: { readonly sheet?: boolean; readonly row?: boolean; readonl
     },
   };
   function Host({ channel }: { readonly channel: { readonly id: string; readonly name: string } }) {
-    const menu = useHeaderFolderMenu(move, channel, opts.sheet === true);
+    const menu = useHeaderFolderMenu(move, channel);
     return (
       <>
         {opts.row !== false && (
@@ -107,15 +107,25 @@ describe('FOLDER2-02 대화 헤더 「폴더로 이동…」', () => {
     expect(document.activeElement).toBe(more());
   });
 
-  it('FOLDER2-02 compact 시트: 2단 화면 = Dialog 시트, 「폴더에서 빼기」 → DELETE 1회, 사이드바 행이 없으면 포커스 = 「대화 더보기」(body 아님)', async () => {
-    const h = setup({ sheet: true, row: false });
-    await openFolders();
-    const sheet = screen.getByRole('dialog', { name: SIDEBAR_FOLDER_COPY.moveTo });
-    expect(within(sheet).getByRole('button', { name: /프로젝트/ }).getAttribute('aria-pressed')).toBe('true');
-    await act(async () => void fireEvent.click(within(sheet).getByRole('button', { name: SIDEBAR_FOLDER_COPY.removeFromFolder })));
+  it('FOLDER2-06 compact·터치에서도 「폴더로 이동…」은 같은 팝오버 안 2단 화면 — 별도 시트(dialog) 0, 메뉴는 늘 하나, Esc = 「대화 더보기」', async () => {
+    const h = setup({ row: false });
+    await act(async () => void fireEvent.click(more()));
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    await act(async () => void fireEvent.click(screen.getByRole('menuitem', { name: SIDEBAR_FOLDER_COPY.moveToMenu })));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const menus = screen.getAllByRole('menu');
+    expect(menus).toHaveLength(1);
+    expect(menus[0]!.getAttribute('aria-label')).toBe(SIDEBAR_FOLDER_COPY.moveTo);
+    expect(menus[0]!.closest('.header-menu')).not.toBeNull();
+    expect(document.activeElement).toBe(within(menus[0]!).getAllByRole('menuitemradio')[0]);
+    await act(async () => void fireEvent.click(within(menus[0]!).getByRole('menuitem', { name: SIDEBAR_FOLDER_COPY.removeFromFolder })));
     await flush();
     expect(h.calls.unplace).toEqual([CH.id]);
-    expect(h.announce).toHaveBeenCalledWith(SIDEBAR_FOLDER_COPY.removed(CH.name));
+    expect(document.activeElement).toBe(more());
+    await openFolders();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await flush();
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(more());
   });
 
