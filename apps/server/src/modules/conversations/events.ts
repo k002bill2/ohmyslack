@@ -1,3 +1,5 @@
+import type { SidebarFolder } from '../../shared.js';
+
 /** 대화 멤버십 이벤트. W-09 실시간 계층이 구독해 나간 사용자의 기존 구독을 끊는다(FR-CONV-02 5초). */
 export type MembershipEndedListener = (conversationId: string, userId: string) => void;
 
@@ -10,7 +12,12 @@ export type MembershipStartedListener = (conversationId: string, userId: string)
  */
 export type ConversationDeletedListener = (conversationId: string, memberIds: readonly string[]) => void;
 
+/** 사이드바 폴더 변경(FR-CONV-07, commit 후). 실시간 계층이 그 사용자 본인의 사람 연결에만 `sidebar_folders.changed`(전체 목록)를 보낸다. */
+export type SidebarFoldersChangedListener = (userId: string, folders: readonly SidebarFolder[]) => void;
+
 export interface ConversationEvents {
+  sidebarFoldersChanged(userId: string, folders: readonly SidebarFolder[]): void;
+  onSidebarFoldersChanged(listener: SidebarFoldersChangedListener): () => void;
   conversationDeleted(conversationId: string, memberIds: readonly string[]): void;
   onConversationDeleted(listener: ConversationDeletedListener): () => void;
   membershipEnded(conversationId: string, userId: string): void;
@@ -23,7 +30,15 @@ export function createConversationEvents(): ConversationEvents {
   const listeners = new Set<MembershipEndedListener>();
   const started = new Set<MembershipStartedListener>();
   const deleted = new Set<ConversationDeletedListener>();
+  const folders = new Set<SidebarFoldersChangedListener>();
   return {
+    sidebarFoldersChanged(userId, list) {
+      for (const listener of folders) listener(userId, list);
+    },
+    onSidebarFoldersChanged(listener) {
+      folders.add(listener);
+      return () => folders.delete(listener);
+    },
     conversationDeleted(conversationId, memberIds) {
       for (const listener of deleted) listener(conversationId, memberIds);
     },

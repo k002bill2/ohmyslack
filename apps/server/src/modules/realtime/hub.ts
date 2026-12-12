@@ -337,6 +337,17 @@ export function createHub(deps: HubDeps): Hub {
       for (const conn of conns) if (conn.userId === userId) endSubscription(conn, conversationId);
       membershipFrame(conversationId, userId, 'left');
     }),
+    // 사이드바 폴더(FR-CONV-07): 그 사용자 본인의 사람 연결에만(대화 구독과 무관). 봇 허브는 보내지 않는다.
+    deps.conversationEvents.onSidebarFoldersChanged((userId, folders) => {
+      if (bot) return;
+      for (const conn of conns) {
+        if (conn.userId !== userId) continue;
+        enqueue(conn, async () => {
+          if (!(await sessionAlive(conn))) return;
+          send(conn, { type: 'sidebar_folders.changed', folders: [...folders] });
+        });
+      }
+    }),
     deps.conversationEvents.onMembershipStarted((conversationId, userId) => membershipFrame(conversationId, userId, 'joined')),
     deps.conversationEvents.onConversationDeleted((conversationId, memberIds) => {
       const members = new Set(memberIds);
