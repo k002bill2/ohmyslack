@@ -1,8 +1,8 @@
 /** useTouchActions: 터치 우선 media query 구독(UI_STATES §2-15-2). 참고 출처: 일반 관념. */
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TOUCH_FIRST_QUERY } from '../../src/ui/no-auto-keyboard.js';
-import { useTouchActions } from '../../src/ui/touch-actions.js';
+import { FOLLOWING_CLICK_MS, swallowFollowingClick, useTouchActions } from '../../src/ui/touch-actions.js';
 
 type Listener = (e: MediaQueryListEvent) => void;
 const original = window.matchMedia;
@@ -70,5 +70,53 @@ describe('useTouchActions', () => {
     expect(screen.getByTestId('touch').textContent).toBe('false');
     unmount();
     expect(media.listeners.size).toBe(0);
+  });
+});
+
+describe('swallowFollowingClick — 길게 누르기 뒤 따라오는 클릭 1회', () => {
+  const clicks = () => {
+    const btn = document.body.appendChild(document.createElement('button'));
+    const hits: number[] = [];
+    btn.addEventListener('click', () => hits.push(1));
+    return { btn, hits };
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  it('클릭 1회만 삼키고 그다음 클릭은 통과', () => {
+    const { btn, hits } = clicks();
+    swallowFollowingClick(true);
+    btn.click();
+    btn.click();
+    expect(hits).toHaveLength(1);
+  });
+
+  it('손을 뗀 뒤 시간 안에 클릭이 없으면 풀린다(누르는 중 부르면 pointerup부터 잰다)', () => {
+    vi.useFakeTimers();
+    const { btn, hits } = clicks();
+    swallowFollowingClick(false);
+    vi.advanceTimersByTime(FOLLOWING_CLICK_MS * 3);
+    window.dispatchEvent(new Event('pointerup'));
+    vi.advanceTimersByTime(FOLLOWING_CLICK_MS - 1);
+    btn.click();
+    expect(hits).toHaveLength(0);
+    swallowFollowingClick(true);
+    vi.advanceTimersByTime(FOLLOWING_CLICK_MS);
+    btn.click();
+    expect(hits).toHaveLength(1);
+  });
+
+  it('키 입력·해제 함수는 삼키기를 푼다', () => {
+    const { btn, hits } = clicks();
+    swallowFollowingClick(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    btn.click();
+    const dispose = swallowFollowingClick(true);
+    dispose();
+    dispose();
+    btn.click();
+    expect(hits).toHaveLength(2);
   });
 });

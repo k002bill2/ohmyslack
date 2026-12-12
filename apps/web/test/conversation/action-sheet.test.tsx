@@ -170,6 +170,22 @@ describe('compact 액션 시트 — 「메시지 작업」 버튼(키보드·스
     expect(screen.getByRole('button', { name: ACTIONS }).hasAttribute('data-reply-for')).toBe(false);
   });
 
+  it('DND-FIX-06 길게 누르기(useLongPress)로 연 시트: 뗀 뒤 따라오는 click이 시트 항목에 떨어져도 실행 0, 다음 탭은 실행', () => {
+    vi.useFakeTimers();
+    const { li, handlers } = renderItem();
+    press(body(li));
+    advance(500);
+    fireEvent.pointerUp(body(li), { button: 0 });
+    const reply = within(screen.getByRole('dialog', { name: ACTIONS })).getByRole('button', { name: '답글' });
+    fireEvent.click(reply);
+    expect(handlers.onReply).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: ACTIONS })).toBeTruthy();
+    fireEvent.pointerDown(reply, { button: 0, isPrimary: true, pointerId: 2 });
+    fireEvent.pointerUp(reply, { button: 0, isPrimary: true, pointerId: 2 });
+    fireEvent.click(reply);
+    expect(handlers.onReply).toHaveBeenCalledWith('m1');
+  });
+
   it('DND-FIX-05 길게 누르기로 연 시트를 닫은 뒤 키보드 Enter 활성화는 삼키지 않는다', () => {
     vi.useFakeTimers();
     const { li } = renderItem();

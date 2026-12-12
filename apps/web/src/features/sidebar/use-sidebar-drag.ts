@@ -5,7 +5,7 @@
  * 컨테이너(`.space-sections`) 위임 처리기 하나로 행·폴더 머리를 모두 받는다. 참고 출처: 일반 관념.
  */
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { LONG_PRESS_MS, MOVE_TOLERANCE_PX } from '../../ui/touch-actions.js';
+import { LONG_PRESS_MS, MOVE_TOLERANCE_PX, swallowFollowingClick } from '../../ui/touch-actions.js';
 import { autoScrollDelta, DND_START_PX, dropTarget, targetKey, type DragItem, type DropLayout, type DropTarget } from './dnd.js';
 
 export interface DragView {
@@ -60,6 +60,7 @@ export function useSidebarDrag(options: SidebarDragOptions) {
   const press = useRef<Press | null>(null);
   const teardown = useRef<(() => void) | null>(null);
   const swallowClick = useRef(false);
+  const menuClick = useRef<(() => void) | null>(null);
   const [view, setView] = useState<DragView | null>(null);
   const [lifted, setLifted] = useState<DragItem | null>(null);
 
@@ -71,7 +72,13 @@ export function useSidebarDrag(options: SidebarDragOptions) {
     setView(null);
     setLifted(null);
   };
-  useEffect(() => reset, []);
+  useEffect(
+    () => () => {
+      reset();
+      menuClick.current?.();
+    },
+    [],
+  );
   // 끌기를 끄는 상태(레일·메뉴 열림 등)가 되면 진행 중 누르기를 조용히 접는다.
   useEffect(() => {
     if (!options.enabled && press.current !== null) {
@@ -156,7 +163,9 @@ export function useSidebarDrag(options: SidebarDragOptions) {
         return;
       }
       if (p.lifted) {
-        swallowClick.current = true;
+        // 메뉴(포털 시트)가 손가락 아래에 열린다 — 따라오는 클릭은 사이드바 밖(시트 항목)에 떨어지므로 문서 전체에서 삼킨다.
+        menuClick.current?.();
+        menuClick.current = swallowFollowingClick(true);
         reset();
         opts.current.onMenu(p.el, { x: p.x0, y: p.y0 });
         return;
@@ -232,7 +241,7 @@ export function useSidebarDrag(options: SidebarDragOptions) {
     press.current = p;
     listen(p);
   };
-  /** 끌기·들기 뒤 따라오는 클릭 1회를 삼킨다(행 선택·폴더 토글 0 — DND-AC-01·12). */
+  /** 끌기 뒤 따라오는 클릭 1회를 삼킨다(행 선택·폴더 토글 0 — DND-AC-01). 들린 뒤 뗀 메뉴 경로는 `swallowFollowingClick`. */
   const onClickCapture = (e: ReactMouseEvent<HTMLElement>) => {
     // 포털(시트·메뉴)의 클릭도 React 트리로 올라온다 — DOM상 사이드바 안의 클릭만 삼킨다.
     if (!swallowClick.current || !(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
@@ -253,6 +262,6 @@ export function useSidebarDrag(options: SidebarDragOptions) {
     if (p.dragging) cancel();
   };
 
-  // 처리기는 늘 단다: 들린 뒤 뗀 순간 메뉴가 열려 끌기가 꺼져도, 따라오는 클릭 1회는 삼켜야 한다.
+  // 처리기는 늘 단다: 놓은 순간 끌기가 꺼져도 따라오는 클릭 1회는 삼켜야 한다.
   return { view, lifted, handlers: { onPointerDown, onClickCapture, onContextMenuCapture, onKeyDownCapture } };
 }

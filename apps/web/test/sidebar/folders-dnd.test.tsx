@@ -86,6 +86,7 @@ async function dragTo(el: Element, at: () => number, x = 20) {
   move(y, x);
   await up(y, x);
 }
+const sheetItem = (sheet: HTMLElement, name: string) => within(sheet).queryByRole('menuitem', { name }) ?? within(sheet).getByRole('button', { name });
 const said = (announce: { mock: { calls: unknown[][] } }) => announce.mock.calls.map((c) => c[0]);
 
 describe('사이드바 끌어서 옮기기 DND-AC', () => {
@@ -325,7 +326,9 @@ describe('사이드바 끌어서 옮기기 DND-AC', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await up(y0);
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '취소' }));
+    const cancelBtn = within(screen.getByRole('dialog')).getByRole('button', { name: '취소' });
+    fireEvent.pointerDown(cancelBtn, { pointerId: 2, isPrimary: true, button: 0, pointerType: 'touch' });
+    fireEvent.click(cancelBtn);
     await flush();
     stubLayout();
     down(row(C.a.id), y0, 'touch');
@@ -334,6 +337,47 @@ describe('사이드바 끌어서 옮기기 DND-AC', () => {
     expect(ghost()).not.toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
     await up(y0 + 20);
+  });
+
+  it('DND-FIX-06 터치 600ms 누르고 뗀 뒤 따라오는 click이 시트 항목 위에 떨어져도 쓰기 0·시트 열린 채', async () => {
+    installViewport(1280);
+    setCoarsePointer(true);
+    const h = await harness({ spaces: [C.a, C.b, C.c], folders: [raw(1, 'A', 0, [C.a.id, C.b.id, C.c.id])] });
+    const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+    stubLayout();
+    const y0 = box(row(C.b.id)).top + 5;
+    down(row(C.b.id), y0, 'touch');
+    await wait(600);
+    await up(y0);
+    const sheet = screen.getByRole('dialog');
+    fireEvent.click(sheetItem(sheet, COPY.channelMoveDown));
+    await flush();
+    expect(h.calls.put).toEqual([]);
+    expect(h.calls.drops).toEqual([]);
+    expect(rowsIn('A')).toEqual([C.a.id, C.b.id, C.c.id]);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('DND-FIX-07 그 뒤 사용자의 다음 탭(새 pointerdown → click)은 시트 항목을 실행한다', async () => {
+    installViewport(1280);
+    setCoarsePointer(true);
+    const h = await harness({ spaces: [C.a, C.b, C.c], folders: [raw(1, 'A', 0, [C.a.id, C.b.id, C.c.id])] });
+    const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+    stubLayout();
+    const y0 = box(row(C.b.id)).top + 5;
+    down(row(C.b.id), y0, 'touch');
+    await wait(600);
+    await up(y0);
+    fireEvent.click(sheetItem(screen.getByRole('dialog'), COPY.channelMoveDown));
+    await flush();
+    expect(h.calls.put).toEqual([]);
+    const item = sheetItem(screen.getByRole('dialog'), COPY.channelMoveDown);
+    fireEvent.pointerDown(item, { pointerId: 2, isPrimary: true, button: 0, pointerType: 'touch' });
+    fireEvent.pointerUp(item, { pointerId: 2, isPrimary: true, button: 0, pointerType: 'touch' });
+    fireEvent.click(item);
+    await flush();
+    expect(h.calls.put).toEqual([[uuid(1), C.b.id]]);
+    expect(rowsIn('A')).toEqual([C.a.id, C.c.id, C.b.id]);
   });
 
   it('DND-AC-13 채널 메뉴(폴더 안) 「위로/아래로 이동」: 맨 위 위로 = aria-disabled·요청 0, 아래로 = PUT 앵커(다음다음 행), 포커스 같은 행, G-222. 「채널」 채널엔 0', async () => {
