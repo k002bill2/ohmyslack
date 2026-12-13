@@ -2674,17 +2674,17 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 2. **머리 요약 줄**(`--text-sm` `--text-muted`, `tabular-nums`): G-255 `summary(open, alert)` 「미완료 {n} · 실패·확인 필요 {m}」(`alert = 0`이면 「미완료 {n}」, `open = 0`이면 줄 없음). 숫자는 `toLocaleString('ko-KR')`.
 3. **상태판 섹션** `<section aria-labelledby>`(§2-24-1 순서): 머리 줄 = `<h2 tabindex="-1">` `title`(`--text-md` 600, 1줄 말줄임 + `title` 속성 전체) + 오른쪽 `<time datetime={updated_at}>` G-256 `updated(…)`(「방금 갱신」/「{n}분 전 갱신」/「{h}시간 전 갱신」/24시간 넘으면 「{M월 D일} 갱신」, `--text-xs` `--text-muted`, `title` = 전체 시각). 상태판 = 카드(테두리 1px `--border-subtle`, 반경 `--radius-lg`, 면 `--bg-app`, 머리 줄 아래·group 사이 1px `--border-subtle`, 렌더 목업 `status-*.png`와 같은 모양), 카드 사이 `--space-4`. 상태판이 1개여도 `h2`를 그린다(봇 이름 확인용).
 4. **끊김 줄**(끊김일 때만, 상태판 머리 바로 아래): `role="status"` 한 줄 — 경고 글리프(`TriangleAlertIcon`) + G-257 `staleTitle` 「갱신 끊김」(600) + `staleBody(min)` 「{n}분 동안 새 상태가 오지 않았습니다. 봇이 멈췄거나 봇의 연결이 끊겼을 수 있습니다」 + 링크 「봇 대화 열기」(G-257 `openBotDm`, 그 봇과의 DM이 사이드바 목록에 있을 때만 — 실제로 봇에게 확인을 보낼 곳으로 이동). 면 `--warning-bg` + 글자 `--text`, 글리프 `--warning-text`, 반경 `--radius-md`, 패딩 `var(--space-2) var(--space-3)`. 아래 항목은 **그대로 보인다**(마지막으로 받은 값 — 흐리게 하지 않음, D3 투명도 금지). 「다시 시도」 버튼 없음(★ — 끊김은 봇 쪽 원인이라 웹 재요청으로 상태가 바뀌지 않는다. 재확인은 §2-24-1 확인 GET이 자동으로 한다).
-5. **group 소제목** `<h3>`(`--text-xs` 600 `--text-muted`, 위 여백 `--space-3`) = `group` 문자열 그대로. 그 아래 `<ul role="list">`.
+5. **group 소제목** `<h3>`(`--text-sm` 600 `--text-muted`, 위 여백 `--space-3`) = `group` 문자열 그대로. 그 아래 `<ul role="list">`.
 6. **행** `<li>` — 그리드 `grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: start`, 패딩 `var(--space-2) var(--space-3)`, 최소 높이 40px(fine 32px 아님 — 2줄 내용이 기본)·compact·coarse **44px**.
    - 1열 **상태 글리프** 16px(§2-24-10 표, 모양으로 6종 구분 + 색) + 바로 뒤 `visually-hidden` 상태 이름 G-258(「진행 중」·「대기열」·「응답 대기」·「실패」·「확인 필요」·「완료」, 뒤에 「: 」). 글리프 `aria-hidden`. 모션 없음(진행 중도 정지 글리프 — 회전 애니메이션 0, `prefers-reduced-motion`과 무관하게).
-   - 2열 **label**(`--text-sm` `--text`, 최대 **2줄** 말줄임 `-webkit-line-clamp: 2` + 폴백 `max-block-size`, `word-break: keep-all; overflow-wrap: anywhere`, 잘리면 `title` 전체) / 아래 **detail**(있을 때만, `--text-xs` `--text-muted`, 최대 2줄 말줄임, 위 여백 `--space-1`).
+   - 2열 **label**(`--text-md` `--text`, **clamp 없음** — 서버 상한 120자 전부 표시, `word-break: keep-all; overflow-wrap: anywhere`로 줄바꿈, `title` 전체 유지 · 글자 단계 = 저장된 항목 본문 미리보기·새 글 목록과 같음. 2단계 레이어 안 행만 `--text-sm`·2줄 말줄임 유지, §2-24-15) / 아래 **detail**(있을 때만, `--text-sm` `--text-muted`, 최대 2줄 말줄임, 위 여백 `--space-1`).
    - 3열 **시각**(`--text-xs` `--text-muted`, `tabular-nums`, `white-space: nowrap`, `text-align: end`, 줄지 않음): 미완료 + `started_at` → G-259 `elapsed(ms)` 「{n}분 경과」(60분 이상 「{h}시간 {m}분 경과」, 1분 미만 「방금 시작」) · `done` + `ended_at` → `endedAt(t)` 「{시각} 종료」(오늘이면 「오후 3:42」, 다른 날이면 「12월 12일 오후 3:42」) · 해당 시각 없음 → **빈 칸**(열은 `auto`라 행마다 시각 폭이 달라도 오른쪽 끝은 행 안쪽 끝에 맞음 — label 폭이 시각 길이에 따라 바뀌는 것은 허용, 시각 오른쪽 끝 정렬은 AC로 잰다). `<time datetime>` + `title` 전체 시각.
    - **링크 행:** `link`가 있고 그 `conversation_id`가 셸 대화 목록에 있고 `left !== true`이면 행 전체 = `<a href>`(`display: grid` 위와 같음, hover `--bg-hover`, 포커스 `--focus-ring` 2px 안쪽 `outline-offset: -2px`, 반경 `--radius-md`). `href` = `message_id` 있으면 `/c/:conversation_id#message-:message_id`(★ — 기존 앵커 이동 `useMessageAnchor`로 가운데 스크롤·강조), 없으면 `/c/:conversation_id`. **답글 한계(Codex r1):** 현행 `message-anchor.ts` `readAnchor`는 `?thread=`가 있을 때만 스레드를 찾으므로, `message_id`가 스레드 답글이면 본문 목록에서 찾지 못해 기존 `MESSAGE_ANCHOR_COPY.notFound` 안내가 뜬다. 계약 §7 퍼블리셔는 요청 **루트**(최상위)를 넣으므로 정상 경로는 루트다. 웹은 루트를 조회하는 추가 요청을 만들지 않는다(★ 요청 0). → REPORT `CONTRACT_CHANGE_NEEDED: link.thread_root_id`(선택 필드가 있으면 `?thread=:root#message-:id`로 답글까지 연다). 링크 이름 = 보이는 텍스트(상태 이름 + label + detail + 시각) 그대로.
    - **비링크 행:** `link` 없음 또는 대화가 목록에 없음/나감 → 같은 그리드의 `<div>`, 탭 정류장 0, hover 없음, 글자색 동일(흐리게 하지 않음 — 「비활성」은 이동이 없다는 뜻이지 내용이 덜 중요하다는 뜻이 아님). `aria-disabled` 링크로 만들지 않는다.
    - **이동 대상이 사라짐:** 링크를 눌렀는데 앵커 대상이 없으면 기존 `MESSAGE_ANCHOR_COPY.notFound` 처리 그대로.
 7. 목록 끝: 「더 보기」 없음(상태판당 `STATUS_BOARD_ITEMS_MAX` 50 상한 — 한 번에 모두 그림). 50 × 상태판 수만큼 세로로 늘고 메인 영역 본문이 스크롤(머리 h1·요약 줄은 스크롤 영역 밖 고정 ★).
 
-**토큰:** 영역 글자 크기 `--text-md`(상태판 제목)·`--text-sm`(label·요약)·`--text-xs`(detail·시각·group) + `h1` 기존 머리 크기 = 4 이내. 새 색·크기 토큰 0.
+**토큰:** 영역 글자 크기 `--text-md`(상태판 제목·label)·`--text-sm`(detail·group 소제목·요약·끊김 줄)·`--text-xs`(시각·갱신 시각) + `h1` 기존 머리 크기 = 4 이내(stboard-font 2026-12-13 개정: 저장된 항목 목록 `--text-md`/`--text-sm`/`--text-xs`와 같은 단계). 새 색·크기 토큰 0.
 
 #### 2-24-4. 실시간·갱신 (새 폴링 0)
 | 사건 | 처리 |
@@ -2714,7 +2714,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | **live_update**(보는 중 갱신) | 프레임·GET으로 상태판 교체 | 배지 수·강조 즉시 갱신 | 행 교체(키 = `item.id`), 스크롤 위치 유지, 포커스 규칙 §2-24-6 | 미완료 수가 바뀔 때만 단일 낭독(§2-24-7) | — | — |
 | **disconnected**(§5 「연결이 끊겼습니다」) | WS 끊김 | 행 유지 | 마지막 값 유지. 기존 연결 배너가 원인을 말함(이 화면 문구 추가 0). 끊김 판정·상대 시각 계산은 계속 | — | 행 열기 | 재연결 → GET 1회 |
 | **unauthorized**(401) | 어느 요청이든 | — | 기존 공통 처리 | — | — | — |
-- **긴 값:** label 120자 → 2줄 말줄임 + `title`. detail 200자 → 2줄 말줄임. `title` 40자 → 1줄 말줄임. `group` 24자 → 1줄 말줄임. 공백 없는 긴 토큰(경로·URL·run id) → `overflow-wrap: anywhere`, 가로 넘침 0. 시각 열은 줄지 않는다.
+- **긴 값:** label 120자 → 말줄임 없이 전부 표시(줄바꿈, `title` 유지; 레이어 안은 2줄 말줄임). detail 200자 → 2줄 말줄임. `title` 40자 → 1줄 말줄임. `group` 24자 → 1줄 말줄임. 공백 없는 긴 토큰(경로·URL·run id) → `overflow-wrap: anywhere`, 가로 넘침 0. 시각 열은 줄지 않는다.
 - **큰·작은 수:** `open` 0 → 배지·요약 줄 없음, 1 → 「1」, 100 이상 → 배지 「99+」(`BADGE_CAP`)·요약 줄은 실제 수(쉼표). 상태판당 50(상한)·상태판 여러 개 → 그대로 모두 그림.
 - **시각 이상값:** `started_at`이 미래(봇·서버 시계 차) → 「방금 시작」(음수 경과 표시 0). `ended_at`이 있는데 미완료 → 경과 표시(`started_at` 기준), `ended_at` 무시. `done`인데 `ended_at` 없음 → 시각 빈 칸.
 
@@ -2775,7 +2775,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | ST5 | 낭독 범위 | `/status`·레이어 펼침일 때만, 15초 묶음 | 항상 — 다른 작업 중 소음 |
 | ST6 | 링크 대상 | `#message-:id` 앵커(스레드 쿼리 생성 0) | `?thread=:id` — 대상이 루트인지 웹이 모름 |
 | ST7 | 상태판 순서 | `title` 한국어 정렬 | 봇 DM 순서 |
-| ST8 | label 줄 수 | 2줄 말줄임 | 1줄 — 120자 label이 대부분 잘림 |
+| ST8 | label 줄 수 | 줄 제한 없음(`/status`, stboard-font 개정) · 레이어 2줄 말줄임 | 1줄 — 120자 label이 대부분 잘림 |
 
 #### 2-24-12. Developer 구현 파일 제안 (웹 레인 — 서버 계약 `packages/shared/src/status-board.ts` 머지 뒤)
 | 파일 | 변경 | 위치(현행 `73a948f1`) |
@@ -2813,7 +2813,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | STBOARD-AC-14 [1] | 포커스 유지: 행 `id=r2` 링크에 포커스 → 같은 `r2`가 든 프레임 → 같은 DOM 요소에 포커스 유지. `r2`가 빠진 프레임 → 다음 링크 행(없으면 이전, 없으면 상태판 `h2`). 상태판 삭제 → 다음 상태판 `h2` → `h1`. `r2`가 「레인」 → 「최근 종결」 group으로 옮긴 프레임 → `activeElement` = 새 위치의 `r2` 링크. 모든 경우 `activeElement !== body` | 컴포넌트 |
 | STBOARD-AC-15 [1] | 낭독: `/status`에서 미완료 3 → 4 → 5가 15초 안에 → live 영역 「미완료 작업 5개」 1회. 수가 같은 교체(label만 바뀜) → 0. 다른 화면에서 수 변화 → 0. 사이드바 배지는 낭독 0(이름만 바뀜) | 컴포넌트(가짜 타이머) |
 | STBOARD-AC-16 [1] | compact 390 `/status` 「뒤로」 44×44 → 경로 `/`(replace, `history.length` 변화 0), `activeElement` = 「진행 현황」 행. 행 → 대화 → 대화 「뒤로」 → `/status` + 연 행 포커스. 진입 뒤 상태판 0개가 되면 「뒤로」 포커스 = 「새 글」 행 | 컴포넌트 + ego-browser 390 |
-| STBOARD-AC-17 [1] | 긴 값: label 120자·detail 200자·공백 없는 80자 토큰 → 390·900·1280 `scrollWidth ≤ innerWidth`, label 높이 ≤ 2 × line-height + 1px, 시각 요소 폭이 짧은 label 행과 같고 오른쪽 끝이 행 안쪽 끝 ±1 | ego-browser DOM 측정 |
+| STBOARD-AC-17 [1] | 긴 값: label 120자·detail 200자·공백 없는 80자 토큰 → 390·900·1280 `scrollWidth ≤ innerWidth`, `/status` label은 clamp 없이 전부 표시(120자 → `scrollHeight ≤ clientHeight`·`overflow` 잘림 0, 계산 `font-size` = `--text-md`), 레이어 안 label은 높이 ≤ 2 × line-height + 1px(2줄 말줄임, `--text-sm` = 사이드바 행 글자), 시각 요소 폭이 짧은 label 행과 같고 오른쪽 끝이 행 안쪽 끝 ±1 | ego-browser DOM 측정 |
 | STBOARD-AC-18 [1] | 50개 + 상태판 2개 → 100행 모두 렌더, 머리 `h1`·요약 줄은 본문 스크롤에 움직이지 않음, 가로 넘침 0 | ego-browser |
 | STBOARD-AC-19 [1] | 대비(라이트·다크): 강조 배지 글자/면 ≥ 4.5:1, 레일 점/`--bg-sidebar` ≥ 3:1, 상태 글리프 6색/`--bg-app` ≥ 3:1, 끊김 줄 글자/`--warning-bg` ≥ 4.5:1, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 검사 |
 | STBOARD-AC-20 [1] | 저장: 상태판 데이터 localStorage·sessionStorage·IndexedDB·Cache Storage 0(`check:no-persist-cache`), 로그에 `title`·`label`·`detail` 0 | 정적 검사 |
@@ -2842,6 +2842,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 #### 2-24-15. 레이어 구조·동작 (★C)
 - **자리:** `.sidebar` 안, 공간 목록 스크롤 영역 **뒤**·하단 계정 카드(`.sidebar-account`) **앞** 형제 `<section class="status-layer" aria-label="진행 현황 요약">`(G-265 `regionLabel`). 스크롤하지 않는 고정 영역(공간 목록만 스크롤). 펼친 사이드바(medium·wide, `data-collapsed="false"`)에서만 렌더.
 - **표시 조건(모두 참일 때만):** `open ≥ 1` · 현재 화면이 `/status`가 아님(그 화면이 같은 정보를 이미 보임 — 계약) · 이 세션에서 숨기지 않음 · 펼친 사이드바 · compact 아님.
+- **글자 단계(stboard-font 개정):** 접힘 버튼·패널 머리·상태판 소제목·행 label = `--text-sm`(사이드바 행 `.sidebar-saved`와 같은 단계), detail·group 소제목 = `--text-xs`. label 2줄 말줄임은 유지(폭이 좁다).
 - **접힘(기본):** 한 줄 버튼(폭 = 사이드바 안쪽 폭, 높이 = `.sidebar-saved`와 같은 규칙 32/40/44px, 테두리 1px **`--border`**(조작 대상의 유일한 경계 — 목업의 `--border-subtle`은 1.37/1.54로 불합격, DESIGN_REFERENCE §1 4항), 반경 `--radius-md`, 면 `--bg-app`, 패딩 `0 var(--space-3)`) — 진행 글리프(`CirclePlayIcon`, `--accent-text`) + 「진행 {n}」 + (`m ≥ 1`) 「 · 」 + 실패 글리프(`CircleXIcon`, `--danger-text`) + 「실패 {m}」(G-264 `pill(n, m)`), `tabular-nums`. `aria-expanded="false"`, `aria-controls` = 패널 id, 접근 이름 = 보이는 텍스트(2.5.3).
 - **펼침:** 버튼 위로 패널(`position: absolute; bottom: calc(100% + var(--space-2))`, **폭 = 접힘 버튼 폭(사이드바 안쪽 폭, 260 사이드바에서 242)** ★ — 사이드바 밖으로 나가지 않아 메인 본문·작성기와 겹침이 구조적으로 0. 렌더 목업의 폭 302는 사이드바를 벗어나 마지막 메시지를 2,411px² 가렸다. 좁은 폭에서 행은 label 2줄 말줄임·시각 열 유지로 들어간다. 대안: 폭 360 사이드바 밖 허용 — 일시 겹침, 제외. 패널 DOM = 접힘 버튼 **바로 다음 형제**(포털 금지 — 목업에서 `body` 끝에 붙이자 트리거 다음 Tab이 패널로 가지 않음, RAIL-FLY §2-3-1과 같은 규칙). 최대 높이 `min(60vh, 420px)` 안에서 스크롤, 면 `--bg-app`, 테두리 1px `--border-subtle`, 반경 `--radius-lg`, 그림자 기존 `--shadow-float`). 패널 머리 한 줄: 「전체 보기」(G-265 `viewAll`, `/status`로 이동하는 링크) · 「접기」(G-265 `collapse`) · 「이 세션에서 숨기기」(G-265 `hideSession`). 본문 = **미완료 항목만**(`done` 제외 ★ — 요약 레이어는 할 일만, 완료는 「전체 보기」), 상태판 `title`은 상태판이 2개 이상일 때만 소제목, group 소제목·행은 §2-24-3 행 컴포넌트 그대로(링크 규칙·글리프·시각 같음). 비모달 — 포커스 트랩 없음, `inert` 0.
 - **닫힘:** 「접기」·Esc(패널 안 포커스일 때)·바깥 클릭 → 접힘, 포커스는 접힘 버튼(Esc·「접기」일 때 — 바깥 클릭은 포커스를 옮기지 않음). 패널 안 행 링크로 이동 → 접힘(다음 화면에서 접힌 상태).
@@ -2907,7 +2908,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 #### 2-24-21. compact 대화 머리 칩(3단계) (stboard-mchip 2026-12-13, owner 선택 1번 — 참고 출처: 일반 관념(헤더 상태 칩))
 - **배경:** §2-24-14의 compact ★(레이어 표시 안 함)은 그대로다 — 레이어 대신 **compact 대화 화면 머리 오른쪽 끝**에 칩 1개를 둔다. 넓은 화면(> 640)은 변경 0(사이드바 행·레이어 그대로).
 - **표시 조건(모두 참):** `[data-layout='compact']` · 대화 화면(`ConversationPane` 머리 — 저장·새 글·검색·`/status` 머리는 대상 아님) · 상태판 ≥ 1개 · `open ≥ 1`(`alert`는 `open`의 부분집합이라 「`open ≥ 1` 또는 `alert ≥ 1`」과 같다) · 경로가 `/status`가 아님. 하나라도 거짓이면 렌더 0(자리 예약 0).
-- **구성(왼→오):** `ActivityIcon`(16px, `aria-hidden`) → 수 상자 `.conversation-status-count`(`aria-hidden`, 숫자 = `open`, `BADGE_CAP` 넘으면 「99+」). 칩 면 = 머리 아이콘 버튼과 같은 `--bg-elevated`(hover `--bg-hover-strong`), 글리프 `--text-muted`. 수 상자 = 사이드바 배지와 같은 면·글자(기본 `--accent-strong`/`--on-accent-strong`). 끊김(stale)은 칩에 표시하지 않는다(사이드바 행 규칙과 같음).
+- **구성(왼→오):** `ActivityIcon`(16px, `aria-hidden`) → 수 상자 `.conversation-status-count`(`aria-hidden`, 숫자 = `open`, `BADGE_CAP` 넘으면 「99+」). 칩 면 = 머리 아이콘 버튼과 같은 `--bg-elevated`(hover `--bg-hover-strong`), 글리프 `--text-muted`. 수 상자 = 사이드바 배지와 같은 면·글자색(기본 `--accent-strong`/`--on-accent-strong`), 숫자 글자 크기 `--text-md`(머리 버튼 `font: inherit`와 같은 단계, stboard-font 개정). 끊김(stale)은 칩에 표시하지 않는다(사이드바 행 규칙과 같음).
 - **강조(`alert ≥ 1`):** 칩에 `.is-alert`, 수 상자 `--danger-strong`/`--on-danger-strong`(§2-24-2 강조 배지와 같은 토큰) + 숫자 앞 「!」(G-254 `alertMark`) — 색만으로 구분하지 않음(1.4.1).
 - **크기·배치:** `<a href="/status" class="conversation-status-chip">`, `min-width`·`min-height` 44px, 패딩 `0 var(--space-2)`, 반경 `--radius-md`, `flex: none`(줄어들지 않음). 머리 `min-height` 44 + 패딩 `--space-2` 안에 들어가 머리 높이를 늘리지 않는다. 제목(`.conversation-title`)은 기존처럼 말줄임으로 줄어든다. **새 토큰 0.**
 - **접근 이름:** 사이드바 「진행 현황」 행과 같은 문장 — G-253 `title` + `COLLAPSED_LABEL_SEPARATOR` + G-254 `badgeLabel(n)` / `badgeLabelAlert(n, m)`(「진행 현황, 미완료 {n}개[, 실패·확인 필요 {m}개]」), `visually-hidden` 꼬리. **새 문자열 0**(COPY_GAPS §29 재사용 줄).

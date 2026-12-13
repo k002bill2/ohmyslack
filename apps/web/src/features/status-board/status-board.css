@@ -109,7 +109,7 @@
 }
 .status-group-title {
   margin: var(--space-3) var(--space-3) 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-muted);
   overflow: hidden;
@@ -175,21 +175,20 @@
 }
 .status-row-label,
 .status-row-detail {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.status-row-label {
+  font-size: var(--text-md);
+}
+.status-row-detail {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-.status-row-label {
-  font-size: var(--text-sm);
-  max-block-size: calc(2lh + 1px);
-}
-.status-row-detail {
   margin-top: var(--space-1);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--text-muted);
 }
 .status-row-time {
@@ -283,7 +282,7 @@
   gap: var(--space-1) var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .status-layer-head :is(a, button) {
   display: inline-flex;
@@ -307,12 +306,26 @@
 .status-layer-action:hover {
   color: var(--text);
 }
+/* 레이어는 사이드바 행(.sidebar-saved, --text-sm)과 같은 단계. 폭이 좁아 label은 2줄 말줄임을 유지한다. */
+.status-layer .status-row-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  max-block-size: calc(2lh + 1px);
+}
+.status-layer .status-row-detail,
+.status-layer .status-group-title {
+  font-size: var(--text-xs);
+}
 .status-layer-board + .status-layer-board {
   border-top: 1px solid var(--border-subtle);
 }
 .status-layer-board-title {
   margin: var(--space-2) var(--space-3) 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -353,7 +366,7 @@
   justify-content: center;
   background: var(--accent-strong);
   color: var(--on-accent-strong);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: var(--leading-tight);
