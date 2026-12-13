@@ -260,23 +260,12 @@ body {
   justify-content: flex-start;
   white-space: nowrap;
 }
-/* 하단 계정: 표시 이름 말줄임 + 보조 버튼. 「멤버 관리」는 한 줄 전체. */
+/* 하단 「환경설정」 한 줄: 목록 아래 고정. */
 .sidebar-account {
   margin-top: auto;
   padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
   flex-wrap: wrap;
   align-items: center;
-}
-.sidebar-account .account-name {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-}
-.sidebar-account > .btn {
-  flex: 1 1 auto;
 }
 /* Dialog iframe 포커스 보초(ui/Dialog.tsx DialogFrame): 보이지 않고 자리를 차지하지 않는다 — 포커스를 받자마자 옮긴다. */
 .dialog-frame-guard {
@@ -905,7 +894,7 @@ body {
   margin-left: 0;
 }
 
-/* 하단 계정 카드(시안 01): 이니셜 원형 + 이름 + 역할. 버튼(멤버 관리·로그아웃)은 카드 아래 한 줄. */
+/* 계정 카드(시안 01, 환경설정 「내 계정」): 이니셜 원형 + 이름 + 역할. */
 .account-card {
   flex: 1 0 100%;
   display: flex;
@@ -945,12 +934,6 @@ body {
 .account-role {
   color: var(--text-muted);
   font-size: var(--text-xs);
-}
-.sidebar[data-collapsed='true'] .account-meta {
-  display: none;
-}
-.sidebar[data-collapsed='true'] .account-card {
-  justify-content: center;
 }
 
 /* medium(09): 2단 + 스레드 시트 — 위치·폭 규칙은 그대로(UI_STATES), 모양만 떠 있는 카드 + 뒤 대화 흐림. */

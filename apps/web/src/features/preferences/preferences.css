@@ -63,6 +63,10 @@
   margin: 0 0 var(--space-2);
   font-size: var(--text-md);
 }
+/* 멤버 관리 패널: 「멤버 N명」 요약이 패널 제목(h1)보다 크지 않게 — /settings/members 전체 화면은 members.css 기본 그대로. */
+.preferences-panel .member-admin-count {
+  font-size: var(--text-sm);
+}
 .preferences-panel-description {
   margin: 0 0 var(--space-3);
   color: var(--text-muted);

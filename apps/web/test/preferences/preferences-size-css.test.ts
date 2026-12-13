@@ -47,9 +47,35 @@ describe('CMP-34 환경설정 Dialog 크기', () => {
     for (const f of others) expect(readFileSync(f, 'utf8'), f).not.toMatch(/\.preferences-(body|tabs)\b/);
   });
 
+  it('멤버 관리 패널(환경설정 안): 「멤버 N명」 요약은 패널 제목 h1(--text-md)보다 작다 — /settings/members 기본 규칙은 그대로(QA D3)', () => {
+    expect(topLevelDecl(css, '.preferences-panel .member-admin-count', 'font-size')).toBe('var(--text-sm)');
+    expect(topLevelDecl(css, '.preferences-panel h1', 'font-size')).toBe('var(--text-md)');
+    expect(topLevelDecl(read('features/members/members.css'), '.member-admin-count', 'font-size')).toBe('var(--text-xl)');
+  });
+
   it('알림 패널 글자는 기본 본문 크기 토큰(--text-md), .push-settings는 pwa.css에서만 선언', () => {
     expect(topLevelDecl(read('features/pwa/pwa.css'), '.push-settings', 'font-size')).toBe('var(--text-md)');
     const others = cssFiles(SRC).filter((f) => !f.endsWith('pwa.css'));
     for (const f of others) expect(readFileSync(f, 'utf8'), f).not.toMatch(/\.push-settings\b/);
+  });
+});
+
+describe('사이드바 하단 「환경설정」 버튼(QA D1)', () => {
+  const refresh = read('features/layout/refresh.css');
+  const rule = refresh.match(/\n\.sidebar-preferences \{([^}]*)\}/)?.[1] ?? '';
+
+  it('버튼 UA 테두리·면·글꼴을 걷는다 — 글자 크기·hover는 .sidebar-saved 그대로(font 단축 속성 금지)', () => {
+    expect(rule).toMatch(/border: 0;/);
+    expect(rule).toMatch(/background: none;/);
+    expect(rule).toMatch(/font-family: inherit;/);
+    expect(rule).not.toMatch(/(^|\s)font:/);
+    expect(rule).not.toMatch(/font-size/);
+  });
+
+  it('옛 계정 카드 사이드바 규칙(작은 글자 덮어쓰기)이 남지 않는다', () => {
+    const all = cssFiles(SRC).map((f) => readFileSync(f, 'utf8')).join('\n');
+    expect(all).not.toMatch(/\.sidebar-account > :not\(\.account-card\)/);
+    expect(all).not.toMatch(/\.sidebar-account > \.sidebar-preferences/);
+    expect(all).not.toMatch(/\.sidebar\[data-collapsed='true'\] \.account-(card|meta)/);
   });
 });
