@@ -6,6 +6,7 @@ import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, REMINDER_COPY, SAVED_C
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SIDEBAR_FOLDER_COPY, SIDEBAR_SHELL_COPY } from './copy.js';
 import { AppMark, FolderPlusIcon, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon, UsersIcon } from './icons.js';
+import { SEARCH_COPY } from '../search';
 import { BADGE_CAP } from './UnreadBadge.js';
 import { SpaceListItem } from './SpaceListItem.js';
 import { pinBotDms } from './folders.js';
@@ -44,8 +45,10 @@ export interface SidebarProps {
   readonly onStartDm?: () => void;
   /** owner 전용 「채널 만들기」 Dialog 열기. */
   readonly onCreateChannel?: () => void;
-  /** R4 「이동…」 버튼 → 공간 전환기(D §7-3 Ctrl/⌘+K). 없으면(compact) 렌더하지 않는다. */
-  readonly onOpenSwitcher?: () => void;
+  /** CMP-44 「검색」 내비 링크(UI_STATES §2-23-1, page-spec ★P2): `.sidebar-actions` 첫 행(「저장된 항목」 위). 없으면 렌더하지 않는다. */
+  readonly onOpenSearch?: () => void;
+  /** 지금 `/search` 화면이면 true(`aria-current="page"`). */
+  readonly searchCurrent?: boolean;
   /** R4 사이드바 접기/펼치기(wide, §5-2 자동 접힘 중이 아닐 때만). */
   readonly onToggleCollapse?: () => void;
   /** 오류 상태 「다시 시도」. */
@@ -212,22 +215,26 @@ export function Sidebar(props: SidebarProps) {
           </IconAction>
         )}
       </header>
-      {/* R4 시안: 「이동…」(전환기) + 공간 작업은 아이콘 버튼(접근 이름 = 기존 문구, 툴팁 같은 값). */}
+      {/* 「검색」 내비(CMP-44, 옛 「이동…」 자리) + 공간 작업은 아이콘 버튼(접근 이름 = 기존 문구, 툴팁 같은 값). */}
       <div className="sidebar-actions">
-        {props.onOpenSwitcher && !collapsed && (
-          <button
-            type="button"
-            className="sidebar-jump"
-            aria-label={SIDEBAR_SHELL_COPY.jumpLabel}
+        {props.onOpenSearch && (
+          <a
+            href="/search"
+            className="sidebar-saved sidebar-search-nav"
             aria-keyshortcuts="Control+K Meta+K"
-            onClick={props.onOpenSwitcher}
+            {...(props.searchCurrent === true ? { 'aria-current': 'page' as const } : {})}
+            {...(collapsed ? { title: SEARCH_COPY.openButton } : {})}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              props.onOpenSearch?.();
+            }}
           >
-            <SearchIcon />
-            <span className="sidebar-jump-text">{SIDEBAR_SHELL_COPY.jump}</span>
-            <kbd className="sidebar-jump-keys" aria-hidden="true">
-              {SIDEBAR_SHELL_COPY.jumpKeys}
-            </kbd>
-          </button>
+            <span className="sidebar-search-glyph" aria-hidden="true">
+              <SearchIcon />
+            </span>
+            <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{SEARCH_COPY.openButton}</span>
+          </a>
         )}
         {props.onOpenSaved && (
           <a

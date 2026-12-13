@@ -21,4 +21,6 @@ export const LOG_CANARIES: Readonly<Record<string, string>> = Object.freeze({
    * 내려받으며, 파일명은 응답 헤더·본문에만 있고 로그·계측·push에는 0건이어야 한다.
    */
   filename: 'OMS-CANARY-FILENAME-3e7b90',
+  /** 검색어 자리(TRD R3.39). 통합 테스트가 이 값으로 `GET /api/search`를 부르고, 로그에는 라우트 패턴만 남아 0건이어야 한다. */
+  search_query: 'OMS-CANARY-SEARCH-8d41f7',
 });

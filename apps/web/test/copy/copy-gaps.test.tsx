@@ -168,11 +168,8 @@ describe('컴포넌트 미구현 항목의 문구 상수(정본 그대로)', () 
     expect(copy.MEMBER_DEACTIVATE_COPY.rowButtonName('홍길동')).toBe('홍길동 비활성화');
     expect(copy.MEMBER_DEACTIVATE_COPY.confirm).toBe('멤버 비활성화');
     expect(copy.SIDEBAR_TOGGLE_COPY).toEqual({ collapse: '사이드바 접기', expand: '사이드바 펼치기' });
-    expect(copy.SPACE_SWITCHER_COPY).toEqual({
-      title: '공간 이동',
-      inputLabel: '채널 또는 DM 이름',
-      empty: '일치하는 채널이나 DM이 없습니다',
-    });
+    // G-33 공간 전환기 문구는 폐기(UI_STATES §2-23-1, 메시지 검색 G-225–G-236으로 대체).
+    expect('SPACE_SWITCHER_COPY' in copy).toBe(false);
     expect(copy.COLLAPSED_LABEL_SEPARATOR).toBe(', ');
     expect(copy.mentionCountLabel(99, 99)).toBe('멘션 99개');
     expect(copy.mentionCountLabel(100, 99)).toBe('멘션 99개 이상');

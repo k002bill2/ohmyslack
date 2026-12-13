@@ -19,15 +19,15 @@ describe('FR-CLIENT-01 키보드', () => {
       const user = userEvent.setup();
       render(<App dataSource={memory()} />);
 
-      // R4: wide는 사이드바 헤더 「사이드바 접기」가 첫 정류장, 그다음 「이동…」(전환기), 그다음 첫 공간 → Enter.
+      // R4: wide는 사이드바 헤더 「사이드바 접기」가 첫 정류장, 그다음 「검색」 내비(UI_STATES §2-23-1 page-spec, 옛 「이동…」 자리), 그다음 첫 공간 → Enter.
       await user.tab();
       if (width === 1280) {
         expect(document.activeElement).toBe(screen.getByRole('button', { name: '사이드바 접기' }));
         await user.tab();
       }
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: '공간 이동 (Ctrl/⌘+K)' }));
+      expect(document.activeElement).toBe(screen.getByRole('link', { name: '검색' }));
       await user.tab();
-      // FR-MSG-12(UI_STATES §2-16-4 Tab 순서): 「이동…」 → 「저장된 항목」 → 공간 작업 아이콘 → 공간 목록.
+      // FR-MSG-12(UI_STATES §2-16-4 Tab 순서): 「검색」 → 「저장된 항목」 → 공간 작업 아이콘 → 공간 목록.
       expect(document.activeElement).toBe(screen.getByRole('link', { name: '저장된 항목' }));
       await user.tab();
       // FR-MSG-14(UI_STATES §2-18-1): 「저장된 항목」 바로 다음 「새 글」.

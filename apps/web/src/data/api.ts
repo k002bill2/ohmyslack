@@ -6,10 +6,11 @@
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export class HttpStatusError extends Error {
-  /** `code`: 서버 오류 본문 `{ error: { code } }`(있을 때만). */
+  /** `code`: 서버 오류 본문 `{ error: { code } }`(있을 때만). `retryAfter`: 429의 `Retry-After` 정수 초(형식이 다르거나 없으면 undefined). */
   constructor(
     readonly status: number,
     readonly code?: string,
+    readonly retryAfter?: number,
   ) {
     super(`http ${status}`);
   }
@@ -24,6 +25,12 @@ async function errorCode(res: Response): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** `Retry-After` 헤더의 정수 초. 없거나 HTTP 날짜 등 다른 형식이면 undefined. */
+function retryAfterSeconds(res: Response): number | undefined {
+  const raw = res.headers?.get('Retry-After')?.trim();
+  return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : undefined;
 }
 
 /** 응답 없는 실패(네트워크 오류). */
@@ -169,7 +176,7 @@ export function createApi(deps: ApiDeps) {
       deps.onUnauthorized();
       throw new HttpStatusError(401);
     }
-    if (!res.ok) throw new HttpStatusError(res.status, await errorCode(res));
+    if (!res.ok) throw new HttpStatusError(res.status, await errorCode(res), res.status === 429 ? retryAfterSeconds(res) : undefined);
     if (res.status === 204) return undefined as T;
     // 성공 상태 본문을 끝까지 받지 못했으면 결과를 확인하지 못한 것 — 네트워크 오류로 분류한다(Codex r1 P1).
     try {

@@ -7,6 +7,7 @@ import { SESSION_COOKIE } from '../../src/modules/auth/routes.js';
 import { createPgConversationsStore } from '../../src/modules/conversations/index.js';
 import { createPgMembersStore } from '../../src/modules/members/index.js';
 import { createPgMessagesStore } from '../../src/modules/messages/index.js';
+import { createPgSearchStore } from '../../src/modules/search/index.js';
 import { createPgSyncStore } from '../../src/modules/sync/index.js';
 import { addUser, signIn, type Session } from '../auth/members-int-harness.js';
 import { migratedSchema } from '../auth/bootstrap-harness.js';
@@ -25,7 +26,7 @@ export type Method = 'GET' | 'POST' | 'DELETE' | 'HEAD' | 'PUT' | 'PATCH';
 
 /** extra: WS 테스트가 실제 포트 Host·heartbeat를 주입할 때만 쓴다. */
 export async function setupConvInt(
-  extra: Pick<AppOptions, 'extraHosts' | 'realtime' | 'clock' | 'pushStore' | 'push' | 'logger' | 'preview'> = {},
+  extra: Pick<AppOptions, 'extraHosts' | 'realtime' | 'clock' | 'pushStore' | 'push' | 'logger' | 'preview' | 'searchStore'> = {},
   schemaOptions: TestSchemaOptions = {},
 ): Promise<ConvIntContext> {
   const schema = await migratedSchema(schemaOptions);
@@ -44,6 +45,7 @@ export async function setupConvInt(
     messagesStore: createPgMessagesStore(schema.pool),
     syncStore: createPgSyncStore(schema.pool),
     attachmentsStore: createPgAttachmentsStore(schema.pool),
+    searchStore: createPgSearchStore(schema.pool),
     ...extra,
   });
   const ended: [string, string][] = [];

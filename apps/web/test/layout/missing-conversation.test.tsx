@@ -330,10 +330,16 @@ describe('주소의 대화가 목록에 없음 — 데이터 계층 pendingIds(C
     fireEvent.click(sidebarGeneral());
     await settle();
     expect(history.pathname()).toBe(`/c/${CONV}`);
+    // 옛 전환기(Ctrl+K) → 검색 드롭다운 대화 제안(UI_STATES §2-23-2)으로 같은 대화를 다시 고른다.
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
     await settle();
-    fireEvent.click(screen.getByRole('option', { name: /general/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: '메시지와 대화 검색' }), { target: { value: 'general' } });
+    fireEvent.click(screen.getByRole('option', { name: /^general/ }));
     await settle();
+    // ★D13: 대화 제안 선택은 /search 기록을 그 대화로 replace — 첫 「뒤로」는 검색 전 화면(같은 대화), 다음 「뒤로」가 A.
+    act(() => history.back());
+    await settle();
+    expect(history.pathname()).toBe(`/c/${CONV}`);
     act(() => history.back());
     await settle();
     expect(history.pathname()).toBe(`/c/${A}`);

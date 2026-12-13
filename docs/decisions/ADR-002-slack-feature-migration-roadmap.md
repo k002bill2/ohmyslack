@@ -72,6 +72,7 @@
   - 순서 ★ 3a → 3b: 둘 다 `push` 모듈을 고치고, 3a가 필터 1개라 작고 되돌리기 쉽다. 두 단계 모두 새 WS 프레임 0(개인 상태는 목록 조회로 수렴).
   - 「읽지 않음으로 표시」: FR-SYNC-06 단조 커서와 충돌 — `docs/decisions/ADR-004-mark-unread.md`(채택): 미도입, 필요 증거가 생기면 커서와 별개의 표시(B안).
 - 2026-12-12 사이드바 폴더(PRD FR-CONV-07 P1, TRD R3.36) 착수 — 영환님 직접 요청 「채널을 나열하지 말고 상위 폴더를 만들어 그 아래로 채널을 관리하고 싶어」를 사용 증거로 `docs/decisions/ADR-006-sidebar-folders.md`(채택). 계약 축 1개 = 개인 사이드바 설정 API + 본인 프레임 `sidebar_folders.changed`, 마이그레이션 `0018_sidebar_folders`(추가형), 레인 서버 1 → 웹 1(UI 명세는 Designer 레인 병행). 다음 후보(사용 증거 후): 폴더 드래그 앤 드롭·DM을 폴더에 넣기·워크스페이스 공용 폴더.
+- 2026-12-13 메시지 검색 1단계(PRD FR-OPS-06 P1, TRD R3.39) 착수 — 영환님 직접 요청 「이동하기 기능을 빼고 slack의 찾기 기능을 구현해줘」를 사용 증거로 `docs/decisions/ADR-007-message-search.md`(채택). §3 3단계 검색 줄의 조건(오프셋 반환, `ts_headline` HTML 금지)을 따른다. 계약 축 1개 = 읽기 전용 검색 API `GET /api/search`(메인 리스너 전용), 새 WS 프레임 0·sync change 0, 마이그레이션 0(인덱스 없는 `ILIKE` 부분 일치 + 접근 필터), 레인 서버 1 → 웹 1(UI 명세는 Designer 레인 병행). 다음 후보(사용 증거 후): 파일·첨부 이름 검색, 필터·연산자, 비참여 공개 채널 검색, `pg_trgm` 인덱스(ADR-007 §2 전환 기준).
 
 ### 보류 (사용 증거 전 착수 안 함)
 고정, 예약 전송, 비공개 채널·그룹 DM·보관, 사람 presence, Electron, Slack export 가져오기.
