@@ -200,12 +200,21 @@ describe('사이드바 채널 행 들여쓰기(계단식 해석)', () => {
     });
   }
 
-  it('접힌 레일: space-channel 없는 행(collapsed 렌더)은 기존 값 0', () => {
+  it('접힌 레일(RAIL-FLY §2-3-1로 교체): 레일 머리글자 규칙 0, 접힌 nav 안 플라이아웃 채널 행 = 펼친 채널 들여쓰기 값', () => {
     mount('wide', { collapsed: true });
-    const rail = document.querySelectorAll('.space-section')[1]?.querySelector('.space-item') as Element;
-    rail.setAttribute('data-initial', 'b');
-    const v = computed(rail, { fine: true, width: 1100 }, 'padding-inline-start', inlineStart);
-    expect(v && px(v)).toBe(0);
+    const nav = document.querySelector('.sidebar') as Element;
+    const sections = nav.querySelector('.space-sections') as Element;
+    const fly = document.createElement('div');
+    fly.className = 'rail-flyout';
+    fly.innerHTML = '<ul class="space-list"><li><button class="space-item space-channel" data-space-id="f"><span class="space-status" data-glyph="hash">#</span><span class="space-name">f</span></button></li></ul>';
+    sections.replaceWith(fly);
+    const row = fly.querySelector('.space-item') as Element;
+    const v = computed(row, { fine: true, width: 1100 }, 'padding-inline-start', inlineStart);
+    mount('wide');
+    const open = document.querySelector('.space-item.space-channel') as Element;
+    const expanded = computed(open, { fine: true, width: 1100 }, 'padding-inline-start', inlineStart);
+    expect(v && px(v)).toBe(expanded && px(expanded));
+    expect(v && px(v)).toBeGreaterThan(0);
   });
 });
 

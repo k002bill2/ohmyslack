@@ -89,8 +89,12 @@ describe('봇 DM 고정·배지(사이드바)', () => {
     expect(jarvis?.querySelector('.bot-badge')?.textContent).toBe('봇');
     expect(document.querySelector('[data-space-id="kim"] .bot-badge')).toBeNull();
     cleanup();
+    // 접힌 레일(RAIL-FLY §2-3-1): 「대화」 묶음 플라이아웃 첫 행 = 봇 DM + 배지.
     render(<Sidebar spaces={spaces} selectedId={null} collapsed onSelect={() => {}} />);
-    expect(document.querySelector('[data-space-id="jarvis"]')?.getAttribute('aria-label')).toBe('jarvis 봇');
+    fireEvent.click(document.querySelector('button.rail-bundle[data-bundle="dms"]')!);
+    const fly = document.querySelector('.rail-flyout')!;
+    expect(fly.querySelector('[data-space-id]')?.getAttribute('data-space-id')).toBe('jarvis');
+    expect(fly.querySelector('[data-space-id="jarvis"] .bot-badge')?.textContent).toBe('봇');
   });
 
   it('http-source: 목록 peer_kind=bot 상대 DM에만 bot 표시가 붙어 최상단에 고정된다(표시 이름 무관)', async () => {

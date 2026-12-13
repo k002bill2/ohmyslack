@@ -54,10 +54,13 @@ describe('FR-CLIENT-07 접근성', () => {
     expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus-ring\);[^}]*outline-offset:\s*2px;/);
     expect(buildTokensCss()).toMatch(/--focus-ring: #[0-9a-f]{6};/);
 
-    // 스레드 열림 + 1120 미만 → 접힘: 항목 이름에 이름+상태.
+    // 스레드 열림 + 1120 미만 → 접힘(RAIL-FLY §2-3-1): 묶음 이름에 라벨+상태, 플라이아웃 행에 이름+상태 표시.
     const reply = screen.getAllByRole('button', { name: '답글' })[0] as HTMLElement;
     await user.click(reply);
-    expect(within(nav).getByRole('button', { name: 'dev, 멘션 3개, 새 답글 있는 스레드 1개' })).toBeTruthy();
+    const channels = within(nav).getByRole('button', { name: /^채널, 멘션 3개, 안 읽은 채널 있음/ });
+    await user.click(channels);
+    const fly = within(nav).getByRole('region', { name: '채널 목록' });
+    expect(within(fly).getByRole('img', { name: '새 답글 있는 스레드 1개' }).closest('[data-space-id]')?.textContent).toContain('dev');
     // 스레드를 닫으면 원래 답글 버튼으로.
     await user.click(screen.getByRole('button', { name: '닫기' }));
     expect(screen.queryByRole('complementary', { name: '스레드' })).toBeNull();

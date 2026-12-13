@@ -4,7 +4,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Space } from '../../src/data';
 import { Sidebar, type SidebarProps } from '../../src/features/sidebar';
@@ -14,6 +14,9 @@ import { mentionLabel } from '../../src/features/sidebar';
 import { tokens } from '../../src/ui/tokens.js';
 import { harness, raw, ch, dm } from './folders-harness.js';
 import { installViewport, setCoarsePointer } from '../helpers/viewport.js';
+
+/** 패키지·루트 어느 쪽에서 실행해도 같은 파일(search-screen.test.tsx와 같은 방식). */
+const source = (path: string) => readFileSync(existsSync(path) ? path : `apps/web/${path}`, 'utf8');
 
 afterEach(() => {
   cleanup();
@@ -276,14 +279,14 @@ describe('RAIL-FLY 접힌 레일 묶음', () => {
     fireEvent.pointerDown(document.body);
     expect(panel()).toBeNull();
     // 패널 행은 기존 .space-item 규칙(coarse 44px)을 그대로 받는다 — 레일 전용 높이 덮어쓰기가 없어야 한다.
-    const css = readFileSync(new URL('../../src/features/layout/refresh.css', import.meta.url), 'utf8');
+    const css = source('src/features/layout/refresh.css');
     expect(css).not.toMatch(/\.rail-flyout[^{]*\.space-item[^{]*\{[^}]*(min-height|height)\s*:/);
-    const layout = readFileSync(new URL('../../src/features/layout/layout.css', import.meta.url), 'utf8');
+    const layout = source('src/features/layout/layout.css');
     expect(layout).toMatch(/\.space-item \{[^}]*min-height: 44px/);
   });
 
   it('RAIL-FLY-AC-12 전환 = opacity var(--motion-fast)이고 reduced-motion 토큰은 0ms', () => {
-    const css = readFileSync(new URL('../../src/features/layout/refresh.css', import.meta.url), 'utf8');
+    const css = source('src/features/layout/refresh.css');
     expect(css).toMatch(/\.rail-flyout \{[^}]*transition: opacity var\(--motion-fast\)/);
     expect(tokens.motionReduced['--motion-fast']).toBe('0ms');
   });

@@ -14,6 +14,7 @@ import { FolderedSpaceList, type FolderCreateLink } from './SidebarFolders.js';
 import type { SidebarFoldersApi, SidebarFoldersSnapshot } from '../../data';
 import { SmartphoneIcon } from '../sessions';
 import { Skeleton } from '../../ui/Skeleton.js';
+import { RailBundles } from './RailBundles.js';
 
 export interface SidebarProps {
   readonly spaces: readonly Space[];
@@ -78,7 +79,19 @@ function SpaceListBody(props: SidebarProps & { readonly folderCreate: FolderCrea
   // QA14: 실제 목록과 같은 컨테이너·클래스(.space-sections > ul.space-list > .space-item) — 여백·폭·높이(반응형 포함)를 같은 규칙에서.
   // §2-22-3 로딩: 대화 목록과 폴더 첫 조회가 둘 다 끝날 때까지 Skeleton(평면 → 재묶음 이동 0, FOLDER-AC-08).
   const foldersLoading = props.folderApi !== undefined && props.folders?.status === 'loading' && listState !== 'error';
-  if ((listState === 'loading' && spaces.length === 0) || (foldersLoading && spaces.length > 0)) {
+  const loading = (listState === 'loading' && spaces.length === 0) || (foldersLoading && spaces.length > 0);
+  // RAIL-FLY(§2-3-1): wide 접힌 레일은 공간 행 대신 묶음 + 플라이아웃. compact·펼침은 아래 기존 목록 그대로.
+  if (props.collapsed && props.compact !== true) {
+    if (loading) {
+      return (
+        <div className="rail-bundles">
+          <Skeleton variant="rows" as="ul" className="space-list" itemClassName="rail-bundle-skeleton" />
+        </div>
+      );
+    }
+    return <RailBundles sidebar={props} error={listState === 'error' && spaces.length === 0} />;
+  }
+  if (loading) {
     return (
       <div className="space-sections">
         <Skeleton variant="rows" as="ul" className="space-list" itemClassName="space-item" />

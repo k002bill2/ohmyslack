@@ -18,6 +18,9 @@ async function wide(open: boolean) {
   installViewport(1440);
   const user = userEvent.setup();
   render(<AppShell dataSource={memory()} />);
+  // 접힌 레일(RAIL-FLY §2-3-1)이면 「채널」 묶음을 열어 행을 고른다.
+  const rail = document.querySelector<HTMLButtonElement>('button.rail-bundle[data-bundle="channels"]');
+  if (rail !== null) await user.click(rail);
   await user.click(screen.getByRole('button', { name: 'general' }));
   if (open) await user.click(screen.getByRole('button', { name: /답글 1/ }));
   return user;
