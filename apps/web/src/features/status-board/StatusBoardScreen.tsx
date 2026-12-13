@@ -1,0 +1,256 @@
+import { useId, useLayoutEffect, useRef } from 'react';
+import type { Space, StatusBoardsSnapshot, StatusBoardView } from '../../data';
+import { STATUS_BOARD_COPY } from '../../ui/copy.js';
+import { ErrorState } from '../../ui/ErrorState.js';
+import { RETRY_LABEL } from '../../ui/copy.js';
+import { Skeleton } from '../../ui/Skeleton.js';
+import { loadFailureCause } from '../saved';
+import { useStatusBoardAnnouncer } from './announcer.js';
+import { TriangleAlertIcon } from './icons.js';
+import { StatusBoardRow, itemHref } from './StatusBoardRow.js';
+import { fullTime, groupItems, sortBoards, staleMinutes, summarize, updatedText } from './summarize.js';
+import { useStatusLiveness } from './use-status-liveness.js';
+import './status-board.css';
+
+/** 방금 연(또는 포커스가 있던) 행 = 상태판 + 항목 id(STF2·STF3). */
+export interface StatusFocusKey {
+  readonly botUserId: string;
+  readonly itemId: string;
+}
+
+export interface StatusBoardScreenProps {
+  readonly view: StatusBoardsSnapshot;
+  /** `GET /api/status-boards` 1회(확인 GET·「다시 시도」). */
+  readonly refresh: () => Promise<void>;
+  /** 링크 대상 판정(목록에 있고 `left !== true`)·「봇 대화 열기」 DM 찾기. */
+  readonly spaces: readonly Space[];
+  readonly announce: (text: string) => void;
+  /** 행·「봇 대화 열기」 이동(같은 탭). key = 연 행(뒤로 돌아오면 그 링크로), DM 링크면 null. */
+  readonly onOpen: (href: string, key: StatusFocusKey | null) => void;
+  /** compact 머리 「뒤로」. 없으면 버튼 없음. */
+  readonly onBack?: () => void;
+  /** 뒤로 돌아왔을 때 포커스할 행(STF2). */
+  readonly restoreFocus?: StatusFocusKey | null;
+}
+
+type ScreenState = 'loading' | 'failed' | 'contract' | 'no_boards' | 'empty' | 'ready';
+
+const linkSelector = (k: StatusFocusKey) => `[data-status-bot="${CSS.escape(k.botUserId)}"][data-status-item="${CSS.escape(k.itemId)}"] .status-row-link`;
+const boardHeading = (bot: string) => `[data-status-board="${CSS.escape(bot)}"] h2`;
+
+/** 상태판별 링크 행 순서(포커스 대체 순서 계산용). */
+function linkOrder(boards: readonly StatusBoardView[], reachable: (id: string) => boolean): ReadonlyMap<string, readonly string[]> {
+  return new Map(boards.map((b) => [b.botUserId, b.items.filter((i) => itemHref(i, reachable) !== null).map((i) => i.id)]));
+}
+
+/**
+ * CMP-45 「진행 현황」 화면(UI_STATES §2-24-3·§2-24-5): 상태판 → group 섹션 → 행. 갱신은 데이터 소스(WS 프레임·재연결 GET) +
+ * 생존 확인 GET(use-status-liveness)뿐 — 새 폴링 0. 포커스 규칙 §2-24-6(body 금지), 낭독 §2-24-7(단일 낭독기).
+ */
+export function StatusBoardScreen(props: StatusBoardScreenProps) {
+  const { view, refresh, spaces, announce } = props;
+  const titleId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const boards = view.boards === undefined ? undefined : sortBoards(view.boards);
+  const summary = summarize(boards ?? []);
+  const { now, stale } = useStatusLiveness(view.boards, refresh);
+  useStatusBoardAnnouncer(summary, announce);
+  const reachable = (id: string) => spaces.some((s) => s.id === id && s.left !== true);
+  const botDm = (bot: string) => spaces.find((s) => s.kind === 'dm' && s.botUserId === bot && s.left !== true);
+
+  const state: ScreenState =
+    boards === undefined
+      ? view.error === null
+        ? 'loading'
+        : view.error.kind === 'contract'
+          ? 'contract'
+          : 'failed'
+      : boards.length === 0
+        ? 'no_boards'
+        : summary.open === 0
+          ? 'empty'
+          : 'ready';
+
+  // 끊김 줄 분 수는 진입 때 값으로 고정(§2-24-7 반복 낭독 방지). 끊김이 풀리면 잊는다.
+  const staleSince = useRef<ReadonlyMap<string, number>>(new Map());
+  staleSince.current = new Map(
+    (boards ?? []).filter((b) => stale.has(b.botUserId)).map((b) => [b.botUserId, staleSince.current.get(b.botUserId) ?? staleMinutes(b, now)]),
+  );
+
+  // STF1·STF2: 열 때 h1, 뒤로 돌아온 행이 있으면 그 링크(목록이 생긴 뒤 1회).
+  const restorePending = useRef(props.restoreFocus ?? null);
+  const mounted = useRef(false);
+  /** 포커스가 있던 행 링크(STF3). */
+  const lastFocus = useRef<StatusFocusKey | null>(null);
+  const prevLinks = useRef<ReadonlyMap<string, readonly string[]>>(new Map());
+  const prevBoards = useRef<readonly string[]>([]);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (el === null) return;
+    const links = linkOrder(boards ?? [], reachable);
+    const order = (boards ?? []).map((b) => b.botUserId);
+    const pending = restorePending.current;
+    if (pending !== null && boards !== undefined) {
+      restorePending.current = null;
+      const target = el.querySelector<HTMLElement>(linkSelector(pending)) ?? el.querySelector<HTMLElement>(boardHeading(pending.botUserId));
+      if (target !== null) {
+        target.focus({ preventScroll: true });
+        mounted.current = true;
+      }
+    }
+    if (!mounted.current) {
+      mounted.current = true;
+      el.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+    }
+    const want = lastFocus.current;
+    const active = document.activeElement;
+    if (want !== null && (active === null || active === document.body)) {
+      const same = el.querySelector<HTMLElement>(linkSelector(want));
+      let target: HTMLElement | null = same;
+      if (target === null) {
+        const before = prevLinks.current.get(want.botUserId) ?? [];
+        const now = links.get(want.botUserId) ?? [];
+        const at = before.indexOf(want.itemId);
+        const after = at < 0 ? [] : before.slice(at + 1);
+        const prior = at < 0 ? [] : before.slice(0, at).reverse();
+        const nextId = [...after, ...prior].find((id) => now.includes(id));
+        if (nextId !== undefined) target = el.querySelector<HTMLElement>(linkSelector({ botUserId: want.botUserId, itemId: nextId }));
+        target ??= el.querySelector<HTMLElement>(boardHeading(want.botUserId));
+        if (target === null) {
+          const pos = prevBoards.current.indexOf(want.botUserId);
+          const nextBoard = [...prevBoards.current.slice(pos + 1), ...prevBoards.current.slice(0, Math.max(0, pos)).reverse()].find((b) => order.includes(b));
+          target = nextBoard === undefined ? null : el.querySelector<HTMLElement>(boardHeading(nextBoard));
+          target ??= order.length === 0 ? el.querySelector<HTMLElement>('.status-empty h2') : null;
+          target ??= el.querySelector<HTMLElement>('h1');
+        }
+      }
+      target?.focus({ preventScroll: true });
+      const host = target?.closest<HTMLElement>('[data-status-item]');
+      lastFocus.current =
+        host !== null && host !== undefined && target?.classList.contains('status-row-link') === true
+          ? { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' }
+          : null;
+    }
+    prevLinks.current = links;
+    prevBoards.current = order;
+  });
+
+  const retry = () => {
+    root.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+    void refresh();
+  };
+
+  const open = (href: string, key: StatusFocusKey | null) => props.onOpen(href, key);
+
+  const renderBoard = (board: StatusBoardView) => {
+    const headingId = `${titleId}-${board.botUserId}`;
+    const dm = botDm(board.botUserId);
+    const minutes = staleSince.current.get(board.botUserId);
+    return (
+      <section key={board.botUserId} className="status-board-card" aria-labelledby={headingId} data-status-board={board.botUserId}>
+        <div className="status-board-head">
+          <h2 id={headingId} className="status-board-title" tabIndex={-1} title={board.title}>
+            {board.title}
+          </h2>
+          <time className="status-board-updated" dateTime={board.updatedAt} title={fullTime(board.updatedAt)}>
+            {updatedText(board.updatedAt, now)}
+          </time>
+        </div>
+        {minutes !== undefined && (
+          <div className="status-stale" role="status">
+            <span className="status-stale-glyph">
+              <TriangleAlertIcon />
+            </span>
+            <span className="status-stale-text">
+              <strong>{STATUS_BOARD_COPY.staleTitle}</strong> {STATUS_BOARD_COPY.staleBody(minutes)}
+            </span>
+            {dm !== undefined && (
+              <a
+                className="status-stale-link"
+                href={`/c/${encodeURIComponent(dm.id)}`}
+                onClick={(e) => {
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  open(`/c/${encodeURIComponent(dm.id)}`, null);
+                }}
+              >
+                {STATUS_BOARD_COPY.openBotDm}
+              </a>
+            )}
+          </div>
+        )}
+        {groupItems(board.items).map((g) => (
+          <div key={g.group} className="status-group">
+            <h3 className="status-group-title" title={g.group}>
+              {g.group}
+            </h3>
+            <ul className="status-list" role="list">
+              {g.items.map((item) => (
+                <StatusBoardRow key={item.id} botUserId={board.botUserId} item={item} now={now} href={itemHref(item, reachable)} onOpen={open} />
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+    );
+  };
+
+  const failureMessage =
+    view.error === null ? null : view.error.kind === 'contract' ? STATUS_BOARD_COPY.contract : STATUS_BOARD_COPY.loadFailed(loadFailureCause(view.error.failure));
+  const refreshMessage =
+    view.error === null ? null : STATUS_BOARD_COPY.refreshFailed(view.error.kind === 'contract' ? STATUS_BOARD_COPY.contract : loadFailureCause(view.error.failure));
+
+  return (
+    <div
+      ref={root}
+      className="saved-screen status-board"
+      data-state={state}
+      onFocus={(ev) => {
+        const t = ev.target instanceof HTMLElement ? ev.target : null;
+        const host = t?.classList.contains('status-row-link') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
+        lastFocus.current = host === null || host === undefined ? null : { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' };
+      }}
+    >
+      <header className="conversation-header saved-header">
+        {props.onBack !== undefined && (
+          <button type="button" className="icon-button conversation-back" aria-label="뒤로" title="뒤로" onClick={props.onBack}>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="m10 3.5-4.5 4.5 4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
+        <h1 id={titleId} className="conversation-title saved-title" tabIndex={-1}>
+          {STATUS_BOARD_COPY.title}
+        </h1>
+      </header>
+      {(state === 'ready' || (boards !== undefined && summary.open > 0)) && (
+        <p className="status-summary">{summary.alert > 0 ? STATUS_BOARD_COPY.summaryAlert(summary.open, summary.alert) : STATUS_BOARD_COPY.summary(summary.open)}</p>
+      )}
+      {boards !== undefined && refreshMessage !== null && (
+        <p className="status-refresh-note" role="status">
+          <span>{refreshMessage}</span>
+          <button type="button" className="btn btn-secondary" onClick={retry}>
+            {RETRY_LABEL}
+          </button>
+        </p>
+      )}
+      <div className="saved-body status-board-body" {...(state === 'loading' ? { 'aria-busy': true } : {})}>
+        {state === 'loading' && <Skeleton variant="rows" heading count={3} busy={false} className="status-skeleton" itemClassName="status-skeleton-row" />}
+        {(state === 'failed' || state === 'contract') && failureMessage !== null && <ErrorState message={failureMessage} onRetry={retry} />}
+        {state === 'no_boards' && (
+          <div className="saved-empty empty-state status-empty">
+            <h2 tabIndex={-1}>{STATUS_BOARD_COPY.noBoardsTitle}</h2>
+            <p>{STATUS_BOARD_COPY.noBoardsBody}</p>
+          </div>
+        )}
+        {state === 'empty' && (
+          <div className="saved-empty empty-state status-empty">
+            <h2 tabIndex={-1}>{STATUS_BOARD_COPY.emptyTitle}</h2>
+            <p>{STATUS_BOARD_COPY.emptyBody}</p>
+          </div>
+        )}
+        {(state === 'ready' || state === 'empty') && boards !== undefined && <div className="status-boards">{boards.map(renderBoard)}</div>}
+      </div>
+    </div>
+  );
+}

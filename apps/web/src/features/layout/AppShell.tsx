@@ -14,6 +14,7 @@ import { SavedItems } from '../saved';
 import { createSearchSession, SearchResults } from '../search';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { Reminders } from '../reminders';
+import { StatusBoardScreen, summarize, type StatusFocusKey } from '../status-board';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -61,24 +62,24 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
 }
 
 /** 설정 라우트 화면(`/settings/members`·`/settings/sessions`). */
-type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders' | 'search';
+type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders' | 'search' | 'status';
 
 /** 주소의 설정 화면(새로고침 복원·뒤로가기). 아니면 null. */
 /** 검색 진입 출처(search2-back). 포커스 처리가 없는 화면(설정·공간 패널)은 기록하지 않는다(= 「공간」 폴백, BODY 낙하 방지). */
 type SearchOrigin =
   | { readonly kind: 'conversation'; readonly conversationId: string; readonly threadRootId: string | null }
-  | { readonly kind: 'saved' | 'unreads' | 'reminders' };
+  | { readonly kind: 'saved' | 'unreads' | 'reminders' | 'status' };
 
 function searchOriginOf(settings: SettingsKind | null, panelOpen: boolean, state: ShellState): SearchOrigin | null {
   if (panelOpen) return null;
-  if (settings === 'saved' || settings === 'unreads' || settings === 'reminders') return { kind: settings };
+  if (settings === 'saved' || settings === 'unreads' || settings === 'reminders' || settings === 'status') return { kind: settings };
   if (settings !== null || state.conversationId === null) return null;
   return { kind: 'conversation', conversationId: state.conversationId, threadRootId: state.threadRootId };
 }
 
 function settingsFrom(history: RouteHistory | undefined): SettingsKind | null {
   const kind = history === undefined ? null : parseRoute(history.pathname()).kind;
-  return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' || kind === 'reminders' || kind === 'search' ? kind : null;
+  return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' || kind === 'reminders' || kind === 'search' || kind === 'status' ? kind : null;
 }
 
 /** 첫 상태: 주소가 `/c/:id`면 그 대화(새로고침 복원). */
@@ -585,7 +586,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const unreadsOpened = useRef<string | null>(null);
   const unreadsOpenedGroup = useRef<{ readonly id: string; readonly order: readonly string[] } | null>(null);
   /** `openedFromSaved`가 가리키는 목록 화면(저장 목록 또는 새 글) — 그 대화의 「뒤로」가 돌아갈 곳. */
-  const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders' | 'search'>('saved');
+  const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders' | 'search' | 'status'>('saved');
+  /** 진행 현황에서 방금 연 행(STF2). 메모리만. */
+  const statusOpened = useRef<StatusFocusKey | null>(null);
   /** compact 검색 머리 「뒤로」가 돌아갈 곳(search2-back) — `/search`로 새로 진입할 때만 기록. null = 「공간」. 메모리만. */
   const searchEntryOrigin = useRef<SearchOrigin | null>(null);
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
@@ -597,7 +600,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** 저장 목록에서 연 대화(§2-16-10): 그 대화의 「뒤로」는 저장 목록으로. 메모리만, 다른 진입 경로에서 지운다. */
   const openedFromSaved = useRef<string | null>(null);
   /** compact 대화·저장 목록 「뒤로」로 사이드바에 돌아온 뒤 포커스할 행(방금 연 대화 id, 없으면 첫 대상). */
-  const sidebarFocus = useRef<{ conversationId: string | null; search?: true } | null>(null);
+  const sidebarFocus = useRef<{ conversationId: string | null; search?: true; status?: true } | null>(null);
   const shell = useRef<HTMLDivElement>(null);
   const focusAfterDelete = useRef(false);
   const prevThread = useRef<string | null>(null);
@@ -808,6 +811,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     // 검색 화면 「뒤로」만 「검색」 내비 행(SF11). 다른 화면의 기본 대상은 검색 내비 이전과 같게 그 행을 건너뛴다.
     const target =
       (want.search === true ? root?.querySelector<HTMLElement>('nav .sidebar-search-nav') : null) ??
+      // 진행 현황 「뒤로」(§2-24-9): 그 행, 상태판이 0개가 돼 행이 없으면 「새 글」 행(STF5).
+      (want.status === true ? (root?.querySelector<HTMLElement>('nav .sidebar-status') ?? root?.querySelector<HTMLElement>('nav .sidebar-unreads')) : null) ??
       (want.conversationId === null ? null : root?.querySelector<HTMLElement>(`nav [data-space-id="${CSS.escape(want.conversationId)}"]`)) ??
       root?.querySelector<HTMLElement>('nav button, nav a:not(.sidebar-search-nav)');
     target?.focus({ preventScroll: true });
@@ -1045,7 +1050,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(dataSource.sidebarFolders === undefined || snap.sidebarFolders === undefined
         ? {}
         : { folders: snap.sidebarFolders, folderApi: dataSource.sidebarFolders, announce: setAnnouncement })}
-      selectedId={settings === 'saved' || settings === 'unreads' || settings === 'reminders' || settings === 'search' ? null : state.conversationId}
+      selectedId={settings === 'saved' || settings === 'unreads' || settings === 'reminders' || settings === 'search' || settings === 'status' ? null : state.conversationId}
       collapsed={collapsed}
       {...(savedApi === undefined
         ? {}
@@ -1080,6 +1085,17 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
               setSettings('reminders');
             },
             remindersCurrent: settings === 'reminders',
+          })}
+      {...(dataSource.refreshStatusBoards === undefined
+        ? {}
+        : {
+            onOpenStatus: () => {
+              openedFromSaved.current = null;
+              statusOpened.current = null;
+              setSettings('status');
+            },
+            statusCurrent: settings === 'status',
+            statusSummary: snap.statusBoards?.boards === undefined || snap.statusBoards.boards.length === 0 ? null : summarize(snap.statusBoards.boards),
           })}
       compact={bp === 'compact'}
       onSelect={(id) => {
@@ -1144,6 +1160,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       // 목록 화면은 기존 진입 포커스(h1) — 방금 연 항목 복원은 그 목록에서 연 대화의 「뒤로」 경로에서만.
       if (origin.kind === 'saved') savedOpened.current = null;
       else if (origin.kind === 'unreads') unreadsOpened.current = null;
+      else if (origin.kind === 'status') statusOpened.current = null;
       else remindersOpened.current = null;
       history?.replace(formatRoute({ kind: origin.kind }));
       setSettings(origin.kind);
@@ -1314,7 +1331,44 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       />
     </main>
   );
-  const memberAdmin = settings !== null && settings !== 'saved' && settings !== 'unreads' && settings !== 'reminders' && settings !== 'search' && (
+  const refreshStatusBoards = dataSource.refreshStatusBoards;
+  const statusScreen = settings === 'status' && refreshStatusBoards !== undefined && (
+    <main className="conversation-pane saved-pane">
+      <StatusBoardScreen
+        view={snap.statusBoards ?? { boards: undefined, error: null }}
+        refresh={() => refreshStatusBoards.call(dataSource)}
+        spaces={(snap.listState ?? 'ready') === 'ready' ? snap.spaces : []}
+        announce={setAnnouncement}
+        restoreFocus={statusOpened.current}
+        onOpen={(href, key) => {
+          statusOpened.current = key;
+          const url = new URL(href, 'https://app.invalid');
+          const route = parseRoute(url.pathname);
+          openedFromSaved.current = route.kind === 'conversation' ? route.conversationId : null;
+          openedFromScreen.current = 'status';
+          if (history?.navigate !== undefined) {
+            history.navigate(href);
+            return;
+          }
+          if (route.kind !== 'conversation') return;
+          setSettings(null);
+          dispatch({ type: 'select-space', conversationId: route.conversationId });
+        }}
+        {...(bp === 'compact'
+          ? {
+              onBack: () => {
+                // §2-24-9: 「공간」으로 replace(기록 push 0) + 「진행 현황」 행 포커스.
+                sidebarFocus.current = { conversationId: null, status: true };
+                history?.replace(formatRoute({ kind: 'root' }));
+                setSettings(null);
+                dispatch({ type: 'route', conversationId: null });
+              },
+            }
+          : {})}
+      />
+    </main>
+  );
+  const memberAdmin = settings !== null && settings !== 'saved' && settings !== 'unreads' && settings !== 'reminders' && settings !== 'search' && settings !== 'status' && (
     <div className="member-admin-screen">
       {bp === 'compact' && (
         <button type="button" className="btn btn-secondary" onClick={() => setSettings(null)}>
@@ -1429,7 +1483,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     />
   );
   // 시안 04: compact 공간 목록 위 설치 안내 카드(standalone·미지원이면 InstallCard가 렌더하지 않음).
-  const compactScreen = (bp === 'compact' && spacePanel) || searchScreen || savedScreen || unreadsScreen || remindersScreen || memberAdmin || thread || pane || missing || (
+  const compactScreen = (bp === 'compact' && spacePanel) || searchScreen || savedScreen || unreadsScreen || remindersScreen || statusScreen || memberAdmin || thread || pane || missing || (
     <>
       <InstallCard mode={installPrompt.mode} onInstall={() => void installPrompt.install()} />
       {sidebar}
@@ -1454,7 +1508,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         <>
           {sidebar}
           {split.navSplitter}
-          {searchScreen || savedScreen || unreadsScreen || remindersScreen || memberAdmin || pane || missing}
+          {searchScreen || savedScreen || unreadsScreen || remindersScreen || statusScreen || memberAdmin || pane || missing}
           {!members && thread && split.threadSplitter}
           {!members && thread}
           {spacePanel}

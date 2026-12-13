@@ -795,3 +795,47 @@ export const SESSION_LIST_COPY = {
   /** G-71 완료 알림(StatusRegion). */
   done: (label: string): string => `${label} 기기를 로그아웃했습니다`,
 } as const;
+
+/** CMP-45 진행 현황(봇 상태판, UI_STATES §2-24 · COPY_GAPS §28 G-252–G-262). 모든 상태판 문자열(title·group·label·detail)은 이 문구가 아니라 텍스트 노드로만. */
+export const STATUS_BOARD_COPY = Object.freeze({
+  /** G-252 */
+  title: '진행 현황',
+  /** G-253 사이드바 행 접근 이름 꼬리 · 강조 배지 접두 */
+  badgeLabel: (n: number) => `미완료 ${n.toLocaleString('ko-KR')}개`,
+  badgeLabelAlert: (n: number, m: number) => `미완료 ${n.toLocaleString('ko-KR')}개, 실패·확인 필요 ${m.toLocaleString('ko-KR')}개`,
+  alertMark: '!',
+  /** G-254 머리 요약 줄 */
+  summary: (n: number) => `미완료 ${n.toLocaleString('ko-KR')}`,
+  summaryAlert: (n: number, m: number) => `미완료 ${n.toLocaleString('ko-KR')} · 실패·확인 필요 ${m.toLocaleString('ko-KR')}`,
+  /** G-255 상태판 갱신 시각 */
+  updatedNow: '방금 갱신',
+  updatedMinutes: (n: number) => `${n}분 전 갱신`,
+  updatedHours: (h: number) => `${h}시간 전 갱신`,
+  updatedDate: (date: string) => `${date} 갱신`,
+  /** G-256 끊김 줄 */
+  staleTitle: '갱신 끊김',
+  staleBody: (n: number) => `${n}분 동안 새 상태가 오지 않았습니다. 봇이 멈췄거나 봇의 연결이 끊겼을 수 있습니다`,
+  openBotDm: '봇 대화 열기',
+  /** G-257 상태 이름(행 앞 숨김 텍스트, 뒤에 stateSeparator) */
+  state: Object.freeze({ running: '진행 중', queued: '대기열', waiting: '응답 대기', failed: '실패', attention: '확인 필요', done: '완료' }),
+  stateSeparator: ': ',
+  /** G-258 행 시각 */
+  elapsedJustNow: '방금 시작',
+  elapsedMinutes: (n: number) => `${n}분 경과`,
+  elapsedHours: (h: number, m: number) => `${h}시간 ${m}분 경과`,
+  endedAt: (time: string) => `${time} 종료`,
+  /** G-259 미완료 0 */
+  emptyTitle: '진행 중인 작업이 없습니다',
+  emptyBody: '봇이 새 작업을 시작하면 여기에 나타납니다',
+  /** G-260 상태판 0개 */
+  noBoardsTitle: '표시할 진행 현황이 없습니다',
+  noBoardsBody: '진행 현황을 올리는 봇이 없거나, 봇이 진행 현황을 지웠습니다',
+  /** G-261 오류 */
+  loadFailed: (cause: string) => `진행 현황을 불러오지 못했습니다. ${cause}`,
+  refreshFailed: (cause: string) => `최신 진행 현황을 불러오지 못했습니다. ${cause}`,
+  contract: '진행 현황을 표시하지 못했습니다. 다시 시도해 주세요',
+  /** G-262 단일 낭독기 */
+  announce: (n: number) => `미완료 작업 ${n.toLocaleString('ko-KR')}개`,
+  announceAlert: (n: number, m: number) => `미완료 작업 ${n.toLocaleString('ko-KR')}개, 실패·확인 필요 ${m.toLocaleString('ko-KR')}개`,
+  announceNone: '미완료 작업 없음',
+});
