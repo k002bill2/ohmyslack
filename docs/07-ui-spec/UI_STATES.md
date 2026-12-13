@@ -2619,8 +2619,8 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - `open` = 모든 상태판 `items` 중 `state ∈ STATUS_BOARD_OPEN_STATES` 수. `alert` = 그중 `failed`·`attention` 수. `boards.length` = 상태판 수.
 - **상태판 순서(★):** `title` 한국어 정렬(`Intl.Collator('ko')`) → 같으면 `bot_user_id`. 실시간 갱신으로 순서가 바뀌지 않게 `title`이 바뀐 때만 재정렬. 대안: 사이드바 봇 DM 순서 — 봇 DM이 없을 수 있어 제외.
 - **group 순서:** 그 상태판 `items`에서 `group`이 처음 나온 순서(계약 §2). 행 순서 = `items` 순서 그대로(웹 재정렬 0).
-- **revision:** 상태판별로 받은 가장 높은 `revision`을 기억하고, 더 낮은 revision의 GET 응답·프레임은 버린다(계약 §4). `null` 프레임(삭제)은 revision과 무관하게 그 상태판 제거.
-- **생존(갱신 끊김) 판정:** `now − updated_at > STATUS_BOARD_STALE_MS`. 내용 불변 PUT은 프레임이 없어(계약 §4) 열어 둔 화면에서 `updated_at`이 낡아 보일 수 있으므로, 로컬 경과가 처음 `STATUS_BOARD_STALE_MS`를 넘는 순간 **확인 GET 1회**(`GET /api/status-boards`) + `visibilitychange`로 보일 때 1회를 하고, 그 응답의 `updated_at`으로도 넘을 때만 「갱신 끊김」을 그린다. 확인 GET은 상태판당 끊김 진입 1회(이미 끊김이면 반복 0). → REPORT `CONTRACT_CHANGE_NEEDED: 생존 신호`(내용 불변 PUT에도 `updated_at`만 담은 가벼운 프레임이 있으면 확인 GET이 필요 없다).
+- **revision:** 상태판별로 받은 가장 높은 `revision`을 기억하고, 더 낮은 revision의 GET 응답·프레임은 버린다(계약 §4). `null` 프레임(삭제)은 revision과 무관하게 그 상태판 제거. **늦은 GET 무효화(Codex r1):** 상태판별 「마지막 프레임 순번」을 두고, GET 응답은 **요청 시작 뒤 그 봇의 프레임(교체·삭제)이 하나라도 도착했으면 그 봇 항목을 버린다**(다른 봇 항목은 적용). 그래서 GET(revision 5 읽음) → 삭제 프레임 → 늦은 응답(revision 5)이 와도 삭제한 상태판·사이드바 행이 되살아나지 않는다. 목록 전체 GET끼리는 `createLatestRequests`(REVIEW 3.13)로 마지막 요청만 반영.
+- **생존(갱신 끊김) 판정:** `now − updated_at > STATUS_BOARD_STALE_MS`. 내용 불변 PUT은 프레임이 없어(계약 §4) 열어 둔 화면에서 `updated_at`이 낡아 보일 수 있으므로, 로컬 경과가 처음 `STATUS_BOARD_STALE_MS`를 넘는 순간 **확인 GET 1회**(`GET /api/status-boards`) + `visibilitychange`로 보일 때 1회를 하고, 그 응답의 `updated_at`으로도 넘을 때만 「갱신 끊김」을 그린다. 확인 GET은 상태판당 끊김 진입 1회. **끊김 뒤 복구(Codex r1):** 봇이 같은 내용으로 PUT을 재개하면 프레임이 없으므로, 끊김이 확정된 상태판이 하나라도 있고 화면(`/status`·레이어)이 보이는 동안 `STATUS_BOARD_STALE_MS`마다 **재확인 GET 1회**(전체 목록 1요청 — 상태판 수와 무관, 숨은 탭·다른 화면에서는 0, `visibilitychange` 보임 때 1회). 응답 `updated_at`이 기준 안이면 끊김 해제. 상한: 보이는 동안 10분에 1요청. → REPORT `CONTRACT_CHANGE_NEEDED: 생존 신호`(내용 불변 PUT에도 `updated_at`만 담은 가벼운 프레임이 있으면 확인 GET이 필요 없다).
 - **표시 시계(네트워크 아님):** `/status` 화면 또는 2단계 레이어가 보이는 동안만 `STATUS_BOARD_TICK_MS`(웹 상수 ★ 60000) 간격으로 상대 시각(「n분 전 갱신」·「n분 경과」)과 끊김 판정을 **다시 계산**한다. 요청 0 — 폴링이 아니다. 숨은 탭(`document.hidden`)에서는 멈추고 보일 때 1회 즉시 계산.
 
 #### 2-24-2. 사이드바 진입 항목
@@ -2661,7 +2661,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
    - 1열 **상태 글리프** 16px(§2-24-10 표, 모양으로 6종 구분 + 색) + 바로 뒤 `visually-hidden` 상태 이름 G-257(「진행 중」·「대기열」·「응답 대기」·「실패」·「확인 필요」·「완료」, 뒤에 「: 」). 글리프 `aria-hidden`. 모션 없음(진행 중도 정지 글리프 — 회전 애니메이션 0, `prefers-reduced-motion`과 무관하게).
    - 2열 **label**(`--text-sm` `--text`, 최대 **2줄** 말줄임 `-webkit-line-clamp: 2` + 폴백 `max-block-size`, `word-break: keep-all; overflow-wrap: anywhere`, 잘리면 `title` 전체) / 아래 **detail**(있을 때만, `--text-xs` `--text-muted`, 최대 2줄 말줄임, 위 여백 `--space-1`).
    - 3열 **시각**(`--text-xs` `--text-muted`, `tabular-nums`, `white-space: nowrap`, `text-align: end`, 줄지 않음): 미완료 + `started_at` → G-258 `elapsed(ms)` 「{n}분 경과」(60분 이상 「{h}시간 {m}분 경과」, 1분 미만 「방금 시작」) · `done` + `ended_at` → `endedAt(t)` 「{시각} 종료」(오늘이면 「오후 3:42」, 다른 날이면 「12월 12일 오후 3:42」) · 해당 시각 없음 → **빈 칸**(열은 `auto`라 행마다 시각 폭이 달라도 오른쪽 끝은 행 안쪽 끝에 맞음 — label 폭이 시각 길이에 따라 바뀌는 것은 허용, 시각 오른쪽 끝 정렬은 AC로 잰다). `<time datetime>` + `title` 전체 시각.
-   - **링크 행:** `link`가 있고 그 `conversation_id`가 셸 대화 목록에 있고 `left !== true`이면 행 전체 = `<a href>`(`display: grid` 위와 같음, hover `--bg-hover`, 포커스 `--focus-ring` 2px 안쪽 `outline-offset: -2px`, 반경 `--radius-md`). `href` = `message_id` 있으면 `/c/:conversation_id#message-:message_id`(★ — 기존 앵커 이동 `useMessageAnchor`로 가운데 스크롤·강조. 대상이 스레드 답글이면 기존 앵커 규칙이 스레드를 연다. 계약 link에 스레드 루트가 없어 `?thread=`를 웹이 만들지 않는다), 없으면 `/c/:conversation_id`. 링크 이름 = 보이는 텍스트(상태 이름 + label + detail + 시각) 그대로.
+   - **링크 행:** `link`가 있고 그 `conversation_id`가 셸 대화 목록에 있고 `left !== true`이면 행 전체 = `<a href>`(`display: grid` 위와 같음, hover `--bg-hover`, 포커스 `--focus-ring` 2px 안쪽 `outline-offset: -2px`, 반경 `--radius-md`). `href` = `message_id` 있으면 `/c/:conversation_id#message-:message_id`(★ — 기존 앵커 이동 `useMessageAnchor`로 가운데 스크롤·강조), 없으면 `/c/:conversation_id`. **답글 한계(Codex r1):** 현행 `message-anchor.ts` `readAnchor`는 `?thread=`가 있을 때만 스레드를 찾으므로, `message_id`가 스레드 답글이면 본문 목록에서 찾지 못해 기존 `MESSAGE_ANCHOR_COPY.notFound` 안내가 뜬다. 계약 §7 퍼블리셔는 요청 **루트**(최상위)를 넣으므로 정상 경로는 루트다. 웹은 루트를 조회하는 추가 요청을 만들지 않는다(★ 요청 0). → REPORT `CONTRACT_CHANGE_NEEDED: link.thread_root_id`(선택 필드가 있으면 `?thread=:root#message-:id`로 답글까지 연다). 링크 이름 = 보이는 텍스트(상태 이름 + label + detail + 시각) 그대로.
    - **비링크 행:** `link` 없음 또는 대화가 목록에 없음/나감 → 같은 그리드의 `<div>`, 탭 정류장 0, hover 없음, 글자색 동일(흐리게 하지 않음 — 「비활성」은 이동이 없다는 뜻이지 내용이 덜 중요하다는 뜻이 아님). `aria-disabled` 링크로 만들지 않는다.
    - **이동 대상이 사라짐:** 링크를 눌렀는데 앵커 대상이 없으면 기존 `MESSAGE_ANCHOR_COPY.notFound` 처리 그대로.
 7. 목록 끝: 「더 보기」 없음(상태판당 `STATUS_BOARD_ITEMS_MAX` 50 상한 — 한 번에 모두 그림). 50 × 상태판 수만큼 세로로 늘고 메인 영역 본문이 스크롤(머리 h1·요약 줄은 스크롤 영역 밖 고정 ★).
@@ -2679,7 +2679,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 표시 시계 `STATUS_BOARD_TICK_MS` | 상대 시각·끊김 재계산만(요청 0) |
 | 401 | 기존 공통 처리, 상태판 메모리 폐기 |
 - 저장: 상태판 데이터는 메모리만(B7 — localStorage·IndexedDB·Cache Storage 0, `check:no-persist-cache`).
-- **교체 중 키:** 행 React key = `item.id`(봇이 정한 안정 id), 상태판 key = `bot_user_id`, group key = `group` 문자열. 그래서 통째 교체여도 같은 id 행의 DOM이 유지되고 포커스가 남는다.
+- **교체 중 키·포커스 복원:** 행 React key = `item.id`(봇이 정한 안정 id), 상태판 key = `bot_user_id`, group key = `group` 문자열 — 같은 group 안에서는 DOM이 유지된다. 그러나 같은 `item.id`가 다른 group으로 옮겨 가면(예: 「레인」 → 「최근 종결」) 부모 목록이 달라 React가 행을 다시 만든다(Codex r1). 그래서 교체 **전에** 포커스가 행 링크·패널 안이면 `{bot_user_id, item.id}`를 기억하고, 교체 커밋 뒤(`useLayoutEffect`) `document.activeElement`가 그 요소가 아니면 새 위치의 같은 항목 링크로 `focus({ preventScroll: true })`, 없거나 비링크가 되었으면 STF3 대체 순서.
 
 #### 2-24-5. 상태 표 (1단계 — 사이드바 행·`/status`; `.status-board[data-state]` 값 = 첫 열 영문 이름)
 
@@ -2705,7 +2705,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 |---|---|---|
 | STF1 | 사이드바 「진행 현황」으로 진입 | `h1`(`tabindex=-1`, `preventScroll`) — 형제 목록 화면과 같음 |
 | STF2 | 행 링크 → 대화 → 「뒤로」(compact 머리·브라우저 뒤로) → `/status` | 방금 연 행(같은 `item.id`·같은 `bot_user_id`) 링크(`restoreFocusId` — 새 글·저장 목록과 같은 경로). 그 행이 없어졌으면 그 group의 다음 행 → 이전 행 → group `h3`가 없으면 상태판 `h2` → `h1` |
-| STF3 | 실시간 교체 중 포커스가 행 링크에 있음 | 같은 `item.id`가 남으면 그대로(DOM 유지). 사라지면 같은 상태판의 **다음 링크 행 → 이전 링크 행 → 상태판 `h2`**(비링크 행은 포커스를 받지 않으므로 건너뜀). 상태판이 사라지면 다음 상태판 `h2` → 이전 → `h1`. 상태판 0개 → no_boards 제목 `h2`. 링크 행이 비링크로 바뀌면(대화에서 나감 등) 같은 규칙으로 다음 링크 |
+| STF3 | 실시간 교체 중 포커스가 행 링크에 있음 | 같은 `{bot_user_id, item.id}`가 남으면 그 링크(같은 group이면 DOM 유지, 다른 group으로 옮겼으면 §2-24-4 복원 — `body` 금지). 사라지면 같은 상태판의 **다음 링크 행 → 이전 링크 행 → 상태판 `h2`**(비링크 행은 포커스를 받지 않으므로 건너뜀). 상태판이 사라지면 다음 상태판 `h2` → 이전 → `h1`. 상태판 0개 → no_boards 제목 `h2`. 링크 행이 비링크로 바뀌면(대화에서 나감 등) 같은 규칙으로 다음 링크 |
 | STF4 | 「다시 시도」 | `h1`(버튼이 사라지므로) |
 | STF5 | 사이드바 행이 사라짐(상태판 0개)인데 포커스가 그 행 | 사이드바 「새 글」 행(없으면 「검색」 내비) |
 | STF6 | compact 「뒤로」 | §2-24-9 |
@@ -2787,12 +2787,12 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | STBOARD-AC-06 [1] | `/status`: `h1` 「진행 현황」, 상태판마다 `section` + `h2` = `title`, 상태판 순서 = `title` 한국어 정렬, group `h3` 순서 = `items` 첫 등장 순서, 행 순서 = `items` 순서 | 컴포넌트 |
 | STBOARD-AC-07 [1] | 행: 상태별 글리프 `data-icon` 6종이 서로 다르고 `aria-hidden`, 행 텍스트에 G-257 상태 이름(`visually-hidden`) 포함. label·detail은 텍스트 노드(label에 `<b>x</b>`·`**x**`·`https://…` → 그 문자열 그대로, 자식 요소 0) | 컴포넌트 |
 | STBOARD-AC-08 [1] | 시각: `started_at` 12분 전 미완료 → 「12분 경과」, 75분 → 「1시간 15분 경과」, 미래 → 「방금 시작」, `done` + 오늘 `ended_at` → 「오후 3:42 종료」 형식, 시각 없음 → 빈 칸. `<time datetime>` 값 = 원 ISO. (TZ Asia/Seoul, 가짜 now) | 컴포넌트(가짜 타이머) |
-| STBOARD-AC-09 [1] | 링크: `link.conversation_id`가 목록에 있고 나가지 않음 → 행 = `a[href="/c/{cid}#message-{mid}"]`(mid 없으면 `/c/{cid}`), 누르면 기존 앵커 이동. 목록에 없음·`left === true`·link 없음 → `a` 0, 탭 정류장 0(`tabindex` 없음, `aria-disabled` 0) | 컴포넌트 |
+| STBOARD-AC-09 [1] | 링크: `link.conversation_id`가 목록에 있고 나가지 않음 → 행 = `a[href="/c/{cid}#message-{mid}"]`(mid 없으면 `/c/{cid}`), 누르면 기존 앵커 이동. `mid`가 스레드 답글 → 대화 화면 `MESSAGE_ANCHOR_COPY.notFound` 안내, 루트 조회 요청 0(계약 변경 전 한계). 목록에 없음·`left === true`·link 없음 → `a` 0, 탭 정류장 0(`tabindex` 없음, `aria-disabled` 0) | 컴포넌트 |
 | STBOARD-AC-10 [1] | 상태: 미완료 0(완료 행만) → G-259 `EmptyState` + 완료 group 그대로. `{boards: []}` → G-260, 버튼 0. 첫 GET 네트워크 실패 → G-261 `loadFailed` + `role=alert` + 「다시 시도」(GET +1, 포커스 `h1`). 데이터 뒤 재동기화 실패 → 데이터 유지 + `refreshFailed` `role=status`. 계약 위반 → `contract`, 행 0개(부분 표시 0). 로딩 → `Skeleton` + `aria-busy="true"` | 컴포넌트 |
-| STBOARD-AC-11 [1] | 갱신 끊김: `updated_at` 11분 전 → 확인 GET 정확히 1회 → 응답도 11분 전이면 G-256 줄(`role=status`) + 항목 유지, 응답이 1분 전이면 줄 0. 끊김 중 표시 시계가 10번 돌아도 GET 추가 0. `visibilitychange` 보임 → GET 1회 | 컴포넌트(가짜 타이머·fetch 수) |
+| STBOARD-AC-11 [1] | 갱신 끊김: `updated_at` 11분 전 → 확인 GET 정확히 1회 → 응답도 11분 전이면 G-256 줄(`role=status`) + 항목 유지, 응답이 1분 전이면 줄 0. 끊김 중 표시 시계가 10번 돌아도 GET 추가 0. `visibilitychange` 보임 → GET 1회. 끊김 확정 뒤 `/status`를 열어 둔 채 `STATUS_BOARD_STALE_MS` 경과 → 재확인 GET 1회, 응답 `updated_at`이 1분 전이면 끊김 줄 0(봇 복구). 다른 화면·숨은 탭에서는 재확인 0 | 컴포넌트(가짜 타이머·fetch 수) |
 | STBOARD-AC-12 [1] | 표시 시계: `/status` 열림 → `STATUS_BOARD_TICK_MS`마다 「n분 전 갱신」 재계산, 그동안 fetch 0. 다른 화면·숨은 탭 → 타이머 0 | 컴포넌트(가짜 타이머) |
-| STBOARD-AC-13 [1] | 실시간: `status_board.updated`(revision 5) → 그 상태판 교체, 이어서 revision 4 GET 응답 → 무시. `board: null` → 제거, 마지막이면 사이드바 링크 0 + 화면 G-260. 새 봇 상태판 → 정렬 자리에 추가. 재연결 resume·410 → GET 1회 | 컴포넌트 |
-| STBOARD-AC-14 [1] | 포커스 유지: 행 `id=r2` 링크에 포커스 → 같은 `r2`가 든 프레임 → 같은 DOM 요소에 포커스 유지. `r2`가 빠진 프레임 → 다음 링크 행(없으면 이전, 없으면 상태판 `h2`). 상태판 삭제 → 다음 상태판 `h2` → `h1`. 모든 경우 `activeElement !== body` | 컴포넌트 |
+| STBOARD-AC-13 [1] | 실시간: `status_board.updated`(revision 5) → 그 상태판 교체, 이어서 revision 4 GET 응답 → 무시. `board: null` → 제거, 마지막이면 사이드바 링크 0 + 화면 G-260. 새 봇 상태판 → 정렬 자리에 추가. 재연결 resume·410 → GET 1회. GET 시작(revision 5 응답 대기) → `null` 프레임 → 늦은 응답 도착 → 그 상태판·사이드바 링크 0 유지(다른 봇 항목은 적용) | 컴포넌트 |
+| STBOARD-AC-14 [1] | 포커스 유지: 행 `id=r2` 링크에 포커스 → 같은 `r2`가 든 프레임 → 같은 DOM 요소에 포커스 유지. `r2`가 빠진 프레임 → 다음 링크 행(없으면 이전, 없으면 상태판 `h2`). 상태판 삭제 → 다음 상태판 `h2` → `h1`. `r2`가 「레인」 → 「최근 종결」 group으로 옮긴 프레임 → `activeElement` = 새 위치의 `r2` 링크. 모든 경우 `activeElement !== body` | 컴포넌트 |
 | STBOARD-AC-15 [1] | 낭독: `/status`에서 미완료 3 → 4 → 5가 15초 안에 → live 영역 「미완료 작업 5개」 1회. 수가 같은 교체(label만 바뀜) → 0. 다른 화면에서 수 변화 → 0. 사이드바 배지는 낭독 0(이름만 바뀜) | 컴포넌트(가짜 타이머) |
 | STBOARD-AC-16 [1] | compact 390 `/status` 「뒤로」 44×44 → 경로 `/`(replace, `history.length` 변화 0), `activeElement` = 「진행 현황」 행. 행 → 대화 → 대화 「뒤로」 → `/status` + 연 행 포커스. 진입 뒤 상태판 0개가 되면 「뒤로」 포커스 = 「새 글」 행 | 컴포넌트 + ego-browser 390 |
 | STBOARD-AC-17 [1] | 긴 값: label 120자·detail 200자·공백 없는 80자 토큰 → 390·900·1280 `scrollWidth ≤ innerWidth`, label 높이 ≤ 2 × line-height + 1px, 시각 요소 폭이 짧은 label 행과 같고 오른쪽 끝이 행 안쪽 끝 ±1 | ego-browser DOM 측정 |
