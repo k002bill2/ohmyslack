@@ -84,8 +84,8 @@ describe('QA r2 D2 429 대기 중 「다시 시도」 비활성 모양(§2-23-4 
   });
 });
 
-describe('QA r3 compact 검색 「뒤로」 = 항상 「공간」(`/` replace, 포커스 「검색」 내비)', () => {
-  it('대화 → Ctrl+K → 「뒤로」 = 「공간」, 포커스 「검색」 내비, 기록 push 0(/search 항목을 replace)', async () => {
+describe('search2-back compact 검색 「뒤로」 = 진입 직전 화면(replace, 포커스 처리 없는 화면·출처 없음 = 「공간」)', () => {
+  it('SEARCH2-BACK-01 대화 X → Ctrl+K → 「뒤로」 = X, 포커스 작성기, 기록 push 0(/search 항목을 replace)', async () => {
     const { user } = setup(390);
     await user.click(screen.getByRole('button', { name: 'general' }));
     expect(hist.pathname()).toBe('/c/c1');
@@ -93,13 +93,13 @@ describe('QA r3 compact 검색 「뒤로」 = 항상 「공간」(`/` replace, �
     expect(hist.pathname()).toBe('/search');
     const before = hist.entries();
     await user.click(screen.getByRole('button', { name: '뒤로' }));
-    expect(hist.pathname()).toBe('/');
-    expect(hist.entries()).toEqual([...before.slice(0, -1), '/']);
+    expect(hist.pathname()).toBe('/c/c1');
+    expect(hist.entries()).toEqual([...before.slice(0, -1), '/c/c1']);
     expect(screen.queryByRole('combobox', { name: SEARCH_COPY.inputLabel })).toBeNull();
-    expect(document.activeElement).toBe(nav());
+    expect(document.activeElement).toBe(document.querySelector('[data-composer="main"] textarea'));
   });
 
-  it('공간 → 검색 내비 → 결과 → 카드 → 대화 → 「뒤로」(결과) → 머리 「뒤로」 = 「공간」(대화로 되돌아가지 않음)', async () => {
+  it('SEARCH2-BACK-03 공간 → 검색 내비 → 결과 → 카드 → 대화 → 「뒤로」(결과) → 머리 「뒤로」 = 「공간」(대화로 되돌아가지 않음)', async () => {
     const { user, input, answer } = setup(390);
     await user.click(nav());
     await user.click(input());
@@ -126,7 +126,7 @@ describe('QA r3 compact 검색 「뒤로」 = 항상 「공간」(`/` replace, �
     expect(document.activeElement).toBe(nav());
   });
 
-  it('/settings/members → Ctrl+K → 「뒤로」 = 「공간」, 포커스 BODY 아님(「검색」 내비)', async () => {
+  it('SEARCH2-BACK-06 /settings/members → Ctrl+K → 「뒤로」 = 「공간」(포커스 처리 없는 화면 폴백), 포커스 BODY 아님(「검색」 내비)', async () => {
     const { user } = setup(390, '/settings/members');
     await user.keyboard('{Control>}k{/Control}');
     expect(hist.pathname()).toBe('/search');
@@ -136,7 +136,7 @@ describe('QA r3 compact 검색 「뒤로」 = 항상 「공간」(`/` replace, �
     expect(document.activeElement).toBe(nav());
   });
 
-  it('직접 /search 진입 → 「뒤로」 = / replace(push 아님), 포커스 「검색」 내비', async () => {
+  it('SEARCH2-BACK-07 직접 /search 진입(출처 없음) → 「뒤로」 = / replace(push 아님), 포커스 「검색」 내비', async () => {
     const { user } = setup(390, '/search');
     await user.click(screen.getByRole('button', { name: '뒤로' }));
     expect(hist.entries()).toEqual(['/']);
