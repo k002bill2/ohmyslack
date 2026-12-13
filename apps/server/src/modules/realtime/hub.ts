@@ -5,6 +5,7 @@ import type { ConversationsService } from '../conversations/service.js';
 import type { MessageChange, MessageDeleted, MessageEvents, MessageReactionsUpdated, SavedChanged } from '../messages/events.js';
 import { BOT_VIEW, reactionViews, toView, type ViewOptions } from '../messages/index.js';
 import type { MessageRecord } from '../messages/store.js';
+import type { StatusBoardEvents } from '../status-board/index.js';
 import type { ReadEvents, ReadUpdated } from '../sync/events.js';
 import type { SyncStore } from '../sync/store.js';
 import { SYNC_LIMIT_MAX, WS_CLOSE_POLICY, type WsErrorCode, type WsServerFrame } from '../../shared.js';
@@ -44,6 +45,8 @@ export interface HubDeps {
   readonly botScope?: { visibleMessageIds(userId: string, messageIds: readonly string[]): Promise<ReadonlySet<string>> };
   /** 새 메시지(message.created) 프레임 전달 결과 신호(봇 허브 계측용). 닫힌 연결·전송 예외는 delivered=false. */
   readonly onMessageDelivered?: (message: MessageRecord, delivered: boolean) => void;
+  /** 있으면 봇 상태판 변경(FR-BOT-12)을 그 봇 owner 본인의 사람 연결에만 `status_board.updated`로 보낸다. 봇 허브는 주지 않는다. */
+  readonly statusBoardEvents?: Pick<StatusBoardEvents, 'onChanged'>;
 }
 
 interface Subscription {
@@ -349,6 +352,21 @@ export function createHub(deps: HubDeps): Hub {
       }
     }),
     deps.conversationEvents.onMembershipStarted((conversationId, userId) => membershipFrame(conversationId, userId, 'joined')),
+    // 봇 상태판(FR-BOT-12): 그 봇 owner 본인의 사람 연결에만(대화 구독과 무관). 봇 허브는 보내지 않는다.
+    ...(deps.statusBoardEvents === undefined
+      ? []
+      : [
+          deps.statusBoardEvents.onChanged((e) => {
+            if (bot) return;
+            for (const conn of conns) {
+              if (conn.userId !== e.ownerUserId) continue;
+              enqueue(conn, async () => {
+                if (!(await sessionAlive(conn))) return;
+                send(conn, { type: 'status_board.updated', bot_user_id: e.botUserId, board: e.board });
+              });
+            }
+          }),
+        ]),
     deps.conversationEvents.onConversationDeleted((conversationId, memberIds) => {
       const members = new Set(memberIds);
       for (const conn of conns) {

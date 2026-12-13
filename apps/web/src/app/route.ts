@@ -23,7 +23,9 @@ export type Route =
   /** `/reminders` — CMP-41 나중에 알림(FR-MSG-16, UI_STATES §2-20-5). */
   | { readonly kind: 'reminders' }
   /** `/search` — CMP-44 메시지 검색 결과(FR-OPS-06, UI_STATES §2-23-3). 검색어는 경로에 두지 않는다(★D1, 메모리에만). */
-  | { readonly kind: 'search' };
+  | { readonly kind: 'search' }
+  /** `/status` — CMP-45 진행 현황(봇 상태판, UI_STATES §2-24-3). */
+  | { readonly kind: 'status' };
 
 const FIXED: Readonly<Record<string, Route>> = Object.freeze({
   '/': { kind: 'root' },
@@ -37,6 +39,7 @@ const FIXED: Readonly<Record<string, Route>> = Object.freeze({
   '/unreads': { kind: 'unreads' },
   '/reminders': { kind: 'reminders' },
   '/search': { kind: 'search' },
+  '/status': { kind: 'status' },
 });
 
 /** 경로 문자열(쿼리·해시 제외) → Route. 모르는 경로는 `root`. */
@@ -82,6 +85,8 @@ export function formatRoute(route: Route): string {
       return '/reminders';
     case 'search':
       return '/search';
+    case 'status':
+      return '/status';
   }
 }
 

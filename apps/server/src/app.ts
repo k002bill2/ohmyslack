@@ -44,6 +44,13 @@ import { registerRealtime, type RealtimeOptions } from './modules/realtime/index
 import { registerStatic } from './static/index.js';
 import { registerSttRoutes, type SttConfig } from './modules/stt/index.js';
 import { createSearchService, registerSearchRoutes, type SearchStore } from './modules/search/index.js';
+import {
+  createStatusBoardEvents,
+  createStatusBoardService,
+  registerStatusBoardRoutes,
+  type StatusBoardService,
+  type StatusBoardStore,
+} from './modules/status-board/index.js';
 export interface AppOptions {
   /** 정확한 허용 Origin(스킴·호스트·포트). 기본값은 골격 테스트용 `http://localhost`. */
   readonly allowedOrigin?: string;
@@ -71,6 +78,8 @@ export interface AppOptions {
   readonly preview?: PreviewOptions;
   /** 메시지 검색 저장소(TRD R3.39). authStore와 함께 주어질 때만 `GET /api/search`를 메인 리스너에 등록한다(봇 리스너 미등록). */
   readonly searchStore?: SearchStore;
+  /** 봇 상태판 저장소(TRD §2 `status_boards`, FR-BOT-12). conversationsStore와 함께 주어질 때만 `GET /api/status-boards`(메인)·봇 PUT/DELETE(domainServices.statusBoards)를 켠다. */
+  readonly statusBoardStore?: StatusBoardStore;
   /** Web Push 구독 저장소(TRD §6-2). authStore와 함께 주어질 때만 push 라우트·전송을 켠다. */
   readonly pushStore?: PushStore;
   /** VAPID 설정·전송 함수·예약 주입. config가 없으면 push 비활성(라우트 404). */
@@ -102,6 +111,7 @@ const OPTION_KEYS: ReadonlySet<string> = new Set([
   'readEvents',
   'attachmentsStore',
   'searchStore',
+  'statusBoardStore',
   'pushStore',
   'push',
   'clock',
@@ -151,6 +161,8 @@ export interface DomainServices {
   readonly sync: SyncService;
   /** 첨부 서비스(attachmentsStore가 주어졌을 때만). 봇 첨부 라우트가 같은 인스턴스를 쓴다. */
   readonly attachments?: AttachmentsService;
+  /** 봇 상태판 서비스(statusBoardStore가 주어졌을 때만). 봇 PUT/DELETE가 같은 인스턴스를 써서 사람 WS 프레임이 같은 이벤트로 나간다. */
+  readonly statusBoards?: StatusBoardService;
 }
 
 /** 알 수 없는 옵션(예: 쿠키 Secure 해제 시도)은 조용히 무시하지 않고 기동을 거부한다(NC-08). */
@@ -243,11 +255,22 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
     messages === undefined || conversations === undefined || options.attachmentsStore === undefined
       ? undefined
       : createAttachmentsService({ store: options.attachmentsStore, conversations, clock, logger });
+  const statusBoardEvents = createStatusBoardEvents();
+  const statusBoards =
+    conversations === undefined || options.statusBoardStore === undefined
+      ? undefined
+      : createStatusBoardService({ store: options.statusBoardStore, conversations, events: statusBoardEvents, logger, clock });
   app.decorate(
     'domainServices',
     options.authStore === undefined || conversations === undefined || messages === undefined || sync === undefined
       ? undefined
-      : Object.freeze({ conversations, messages, sync, ...(attachments === undefined ? {} : { attachments }) }),
+      : Object.freeze({
+          conversations,
+          messages,
+          sync,
+          ...(attachments === undefined ? {} : { attachments }),
+          ...(statusBoards === undefined ? {} : { statusBoards }),
+        }),
   );
   const push =
     options.authStore === undefined || options.pushStore === undefined
@@ -279,6 +302,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
         const search = createSearchService({ store: options.searchStore, clock });
         registerSearchRoutes(scope, { search, account: markAccountGuard(accountGuard(auth)) });
       }
+      if (statusBoards !== undefined) registerStatusBoardRoutes(scope, { statusBoards, account: markAccountGuard(accountGuard(auth)) });
       if (membersStore !== undefined) registerMemberRoutes(scope, { auth, store: membersStore, events: authEvents, clock });
       if (conversations !== undefined) {
         registerConversationRoutes(scope, { auth, conversations });
@@ -307,7 +331,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
           }
           if (sync !== undefined && syncStore !== undefined) {
             registerSyncRoutes(scope, { auth, conversations, sync });
-            const deps = { auth, conversations, syncStore, authEvents, conversationEvents, messageEvents, readEvents, clock };
+            const deps = { auth, conversations, syncStore, authEvents, conversationEvents, messageEvents, readEvents, statusBoardEvents, clock };
             await registerRealtime(scope, { ...deps, allowedOrigin, ...(options.realtime === undefined ? {} : { options: options.realtime }) });
           }
         }

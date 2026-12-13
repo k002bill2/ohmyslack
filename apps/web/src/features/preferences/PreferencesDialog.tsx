@@ -17,7 +17,7 @@ export interface PreferencesSection {
   readonly content: ReactNode;
 }
 
-/** 세로 탭 목록 키 이동 — 위/아래(compact 가로 줄에서는 왼/오른쪽도), Home/End. 이동 없으면 null. */
+/** 세로 탭 목록 키 이동 — 위/아래(왼/오른쪽도 — compact 2열 격자에서도 배열 순서), Home/End. 이동 없으면 null. */
 function nextIndex(key: string, index: number, count: number): number | null {
   if (key === 'ArrowDown' || key === 'ArrowRight') return (index + 1) % count;
   if (key === 'ArrowUp' || key === 'ArrowLeft') return (index - 1 + count) % count;
@@ -28,7 +28,7 @@ function nextIndex(key: string, index: number, count: number): number | null {
 
 /**
  * CMP-PreferencesDialog 「환경설정」 — 좌측 섹션 목록(APG vertical tablist, 자동 활성화) + 우측 패널(h3 제목 + 내용).
- * 섹션이 하나여도 목록을 보인다(앞으로 늘어날 구조). compact(≤640)는 CSS가 목록을 상단 가로 탭 줄로 바꾼다.
+ * 섹션이 하나여도 목록을 보인다(앞으로 늘어날 구조). compact(≤640)는 CSS가 목록을 패널 위 2열 격자로 바꾼다.
  * Esc·닫기·포커스 트랩·트리거 포커스 복귀는 `Dialog`(CMP-18) 규칙 그대로.
  */
 export function PreferencesDialog({ sections, onClose }: {

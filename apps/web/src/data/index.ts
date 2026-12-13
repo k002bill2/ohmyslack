@@ -11,6 +11,8 @@ export { createLatestRequests, type LatestRequest, type LatestRequests } from '.
 export type { SidebarDrop, SidebarFolderView, SidebarFoldersSnapshot, SidebarFoldersStatus } from './sidebar-folders.js';
 export { applyDropOverlays, insertBefore } from './sidebar-folders.js';
 import type { SidebarDrop, SidebarFolderView, SidebarFoldersSnapshot } from './sidebar-folders.js';
+export type { StatusBoardError, StatusBoardItemView, StatusBoardsSnapshot, StatusBoardView } from './status-boards.js';
+import type { StatusBoardsSnapshot } from './status-boards.js';
 
 export type SpaceKind = 'channel' | 'dm';
 
@@ -33,6 +35,8 @@ export interface Space {
   readonly bot?: boolean;
   /** 비활성 상대 DM이면 접미 없는 상대 이름(`name`은 「{이름} (비활성)」 그대로). 화면이 이름·접미를 따로 그린다(QA D3). */
   readonly peerInactiveName?: string;
+  /** 봇 DM의 상대 봇 사용자 id(진행 현황 「봇 대화 열기」, UI_STATES §2-24-3). 봇 DM이 아니면 없음. */
+  readonly botUserId?: string;
 }
 
 export interface Message {
@@ -142,6 +146,8 @@ export interface Snapshot {
   readonly reminderDroppedConversations?: ReadonlySet<string>;
   /** 알림 쓰기가 비행 중인 메시지 id — 메뉴·화면 버튼이 함께 aria-disabled. 없으면 빈 집합. */
   readonly reminderInFlight?: ReadonlySet<string>;
+  /** 봇 상태판(진행 현황, UI_STATES §2-24). 시작·재연결·410 뒤 GET + WS `status_board.updated`. 없으면 기능 없음(메모리 구현). */
+  readonly statusBoards?: StatusBoardsSnapshot;
   /**
    * 「새 글」(FR-MSG-14) 캐시 세대 신호: 대화별 메시지 변경(남의 생성·수정, 삭제 — 현재·배경 대화)·늦게 확인된 작성자 이름마다
    * 그 대화 값이 오른다. 대화 목록 수(unread)가 그대로인 변경(수정 등)도 화면이 다시 조회하게 한다. 없으면 0으로 본다(메모리 구현).
@@ -379,6 +385,8 @@ export interface DataSource extends SpacesApi, MembershipApi {
   clearReminder?(messageId: string): Promise<ActionResult<null>>;
   /** `GET /api/reminders` 1회(진행 중 요청 공유) — 목록 화면 열기·「다시 시도」. 실패면 그 분류를 돌려준다. */
   refreshReminders?(): Promise<ActionResult<null>>;
+  /** `GET /api/status-boards` 1회(진행 중 요청 공유) — 화면의 확인 GET·「다시 시도」. 결과는 스냅샷 `statusBoards`로 본다. */
+  refreshStatusBoards?(): Promise<void>;
   /** `GET /api/saved?cursor=&limit=` 한 페이지(cursor null = 첫 페이지). */
   listSaved?(cursor: string | null): Promise<ActionResult<SavedPage>>;
   /** `GET /api/search?q=&sort=&cursor=`(FR-OPS-06, U §2-23) 한 페이지. 검색어·결과는 어디에도 저장하지 않는다(B7). */

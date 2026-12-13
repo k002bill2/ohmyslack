@@ -121,9 +121,10 @@ export async function tokenExists(db: Db, tokenId: string): Promise<boolean> {
   return (res.rowCount ?? 0) > 0;
 }
 
-/** 비활성화 + 미폐기 토큰 전부 폐기(호출자가 같은 트랜잭션에서 lockBot을 먼저 잡는다). 폐기한 토큰 id를 돌려준다. */
+/** 비활성화 + 미폐기 토큰 전부 폐기 + 상태판 행 삭제(FR-BOT-12, 호출자가 같은 트랜잭션에서 lockBot을 먼저 잡는다). 폐기한 토큰 id를 돌려준다. */
 export async function disableBotRows(client: pg.PoolClient, botUserId: string, at: Date): Promise<readonly string[]> {
   await client.query("UPDATE users SET status = 'disabled' WHERE id = $1 AND kind = 'bot'", [botUserId]);
+  await client.query('DELETE FROM status_boards WHERE bot_user_id = $1', [botUserId]);
   const res = await client.query<{ id: string }>(
     'UPDATE bot_tokens SET revoked_at = $2 WHERE bot_user_id = $1 AND revoked_at IS NULL RETURNING id',
     [botUserId, at],
