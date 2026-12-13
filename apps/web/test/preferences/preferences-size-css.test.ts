@@ -84,6 +84,7 @@ describe('CMP-34 환경설정 Dialog 크기', () => {
     for (const f of others) expect(readFileSync(f, 'utf8'), f).not.toMatch(/\.push-settings\b/);
     // 버튼 내용 폭 정렬은 pwa.css 한 곳 — 환경설정 패널은 덮지 않는다.
     expect(topLevelDecl(read('features/pwa/pwa.css'), '.push-settings', 'align-items')).toBe('flex-start');
+    expect(read('features/pwa/pwa.css')).toMatch(/\.push-settings > \.btn \{\s*min-inline-size: 6rem;\s*\}/);
     expect(css).not.toMatch(/\.push-settings\b/);
   });
 });
