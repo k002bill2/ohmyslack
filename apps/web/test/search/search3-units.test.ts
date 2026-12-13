@@ -101,16 +101,16 @@ describe('search3-web 세션 필터(§2-23-17·19)', () => {
     expect(calls[2]).toMatchObject({ cursor: null, filters: { after: '2026-12-14', before: '2026-12-14' } });
   });
 
-  it('SEARCH-AC-44 429 Retry-After 30 대기 중 필터 변경 → 요청 0·필터는 바뀜, 30초 뒤 retry → 바뀐 필터로 1회', async () => {
+  it('SEARCH-AC-44 429 Retry-After 30 대기 중 필터 변경 → 요청 0·필터 불변, 30초 뒤 필터 변경 → 새 필터로 1회', async () => {
     const { session, calls, answer, setNow } = harness();
     session.run('회의');
     await answer(0, { ok: false, kind: 'rate_limited', retryAfter: 30 });
     session.setFilters(conv);
     expect(calls).toHaveLength(1);
-    expect(session.get().filters).toEqual(conv);
+    expect(session.get().filters).toEqual(EMPTY_SEARCH_FILTERS);
     expect(viewOf(session.get())).toBe('rate_limited');
     setNow(NOON + 30_000);
-    session.retry();
+    session.setFilters(conv);
     expect(calls).toHaveLength(2);
     expect(calls[1]!.filters).toEqual({ conversationId: U1 });
   });
