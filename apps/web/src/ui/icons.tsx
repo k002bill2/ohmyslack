@@ -23,6 +23,16 @@ export function BellIcon({ size = 16 }: { readonly size?: number }) {
   );
 }
 
+/** 사람(Lucide `user`) — 환경설정 「내 계정」 탭(CMP-34). */
+export function UserIcon({ size = 16 }: { readonly size?: number }) {
+  return (
+    <svg {...BASE} width={size} height={size} data-icon="user">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  );
+}
+
 /** 시계(Lucide `clock`) — 나중에 알림 표지 15px·사이드바 행 16px(CMP-41). */
 export function ClockIcon({ size = 16 }: { readonly size?: number }) {
   return (
