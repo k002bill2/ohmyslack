@@ -5,7 +5,7 @@ import { createPgAuthStore } from '../../src/modules/auth/index.js';
 import { createPgConversationsStore } from '../../src/modules/conversations/index.js';
 import { createPgMembersStore } from '../../src/modules/members/index.js';
 import { createPgMessagesStore } from '../../src/modules/messages/index.js';
-import { createPgStatusBoardStore } from '../../src/modules/status-board/index.js';
+import { createPgStatusBoardStore, type StatusBoardStore } from '../../src/modules/status-board/index.js';
 import { createPgSyncStore } from '../../src/modules/sync/index.js';
 import type { StatusBoardPutRequest } from '../../src/shared.js';
 import { migratedSchema } from '../auth/bootstrap-harness.js';
@@ -31,7 +31,8 @@ export interface StboardContext {
   readonly clients: WsClient[];
 }
 
-export async function setupStboard(): Promise<StboardContext> {
+/** wrapStore: 실제 pg 저장소를 감싸 경합 지점에 훅을 거는 테스트(STBOARD-S-15·16). */
+export async function setupStboard(options: { readonly wrapStore?: (store: StatusBoardStore) => StatusBoardStore } = {}): Promise<StboardContext> {
   const schema = await migratedSchema();
   await schema.pool.query("INSERT INTO workspaces (id, name, created_at) VALUES ($1, 'Home', now())", [randomUUID()]);
   const ids = { a: await addUser(schema, 'a@example.test', 'owner'), b: await addUser(schema, 'b@example.test', 'member') };
@@ -45,7 +46,7 @@ export async function setupStboard(): Promise<StboardContext> {
     conversationsStore: createPgConversationsStore(schema.pool),
     messagesStore: createPgMessagesStore(schema.pool),
     syncStore: createPgSyncStore(schema.pool),
-    statusBoardStore: createPgStatusBoardStore(schema.pool),
+    statusBoardStore: (options.wrapStore ?? ((store) => store))(createPgStatusBoardStore(schema.pool)),
     extraHosts: [`127.0.0.1:${port}`],
     logger,
     clock: () => clock.now,

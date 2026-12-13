@@ -4,11 +4,13 @@ import type { ConversationsService } from '../conversations/service.js';
 import type { OpsLogger } from '../ops/logger.js';
 import type { StatusBoardEvents } from './events.js';
 import { statusBoardContentKey } from './normalize.js';
-import type { StatusBoardRow, StatusBoardStore } from './store.js';
+import { STATUS_BOARD_BOT_INACTIVE, type StatusBoardRow, type StatusBoardStore } from './store.js';
 
 /**
  * 봇 상태판 서비스(정본: TRD §3 status board routes·§4 `status_board.updated`, PRD FR-BOT-12, ADR-008).
- * 쓰기는 봇 리스너(PUT/DELETE), 읽기는 사람 메인 리스너(GET)만 부른다. 프레임은 COMMIT 뒤에만 발행한다(B3).
+ * 쓰기는 봇 리스너(PUT/DELETE), 읽기는 사람 메인 리스너(GET)만 부른다. 프레임은 COMMIT 뒤에만, 저장 트랜잭션이 함께 읽은 owner로
+ * await 없이 바로 발행한다(B3 — 같은 봇의 PUT·DELETE가 겹쳐도 프레임 순서 = COMMIT 순서).
+ * 저장 트랜잭션의 봇 활성 재확인이 실패하면(토큰 가드 뒤 비활성화 커밋) 저장·프레임 0으로 401 `unauthenticated`.
  * 로그는 이벤트 코드·바이트 수만 — title·label·detail은 기록하지 않는다(B6).
  */
 export interface StatusBoardService {
@@ -48,8 +50,7 @@ async function assertLinks(conversations: StatusBoardServiceDeps['conversations'
 
 export function createStatusBoardService(deps: StatusBoardServiceDeps): StatusBoardService {
   const { store, events, logger, clock } = deps;
-  const notify = async (botUserId: string, board: StatusBoard | null): Promise<void> => {
-    const ownerUserId = await store.ownerOf(botUserId);
+  const notify = (ownerUserId: string | undefined, botUserId: string, board: StatusBoard | null): void => {
     if (ownerUserId !== undefined) events.changed({ ownerUserId, botUserId, board });
   };
   return {
@@ -60,18 +61,21 @@ export function createStatusBoardService(deps: StatusBoardServiceDeps): StatusBo
         const parsed = statusBoardPutRequestSchema.safeParse(previous);
         return parsed.success && statusBoardContentKey(parsed.data) === key;
       };
-      const { row, changed } = await store.put({ botUserId, doc: request, at: new Date(clock()), sameContent });
-      const board = toBoard(row);
-      if (changed) {
+      const result = await store.put({ botUserId, doc: request, at: new Date(clock()), sameContent });
+      if (result === STATUS_BOARD_BOT_INACTIVE) throw new HttpError(401, 'unauthenticated');
+      const board = toBoard(result.row);
+      if (result.changed) {
         logger.log({ event: 'status_board_put', byte_size: byteSize });
-        await notify(botUserId, board);
+        notify(result.ownerUserId, botUserId, board);
       }
       return board;
     },
     async remove(botUserId) {
-      if (!(await store.remove(botUserId))) return;
+      const result = await store.remove(botUserId);
+      if (result === STATUS_BOARD_BOT_INACTIVE) throw new HttpError(401, 'unauthenticated');
+      if (!result.removed) return;
       logger.log({ event: 'status_board_delete' });
-      await notify(botUserId, null);
+      notify(result.ownerUserId, botUserId, null);
     },
     async listFor(userId) {
       const rows = await store.listForOwner(userId);
