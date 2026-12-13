@@ -5,7 +5,6 @@ import { ErrorState } from '../../ui/ErrorState.js';
 import { RETRY_LABEL } from '../../ui/copy.js';
 import { Skeleton } from '../../ui/Skeleton.js';
 import { loadFailureCause } from '../saved';
-import { useStatusBoardAnnouncer } from './announcer.js';
 import { TriangleAlertIcon } from './icons.js';
 import { StatusBoardRow, itemHref } from './StatusBoardRow.js';
 import { fullTime, groupItems, sortBoards, staleMinutes, summarize, updatedText } from './summarize.js';
@@ -16,6 +15,9 @@ import './status-board.css';
 export interface StatusFocusKey {
   readonly botUserId: string;
   readonly itemId: string;
+  /** STF2: 열 때 그 행의 group과 그 group 항목 id 순서 — 돌아오면 화면이 다시 마운트되므로 키에 싣는다(메모리만). */
+  readonly group?: string;
+  readonly groupItems?: readonly string[];
 }
 
 export interface StatusBoardScreenProps {
@@ -24,7 +26,6 @@ export interface StatusBoardScreenProps {
   readonly refresh: () => Promise<void>;
   /** 링크 대상 판정(목록에 있고 `left !== true`)·「봇 대화 열기」 DM 찾기. */
   readonly spaces: readonly Space[];
-  readonly announce: (text: string) => void;
   /** 행·「봇 대화 열기」 이동(같은 탭). key = 연 행(뒤로 돌아오면 그 링크로), DM 링크면 null. */
   readonly onOpen: (href: string, key: StatusFocusKey | null) => void;
   /** compact 머리 「뒤로」. 없으면 버튼 없음. */
@@ -40,29 +41,24 @@ const boardHeading = (bot: string) => `[data-status-board="${CSS.escape(bot)}"] 
 const groupLinkSelector = (bot: string, group: string, itemId: string) =>
   `[data-status-board="${CSS.escape(bot)}"] [data-status-group="${CSS.escape(group)}"] ${linkSelector({ botUserId: bot, itemId })}`;
 
-/**
- * 연 행 키 → 열 때 그 행의 group·그 group 항목 id 순서(STF2). 돌아오면 화면이 다시 마운트되므로 열 때 기억한다.
- * 키 객체 동일성에 기댄다(셸이 onOpen으로 받은 객체를 그대로 restoreFocus로 돌려준다). 메모리만(B7).
- */
-const openedGroups = new WeakMap<StatusFocusKey, { readonly group: string; readonly items: readonly string[] }>();
-
-function rememberGroup(key: StatusFocusKey, boards: readonly StatusBoardView[]): void {
+/** 연 행 키에 그 행의 group·group 항목 id 순서를 싣는다(STF2). */
+function withGroup(key: StatusFocusKey, boards: readonly StatusBoardView[]): StatusFocusKey {
   const items = boards.find((b) => b.botUserId === key.botUserId)?.items ?? [];
   const group = items.find((i) => i.id === key.itemId)?.group;
-  if (group !== undefined) openedGroups.set(key, Object.freeze({ group, items: Object.freeze(items.filter((i) => i.group === group).map((i) => i.id)) }));
+  return group === undefined ? key : Object.freeze({ ...key, group, groupItems: Object.freeze(items.filter((i) => i.group === group).map((i) => i.id)) });
 }
 
 /**
  * STF2 복귀 대상(현재 DOM): 연 행 링크 → 열 때 같은 group의 다음 링크 행 → 이전 링크 행(지금도 그 group에 있을 때만) → 상태판 h2.
- * 없으면 null(호출부가 h1). 기억이 없는 키(복제·직접 만든 키)면 연 행 링크 → 상태판 h2.
+ * 없으면 null(호출부가 h1). group이 없는 키면 연 행 링크 → 상태판 h2.
  */
 function restoreTarget(el: HTMLElement, key: StatusFocusKey): HTMLElement | null {
   const exact = el.querySelector<HTMLElement>(linkSelector(key));
   if (exact !== null) return exact;
-  const memo = openedGroups.get(key);
-  const at = memo?.items.indexOf(key.itemId) ?? -1;
-  const candidates = memo === undefined || at < 0 ? [] : [...memo.items.slice(at + 1), ...memo.items.slice(0, at).reverse()];
-  const sibling = candidates.map((id) => el.querySelector<HTMLElement>(groupLinkSelector(key.botUserId, memo?.group ?? '', id))).find((t) => t !== null);
+  const { group, groupItems: order = [] } = key;
+  const at = order.indexOf(key.itemId);
+  const candidates = group === undefined || at < 0 ? [] : [...order.slice(at + 1), ...order.slice(0, at).reverse()];
+  const sibling = candidates.map((id) => el.querySelector<HTMLElement>(groupLinkSelector(key.botUserId, group ?? '', id))).find((t) => t !== null);
   return sibling ?? el.querySelector<HTMLElement>(boardHeading(key.botUserId));
 }
 
@@ -76,13 +72,12 @@ function linkOrder(boards: readonly StatusBoardView[], reachable: (id: string) =
  * 생존 확인 GET(use-status-liveness)뿐 — 새 폴링 0. 포커스 규칙 §2-24-6(body 금지), 낭독 §2-24-7(단일 낭독기).
  */
 export function StatusBoardScreen(props: StatusBoardScreenProps) {
-  const { view, refresh, spaces, announce } = props;
+  const { view, refresh, spaces } = props;
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   const boards = view.boards === undefined ? undefined : sortBoards(view.boards);
   const summary = summarize(boards ?? []);
   const { now, stale } = useStatusLiveness(view.boards, refresh);
-  useStatusBoardAnnouncer(summary, announce);
   const reachable = (id: string) => spaces.some((s) => s.id === id && s.left !== true);
   const botDm = (bot: string) => spaces.find((s) => s.kind === 'dm' && s.botUserId === bot && s.left !== true);
 
@@ -168,10 +163,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
     void refresh();
   };
 
-  const open = (href: string, key: StatusFocusKey | null) => {
-    if (key !== null) rememberGroup(key, boards ?? []);
-    props.onOpen(href, key);
-  };
+  const open = (href: string, key: StatusFocusKey | null) => props.onOpen(href, key === null ? null : withGroup(key, boards ?? []));
 
   const renderBoard = (board: StatusBoardView) => {
     const headingId = `${titleId}-${board.botUserId}`;

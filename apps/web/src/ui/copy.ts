@@ -838,4 +838,14 @@ export const STATUS_BOARD_COPY = Object.freeze({
   announce: (n: number) => `미완료 작업 ${n.toLocaleString('ko-KR')}개`,
   announceAlert: (n: number, m: number) => `미완료 작업 ${n.toLocaleString('ko-KR')}개, 실패·확인 필요 ${m.toLocaleString('ko-KR')}개`,
   announceNone: '미완료 작업 없음',
+  /** G-263 레이어 접힘 버튼(보이는 텍스트 = 접근 이름, m = failed + attention). 조각은 글리프 사이에 그린다. */
+  pillAlertPart: (m: number) => `실패 ${m.toLocaleString('ko-KR')}`,
+  pillSeparator: ' · ',
+  pill: (n: number) => `진행 ${n.toLocaleString('ko-KR')}`,
+  pillAlert: (n: number, m: number) => `진행 ${n.toLocaleString('ko-KR')} · 실패 ${m.toLocaleString('ko-KR')}`,
+  /** G-264 레이어 영역 이름 · 패널 머리 */
+  regionLabel: '진행 현황 요약',
+  viewAll: '전체 보기',
+  collapse: '접기',
+  hideSession: '이 세션에서 숨기기',
 });

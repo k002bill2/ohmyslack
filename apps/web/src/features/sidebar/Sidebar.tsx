@@ -35,6 +35,8 @@ export interface SidebarProps {
   readonly onOpenStatus?: () => void;
   readonly statusCurrent?: boolean;
   readonly statusSummary?: { readonly open: number; readonly alert: number } | null;
+  /** 진행 현황 레이어(UI_STATES §2-24-15 ★C): 공간 목록 뒤·계정 카드 앞 고정 슬롯. 펼친 사이드바에서만 렌더. */
+  readonly statusLayer?: ReactNode;
   readonly selectedId: string | null;
   /** §5-2 접힘(72px): 이름은 `aria-label`·툴팁으로만. */
   readonly collapsed: boolean;
@@ -342,6 +344,7 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
       <SpaceListBody {...props} folderCreate={folderCreate} railFocus={railFocus} />
+      {!collapsed && props.statusLayer}
       {props.onToggleCollapse && collapsed && (
         <div className="sidebar-expand">
           <IconAction label={SIDEBAR_TOGGLE_COPY.expand} onClick={props.onToggleCollapse}>

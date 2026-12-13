@@ -26,7 +26,7 @@ const viewOf = (boards: StatusBoard[]): StatusBoardsSnapshot => ({ boards: board
 
 function renderScreen(boards: StatusBoard[], extra: Partial<StatusBoardScreenProps> = {}) {
   const onOpen = vi.fn();
-  const props: StatusBoardScreenProps = { view: viewOf(boards), refresh: vi.fn(async () => undefined), spaces: SPACES, announce: vi.fn(), onOpen, ...extra };
+  const props: StatusBoardScreenProps = { view: viewOf(boards), refresh: vi.fn(async () => undefined), spaces: SPACES, onOpen, ...extra };
   render(<StatusBoardScreen {...props} />);
   return { onOpen };
 }
@@ -51,7 +51,7 @@ function openThenBack(itemId: string, back: StatusBoard[], before: StatusBoard[]
 describe('STBOARD-AC-14 STF2 뒤로 돌아온 포커스', () => {
   it('STBOARD-AC-14 STF2 연 행이 남아 있으면 그 링크(키 모양 = {botUserId, itemId})', () => {
     const key = openThenBack('r2', opened());
-    expect(key).toEqual({ botUserId: BOT_A, itemId: 'r2' });
+    expect(key).toEqual(expect.objectContaining({ botUserId: BOT_A, itemId: 'r2' }));
     expect(document.activeElement).toBe(link('r2'));
   });
 

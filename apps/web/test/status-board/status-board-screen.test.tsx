@@ -1,7 +1,7 @@
 /** CMP-45 「진행 현황」 화면(UI_STATES §2-24-3–§2-24-7, STBOARD-AC-06–12·14·15). 참고 출처: 일반 관념(사이드바 상태 목록). */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { StatusBoardScreen, STATUS_BOARD_TICK_MS, STATUS_BOARD_ANNOUNCE_MIN_MS, type StatusBoardScreenProps } from '../../src/features/status-board/index.js';
+import { StatusBoardScreen, STATUS_BOARD_TICK_MS, type StatusBoardScreenProps } from '../../src/features/status-board/index.js';
 import { toStatusBoardView } from '../../src/data/status-boards.js';
 import type { Space, StatusBoardsSnapshot } from '../../src/data/index.js';
 import { STATUS_BOARD_STALE_MS, type StatusBoard, type StatusBoardItem } from '../../../../packages/shared/src/status-board.js';
@@ -30,12 +30,11 @@ const viewOf = (boards: StatusBoard[] | undefined, error: StatusBoardsSnapshot['
 
 function renderScreen(boards: StatusBoard[] | undefined, extra: Partial<StatusBoardScreenProps> = {}) {
   const refresh = vi.fn(async () => undefined);
-  const announce = vi.fn();
   const onOpen = vi.fn();
-  const props: StatusBoardScreenProps = { view: viewOf(boards), refresh, spaces: SPACES, announce, onOpen, ...extra };
+  const props: StatusBoardScreenProps = { view: viewOf(boards), refresh, spaces: SPACES, onOpen, ...extra };
   const view = render(<StatusBoardScreen {...props} />);
   const rerender = (next: Partial<StatusBoardScreenProps>) => view.rerender(<StatusBoardScreen {...props} {...next} />);
-  return { ...view, rerender, refresh: (extra.refresh as typeof refresh | undefined) ?? refresh, announce, onOpen };
+  return { ...view, rerender, refresh: (extra.refresh as typeof refresh | undefined) ?? refresh, onOpen };
 }
 const flushAsync = async () => {
   await act(async () => {
@@ -131,7 +130,7 @@ describe('STBOARD-AC-09 링크', () => {
       expect(row(id).querySelector('[aria-disabled]')).toBeNull();
     }
     fireEvent.click(row('m').querySelector('a')!);
-    expect(onOpen).toHaveBeenCalledWith(`/c/${CONV}#message-${MID}`, { botUserId: BOT_A, itemId: 'm' });
+    expect(onOpen).toHaveBeenCalledWith(`/c/${CONV}#message-${MID}`, expect.objectContaining({ botUserId: BOT_A, itemId: 'm' }));
     expect(MESSAGE_ANCHOR_COPY.notFound).toBeTruthy();
   });
 });
@@ -295,26 +294,4 @@ describe('STBOARD-AC-14 포커스 유지', () => {
   });
 });
 
-describe('STBOARD-AC-15 낭독', () => {
-  const open = (n: number, label = 'x') => [board({ items: Array.from({ length: n }, (_, i) => ({ id: `o${i}`, state: 'running' as const, group: 'g', label })) })];
 
-  it('STBOARD-AC-15 미완료 3 → 4 → 5가 15초 안에 → 「미완료 작업 5개」 1회', async () => {
-    const { rerender, announce } = renderScreen(open(3));
-    rerender({ view: viewOf(open(4)) });
-    await act(async () => void vi.advanceTimersByTime(5_000));
-    rerender({ view: viewOf(open(5)) });
-    await act(async () => void vi.advanceTimersByTime(STATUS_BOARD_ANNOUNCE_MIN_MS));
-    expect(announce).toHaveBeenCalledTimes(1);
-    expect(announce).toHaveBeenCalledWith(STATUS_BOARD_COPY.announce(5));
-  });
-
-  it('STBOARD-AC-15 수가 같은 교체(label만 바뀜) → 0, 되돌아와 같은 값이면 0', async () => {
-    const { rerender, announce } = renderScreen(open(3));
-    rerender({ view: viewOf(open(3, '바뀐 label')) });
-    await act(async () => void vi.advanceTimersByTime(STATUS_BOARD_ANNOUNCE_MIN_MS));
-    rerender({ view: viewOf(open(4)) });
-    rerender({ view: viewOf(open(3)) });
-    await act(async () => void vi.advanceTimersByTime(STATUS_BOARD_ANNOUNCE_MIN_MS));
-    expect(announce).toHaveBeenCalledTimes(0);
-  });
-});

@@ -14,7 +14,7 @@ import { SavedItems } from '../saved';
 import { createSearchSession, SearchResults } from '../search';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { Reminders } from '../reminders';
-import { StatusBoardScreen, summarize, type StatusFocusKey } from '../status-board';
+import { StatusBoardLayer, StatusBoardScreen, summarize, useStatusBoardAnnouncer, useStatusLayerState, type StatusFocusKey } from '../status-board';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -668,6 +668,13 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // R4 분할선(wide): 사용자 폭·접기. §5-2 자동 접힘이 우선.
   const split = useSplit(shell, { enabled: bp === 'wide', threadOpen, autoCollapsed, onCloseThread: () => dispatch({ type: 'close-thread' }) });
   const collapsed = autoCollapsed || split.userCollapsed;
+  /** 진행 현황 파생 값(사이드바 행·레이어·단일 낭독기가 같은 값). */
+  const statusSummary = summarize(snap.statusBoards?.boards ?? []);
+  /** 2단계 레이어(§2-24-15): 펼친 사이드바 · compact 아님 · `/status` 아님. 접힘/펼침·세션 숨김은 메모리만. */
+  const statusLayerAllowed = dataSource.refreshStatusBoards !== undefined && bp !== 'compact' && !collapsed && settings !== 'status';
+  const statusLayer = useStatusLayerState(statusSummary, { allowed: statusLayerAllowed, sessionKey: snap.account?.id });
+  // 진행 현황 단일 낭독기(§2-24-7): 「/status 보임 || 레이어 펼침」일 때만, 이 한 곳에서만.
+  useStatusBoardAnnouncer(statusSummary, setAnnouncement, settings === 'status' || statusLayer.expanded);
   const historyReady = snap.loadedHistory === undefined || snap.loadedHistory === state.conversationId;
   // 알림 탭 `#message-:id` → 대상 메시지 스크롤·강조(W-23 Codex P2-3).
   const repliesReady = state.threadRootId === null || snap.loadedReplies === undefined || snap.loadedReplies.includes(state.threadRootId);
@@ -1044,6 +1051,12 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     if (history !== undefined && settings === 'search') history.replace(formatRoute({ kind: 'conversation', conversationId }));
     goTo(conversationId);
   };
+  /** 사이드바 「진행 현황」 행·레이어 「전체 보기」 → `/status`(STF1 h1). */
+  const openStatus = () => {
+    openedFromSaved.current = null;
+    statusOpened.current = null;
+    setSettings('status');
+  };
   const sidebar = (
     <Sidebar
       spaces={snap.spaces}
@@ -1089,13 +1102,35 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(dataSource.refreshStatusBoards === undefined
         ? {}
         : {
-            onOpenStatus: () => {
-              openedFromSaved.current = null;
-              statusOpened.current = null;
-              setSettings('status');
-            },
+            onOpenStatus: openStatus,
             statusCurrent: settings === 'status',
-            statusSummary: snap.statusBoards?.boards === undefined || snap.statusBoards.boards.length === 0 ? null : summarize(snap.statusBoards.boards),
+            statusSummary: snap.statusBoards?.boards === undefined || snap.statusBoards.boards.length === 0 ? null : statusSummary,
+          })}
+      {...(!statusLayerAllowed || statusLayer.hidden || dataSource.refreshStatusBoards === undefined
+        ? {}
+        : {
+            statusLayer: (
+              <StatusBoardLayer
+                view={snap.statusBoards ?? { boards: undefined, error: null }}
+                refresh={() => dataSource.refreshStatusBoards?.() ?? Promise.resolve()}
+                spaces={(snap.listState ?? 'ready') === 'ready' ? snap.spaces : []}
+                expanded={statusLayer.expanded}
+                onExpandedChange={statusLayer.setExpanded}
+                onHide={statusLayer.hide}
+                onViewAll={openStatus}
+                onOpen={(href) => {
+                  openedFromSaved.current = null;
+                  if (history?.navigate !== undefined) {
+                    history.navigate(href);
+                    return;
+                  }
+                  const route = parseRoute(new URL(href, 'https://app.invalid').pathname);
+                  if (route.kind !== 'conversation') return;
+                  setSettings(null);
+                  dispatch({ type: 'select-space', conversationId: route.conversationId });
+                }}
+              />
+            ),
           })}
       compact={bp === 'compact'}
       onSelect={(id) => {
@@ -1338,7 +1373,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         view={snap.statusBoards ?? { boards: undefined, error: null }}
         refresh={() => refreshStatusBoards.call(dataSource)}
         spaces={(snap.listState ?? 'ready') === 'ready' ? snap.spaces : []}
-        announce={setAnnouncement}
         restoreFocus={statusOpened.current}
         onOpen={(href, key) => {
           statusOpened.current = key;
