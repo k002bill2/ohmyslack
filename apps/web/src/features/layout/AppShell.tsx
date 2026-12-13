@@ -597,7 +597,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const [overlay, setOverlay] = useState<'shortcuts' | 'notifications' | 'preferences' | null>(null);
   /** CMP-44 검색 세션(메모리만, ★D1·D9). 데이터 소스 수명에 하나 — 결과 화면을 다시 열어도 같은 세션. */
   const searchSession = useMemo(
-    () => (dataSource.search === undefined ? null : createSearchSession({ search: (q, sort, cursor) => dataSource.search!(q, sort, cursor), announce: setAnnouncement })),
+    () => (dataSource.search === undefined ? null : createSearchSession({ search: (q, sort, cursor, filters) => dataSource.search!(q, sort, cursor, filters), announce: setAnnouncement })),
     [dataSource, setAnnouncement],
   );
   /** 검색 입력 포커스 + 전체 선택 요청(SF1·SF9). */
@@ -1132,6 +1132,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         spaces={snap.spaces}
         input={{ spaces: searchSpaces, titleOf: spaceTitle, onSearch: runSearch, onPickSpace: pickSearchSpace }}
         {...(dataSource.searchAuthor === undefined ? {} : { authorOf: dataSource.searchAuthor.bind(dataSource) })}
+        {...(snap.account === undefined ? {} : { me: snap.account })}
+        {...(dataSource.listMembers === undefined ? {} : { listMembers: dataSource.listMembers.bind(dataSource) })}
         onFocusInput={openSearch}
         onOpen={(href) => {
           const url = new URL(href, 'https://app.invalid');

@@ -2,7 +2,7 @@ import { SEARCH_QUERY_MAX, SEARCH_TOTAL_CAP } from '../../../../../packages/shar
 
 const n = (v: number): string => v.toLocaleString('ko-KR');
 
-/** CMP-44 메시지 검색 문구 — COPY_GAPS §26 G-225–G-236 키 그대로. 수치는 상수에서 넣는다. */
+/** CMP-44 메시지 검색 문구 — COPY_GAPS §26 G-225–G-244 키 그대로. 수치는 상수에서 넣는다. */
 export const SEARCH_COPY = Object.freeze({
   /** G-225 */
   inputLabel: '메시지와 대화 검색',
@@ -54,4 +54,51 @@ export const SEARCH_COPY = Object.freeze({
   contract: '검색 결과를 표시하지 못했습니다. 다시 시도해 주세요',
   /** G-236 단축키 안내 `Ctrl/⌘+K` 줄 */
   shortcut: '메시지 검색 열기',
+  /** G-238 */
+  filterGroup: '필터',
+  filterConversation: '대화',
+  filterAuthor: '작성자',
+  filterDate: '날짜',
+  chipActive: (label: string, value: string): string => `${label}: ${value}`,
+  chipRemove: (label: string): string => `${label} 필터 해제`,
+  clearAll: '필터 모두 지우기',
+  /** G-239 */
+  pickConversation: '대화로 좁히기',
+  pickAuthor: '작성자로 좁히기',
+  pickDate: '날짜로 좁히기',
+  findConversation: '대화 이름 찾기',
+  findPerson: '이름 찾기',
+  anyConversation: '모든 대화',
+  anyAuthor: '모든 작성자',
+  me: (name: string): string => `나 (${name})`,
+  noConversation: '일치하는 대화가 없습니다',
+  noPerson: '일치하는 사람이 없습니다',
+  listFailed: '목록을 불러오지 못했습니다',
+  /** G-240 */
+  today: '오늘',
+  last7: '최근 7일',
+  last30: '최근 30일',
+  custom: '직접 지정',
+  startDate: '시작일',
+  endDate: '종료일',
+  apply: '적용',
+  rangeLabel: (a: string, b: string): string => `${a}–${b}`,
+  fromLabel: (a: string): string => `${a}부터`,
+  untilLabel: (b: string): string => `${b}까지`,
+  dateRequired: '날짜를 하나 이상 고르세요',
+  dateOrder: '시작일이 종료일보다 늦습니다',
+  /** G-241 */
+  filteredEmptyBody: (filters: string): string => `적용한 필터(${filters}) 안에서는 찾지 못했습니다. 필터를 지우면 참여 중인 모든 대화에서 다시 찾습니다`,
+  clearFilters: '필터 지우기',
+  /** G-242 */
+  invalidFilter: '필터 값을 처리하지 못했습니다. 필터를 지우고 다시 검색해 주세요',
+  /** G-243 */
+  announceFiltered: (total: number): string => `필터 적용 검색 결과 ${n(total)}건`,
+  announceFilteredCapped: (cap: number = SEARCH_TOTAL_CAP): string => `필터 적용 검색 결과 ${n(cap)}건 이상`,
+  announceFilteredNone: '필터 적용 검색 결과 없음',
+  /** G-244 */
+  recentGroup: '최근 검색',
+  recentOption: (q: string): string => `최근 검색: ${q}`,
+  recentRemove: '최근 검색에서 삭제',
+  recentDeleteHint: 'Delete 키로 삭제',
 });

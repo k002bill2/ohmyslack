@@ -1,7 +1,7 @@
 /** sidebar 기능 공개 API(DEV_DESIGN §2-2 B8). */
 export { Sidebar, type SidebarProps } from './Sidebar.js';
 export { UnreadBadge, mentionLabel, threadDotLabel, BADGE_CAP } from './UnreadBadge.js';
-export { HashIcon, PanelRightIcon, SearchIcon } from './icons.js';
+export { ChevronRightIcon, HashIcon, PanelRightIcon, PlusIcon, SearchIcon } from './icons.js';
 export { cycleOrder } from './folders.js';
 export { SIDEBAR_FOLDER_COPY } from './copy.js';
 export { FolderNameDialog } from './FolderDialogs.js';
