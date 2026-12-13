@@ -387,6 +387,18 @@ flowchart LR
 | SF-4 | 대량 쓰기 자원 소모 | 폴더 30·이름 40자·계정별 60/분·사용자 advisory 잠금. **수용 위험(SEC-SF-L1, 2026-12-12 Jarvis):** 404 경로는 버킷 미소비라 로그인한 본인이 임의 id로 반복 요청 가능 — 영향은 본인 계정의 DB 풀 점유뿐(1인 사용·인증 필요). 필요 시 404 전용 탐색 카운터(응답은 404 유지) | 통합 상한·동시성, 단위 429 |
 | SF-5 | 개인 상태의 봇·타인 노출 | 봇 리스너 라우트 미등록, `sidebar_folders.changed`는 본인 사람 연결만, sync·`conversation_changes` 기록 0 | 통합 「봇 404」·「프레임 0」·「change 불변」 |
 
+### 7-2. 봇 상태판(FR-BOT-12, TRD R3.41, ADR-008) — 2026-12-13 stboard-server
+
+봇이 쓰는 평문이 메시지 본문 밖에서 owner 화면에 그려지는 경로입니다. 서버 검증은 `apps/server/test/status-board/status-board.int.test.ts`(STBOARD-S-nn, DEV_DESIGN 6-10-2), 웹 렌더 검증은 stboard 웹 레인(UI 명세 `docs/07-ui-spec/` 테스트 ID)입니다.
+
+| ID | 위협 | 통제 | 검증 |
+|---|---|---|---|
+| SB-1 | 봇이 쓴 `title`·`group`·`label`·`detail`의 저장형 XSS(봇 토큰 탈취·어댑터 오동작 포함 — TM-BOT-01) | 모든 문자열은 평문(shared `statusBoardPutRequestSchema` strict, 길이 상한), 서버는 HTML·마크다운을 만들지 않음, 웹은 텍스트 노드로만 렌더(마크다운·HTML·자동 링크 해석 0, `innerHTML` 0) | 서버 S-04(스키마·strict). 웹 텍스트 노드 렌더는 웹 레인 컴포넌트 테스트(`<img onerror>` 문자열이 텍스트로 보임) |
+| SB-2 | link 위조·존재 오라클 — 봇이 참여하지 않은 대화 ID를 넣어 owner를 다른 대화로 유도하거나, 응답 차이로 대화 존재를 탐지 | link 대화마다 `conversations.service.assertAccess(봇, 대화, 'read')`(B2 단일 경계), 비참여·없는·삭제 대화는 모두 같은 400 `status_board_link_invalid`(존재 은폐). `message_id`는 uuid 형식만(존재·접근 판정 0) — 웹은 사람이 접근 가능한(사이드바 목록에 있는) 대화일 때만 이동, 아니면 비활성 텍스트 | 서버 S-05(비참여 채널 = 없는 uuid 같은 응답, 봇 DM + 임의 `message_id` 통과). 웹 이동 조건은 웹 레인 |
+| SB-3 | 폭주 — 잦은 PUT·큰 본문·항목 남발로 서버 메모리·DB·owner WS 소진 | 봇 user id별 30회/분(버킷 `status_board`, 429 + `Retry-After`), 라우트 `bodyLimit` 32,768바이트(413), 항목 50개(400), 토큰 판정은 본문 수신 전(onRequest — 미인증 대형 본문도 401), 내용 불변 PUT은 프레임 0·`revision` 불변, 봇당 1행(전체 교체 — 누적 0), WS 프레임은 64 KiB(`WS_FRAME_MAX_BYTES`) 안 | 서버 S-04(51개 400·413)·S-06(429 + `Retry-After`)·S-07(불변 PUT 프레임 0)·S-12(판정 순서 401 → 413 → 400 → 429 → 400 link) |
+| SB-4 | 로그 유출 — 제목·항목 문구(작업 이름·요청 요약)가 서버 로그에 남음 | 로그 필드는 `event`(`status_board_put`·`status_board_delete`)와 PUT의 `byte_size`만, 제목·항목 문구·`revision` 기록 0(B6) | 서버 S-11(기존 `check:log-leak` 카나리 `body`를 제목·항목·`detail`에 넣고 로그 줄에 0, `status_board_put` 키 = `byte_size`·`event`) |
+| SB-5 | 다른 사람·봇 연결에 상태판 노출, 사람 세션의 상태판 위조 | 읽기는 owner(봇 워크스페이스 활성 owner, `GET /api/bot/v1/me`와 같은 판정)·활성 봇만, 프레임은 그 owner의 사람 연결만(세션 재확인 후, 봇 허브 0), 사람 리스너에 쓰기 라우트 0·봇 리스너에 목록 GET 0, 봇 비활성화 트랜잭션에서 행 삭제 + 읽기 필터, 푸시·sync·`conversation_changes` 기록 0 | 서버 S-02(다른 사람 빈 목록·미인증 401)·S-03(사람 세션 PUT 404·봇 아닌 토큰 401·라우트 목록)·S-08(다른 사용자·봇 연결 프레임 0)·S-10(비활성·삭제 후 제외)·S-13(푸시·sync·change 불변) |
+
 ## 8. 브리프 필수 주제 추적표
 
 | 주제(브리프 산출물 4) | 위협 ID |
