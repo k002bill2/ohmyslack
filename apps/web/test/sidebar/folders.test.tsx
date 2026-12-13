@@ -324,13 +324,16 @@ describe('사이드바 폴더 FOLDER-AC', () => {
     expect(sectionTitles()[0]).toBe('프레임');
   });
 
-  it('FOLDER-AC-19 레일(72px): 머리 h2.visually-hidden, button[aria-expanded] 0, 채널은 폴더 순서 평면(접힌 폴더 포함), 「⋯」·진입점 0', async () => {
+  it('FOLDER-AC-19 레일(72px, RAIL-FLY §2-3-1로 교체): 행 대신 묶음(폴더·채널·대화), 폴더 플라이아웃 = 폴더 순서(접힌 폴더 포함)·폴더 토글 0, 「⋯」·진입점 0', async () => {
     await harness({ spaces: [C.a, C.b, C.c], collapsed: true, folders: [raw(1, '접힘', 0, [C.b.id], true), raw(2, '열림', 1, [C.a.id])] });
     const nav = screen.getByRole('navigation');
-    expect([...nav.querySelectorAll('h2.visually-hidden')].map((h) => h.textContent)).toEqual(['접힘', '열림', '채널']);
-    expect(nav.querySelectorAll('button[aria-expanded]')).toHaveLength(0);
-    expect([...nav.querySelectorAll<HTMLElement>('.space-item[data-space-id]')].map((r) => r.dataset['spaceId'])).toEqual([C.b.id, C.a.id, C.c.id]);
-    expect(nav.querySelectorAll('.space-folder-menu, .space-row-menu, .space-folder-empty')).toHaveLength(0);
+    expect([...nav.querySelectorAll<HTMLElement>('button.rail-bundle')].map((b) => b.dataset['bundle'])).toEqual(['folders', 'channels', 'dms']);
+    expect(nav.querySelectorAll('.space-item[data-space-id], h2.visually-hidden, .space-folder-toggle')).toHaveLength(0);
+    await click(nav.querySelector<HTMLElement>('button.rail-bundle[data-bundle="folders"]')!);
+    const fly = within(nav).getByRole('region');
+    expect([...fly.querySelectorAll('.space-section-title')].map((h) => h.textContent)).toEqual(['접힘', '열림']);
+    expect([...fly.querySelectorAll<HTMLElement>('.space-item[data-space-id]')].map((r) => r.dataset['spaceId'])).toEqual([C.b.id, C.a.id]);
+    expect(nav.querySelectorAll('.space-folder-toggle, .space-folder-menu, .space-row-menu')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: SIDEBAR_FOLDER_COPY.create })).toBeNull();
   });
 

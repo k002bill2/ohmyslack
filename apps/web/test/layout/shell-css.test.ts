@@ -24,7 +24,8 @@ describe('카드 셸 열 폭(시안 01·09)', () => {
     }
   });
   it('접힌 사이드바 항목은 간격·안쪽 여백을 space-1로 줄인다', () => {
-    const item = last(".sidebar[data-collapsed='true'] .space-item");
+    // RAIL-FLY(§2-3-1): 플라이아웃 행은 펼친 모양이라 축소 규칙은 레일 목록(.space-sections) 안으로 한정.
+    const item = last(".sidebar[data-collapsed='true'] > .space-sections .space-item");
     expect(item).toContain('gap: var(--space-1)');
     expect(item).toContain('padding: 0 var(--space-1)');
   });
