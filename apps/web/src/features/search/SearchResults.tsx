@@ -113,6 +113,8 @@ export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, on
     </button>
   );
   const blocked = session.isBlocked();
+  /** 429 대기 중 필터 변경 불가(「더 보기」 429 포함, 리뷰 P2-1) — 남은 초는 시도 시점에 잰다. */
+  const blockedNotice = blocked ? () => SEARCH_COPY.rateLimited(Math.max(1, Math.ceil((state.blockedUntil - Date.now()) / 1000))) : null;
   const loading = view === 'loading';
   const showSummary = view === 'loading' || view === 'results' || view === 'empty' || view === 'filtered_empty';
   const zero = view === 'empty' || view === 'filtered_empty';
@@ -149,6 +151,7 @@ export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, on
             <SearchFilters
               value={state.filters}
               onChange={(next) => session.setFilters(next)}
+              blockedNotice={blockedNotice}
               spaces={filterSpaces}
               titleOf={input.titleOf}
               hitAuthors={hitAuthors}

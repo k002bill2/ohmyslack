@@ -358,6 +358,31 @@
 .search-filter-clear-all:hover {
   text-decoration: underline;
 }
+/* 429 대기 중 필터 변경 불가(§2-23 rate_limited + 필터 변경): 1단계 「다시 시도」 비활성 모양과 같은 토큰. */
+.search-filter-chip[data-disabled='true'] {
+  border-color: var(--border-subtle);
+  background: var(--bg-app);
+}
+.search-filter-trigger[aria-disabled='true'],
+.search-filter-trigger[aria-disabled='true']:hover,
+.search-filter-clear[aria-disabled='true'],
+.search-filter-clear[aria-disabled='true']:hover,
+.search-filter-clear-all[aria-disabled='true'],
+.search-filter-clear-all[aria-disabled='true']:hover,
+.search-filter-option[aria-disabled='true'],
+.search-filter-option[aria-disabled='true']:hover {
+  background: transparent;
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: default;
+}
+.search-filter-apply[aria-disabled='true'],
+.search-filter-apply[aria-disabled='true']:hover {
+  border-color: var(--border-subtle);
+  background: var(--bg-app);
+  color: var(--text-muted);
+  cursor: default;
+}
 @media (pointer: coarse) {
   .search-filter-trigger,
   .search-filter-clear-all {

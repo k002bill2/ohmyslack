@@ -24,13 +24,15 @@ export interface ListPopoverProps {
   readonly status?: 'loading' | 'failed' | 'ready';
   readonly onRetry?: () => void;
   readonly onPick: (id: string | null) => void;
+  /** 429 대기 중 선택 불가(`aria-disabled` — 고르기는 부모가 막고 안내한다). */
+  readonly disabled?: boolean;
 }
 
 /** IME 조합 중 키는 IME 몫(§2-23-2 규칙 1). */
 const composing = (e: KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === 229 || e.key === 'Process';
 
 /** 대화·작성자 팝오버 본문: 찾기 combobox + 단일 선택 listbox(APG combobox, ★D18). 첫 옵션(해제)은 찾기와 무관하게 남는다. */
-export function ListPopover({ title, placeholder, noMatch, options, selected, status = 'ready', onRetry, onPick }: ListPopoverProps) {
+export function ListPopover({ title, placeholder, noMatch, options, selected, status = 'ready', onRetry, onPick, disabled = false }: ListPopoverProps) {
   const [query, setQuery] = useState('');
   const listId = useId();
   const q = query.trim().toLocaleLowerCase();
@@ -85,6 +87,7 @@ export function ListPopover({ title, placeholder, noMatch, options, selected, st
               id={optionId(i)}
               role="option"
               aria-selected={o.id === selected}
+              {...(disabled ? { 'aria-disabled': true } : {})}
               data-active={i === current ? 'true' : 'false'}
               className="search-filter-option"
               onPointerDown={(e) => e.preventDefault()}
@@ -126,10 +129,12 @@ export const presetLabel = (p: SearchDatePreset): string => PRESET_COPY[p];
 export interface DatePopoverProps {
   readonly value: SearchDateFilter | null;
   readonly onApply: (value: SearchDateFilter) => void;
+  /** 429 대기 중 「적용」 불가(`aria-disabled`). */
+  readonly disabled?: boolean;
 }
 
 /** 날짜 팝오버(§2-23-17): radiogroup 4행 — 화살표는 선택만, 확정은 「적용」·라디오 Enter. 직접 지정 오류는 요청 0. */
-export function DatePopover({ value, onApply }: DatePopoverProps) {
+export function DatePopover({ value, onApply, disabled = false }: DatePopoverProps) {
   const [choice, setChoice] = useState<DateChoice>(value === null ? 'today' : 'preset' in value ? value.preset : 'custom');
   const [after, setAfter] = useState(value !== null && !('preset' in value) ? (value.after ?? '') : '');
   const [before, setBefore] = useState(value !== null && !('preset' in value) ? (value.before ?? '') : '');
@@ -195,7 +200,7 @@ export function DatePopover({ value, onApply }: DatePopoverProps) {
           {error}
         </p>
       )}
-      <button type="submit" className="btn btn-primary search-filter-apply">
+      <button type="submit" className="btn btn-primary search-filter-apply" {...(disabled ? { 'aria-disabled': true } : {})}>
         {SEARCH_COPY.apply}
       </button>
     </form>

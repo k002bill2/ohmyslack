@@ -27,6 +27,8 @@ export interface SearchFilterSources {
 export interface SearchFiltersProps extends SearchFilterSources {
   readonly value: Filters;
   readonly onChange: (next: Filters) => void;
+  /** 429 대기 중(첫 페이지·「더 보기」 모두, ★수정안 ②): 대기 문장(G-235)을 만든다. 있으면 필터 변경 불가 — 칩·×·「필터 모두 지우기」·팝오버 선택이 `aria-disabled`. */
+  readonly blockedNotice?: (() => string) | null;
 }
 
 /** 「12월 1일」(올해가 아니면 「2025년 12월 1일」) — KST 달력 날짜 문자열을 그대로 읽는다(기기 시간대 무관). */
@@ -76,8 +78,18 @@ export const activeChipLabels = (value: Filters, ctx: ChipLabelContext): string[
 type MembersState = { readonly status: 'idle' | 'loading' | 'failed' } | { readonly status: 'ready'; readonly members: readonly Member[] };
 
 /** CMP-44 2단계 필터 줄(§2-23-17): 칩 3(단일 선택) + 활성 칩 해제 + 「필터 모두 지우기」 + 비모달 팝오버 하나. */
-export function SearchFilters({ value, onChange, spaces, titleOf, me, listMembers, hitAuthors, authorOf }: SearchFiltersProps) {
+export function SearchFilters({ value, onChange, spaces, titleOf, me, listMembers, hitAuthors, authorOf, blockedNotice = null }: SearchFiltersProps) {
   const [open, setOpen] = useState<FilterKey | null>(null);
+  const blocked = blockedNotice !== null;
+  /** 막힌 동작을 처음 시도할 때 대기 문장을 칩 줄 live region에 1회 채운다(차단 시작 때 채우면 「더 보기」 쪽 status와 겹쳐 두 번 읽힘). */
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!blocked) setNotice('');
+  }, [blocked]);
+  const refuse = () => {
+    if (blockedNotice !== null && notice === '') setNotice(blockedNotice());
+  };
+  const disabledAttr = blocked ? { 'aria-disabled': true } : {};
   const [members, setMembers] = useState<MembersState>({ status: 'idle' });
   const [focusKey, setFocusKey] = useState<{ key: FilterKey; tick: number } | null>(null);
   const triggers = useRef(new Map<FilterKey, HTMLButtonElement>());
@@ -117,6 +129,7 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
   }, [open]);
 
   const openPop = (key: FilterKey) => {
+    if (blocked) return refuse();
     setOpen(key);
     if (key === 'author' && (members.status === 'idle' || members.status === 'failed')) loadMembers();
   };
@@ -126,6 +139,7 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
     if (refocus && key !== null) focusChip(key);
   };
   const commit = (key: FilterKey, next: Filters) => {
+    if (blocked) return refuse();
     setOpen(null);
     focusChip(key);
     onChange(next);
@@ -199,6 +213,7 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
           noMatch={SEARCH_COPY.noConversation}
           options={conversationOptions()}
           selected={value.conversationId}
+          disabled={blocked}
           onPick={(conversationId) => commit('conversation', { ...value, conversationId })}
         />
       )}
@@ -210,11 +225,12 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
           options={authorOptions()}
           selected={value.authorId}
           status={members.status === 'ready' || listMembers === undefined ? 'ready' : members.status === 'failed' ? 'failed' : 'loading'}
+          disabled={blocked}
           onRetry={loadMembers}
           onPick={(authorId) => commit('author', { ...value, authorId })}
         />
       )}
-      {open === 'date' && <DatePopover value={value.date} onApply={(date) => commit('date', { ...value, date })} />}
+      {open === 'date' && <DatePopover value={value.date} disabled={blocked} onApply={(date) => commit('date', { ...value, date })} />}
     </div>
   );
 
@@ -231,7 +247,7 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
         {KEYS.map((key) => {
           const v = valueLabel(key);
           return (
-            <span key={key} className="search-filter-chip" data-active={v === null ? 'false' : 'true'}>
+            <span key={key} className="search-filter-chip" data-active={v === null ? 'false' : 'true'} {...(blocked ? { 'data-disabled': 'true' } : {})}>
               <button
                 ref={(el) => {
                   if (el === null) triggers.current.delete(key);
@@ -241,6 +257,7 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
                 className="search-filter-trigger"
                 aria-haspopup="dialog"
                 aria-expanded={open === key}
+                {...disabledAttr}
                 {...(open === key ? { 'aria-controls': popId } : {})}
                 {...(v === null ? {} : { title: SEARCH_COPY.chipActive(LABEL[key], v) })}
                 onClick={() => (open === key ? close(false) : openPop(key))}
@@ -264,7 +281,9 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
                   type="button"
                   className="search-filter-clear"
                   aria-label={SEARCH_COPY.chipRemove(LABEL[key])}
+                  {...disabledAttr}
                   onClick={() => {
+                    if (blocked) return refuse();
                     setOpen(null);
                     focusChip(key);
                     onChange(key === 'conversation' ? { ...value, conversationId: null } : key === 'author' ? { ...value, authorId: null } : { ...value, date: null });
@@ -282,7 +301,9 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
           <button
             type="button"
             className="search-filter-clear-all"
+            {...disabledAttr}
             onClick={() => {
+              if (blocked) return refuse();
               setOpen(null);
               focusChip('conversation');
               onChange(EMPTY_SEARCH_FILTERS);
@@ -292,6 +313,9 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
           </button>
         )}
       </div>
+      <p className="visually-hidden" aria-live="polite">
+        {blocked ? notice : ''}
+      </p>
       {popover}
     </div>
   );
