@@ -149,7 +149,6 @@ export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, on
           </h1>
           <div className="search-summary">
             <SearchFilters
-              key={me?.id ?? ''}
               value={state.filters}
               onChange={(next) => session.setFilters(next)}
               blockedNotice={blockedNotice}

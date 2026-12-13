@@ -84,10 +84,87 @@ describe('search3-fix2 작성자 목록 계정 전환(리뷰 확인 필요)', ()
     expect(within(screen.getByRole('dialog', { name: SEARCH_COPY.pickAuthor })).getByRole('option', { name: /옛동료/ })).toBeTruthy();
     await user.keyboard('{Escape}');
 
+    expect(document.activeElement).toBe(author());
     await act(async () => store.switchTo({ id: 'ub', displayName: '비', role: 'member' }));
     expect(document.querySelector('.search-filter-slot')).not.toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(author());
     await user.click(author());
     expect(memberCalls).toEqual(['ua', 'ub']);
+    const dialog = screen.getByRole('dialog', { name: SEARCH_COPY.pickAuthor });
+    expect(within(dialog).queryByRole('option', { name: /옛동료/ })).toBeNull();
+    expect(within(dialog).getByRole('option', { name: /새동료/ })).toBeTruthy();
+  });
+
+  it('SEARCH4-P3-02 작성자 팝오버 찾기 입력에 포커스가 있을 때 계정 전환 → 팝오버 닫힘·포커스는 작성자 칩(BODY 아님), 다시 열면 새 계정 목록', async () => {
+    installViewport(1280);
+    const ds = memory({ spaces: SPACES, account: { id: 'ua', displayName: '에이', role: 'owner' } });
+    const store = switchable(ds);
+    const memberCalls: string[] = [];
+    const user = userEvent.setup();
+    render(
+      <AppShell
+        history={createMemoryHistory('/')}
+        dataSource={{
+          ...ds,
+          getSnapshot: store.getSnapshot,
+          subscribe: store.subscribe,
+          search: () => new Promise<SearchResult>(() => undefined),
+          searchAuthor: () => ({ name: '', bot: false }),
+          listMembers: () => {
+            const id = store.current()?.id ?? '';
+            memberCalls.push(id);
+            return Promise.resolve({ ok: true as const, value: MEMBERS[id] ?? [] });
+          },
+        }}
+      />,
+    );
+    await user.click(document.querySelector('nav .sidebar-search-nav') as HTMLElement);
+    const slot = () => document.querySelector('.search-filter-slot') as HTMLElement;
+    const author = () => slot().querySelectorAll<HTMLButtonElement>('.search-filter-trigger')[1]!;
+    await user.click(author());
+    const dialog = screen.getByRole('dialog', { name: SEARCH_COPY.pickAuthor });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await act(async () => store.switchTo({ id: 'ub', displayName: '비', role: 'member' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(author());
+    await user.click(author());
+    expect(memberCalls).toEqual(['ua', 'ub']);
+    expect(within(screen.getByRole('dialog', { name: SEARCH_COPY.pickAuthor })).queryByRole('option', { name: /옛동료/ })).toBeNull();
+  });
+
+  it('SEARCH4-P3-03 이전 계정 작성자 목록 응답이 계정 전환 뒤 늦게 와도 새 계정 목록을 덮지 않음(REVIEW 3.13)', async () => {
+    installViewport(1280);
+    const ds = memory({ spaces: SPACES, account: { id: 'ua', displayName: '에이', role: 'owner' } });
+    const store = switchable(ds);
+    const pending: Array<() => void> = [];
+    const user = userEvent.setup();
+    render(
+      <AppShell
+        history={createMemoryHistory('/')}
+        dataSource={{
+          ...ds,
+          getSnapshot: store.getSnapshot,
+          subscribe: store.subscribe,
+          search: () => new Promise<SearchResult>(() => undefined),
+          searchAuthor: () => ({ name: '', bot: false }),
+          listMembers: () => {
+            const id = store.current()?.id ?? '';
+            if (id !== 'ua') return Promise.resolve({ ok: true as const, value: MEMBERS[id] ?? [] });
+            return new Promise((resolve) => pending.push(() => resolve({ ok: true as const, value: MEMBERS.ua ?? [] })));
+          },
+        }}
+      />,
+    );
+    await user.click(document.querySelector('nav .sidebar-search-nav') as HTMLElement);
+    const author = () => (document.querySelector('.search-filter-slot') as HTMLElement).querySelectorAll<HTMLButtonElement>('.search-filter-trigger')[1]!;
+    await user.click(author());
+    expect(pending).toHaveLength(1);
+    await act(async () => store.switchTo({ id: 'ub', displayName: '비', role: 'member' }));
+    await user.click(author());
+    await act(async () => pending[0]!());
     const dialog = screen.getByRole('dialog', { name: SEARCH_COPY.pickAuthor });
     expect(within(dialog).queryByRole('option', { name: /옛동료/ })).toBeNull();
     expect(within(dialog).getByRole('option', { name: /새동료/ })).toBeTruthy();
