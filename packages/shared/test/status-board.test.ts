@@ -59,4 +59,21 @@ describe('봇 상태판 계약', () => {
     expect(wsServerFrameSchema.parse(deleted)).toEqual(deleted);
     expect(wsServerFrameSchema.safeParse({ type: 'status_board.updated', bot_user_id: ID }).success).toBe(false);
   });
+
+  it('FR-BOT-12 문자열 필드 NUL·짝 없는 서로게이트 거부, 서로게이트 쌍(이모지) 허용', () => {
+    const nul = String.fromCodePoint(0);
+    const high = String.fromCharCode(0xd800);
+    const low = String.fromCharCode(0xdc00);
+    const one = (patch: Record<string, unknown>) => statusBoardPutRequestSchema.safeParse({ ...request, items: [{ ...item, ...patch }] }).success;
+    for (const field of ['id', 'group', 'label', 'detail']) {
+      expect(one({ [field]: `a${nul}b` })).toBe(false);
+      expect(one({ [field]: `a${high}b` })).toBe(false);
+      expect(one({ [field]: `a${low}` })).toBe(false);
+      expect(one({ [field]: `${low}${high}` })).toBe(false);
+    }
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, title: `t${nul}` }).success).toBe(false);
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, title: high }).success).toBe(false);
+    expect(one({ label: '완료 🎉', detail: '👍🏽 확인', group: '🚀', id: 'run-🧪' })).toBe(true);
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, title: '🎉 진행' }).success).toBe(true);
+  });
 });

@@ -271,3 +271,17 @@ it("STBOARD-S-13 푸시·sync·conversation_changes 변화 0", async () => {
   expect(created).toBe(0);
   expect([syncAfter.statusCode, syncAfter.json()]).toEqual([syncBefore.statusCode, syncBefore.json()]);
 });
+
+it("STBOARD-S-14 NUL·짝 없는 서로게이트 문자열 400(버킷 미소비)", async () => {
+  const nul = String.fromCodePoint(0);
+  const lone = String.fromCharCode(0xd800);
+  for (const label of [`앞${nul}뒤`, `앞${lone}뒤`]) {
+    const res = await botCall(ctx, 'PUT', boardBody({ items: [{ id: 'x', state: 'running', group: 'g', label }] }));
+    expect([res.status, res.json.error.code]).toEqual([400, 'invalid_request']);
+  }
+  const title = await botCall(ctx, 'PUT', boardBody({ title: `제목${nul}` }));
+  expect([title.status, title.json.error.code]).toEqual([400, 'invalid_request']);
+  // 버킷 미소비: 거절 3건 뒤에도 상한(30회)까지 모두 200.
+  await exhaustBucket();
+  expect(await list('a')).toHaveLength(1);
+});
