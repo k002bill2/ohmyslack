@@ -792,7 +792,7 @@
 - 위치: `.sidebar-actions`의 「이동…」(`.sidebar-jump`) 바로 아래, 공간 섹션(채널·DM) 위에 고정되는 한 줄 `.sidebar-saved`. 대화 목록과 함께 스크롤되지 않는다.
 - 형태: `.sidebar-jump` 행 패턴 재사용 — 높이 32px(정밀 포인터·폭 &gt; 640px, 채널 행과 동일) · 40px(coarse·접힘) · 44px(compact), 행 사이 `margin-bottom` 없음, 패딩 `0 var(--space-2) 0 var(--space-3)`, 글자 `--text-sm`, 반경 `--radius-md`. **테두리 없음**(「이동…」 입력형 행과 구분 — 일반 이동 항목). 왼쪽 16px 글리프(`BookmarkIcon`, §2-16-12 ASSETS 기록 — `icons.tsx`의 기존 방식: 직접 그린 Lucide `bookmark` 형태 SVG, `currentColor`, `aria-hidden`) + 텍스트 「저장된 항목」(G-95). 개수 배지 없음(★ — 읽지 않음 배지와 혼동, 대안: 저장 수 muted 숫자 — 상한 근처가 아니면 의미가 약해 제외).
 - 요소: `<a href="/saved">`(라우트 `{ kind: 'saved' }` 제안, D §4-2 「URL이 상태」). 현재 화면이면 `aria-current="page"` + 면 `--bg-active`(선택된 공간 행과 같은 규칙). hover `--bg-hover`.
-- 접힘 사이드바(`--sidebar-w-collapsed`): 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「저장된 항목」(공간 행 접힘 규칙과 같음).
+- 접힘 사이드바(`--sidebar-w-collapsed`): 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「저장된 항목」(상단 단일 목적지 접힘 규칙 — 공간 목록은 RAIL-FLY §2-3-1 묶음으로 바뀌어 더는 근거가 아님, 2026-12-13).
 - Tab 순서: 검색 입력(§2-23-1) → **저장된 항목** → 채널 찾기·DM 시작 아이콘(기존 순서 뒤) → 공간 목록. (2026-12-13 §2-23: 「이동…」 제거 → 검색 입력)
 
 #### 2-16-5. 「저장된 항목」 화면 (메인 영역, `/saved`)
@@ -1169,7 +1169,7 @@
 - 글리프: `icons.tsx` 기존 방식 — 직접 그린 단순 SVG 16×16, `currentColor`, `aria-hidden`, 기존 글리프와 같은 선 굵기. 새 파일·패키지 0.
 - 배지: **총 안 읽은 메시지 수**(모든 대화 `unread_count` 합, 스레드 답글 제외). 기존 CMP-04 `UnreadBadge`의 스타일·토큰·상한 표기(`BADGE_CAP`, 넘으면 「99+」)를 재사용하고, 0이면 렌더하지 않는다. 접근 이름 = G-124 「안 읽은 메시지 {n}개」. 의미 차이는 §2-18-8 확인 필요 1.
 - 요소: `<a href="/unreads">`. 현재 화면이면 `aria-current="page"` + 면 `--bg-active`(저장 행과 같은 규칙).
-- 접힘 사이드바: 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「새 글」(저장 행과 같음). 배지는 접힘 규칙의 기존 배지 위치를 따른다.
+- 접힘 사이드바: 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「새 글」(저장 행과 같음). 접힘에서는 숫자 배지를 그리지 않고 개수는 `visually-hidden` 접근 이름 꼬리로만 둔다(현행 코드 `Sidebar.tsx` `UnreadsLink`; 옛 근거였던 공간 행 접힘 배지 규칙은 RAIL-FLY §2-3-1로 없어짐, 2026-12-13).
 - Tab 순서: 검색 입력(§2-23-1) → 저장된 항목 → **새 글** → 채널 찾기·DM 시작 아이콘 → 공간 목록. (2026-12-13 §2-23: 「이동…」 제거 → 검색 입력)
 
 #### 2-18-2. 화면 구조 (메인 영역, `/unreads`)

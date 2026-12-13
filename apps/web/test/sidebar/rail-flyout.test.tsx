@@ -13,6 +13,8 @@ import { RAIL_FLYOUT_CLOSE_GRACE_MS, RAIL_FLYOUT_OPEN_DELAY_MS } from '../../src
 import { mentionLabel } from '../../src/features/sidebar';
 import { tokens } from '../../src/ui/tokens.js';
 import { harness, raw, ch, dm } from './folders-harness.js';
+import { App } from '../../src/App.js';
+import { memory } from '../helpers/fixtures.js';
 import { installViewport, setCoarsePointer } from '../helpers/viewport.js';
 
 /** 패키지·루트 어느 쪽에서 실행해도 같은 파일(search-screen.test.tsx와 같은 방식). */
@@ -105,7 +107,7 @@ describe('RAIL-FLY 접힌 레일 묶음', () => {
     expect(bundle('channels').getAttribute('aria-label')).not.toContain(SIDEBAR_RAIL_COPY.current);
   });
 
-  it('RAIL-FLY-AC-04 오버 150ms 전 패널 0 → 뒤 1·aria-expanded=true, 안전 영역·패널로 옮기면 유지, 밖으로 나가면 300ms 뒤 닫힘', () => {
+  it(`RAIL-FLY-AC-04 오버 ${RAIL_FLYOUT_OPEN_DELAY_MS}ms 전 패널 0 → 뒤 1·aria-expanded=true, 안전 영역·패널로 옮기면 유지, 밖으로 나가면 ${RAIL_FLYOUT_CLOSE_GRACE_MS}ms 뒤 닫힘`, () => {
     vi.useFakeTimers();
     rail();
     const trigger = bundle('channels');
@@ -208,6 +210,59 @@ describe('RAIL-FLY 접힌 레일 묶음', () => {
     expect(outer).not.toHaveBeenCalledWith('Escape');
   });
 
+  it('RAIL-FLY-AC-05 클릭으로 고정한 패널: 트리거 포커스에서 Esc·← → 닫힘, 포커스 = 트리거', () => {
+    rail();
+    const trigger = bundle('channels');
+    for (const key of ['Escape', 'ArrowLeft']) {
+      trigger.focus();
+      fireEvent.click(trigger);
+      expect(panel()).not.toBeNull();
+      fireEvent.keyDown(trigger, { key });
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    }
+  });
+
+  it('RAIL-FLY-AC-05 앱 1100 + 스레드 열림(자동 접힘): 키보드·클릭으로 연 패널을 Esc로 닫아도 스레드는 그대로, 포커스 = 트리거', async () => {
+    installViewport(1100);
+    const user = userEvent.setup();
+    render(<App dataSource={memory()} />);
+    await user.click(screen.getByRole('button', { name: 'general' }));
+    await user.click(screen.getAllByRole('button', { name: '답글' })[0] as HTMLElement);
+    const thread = () => screen.queryByRole('complementary', { name: '스레드' });
+    expect(thread()).not.toBeNull();
+    const trigger = bundle('channels');
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    expect(panel()).not.toBeNull();
+    await user.keyboard('{Escape}');
+    expect(panel()).toBeNull();
+    expect(thread()).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    await user.click(trigger);
+    expect(panel()).not.toBeNull();
+    await user.keyboard('{Escape}');
+    expect(panel()).toBeNull();
+    expect(thread()).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('RAIL-FLY-AC-13 열린 「폴더」 묶음이 사라지면(폴더 0개) 패널 닫힘, 포커스 ≠ body', async () => {
+    const a = ch(1, 'a');
+    const h = await harness({ spaces: [a], collapsed: true, folders: [raw(1, 'F', 0, [a.id])] });
+    const trigger = bundle('folders');
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(document.activeElement).not.toBe(trigger);
+    await act(async () => {
+      h.state.replace([]);
+      await Promise.resolve();
+    });
+    expect(document.querySelector('button.rail-bundle[data-bundle="folders"]')).toBeNull();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
   it('RAIL-FLY-AC-05 마지막 행에서 Tab → 패널 닫힘, activeElement ≠ body(다음 묶음)', async () => {
     const user = userEvent.setup();
     rail();
@@ -262,7 +317,7 @@ describe('RAIL-FLY 접힌 레일 묶음', () => {
     expect(onStartDm).toHaveBeenCalledTimes(1);
   });
 
-  it('RAIL-FLY-AC-10 coarse 포인터(matchMedia mock): 오버로 열리지 않음, 탭으로 열림, 바깥 탭으로 닫힘, 행 44px 규칙', () => {
+  it('RAIL-FLY-AC-10 coarse 포인터(matchMedia mock): 오버로 열리지 않음, 탭으로 열림, 바깥 탭으로 닫힘, 행 높이는 기존 coarse 규칙', () => {
     installViewport(1100);
     setCoarsePointer(true);
     vi.useFakeTimers();

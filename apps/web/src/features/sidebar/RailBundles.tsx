@@ -198,6 +198,15 @@ function useOutsideClose(root: React.RefObject<HTMLElement | null>, open: boolea
   }, [root, open, close]);
 }
 
+/** 열린 묶음이 사라지면(폴더 0개·조회 실패로 「폴더」 묶음 제거) 닫고, 포커스가 body로 떨어졌으면 「채널」 트리거로(REVIEW 3.14). */
+function useVanishedBundle(open: RailBundleKey | null, list: readonly RailBundle[], close: () => void, fallback: () => HTMLElement | null) {
+  useLayoutEffect(() => {
+    if (open === null || list.some((b) => b.key === open)) return;
+    close();
+    if (document.activeElement === null || document.activeElement === document.body) fallback()?.focus();
+  });
+}
+
 /** 레일 묶음 목록. 오류(목록 0 + 요청 실패)면 「채널」 묶음 1개 + 패널 안 ErrorState(72px 폭에서 문장 불가). */
 export function RailBundles({ sidebar, error }: { readonly sidebar: SidebarProps; readonly error: boolean }) {
   const hover = !useTouchActions();
@@ -209,7 +218,15 @@ export function RailBundles({ sidebar, error }: { readonly sidebar: SidebarProps
   const folderList = sidebar.folderApi !== undefined && sidebar.folders?.status === 'ready' ? sidebar.folders.folders : null;
   const all = railBundles(sidebar.spaces, folderList, sidebar.selectedId);
   const list = error ? all.filter((b) => b.key === 'channels') : all;
+  useVanishedBundle(fly.state.open, list, fly.close, () => triggers.current.get('channels') ?? null);
   const onKeyDown = (key: RailBundleKey) => (e: KeyboardEvent<HTMLButtonElement>) => {
+    // 클릭으로 고정한 패널은 포커스가 트리거에 남는다 — 여기서도 Esc·←로 닫고(포커스 유지), 바깥으로 전파하지 않는다.
+    if ((e.key === 'Escape' || e.key === 'ArrowLeft') && fly.state.open === key) {
+      e.preventDefault();
+      e.stopPropagation();
+      fly.close();
+      return;
+    }
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight' || (e.key === 'ArrowDown' && fly.state.open === key)) {
       e.preventDefault();
       fly.openByKeyboard(key);
