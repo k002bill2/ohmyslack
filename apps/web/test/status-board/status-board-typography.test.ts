@@ -4,11 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(__dirname, '../../src/features/status-board/status-board.css'), 'utf8');
 
-function ruleBody(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const matches = [...css.matchAll(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, 'g'))];
-  if (matches.length === 0) throw new Error(`rule not found: ${selector}`);
-  return matches.map((m) => m[1] ?? '').join('\n');
+/** 선택자 목록(쉼표 묶음)에 selector가 들어 있는 모든 규칙 본문 — 들여쓴(@media 안) 규칙 포함. */
+function ruleBody(selector: string, source: string = css): string {
+  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '');
+  const bodies = [...stripped.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter((m) => (m[1] ?? '').split(',').some((s) => s.trim() === selector))
+    .map((m) => m[2] ?? '');
+  if (bodies.length === 0) throw new Error(`rule not found: ${selector}`);
+  return bodies.join('\n');
 }
 
 describe('status-board 글자 단계 (stboard-font · STBOARD-AC-17)', () => {

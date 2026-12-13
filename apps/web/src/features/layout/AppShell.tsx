@@ -629,6 +629,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       searchSession?.clear();
       // 이전 계정의 진입 출처로 돌아가지 않게(s2-fix P3-3·S2-01).
       searchEntryOrigin.current = null;
+      statusChipOrigin.current = null;
     }
     searchAccount.current = snap.account?.id;
   }, [snap.account?.id, searchSession]);

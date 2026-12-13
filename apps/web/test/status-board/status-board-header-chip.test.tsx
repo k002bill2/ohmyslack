@@ -1,9 +1,10 @@
 /** CMP-45 compact 대화 머리 칩(UI_STATES §2-24-21, STBOARD-AC-31–37·39·40). 참고 출처: 일반 관념(헤더 상태 칩). */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StatusBoard } from '../../../../packages/shared/src/status-board.js';
 import { createMemoryHistory } from '../../src/app/route.js';
 import { AppShell } from '../../src/features/layout/index.js';
+import { STATUS_BOARD_ANNOUNCE_MIN_MS } from '../../src/features/status-board/index.js';
 import { STATUS_BOARD_COPY } from '../../src/ui/copy.js';
 import { CONV, flush, setup } from '../sync/fake-server.js';
 import { installViewport } from '../helpers/viewport.js';
@@ -14,6 +15,7 @@ const settle = async () => {
 };
 let stop: (() => void) | undefined;
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   stop?.();
   stop = undefined;
@@ -22,7 +24,39 @@ afterEach(() => {
 const CONV_PATH = `/c/${CONV}`;
 type Reply = { readonly status: number; readonly body: unknown };
 
-async function boot(width: number, boards: readonly StatusBoard[] = [board()], path = CONV_PATH, reply?: () => Reply) {
+type Snap = ReturnType<ReturnType<typeof setup>['ds']['getSnapshot']>;
+/** 계정 전환을 흉내 내는 스냅숏 덮어쓰기(search2-back-fix와 같은 방식). 초기 계정은 'ua'. */
+function switchable(ds: ReturnType<typeof setup>['ds']) {
+  let accountId = 'ua';
+  let from: Snap | null = null;
+  let cached: Snap | null = null;
+  const listeners = new Set<() => void>();
+  const getSnapshot = (): Snap => {
+    const snap = ds.getSnapshot();
+    if (from !== snap || cached === null) {
+      from = snap;
+      cached = { ...snap, account: { id: accountId, displayName: accountId, role: 'member' } };
+    }
+    return cached;
+  };
+  const subscribe = (l: () => void) => {
+    listeners.add(l);
+    const off = ds.subscribe(l);
+    return () => {
+      listeners.delete(l);
+      off();
+    };
+  };
+  const switchTo = (id: string) =>
+    act(() => {
+      accountId = id;
+      cached = null;
+      listeners.forEach((l) => l());
+    });
+  return { dataSource: { ...ds, getSnapshot, subscribe }, switchTo };
+}
+
+async function boot(width: number, boards: readonly StatusBoard[] = [board()], path = CONV_PATH, reply?: () => Reply, withSwitch = false) {
   const h = setup();
   stop = () => h.ds.stop();
   h.server.on('GET /api/status-boards', () => reply?.() ?? { status: 200, body: { boards } });
@@ -30,13 +64,14 @@ async function boot(width: number, boards: readonly StatusBoard[] = [board()], p
   await settle();
   installViewport(width);
   const history = createMemoryHistory(path);
-  render(<AppShell dataSource={h.ds} history={history} />);
+  const sw = switchable(h.ds);
+  render(<AppShell dataSource={withSwitch ? sw.dataSource : h.ds} history={history} />);
   await settle();
-  return { h, history };
+  return { h, history, switchTo: sw.switchTo };
 }
 const chip = () => document.querySelector<HTMLAnchorElement>('main.conversation-pane > .conversation-header a.conversation-status-chip');
 const header = () => document.querySelector<HTMLElement>('main.conversation-pane > .conversation-header');
-const liveText = () => document.querySelector('[aria-live="polite"]')?.textContent ?? '';
+const liveText = () => [...document.querySelectorAll('.app-shell > .visually-hidden[aria-live="polite"]')].map((el) => el.textContent).join('|');
 const nameOf = (el: Element) => el.querySelector('.visually-hidden')?.textContent;
 
 describe('STBOARD-AC-31–37 compact 대화 머리 칩', () => {
@@ -110,7 +145,9 @@ describe('STBOARD-AC-31–37 compact 대화 머리 칩', () => {
 
   it('STBOARD-AC-37 실시간 프레임 → 수·접근 이름 갱신, live 영역 낭독 0, open 0 → 칩 제거', async () => {
     const { h } = await boot(390);
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
     const before = liveText();
+    const elapse = async () => act(async () => void vi.advanceTimersByTime(STATUS_BOARD_ANNOUNCE_MIN_MS + 1));
     const next = board({
       revision: 2,
       items: [
@@ -125,11 +162,13 @@ describe('STBOARD-AC-31–37 compact 대화 머리 칩', () => {
     expect(el.classList.contains('is-alert')).toBe(false);
     expect(el.querySelector('.conversation-status-count')!.textContent).toBe('3');
     expect(nameOf(el)).toBe(`${STATUS_BOARD_COPY.title}, ${STATUS_BOARD_COPY.badgeLabel(3)}`);
+    await elapse();
     expect(liveText()).toBe(before);
     const done = board({ revision: 3, items: [{ id: 'd1', state: 'done', group: '최근 종결', label: '끝', ended_at: minutesAgo(0) }] });
     await act(async () => h.server.socket.push({ type: 'status_board.updated', bot_user_id: done.bot_user_id, board: done }));
     await settle();
     expect(chip()).toBeNull();
+    await elapse();
     expect(liveText()).toBe(before);
   });
 
@@ -158,6 +197,33 @@ describe('STBOARD-AC-31–37 compact 대화 머리 칩', () => {
     fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
     await settle();
     expect(history.pathname()).toBe('/');
+  });
+
+  it('STBOARD-AC-39 계정 전환 뒤 /status 「뒤로」 = 이전 계정의 출처 대화가 아니라 「공간」', async () => {
+    const { history, switchTo } = await boot(390, [board()], CONV_PATH, undefined, true);
+    fireEvent.click(chip()!);
+    await settle();
+    expect(history.pathname()).toBe('/status');
+    await switchTo('ub');
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    await settle();
+    expect(history.pathname()).toBe('/');
+  });
+
+  it('STBOARD-AC-39 칩 → /status 다음 출처 대화 삭제 → 「뒤로」 → 경로 / + 「진행 현황」 행 포커스', async () => {
+    const { h, history } = await boot(390);
+    fireEvent.click(chip()!);
+    await settle();
+    expect(history.pathname()).toBe('/status');
+    await act(async () => h.server.socket.push({ type: 'conversation.deleted', conversation_id: CONV }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    await settle();
+    expect(history.pathname()).toBe('/');
+    const row = document.querySelector('nav .sidebar-status');
+    expect(row).not.toBeNull();
+    expect(document.activeElement).toBe(row);
   });
 
   it('STBOARD-AC-40 칩에 포커스 중 open → 0 → 칩 제거, 포커스 = 같은 머리 안 컨트롤(body 아님)', async () => {
