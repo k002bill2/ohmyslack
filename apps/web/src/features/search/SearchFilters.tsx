@@ -66,7 +66,7 @@ export function chipValue(key: FilterKey, value: Filters, ctx: ChipLabelContext)
   return value.date === null ? null : dateValueLabel(value.date);
 }
 
-/** 활성 칩 라벨 「대화: #이름」 목록(G-241 `{filters}`). */
+/** 활성 칩 라벨 「대화: #이름」 목록(G-248 `{filters}`). */
 export const activeChipLabels = (value: Filters, ctx: ChipLabelContext): string[] =>
   KEYS.flatMap((key) => {
     const v = chipValue(key, value, ctx);

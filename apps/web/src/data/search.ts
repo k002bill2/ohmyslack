@@ -43,7 +43,7 @@ export type SearchFailureCause = 'offline' | 'timeout' | 'server' | 'network';
 /** 상태 표(§2-23-4)의 오류 갈래. 401은 api 계층의 공통 처리(세션 종료)가 맡는다. */
 export type SearchFailure =
   | { readonly kind: 'invalid' }
-  /** 400 `invalid_filter`(R3.41) — 원인을 「필터」로 말한다(G-242). 오류 코드로만 고른다. */
+  /** 400 `invalid_filter`(R3.41) — 원인을 「필터」로 말한다(G-249). 오류 코드로만 고른다. */
   | { readonly kind: 'invalid_filter' }
   | { readonly kind: 'rate_limited'; readonly retryAfter: number | null }
   | { readonly kind: 'failed'; readonly cause: SearchFailureCause }

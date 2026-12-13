@@ -250,7 +250,7 @@ describe('search3-web 필터 칩·팝오버(§2-23-17)', () => {
     expect(within(slot()).queryByRole('button', { name: SEARCH_COPY.clearAll })).toBeNull();
   });
 
-  it('SEARCH-AC-46·48 filtered_empty: 본문에 활성 칩 라벨, 「필터 지우기」 → 필터 0 재요청·포커스 h1 · 필터 없는 0건 → 「필터」 낱말 0 · 낭독 G-243', async () => {
+  it('SEARCH-AC-46·48 filtered_empty: 본문에 활성 칩 라벨, 「필터 지우기」 → 필터 0 재요청·포커스 h1 · 필터 없는 0건 → 「필터」 낱말 0 · 낭독 G-250', async () => {
     const { user, calls, answer, search } = setup();
     await search('회의');
     await answer(0, page([]));
@@ -274,7 +274,7 @@ describe('search3-web 필터 칩·팝오버(§2-23-17)', () => {
     expect(announced(SEARCH_COPY.announceFiltered(2))).toBe(true);
   });
 
-  it('SEARCH-AC-47 400 invalid_filter → G-242 + role=alert, 「다시 시도」 0, 「필터 지우기」 → 재요청 1회', async () => {
+  it('SEARCH-AC-47 400 invalid_filter → G-249 + role=alert, 「다시 시도」 0, 「필터 지우기」 → 재요청 1회', async () => {
     const { user, calls, answer, search } = setup();
     await user.click(document.querySelector('nav .sidebar-search-nav') as HTMLElement);
     await user.click(chip(SEARCH_COPY.filterConversation));
