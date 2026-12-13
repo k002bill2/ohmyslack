@@ -470,6 +470,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 꼬리표(「채널」·「DM」·비활성)는 긴 이름 옆에서도 한 줄(QA P3) — 줄어드는 쪽은 이름뿐. */
+.search-filter-option .search-option-kind {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .search-filter-option:hover {
   background: var(--bg-hover);
 }

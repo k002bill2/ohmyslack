@@ -1,4 +1,5 @@
 /** search3-fix2: 검색 대기(429) 중 필터 변경 막기(「더 보기」 429 포함, 리뷰 P2-1). 참고 출처: 일반 관념(메신저 메시지 검색). */
+import { readFileSync, existsSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchFilterParams, SearchHitEntry, SearchResult, SearchSort, Space } from '../../src/data';
@@ -92,5 +93,15 @@ describe('search3-fix2 「더 보기」 429 대기 중 필터 변경 불가(리�
     expect(calls[2]!.cursor).toBeNull();
     expect(calls[2]!.filters).toEqual({});
     expect(session.get().filters.conversationId).toBeNull();
+  });
+});
+
+const CSS_PATH = 'src/features/search/search.css';
+const css = readFileSync(existsSync(CSS_PATH) ? CSS_PATH : `apps/web/${CSS_PATH}`, 'utf8');
+
+describe('search3-fix2 대화 필터 긴 채널 이름 꼬리표 한 줄(QA P3)', () => {
+  it('SEARCH3-FIX2-02 팝오버 옵션 꼬리표 「채널」·「DM」 = flex-shrink 0 + nowrap, 이름만 min-width 0 말줄임', () => {
+    expect(css).toMatch(/\.search-filter-option \.search-option-kind \{[^}]*flex-shrink: 0;[^}]*white-space: nowrap;/);
+    expect(css).toMatch(/\.search-filter-option-label \{[^}]*min-width: 0;[^}]*text-overflow: ellipsis;/);
   });
 });
