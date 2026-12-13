@@ -893,15 +893,15 @@ body {
 .sidebar[data-collapsed='true'] > .space-sections {
   padding-inline: var(--space-1);
 }
-.sidebar[data-collapsed='true'] .space-item {
+.sidebar[data-collapsed='true'] > .space-sections .space-item {
   justify-content: center;
   gap: var(--space-1);
   padding: 0 var(--space-1);
 }
-.sidebar[data-collapsed='true'] .space-item .thread-dot {
+.sidebar[data-collapsed='true'] > .space-sections .space-item .thread-dot {
   margin-left: 0;
 }
-.sidebar[data-collapsed='true'] .unread-badge {
+.sidebar[data-collapsed='true'] > .space-sections .unread-badge {
   margin-left: 0;
 }
 

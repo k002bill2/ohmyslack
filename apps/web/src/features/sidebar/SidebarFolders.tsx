@@ -139,16 +139,6 @@ function FolderSection({ group, rail, sheet, rows, menuOpen, onToggle, onMenu, d
   const listId = useId();
   const { folder } = group;
   const keys = useMenuHandlers(sheet, !rail, (opener, at) => onMenu(folder.id, opener, at));
-  if (rail) {
-    return (
-      <section className="space-section space-folder" aria-labelledby={headId}>
-        <h2 id={headId} className="visually-hidden">
-          {folder.name}
-        </h2>
-        <ul className="space-list">{rows(group.all)}</ul>
-      </section>
-    );
-  }
   const summary = collapsedSummary(group.hidden);
   const shown = folder.collapsed;
   return (

@@ -1921,8 +1921,8 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 - 상수: 새 `SEARCH_COPY`(`apps/web/src/features/search/copy.ts`). 함수형 키는 `(인자) => string`. `{원인}`은 기존 `ERROR_COPY` 문장, 숫자는 상수(`SEARCH_TOTAL_CAP`·`Retry-After` 값)에서 문자열로 넣는다 — 문구에 수치 하드코딩 금지.
 - 공통: 검색어는 낫표 「{q}」로 감싸 조사 받침 문제를 피한다(G-216과 같은 방식). 라벨·한 줄 상태는 마침표 없음(톤 5), 두 문장 안내만 가운데 마침표.
 - 대체: G-33(공간 전환기 문구)·`SPACE_SWITCHER_COPY`·`SIDEBAR_SHELL_COPY.jump`/`jumpLabel`은 **폐기**(전환기 제거, U §2-23-1). `jumpKeys` 키캡 문자열은 `SEARCH_COPY.keys`로 옮겨 재사용.
-- 상태: G-225–G-244 전부 **승인 필요**(★ 제안). 참고 출처: 일반 관념(메신저 메시지 검색).
-- (search2-spec 2026-12-13) 2단계 필터·최근 검색어 문구 G-238–G-244 추가(U §2-23-17–19). 날짜 숫자는 `Intl.DateTimeFormat('ko-KR')`로 만들고 문구에 하드코딩하지 않는다. 최근 개수는 웹 상수 `SEARCH_RECENT_MAX`.
+- 상태: G-225–G-251 전부 **승인 필요**(★ 제안). 참고 출처: 일반 관념(메신저 메시지 검색).
+- (search2-spec 2026-12-13) 2단계 필터·최근 검색어 문구 G-245–G-251 추가(U §2-23-17–19). 날짜 숫자는 `Intl.DateTimeFormat('ko-KR')`로 만들고 문구에 하드코딩하지 않는다. 최근 개수는 웹 상수 `SEARCH_RECENT_MAX`.
 - (page-spec 개정 2026-12-13) 검색 전용 페이지(U §2-23 ★P2)로 바뀌며 키캡 문자열 `keys` 폐기, idle 본문을 G-237로 대체. 나머지 문구는 그대로.
 
 | G | 키 | 확정안(★ 제안) | 위치 |
@@ -1940,13 +1940,13 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-235 | `invalid` · `rateLimited(s)` · `rateLimitedNoWait` · `failed(cause)` · `contract` | 「이 검색어로는 찾을 수 없습니다. 검색어를 고쳐 다시 검색해 주세요」 · 「검색 요청이 너무 많습니다. {s}초 뒤에 다시 시도해 주세요」 · 「검색 요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요」 · 「검색하지 못했습니다. {원인}」 · 「검색 결과를 표시하지 못했습니다. 다시 시도해 주세요」 | 결과 화면 `ErrorState`(400·429·네트워크/5xx/오프라인·계약 위반). 「다시 시도」 버튼은 기존 문구 |
 | G-236 | `shortcut`(단축키 안내 표 `Ctrl/⌘+K` 줄 `action`) | 「메시지 검색 열기」 | `Ctrl/⌘+/` 안내 Dialog(기존 「공간 전환기(콤보박스) 열기 — 기본 전환 수단」 대체) |
 | G-237 | `idleBody` | 「위 검색 칸에 낱말을 넣고 Enter를 누르면 여기에 결과가 나옵니다」 | idle `EmptyState` 본문 — 입력이 같은 페이지 머리로 옮겨져 「사이드바 검색 칸」이 사실이 아니게 됨(page-spec 2026-12-13) |
-| G-238 | `filterGroup` · `filterConversation` · `filterAuthor` · `filterDate` · `chipActive(label, value)` · `chipRemove(label)` · `clearAll` | 「필터」 · 「대화」 · 「작성자」 · 「날짜」 · 「{label}: {value}」 · 「{label} 필터 해제」 · 「필터 모두 지우기」 | 필터 줄 `role=group` 이름 · 칩 3개 · 활성 칩 라벨 · 칩 × `aria-label` · 칩 줄 끝 버튼 (search2-spec) |
-| G-239 | `pickConversation` · `pickAuthor` · `pickDate` · `findConversation` · `findPerson` · `anyConversation` · `anyAuthor` · `me(name)` · `noConversation` · `noPerson` · `listFailed` | 「대화로 좁히기」 · 「작성자로 좁히기」 · 「날짜로 좁히기」 · 「대화 이름 찾기」 · 「이름 찾기」 · 「모든 대화」 · 「모든 작성자」 · 「나 ({name})」 · 「일치하는 대화가 없습니다」 · 「일치하는 사람이 없습니다」 · 「목록을 불러오지 못했습니다」 | 팝오버 `dialog` 이름 · 찾기 placeholder · 해제 옵션 · 작성자 옵션 2 · 일치 0 · 목록 실패(「다시 시도」는 기존 문구) (search2-spec) |
-| G-240 | `today` · `last7` · `last30` · `custom` · `startDate` · `endDate` · `apply` · `rangeLabel(a, b)` · `fromLabel(a)` · `untilLabel(b)` · `dateRequired` · `dateOrder` | 「오늘」 · 「최근 7일」 · 「최근 30일」 · 「직접 지정」 · 「시작일」 · 「종료일」 · 「적용」 · 「{a}–{b}」 · 「{a}부터」 · 「{b}까지」 · 「날짜를 하나 이상 고르세요」 · 「시작일이 종료일보다 늦습니다」 | 날짜 팝오버 라디오·입력 라벨·버튼 · 활성 칩 값(`{a}`·`{b}` = 「12월 1일」, 올해가 아니면 「2025년 12월 1일」) · 직접 지정 오류 (search2-spec) |
-| G-241 | `filteredEmptyBody(filters)` · `clearFilters` | 「적용한 필터({filters}) 안에서는 찾지 못했습니다. 필터를 지우면 참여 중인 모든 대화에서 다시 찾습니다」 · 「필터 지우기」 | filtered_empty 본문(`{filters}` = 활성 칩 라벨을 「 · 」로 이음, 제목은 G-234 `emptyTitle`) · 주 버튼 (search2-spec) |
-| G-242 | `invalidFilter` | 「필터 값을 처리하지 못했습니다. 필터를 지우고 다시 검색해 주세요」 | 400 `invalid_filter` `ErrorState`(버튼 = G-241 `clearFilters`) (search2-spec) |
-| G-243 | `announceFiltered(n)` · `announceFilteredCapped(cap)` · `announceFilteredNone` | 「필터 적용 검색 결과 {n}건」 · 「필터 적용 검색 결과 {cap}건 이상」 · 「필터 적용 검색 결과 없음」 | StatusRegion — 필터 1개 이상일 때 G-229 `announce*` 대신 (search2-spec) |
-| G-244 | `recentGroup` · `recentOption(q)` · `recentRemove` · `recentDeleteHint` | 「최근 검색」 · 「최근 검색: {q}」 · 「최근 검색에서 삭제」 · 「Delete 키로 삭제」 | 드롭다운 그룹 라벨 · 옵션 접근 이름 · × `title` · 숨긴 `aria-describedby` 안내 (search2-spec) |
+| G-245 | `filterGroup` · `filterConversation` · `filterAuthor` · `filterDate` · `chipActive(label, value)` · `chipRemove(label)` · `clearAll` | 「필터」 · 「대화」 · 「작성자」 · 「날짜」 · 「{label}: {value}」 · 「{label} 필터 해제」 · 「필터 모두 지우기」 | 필터 줄 `role=group` 이름 · 칩 3개 · 활성 칩 라벨 · 칩 × `aria-label` · 칩 줄 끝 버튼 (search2-spec) |
+| G-246 | `pickConversation` · `pickAuthor` · `pickDate` · `findConversation` · `findPerson` · `anyConversation` · `anyAuthor` · `me(name)` · `noConversation` · `noPerson` · `listFailed` | 「대화로 좁히기」 · 「작성자로 좁히기」 · 「날짜로 좁히기」 · 「대화 이름 찾기」 · 「이름 찾기」 · 「모든 대화」 · 「모든 작성자」 · 「나 ({name})」 · 「일치하는 대화가 없습니다」 · 「일치하는 사람이 없습니다」 · 「목록을 불러오지 못했습니다」 | 팝오버 `dialog` 이름 · 찾기 placeholder · 해제 옵션 · 작성자 옵션 2 · 일치 0 · 목록 실패(「다시 시도」는 기존 문구) (search2-spec) |
+| G-247 | `today` · `last7` · `last30` · `custom` · `startDate` · `endDate` · `apply` · `rangeLabel(a, b)` · `fromLabel(a)` · `untilLabel(b)` · `dateRequired` · `dateOrder` | 「오늘」 · 「최근 7일」 · 「최근 30일」 · 「직접 지정」 · 「시작일」 · 「종료일」 · 「적용」 · 「{a}–{b}」 · 「{a}부터」 · 「{b}까지」 · 「날짜를 하나 이상 고르세요」 · 「시작일이 종료일보다 늦습니다」 | 날짜 팝오버 라디오·입력 라벨·버튼 · 활성 칩 값(`{a}`·`{b}` = 「12월 1일」, 올해가 아니면 「2025년 12월 1일」) · 직접 지정 오류 (search2-spec) |
+| G-248 | `filteredEmptyBody(filters)` · `clearFilters` | 「적용한 필터({filters}) 안에서는 찾지 못했습니다. 필터를 지우면 참여 중인 모든 대화에서 다시 찾습니다」 · 「필터 지우기」 | filtered_empty 본문(`{filters}` = 활성 칩 라벨을 「 · 」로 이음, 제목은 G-234 `emptyTitle`) · 주 버튼 (search2-spec) |
+| G-249 | `invalidFilter` | 「필터 값을 처리하지 못했습니다. 필터를 지우고 다시 검색해 주세요」 | 400 `invalid_filter` `ErrorState`(버튼 = G-248 `clearFilters`) (search2-spec) |
+| G-250 | `announceFiltered(n)` · `announceFilteredCapped(cap)` · `announceFilteredNone` | 「필터 적용 검색 결과 {n}건」 · 「필터 적용 검색 결과 {cap}건 이상」 · 「필터 적용 검색 결과 없음」 | StatusRegion — 필터 1개 이상일 때 G-229 `announce*` 대신 (search2-spec) |
+| G-251 | `recentGroup` · `recentOption(q)` · `recentRemove` · `recentDeleteHint` | 「최근 검색」 · 「최근 검색: {q}」 · 「최근 검색에서 삭제」 · 「Delete 키로 삭제」 | 드롭다운 그룹 라벨 · 옵션 접근 이름 · × `title` · 숨긴 `aria-describedby` 안내 (search2-spec) |
 
 ### G-225 입력 이름·placeholder ★
 - 근거: 접근 이름은 무엇을 찾는지(메시지 본문 + 대화 이름 제안) 둘 다 말하고, placeholder는 짧게 「검색」 — placeholder가 이름을 대신하지 않는다(U §4-4). 아이콘 버튼 이름도 같은 「검색」이라 접힘·compact·펼침이 한 낱말로 이어진다.
@@ -1968,7 +1968,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 - ★: 권장.
 
 ### G-234 결과 없음 ★
-- 근거: 실제 원인 두 가지(범위 = 참여 대화뿐, 모든 낱말 포함 AND)를 사용자를 탓하지 않고 말하고, 바로 할 수 있는 행동(낱말 줄이기)을 준다. 「필터 때문에」 같은 없는 원인을 말하지 않는다(필터가 없을 때 — (search2-spec) 필터가 1개 이상이면 원인을 필터로 말하는 G-241을 쓴다).
+- 근거: 실제 원인 두 가지(범위 = 참여 대화뿐, 모든 낱말 포함 AND)를 사용자를 탓하지 않고 말하고, 바로 할 수 있는 행동(낱말 줄이기)을 준다. 「필터 때문에」 같은 없는 원인을 말하지 않는다(필터가 없을 때 — (search2-spec) 필터가 1개 이상이면 원인을 필터로 말하는 G-248을 쓴다).
 - ★: 권장.
 
 ### G-235 오류 ★
@@ -1976,30 +1976,67 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 - 대안: 서버 오류 코드 노출 — 사용자 언어 아님.
 - ★: 권장.
 
-### G-238 필터 칩 ★ (search2-spec)
+### G-245 필터 칩 ★ (search2-spec)
 - 근거: 칩 이름은 무엇으로 좁히는지 한 낱말(「대화」는 사이드바·드롭다운 그룹 라벨과 같은 낱말 — 채널과 DM을 모두 뜻함). 활성 라벨 「{label}: {value}」는 색 없이도 적용 중임과 값을 말한다. 해제 이름은 무엇을 해제하는지 포함(「×」만 낭독되지 않게).
 - 대안: 「기간」 — 「날짜」가 날짜 입력 라벨(시작일·종료일)과 이어져 더 직접적. 「보낸 사람」 — 카드 메타와 같은 말 「작성자」로 통일.
 - ★: 권장.
 
-### G-239 팝오버 ★ (search2-spec)
+### G-246 팝오버 ★ (search2-spec)
 - 근거: 제목 「…로 좁히기」는 필터가 결과를 줄인다는 결과를 말한다. 「모든 대화」·「모든 작성자」는 선택 해제를 목록 안 선택지로 보여 단일 선택에서 되돌리는 길을 하나 더 준다. 「나 ({name})」은 자주 찾는 「내가 쓴 메시지」를 맨 위에.
 - ★: 권장.
 
-### G-240 날짜 ★ (search2-spec)
+### G-247 날짜 ★ (search2-spec)
 - 근거: 「최근 7일」은 오늘 포함(U §2-23-17 해석)이라 「지난주」처럼 달력 경계를 오해하지 않는다. 오류 문장은 원인만 말하고 고칠 값(시작일·종료일)을 이름으로 가리킨다.
 - 대안: 「이번 주」·「이번 달」 — 요일·월초 경계 해석이 갈려 제외(★D25).
 - ★: 권장.
 
-### G-241 필터 0건 ★ (search2-spec)
+### G-248 필터 0건 ★ (search2-spec)
 - 근거: 0건의 실제 원인 중 하나인 적용 필터를 값으로 그대로 보여 주고, 「필터 지우기」가 실제로 범위를 넓혀 다시 찾는다는 결과를 함께 말한다(누르면 상태가 바뀌는 버튼만 둔다). 필터가 없을 때는 G-234를 쓰고 필터를 원인으로 말하지 않는다.
 - 대안: G-234 재사용 — 필터가 원인일 때 「낱말을 줄이라」는 엉뚱한 행동을 권해 제외.
 - ★: 권장.
 
-### G-242 필터 오류 ★ (search2-spec)
+### G-249 필터 오류 ★ (search2-spec)
 - 근거: 400은 같은 요청으로 풀리지 않으므로 「다시 시도」 대신 「필터 지우기」. 내부 원인(형식·순서)은 사용자 언어가 아니라 말하지 않는다 — 정상 UI 흐름에서는 웹이 형식을 먼저 막는다.
 - ★: 권장.
 
-### G-244 최근 검색 ★ (search2-spec)
+### G-251 최근 검색 ★ (search2-spec)
 - 근거: 옵션 이름 앞 「최근 검색:」은 대화 제안·결과 표시 옵션과 낭독으로 구분하게 한다. 삭제 키 안내는 시각적으로 숨기되 `aria-describedby`로 한 번 들린다.
 - ★: 권장.
 
+---
+
+## 27. 사이드바 레일 묶음·플라이아웃 (CMP-02 `Sidebar`, U §2-3-1, snb-rail-flyout-design 2026-12-13)
+
+- 상수: 새 `SIDEBAR_RAIL_COPY`(`apps/web/src/features/sidebar/copy.ts`, 기존 `SIDEBAR_SHELL_COPY` 옆). 아래 「키」 열이 그 안의 키 이름이다. 함수형 키는 `(인자) => string`. 개수는 실제 항목 수에서 문자열로 넣는다.
+- 재사용(새 문자열 0): 묶음 라벨 「채널」·「대화」 = 기존 `SIDEBAR_SHELL_COPY.sectionChannels`·`sectionDms`, 빈 폴더 섹션 = G-212 「비어 있음」, 빈 묶음 행동 「DM 시작」·「채널 찾기」·「채널 만들기」 = 기존 문구, 멘션 상태 = 기존 `mentionLabel(n)`.
+- 공통: 라벨·한 줄 상태·빈 상태 제목은 마침표 없음(톤 5). 「묶음」은 설계 용어이며 화면 문구에 쓰지 않는다.
+- 상태: G-238–G-244 전부 **승인 필요**(★ 제안). 참고 출처: 일반 관념(아이콘 레일 + 호버 플라이아웃).
+
+| G | 키 | 확정안(★ 제안) | 위치 |
+|---|---|---|---|
+| G-238 | `folders` | 「폴더」 | 「폴더」 묶음 라벨·플라이아웃 머리 이름 |
+| G-239 | `panelLabel(bundle)` | 「{묶음} 목록」(예: 「채널 목록」) | 플라이아웃 패널 `role="region"` `aria-label` |
+| G-240 | `count(n)` | 「{n}개」 | 플라이아웃 머리 개수(오른쪽 정렬) |
+| G-241 | `emptyDms` | 「대화가 없습니다」 + 행동 기존 「DM 시작」 | 빈 「대화」 묶음 플라이아웃 |
+| G-242 | `emptyChannels` | 「채널이 없습니다」 + 행동 기존 「채널 찾기」(비관리자)/「채널 만들기」(관리자) | 빈 「채널」 묶음 플라이아웃(채널이 모두 폴더에 들어간 경우 포함) |
+| G-243 | `current` | 「현재 대화 포함」 | 선택 항목이 든 묶음 트리거 `aria-label` 꼬리(구분자 `COLLAPSED_LABEL_SEPARATOR`) — 색(`--accent-text`)만으로 전달하지 않기 위해 |
+| G-244 | `unread` | 「안 읽음 있음」 | 안 읽음이 든 묶음(채널·대화·폴더) 트리거 `aria-label` 꼬리 — 예 「대화, 안 읽음 있음」 |
+
+### G-239 패널 이름 ★
+- 근거: 트리거 라벨(「채널」)과 같은 낱말 + 「목록」이라 스크린리더에서 「채널 목록, 영역」으로 읽혀 무엇이 열렸는지 바로 안다. 트리거 이름과 패널 이름이 같으면 구분이 안 된다.
+- 대안: 「채널」 그대로 — 트리거와 같은 이름이 두 번 읽힌다.
+- ★: 권장.
+
+### G-241·G-242 빈 묶음 ★
+- 근거: 묶음 위치를 고정하려고 빈 묶음도 남기므로, 열었을 때 비어 있는 이유 1줄 + 바로 할 수 있는 행동 1개(톤 4). 행동 문구는 기존 상단 동작과 같은 낱말이라 학습 비용 0.
+- 대안: 빈 묶음 숨기기 — 세로 52px를 아끼지만 아이콘 위치가 바뀐다(U §2-3-1 구현 결정).
+- ★: 권장.
+
+### G-243 현재 대화 포함 ★
+- 근거: 트리거에 `aria-current`를 쓰면 「트리거 자신이 현재 항목」이라는 뜻이 되므로 꼬리 문구로 말한다. 기존 접힘 꼬리(G-213)와 같은 구분자·「있음/포함」 꼴.
+- ★: 권장.
+
+### G-244 안 읽음 있음 ★
+- 근거: 「대화」 묶음에는 채널이 없는데 G-213 「안 읽은 채널 있음」을 쓰면 「대화, 안 읽은 채널 있음」으로 틀리게 읽힌다(snb-rail-flyout 리뷰 r1 P3-2). 묶음 공용 낱말로 줄이고 G-213·G-243과 같은 「…있음」 꼴·구분자를 쓴다.
+- 대안: 묶음별 문구(「안 읽은 대화 있음」 등) — 키 3개가 늘고 폴더 묶음 낱말이 애매하다.
+- ★: 권장.

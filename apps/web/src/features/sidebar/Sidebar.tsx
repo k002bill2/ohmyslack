@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Account, ListState, Space } from '../../data';
 import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
 import { ClockIcon } from '../../ui/icons.js';
@@ -14,6 +14,7 @@ import { FolderedSpaceList, type FolderCreateLink } from './SidebarFolders.js';
 import type { SidebarFoldersApi, SidebarFoldersSnapshot } from '../../data';
 import { SmartphoneIcon } from '../sessions';
 import { Skeleton } from '../../ui/Skeleton.js';
+import { RailBundles, type RailFocusWithin } from './RailBundles.js';
 
 export interface SidebarProps {
   readonly spaces: readonly Space[];
@@ -73,12 +74,24 @@ export interface SidebarProps {
 export { pinBotDms };
 
 /** 목록 본문: 로딩·오류·빈(관리자/비관리자)·기본(UI_STATES §2-3). */
-function SpaceListBody(props: SidebarProps & { readonly folderCreate: FolderCreateLink }) {
+function SpaceListBody(props: SidebarProps & { readonly folderCreate: FolderCreateLink; readonly railFocus: RailFocusWithin }) {
   const { spaces, listState = 'ready', account } = props;
   // QA14: 실제 목록과 같은 컨테이너·클래스(.space-sections > ul.space-list > .space-item) — 여백·폭·높이(반응형 포함)를 같은 규칙에서.
   // §2-22-3 로딩: 대화 목록과 폴더 첫 조회가 둘 다 끝날 때까지 Skeleton(평면 → 재묶음 이동 0, FOLDER-AC-08).
   const foldersLoading = props.folderApi !== undefined && props.folders?.status === 'loading' && listState !== 'error';
-  if ((listState === 'loading' && spaces.length === 0) || (foldersLoading && spaces.length > 0)) {
+  const loading = (listState === 'loading' && spaces.length === 0) || (foldersLoading && spaces.length > 0);
+  // RAIL-FLY(§2-3-1): wide 접힌 레일은 공간 행 대신 묶음 + 플라이아웃. compact·펼침은 아래 기존 목록 그대로.
+  if (props.collapsed && props.compact !== true) {
+    if (loading) {
+      return (
+        <div className="rail-bundles">
+          <Skeleton variant="rows" as="ul" className="space-list" itemClassName="rail-bundle-skeleton" />
+        </div>
+      );
+    }
+    return <RailBundles sidebar={props} error={listState === 'error' && spaces.length === 0} focusWithin={props.railFocus} />;
+  }
+  if (loading) {
     return (
       <div className="space-sections">
         <Skeleton variant="rows" as="ul" className="space-list" itemClassName="space-item" />
@@ -125,6 +138,34 @@ function SpaceSection(props: SidebarProps & { readonly title: string }) {
       </ul>
     </section>
   );
+}
+
+/**
+ * 레일 → 펼친 목록 전환(스레드가 닫혀 자동 접힘 해제 등)은 RailBundles 언마운트라, 그 안(트리거·패널)에 있던 포커스가 body로 떨어진다.
+ * 그때 펼친 목록의 현재 대화 행(없으면 첫 행)으로 옮긴다(REVIEW 3.14). 포커스가 이미 다른 살아 있는 요소에 있으면 건드리지 않는다.
+ */
+function useRailFocusHandoff(nav: RefObject<HTMLElement | null>, rail: boolean): RailFocusWithin {
+  const inside = useRef(false);
+  const wasRail = useRef(rail);
+  useLayoutEffect(() => {
+    const was = wasRail.current;
+    wasRail.current = rail;
+    if (!was || rail || !inside.current) return;
+    inside.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && active.isConnected) return;
+    const root = nav.current;
+    (root?.querySelector<HTMLElement>('.space-item[aria-current="page"]') ?? root?.querySelector<HTMLElement>('.space-item[data-space-id]') ?? root?.querySelector<HTMLElement>('button, a'))?.focus();
+  }, [nav, rail]);
+  return {
+    onFocus: () => {
+      inside.current = true;
+    },
+    onBlur: (e: FocusEvent<HTMLElement>) => {
+      const to = e.relatedTarget as Node | null;
+      if (to !== null && !e.currentTarget.contains(to)) inside.current = false;
+    },
+  };
 }
 
 /** 「새 글」 행: 「저장된 항목」 바로 아래, 오른쪽 총 안 읽은 메시지 수 배지(0이면 숨김, 접힘이면 글리프만). */
@@ -195,11 +236,13 @@ export function Sidebar(props: SidebarProps) {
   const { collapsed, account } = props;
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const createFolderButton = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const railFocus = useRailFocusHandoff(nav, collapsed && props.compact !== true);
   // 폴더 목록이 그려질 때만(조회 성공·펼친 사이드바·대화 1개 이상) — 로딩·조회 실패·레일이면 0(UI_STATES 1601).
   const folderCreateShown = !collapsed && props.folderApi !== undefined && props.folders?.status === 'ready' && props.spaces.length > 0;
   const folderCreate: FolderCreateLink = { open: createFolderOpen, onClosed: () => setCreateFolderOpen(false), button: createFolderButton };
   return (
-    <nav className="sidebar" aria-label={SIDEBAR_SHELL_COPY.spaces} data-collapsed={collapsed ? 'true' : 'false'}>
+    <nav ref={nav} className="sidebar" aria-label={SIDEBAR_SHELL_COPY.spaces} data-collapsed={collapsed ? 'true' : 'false'}>
       <header className="sidebar-header">
         <span className="app-mark">
           <AppMark />
@@ -290,7 +333,7 @@ export function Sidebar(props: SidebarProps) {
           </IconAction>
         )}
       </div>
-      <SpaceListBody {...props} folderCreate={folderCreate} />
+      <SpaceListBody {...props} folderCreate={folderCreate} railFocus={railFocus} />
       {props.onToggleCollapse && collapsed && (
         <div className="sidebar-expand">
           <IconAction label={SIDEBAR_TOGGLE_COPY.expand} onClick={props.onToggleCollapse}>

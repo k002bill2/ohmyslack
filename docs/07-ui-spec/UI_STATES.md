@@ -107,7 +107,7 @@
 | medium | `640px < width < 1024px` | 2단: Sidebar 260px + 본문(최소 380px). 스레드는 오버레이 | — | 폭 변화 |
 | wide · 스레드 닫힘 | `width ≥ 1024px`, URL에 `thread` 없음 | 3단 그리드에서 스레드 열 없음, Sidebar 펼침(260px) | 사이드바 수동 접기 | 스레드 열림 / 폭 변화 |
 | wide · 스레드 열림 · 1120 이상 | `width ≥ 1120px`, `?thread=` 있음 | 260 + 본문 + `clamp(320px, 32vw, 380px)` | 수동 접기 가능 | 스레드 닫힘 / 폭 변화 |
-| wide · 스레드 열림 · 1120 미만 | `1024px ≤ width < 1120px`, `?thread=` 있음 | Sidebar **자동 접힘 72px(필수)**, 본문 ≥ 480px | — | 스레드 닫힘 → Sidebar 다시 펼침 |
+| wide · 스레드 열림 · 1120 미만 | `1024px ≤ width < 1120px`, `?thread=` 있음 | Sidebar **자동 접힘 72px(필수)**(목록 = 묶음 아이콘 + 플라이아웃(§2-3-1)), 본문 ≥ 480px | — | 스레드 닫힘 → Sidebar 다시 펼침 |
 | 세션 종료 | 어떤 요청이든 401 | 모든 화면 데이터를 메모리에서 비우고 `/login` 이동, 「세션이 종료되었습니다. 다시 로그인해 주세요.」 | 로그인 | 로그인 성공 |
 
 ### 2-3. CMP-02 `Sidebar` · CMP-03 `SpaceList` / `SpaceListItem` · CMP-04 `UnreadBadge` (D §6-2, §4-1, §7-2; 데이터원 T §3 `GET /api/conversations`)
@@ -117,7 +117,7 @@
 | 상태 | 진입 조건 | 표시 | 가능한 동작 | 탈출 조건 |
 |---|---|---|---|---|
 | 펼침 | 기본(wide·medium) | 260px, 항목 이름 표시. 상단 「채널 찾기」·「DM 시작」, 하단 내 계정·설정 | 모두 | 접힘 조건 |
-| 접힘 | wide + 스레드 열림 + `width < 1120px`(자동), 또는 1120 이상에서 사용자가 수동 접기 | 72px, 아이콘 + 배지만. 이름은 툴팁·`aria-label`(이름 + 상태 포함) | 항목 선택 | 스레드 닫힘(1024–1119) / 수동 펼치기(1120 이상). 수동 접기 토글의 문구·아이콘은 정본 없음 → §8 Q-6 |
+| 접힘 | wide + 스레드 열림 + `width < 1120px`(자동), 또는 1120 이상에서 사용자가 수동 접기 | 72px. 공간 목록 자리는 묶음(폴더·채널·대화) 아이콘 + 라벨 + 합계 배지, 이름은 플라이아웃(§2-3-1) | 묶음 열기 → 항목 선택 | 스레드 닫힘(1024–1119) / 수동 펼치기(1120 이상). 수동 접기 토글의 문구·아이콘은 정본 없음 → §8 Q-6 |
 | 로딩 | `GET /api/conversations` 응답 전 | `Skeleton` 대화 행 3개 | 없음 | 응답 |
 | 빈(비관리자) | 2xx + 대화 0개 + role ≠ owner | 「채널이 없습니다 — 관리자만 생성」(D §10-1 SCR-03) | 「채널 찾기」 | 대화 생김 |
 | 빈(관리자) | 2xx + 대화 0개 + role = owner | 「첫 채널을 만들어 보세요」(D §10-1 SCR-03) | 채널 만들기 Dialog | 대화 생김 |
@@ -128,7 +128,7 @@
 
 | 표시·상태 | 진입 조건(T §3:99 필드) | 표시 | 가능한 동작 | 탈출 조건 |
 |---|---|---|---|---|
-| 기본 | 아래 표시 조건 없음 | 펼친 사이드바: 채널 행 = 앞 글리프 `#`(텍스트, `aria-hidden`, 폭은 굵기와 무관한 고정 폭(`0.75em`; 이름 시작 x가 읽음·안 읽음·선택에서 같음) 가운데, 읽음 `--text-muted`·안 읽음 `--text` 700·선택 `--accent-text` 700) + 시작 여백 기존 + `--space-3`(12px) 들여쓰기 — 「채널」 섹션·폴더 안 채널 행 모두, 나간 채널 포함. DM·봇 DM 행 = 기존 상태 점(6px 원, 들여쓰기 0). 접힌 레일(72px)은 둘 다 머리글자 사각(변화 0). 영환님 2026-12-13 + 이름 | 선택 → `/c/:conversationId` | — |
+| 기본 | 아래 표시 조건 없음 | 펼친 사이드바: 채널 행 = 앞 글리프 `#`(텍스트, `aria-hidden`, 폭은 굵기와 무관한 고정 폭(`0.75em`; 이름 시작 x가 읽음·안 읽음·선택에서 같음) 가운데, 읽음 `--text-muted`·안 읽음 `--text` 700·선택 `--accent-text` 700) + 시작 여백 기존 + `--space-3`(12px) 들여쓰기 — 「채널」 섹션·폴더 안 채널 행 모두, 나간 채널 포함. DM·봇 DM 행 = 기존 상태 점(6px 원, 들여쓰기 0). 접힌 레일에는 행이 없음. 플라이아웃 안 행 = 펼친 모양(RAIL-FLY §2-3-1, 2026-12-13 개정). 영환님 2026-12-13 + 이름 | 선택 → `/c/:conversationId` | — |
 | 선택됨 | 현재 라우트의 대화 | 왼쪽 3px 액센트 선 + `bg-active`, `aria-current="page"` | — | 다른 대화 선택 |
 | 읽지 않음 | `unread_count > 0`(원문만) | 이름 **굵게** | — | 서버 읽음 저장 / `read.updated` 수신 후 `unread_count = 0` |
 | 멘션 n | `mention_count > 0` | CMP-04 숫자 배지 | — | `mention_count = 0` |
@@ -143,6 +143,116 @@
 | 없음 | `mention_count = 0` | **렌더하지 않음** | n ≥ 1 |
 | n | `1 ≤ mention_count ≤ 99` | 숫자, `aria-label="멘션 2개"` 형식(n 치환) | 값 변화 |
 | 99+ | `mention_count > 99` | 「99+」 상한 표기(D §6-2 "99+ 상한"). `aria-label` 숫자 표기는 정본 없음 → §8 Q-7 | 값 변화 |
+
+#### 2-3-1. 레일 묶음·플라이아웃 (RAIL-FLY, snb-rail-flyout-design 2026-12-13, 문구 COPY_GAPS G-238–G-244)
+
+- 목적: 접힌 레일(72px)의 세로 예산(1280×800 수동 접힘 목록 영역 170px, 1100 자동 접힘 218px) 안에서 공간이 4–5개만 넘어도 레일이 스크롤되던 문제와, 같은 머리글자·폴더 구분 비가시 문제를 함께 푼다. 공간 목록 자리를 묶음 아이콘(최대 3개)으로 바꾸고, 이름은 옆 플라이아웃에서 보인다. 새 데이터 모델 0 — 묶음 = `groupSpaces()`, 묶음 배지 = `collapsedSummary()`(`features/sidebar/folders.ts`).
+- 선택: ★A2 라벨 붙은 묶음 아이콘형(고정 개수로 세로 예산 안에 들어가고, 라벨로 상단 「채널 찾기」 `#`·「DM 시작」 말풍선 아이콘과 생김새가 겹치지 않는다). 기각: 라벨 없는 묶음(상단 아이콘과 오인), 일부 고정형(새 정렬 규칙 필요), 단일 「공간」 아이콘(묶음별 배지 소실), 레일 오버레이 확장(스크롤·머리글자 문제 미해결).
+- 참고 출처: 일반 관념(아이콘 레일 + 호버 플라이아웃). 치수는 모두 기존 토큰.
+
+**구조**
+
+```
+레일(72)                    플라이아웃(260, 레일 오른쪽 8px)
+[앱 심볼]
+[상단 단일 목적지 아이콘]     ← 변화 0
+[폴더] 묶음(아이콘 + 라벨 + 배지) ──오버·포커스·탭→ 머리(이름 + 개수) + 기존 SpaceListItem 행(펼친 모양, 내부 스크롤)
+[채널] 묶음
+[대화] 묶음
+[펼치기] [계정 카드 아이콘 줄] ← 변화 0
+```
+
+- 묶음 순서: **폴더 → 채널 → 대화**(펼친 사이드바 표시 순서 §2-22와 같음).
+- 「폴더」 묶음은 폴더 조회가 `ready`이고 폴더가 1개 이상일 때만 둔다. 0개·조회 실패면 묶음 2개. 「채널」·「대화」는 항상 둔다(아이콘 위치 고정 — 빈 묶음은 플라이아웃 빈 상태).
+- 「폴더」 플라이아웃: 폴더 이름 = 섹션 제목(`.space-section-title` 모양) + 그 아래 행. `folder.collapsed`는 무시하고 모두 펼친다. 폴더 펼치기·편집·메뉴·끌기는 두지 않는다(펼친 사이드바 전용). 빈 폴더 섹션 = G-212 「비어 있음」.
+- 「채널」 플라이아웃 = 폴더 밖 채널 + 나간 채널(muted + 「나간 채널」, 「다시 참여」 유지). 「대화」 플라이아웃 = DM(봇 DM 최상단 고정 그대로).
+
+**상태 표**
+
+| 상태 | 진입 | 표시 | 탈출 |
+|---|---|---|---|
+| 닫힘 | 기본 | 묶음 아이콘 + 라벨 + 합계 배지, `aria-expanded="false"` | 오버 대기 / 키보드 열기 / 탭 |
+| 열림 대기 | fine 포인터가 묶음 위에 들어옴 | 변화 없음(`RAIL_FLYOUT_OPEN_DELAY_MS` 동안) | 지연 경과 → 열림(오버) · 그 전에 나감 → 닫힘 |
+| 열림(오버) | 지연 경과 | 플라이아웃 표시, 트리거 `data-open` 면 `--bg-active`·라벨 `--text`, `aria-expanded="true"`. 포커스 이동 없음 | 트리거·안전 영역·패널 밖으로 나감 → 닫힘 유예 / 다른 묶음 오버 → 즉시 교체(지연 없음) / 클릭 → 고정 |
+| 열림(고정) | 트리거 클릭·탭 또는 키보드 열기 | 같음. 포인터가 나가도 닫히지 않음 | Esc · 바깥 pointerdown · 같은 트리거 다시 클릭 · 항목 선택 · Tab 이탈 |
+| 키보드 열림 | 트리거 포커스 + Enter/Space/→ | 열림(고정) + 선택 항목(없으면 첫 항목)에 포커스 | Esc·← → 닫고 트리거로 포커스 / Tab 이탈 → 닫음(포커스는 다음 요소) |
+| 닫힘 유예 | 오버 열림에서 포인터가 나감 | 열린 채 `RAIL_FLYOUT_CLOSE_GRACE_MS` | 다시 들어옴 → 열림 / 경과 → 닫힘 |
+| 로딩 | 대화 목록 또는 폴더 첫 조회 전 | 묶음 자리에 `Skeleton` 정사각 3개(44×44). 묶음 버튼 없음 | 응답 |
+| 오류 | 목록 요청 실패 | 「채널」 묶음 1개만, 플라이아웃 안에 `ErrorState` + 「다시 시도」(기존 `onRetryList`) | 2xx |
+| 폴더 조회 실패 | `folders.status === 'error'` | 「폴더」 묶음 숨김, 모든 채널을 「채널」 묶음에(펼친 사이드바 평면 폴백과 같음) | 재조회 성공 |
+| 빈 묶음 | 대화 0개 등 | 머리 + 빈 문장 1줄 + 행동 1개: 대화 = G-241 + 「DM 시작」(기존 `onStartDm`), 채널 = G-242 + 비관리자 「채널 찾기」/관리자 「채널 만들기」 | 항목 생김 |
+| catch-up 보류 | CMP-15 「최신 상태 확인 중…」 | 묶음 배지·굵게 갱신 보류(§2-3 규칙을 묶음 합계에도 적용) | 완료 |
+
+- 묶음 배지: 멘션 숫자 = 묶음 안(나간 채널 제외) `mention_count` 합(`collapsedSummary().mentions`, 상한 기존 `BADGE_CAP`). 멘션 0이고 안 읽음이 있으면 6px 점(`--text`), 둘 다 없으면 없음. **새 답글 ↳는 묶음에 두지 않고 행에만** 둔다.
+- 선택 항목이 든 묶음: 아이콘·라벨 `--accent-text` + 트리거 `aria-label` 꼬리 G-243 「현재 대화 포함」(색만으로 전달하지 않음. `aria-current`는 트리거에 쓰지 않음).
+- 트리거 `aria-label` = 라벨 + 꼬리(구분자 `COLLAPSED_LABEL_SEPARATOR`, 순서 멘션 → 안 읽음 → 현재): 멘션 = 기존 `mentionLabel(n)`, 안 읽음 = G-244 「안 읽음 있음」(채널·대화 공용 — 폴더 머리 G-213 「안 읽은 채널 있음」은 쓰지 않음). 예: 「채널, 멘션 3개, 안 읽음 있음」·「대화, 안 읽음 있음, 현재 대화 포함」.
+- 긴 이름: 행에서 말줄임 + `title`. 숫자 배지 `99+`는 기존 규칙.
+
+**치수 (토큰 기준, ±1px)**
+
+| 요소 | 값 |
+|---|---|
+| 묶음 버튼 | 56×52(가로 = 72 − 2×`--space-2`), 세로 배치 gap 2px, 반경 `--radius-lg`, 글자 `--text-muted` → 오버 `--bg-hover` / 열림 `--bg-active` + `--text` |
+| 묶음 라벨 | `--text-xs` 600, line-height 1 |
+| 묶음 배지 | `.unread-badge` 재사용, `top: 0; inset-inline-end: 4px` |
+| 묶음 간 간격 | 1px. 3개 = 158px |
+| 플라이아웃 | 폭 `var(--sidebar-w)`(260), 레일 오른쪽 끝 + `--space-2`, 면 `--bg-app`, 테두리 1px `--border-subtle`, 그림자 `--shadow-overlay`, 반경 `--radius-lg`, 안쪽 `--space-1`. z층 = 기존 메뉴 popover |
+| 세로 위치 | `max(8, min(트리거 top − 4, innerHeight − 8 − 패널 높이))`(뷰포트 안 clamp) |
+| 최대 높이 | `min(30rem, 100dvh − 2 × var(--space-2))`. 넘치면 목록만 내부 스크롤, 머리 고정 |
+| 머리 | 최소 36px, 이름 `--text-sm` 700 + 개수 G-240 `--text-xs` `--text-muted` 오른쪽 정렬, 아래 1px `--border-subtle` |
+| 행 | 기존 펼친 `SpaceListItem` 그대로(fine 32px / coarse 44px) |
+| 안전 영역 | 레일 오른쪽 끝 ~ 패널 왼쪽 끝 8px 간격을 트리거 세로 범위 ∪ 패널 세로 범위로 덮는 투명 다리(포인터만, 시각 0) |
+
+**타이밍** — 상수 모듈 `apps/web/src/features/sidebar/rail-flyout.ts`
+- `RAIL_FLYOUT_OPEN_DELAY_MS = 150`(지나가는 포인터로 열리지 않게), `RAIL_FLYOUT_CLOSE_GRACE_MS = 300`(대각선 이동 용서 — WCAG 1.4.13 Hoverable). 값은 이 상수가 정본.
+- 전환: opacity만 `var(--motion-fast)`. `prefers-reduced-motion: reduce`면 0(기존 `MOTION_REDUCED`). 다른 묶음으로 옮기면 지연 없이 교체.
+
+**ARIA·키보드**
+- **disclosure 버튼 + 비모달 패널**(`menu`·`dialog` 아님 — `menu`는 항목을 `menuitem`으로 바꿔 `aria-current` 의미를 잃고, `dialog`는 포커스 트랩·모달 의미가 과하다). 트리거 = `<button aria-expanded aria-controls={panelId} aria-label>`(라벨 + 상태, 구분자 기존 `COLLAPSED_LABEL_SEPARATOR`). 패널 = `<div id role="region" aria-label="{묶음} 목록">`(G-239) 안 기존 `<ul class="space-list">` + `SpaceListItem`(버튼, `aria-current="page"` 유지).
+- 패널 안 ↑↓ = 행 이동(순환, Home/End), Enter = 선택(`onSelect`). 다른 행 선택 → 패널 닫힘, 포커스는 기존 F4(`AppShell` 공간 전환 후 작성기 textarea, 터치·가상 키보드 기기는 `.conversation-title`). **현재 대화 행을 다시 고르면** 대화 전환이 없어 F4가 실행되지 않으므로 패널을 닫고 트리거로 포커스. Tab = 다음 행, 마지막 행 다음 Tab으로 벗어나면 닫힘. 트리거 간 ↑↓ 이동 없음.
+- 오버로 연 패널은 포커스를 옮기지 않는다. 트리거 포커스 + ↓ = 패널 첫 항목.
+- 포커스는 어떤 비동기 단계에서도 `body`로 떨어지지 않는다(REVIEW 3.14). 포커스한 항목이 사라지면 같은 패널 다음 항목, 없으면 트리거.
+- 열림·닫힘 낭독은 `aria-expanded` 변화로 충분(StatusRegion 낭독 추가 없음).
+
+**DOM 배치 (잘림 방지)**
+- `.sidebar`가 `overflow: hidden`이라 패널은 `position: fixed` + 뷰포트 좌표(CSSOM 사용자 속성 `--rail-fly-x/y`, `SidebarMenu`의 `useLayoutEffect` 방식, CSP `style-src 'self'` 준수).
+- **금지:** `.sidebar`·`.app-shell` 등 패널 조상에 `transform`·`filter`·`contain`을 두지 않는다(fixed 기준이 바뀌어 잘림 — 옛 검색 드롭다운 D4와 같은 함정).
+- 패널 DOM은 **트리거 바로 다음 형제**(포털 아님) — Tab 순서 「트리거 → 패널 행 → 다음 묶음」.
+- 패널 행은 `SpaceListItem collapsed={false}`이고 `onRejoin`은 넘기되 `onMenu`·`menuButton`·`dnd`는 넘기지 않는다(행 메뉴 버튼·끌기 0).
+
+**적용 범위**
+- 적용: `data-layout="wide"` + 사이드바 접힘(1120 이상 수동 접힘, 1024–1119 + 스레드 열림 자동 접힘)만.
+- 변화 0: compact(≤640)·medium(641–1023)·펼친 사이드바, 상단 단일 목적지, 계정 카드 아이콘 줄.
+- coarse 포인터(`(hover: none)`): 오버 없음. 탭 = 열림(고정), 다시 탭·바깥 탭 = 닫힘. 행 44px.
+
+**구현 결정 (2026-12-13)**
+- 열림 상태 묶음 라벨 색 = `--text`(`--text-muted` on `--bg-active` light 대비 여유가 작음).
+- 「대화」 묶음은 DM 0개여도 둔다(빈 상태 G-241 + 「DM 시작」).
+- 폴더 조회 실패 또는 폴더 0개 → 묶음 2개(채널·대화).
+- 폴더 플라이아웃은 `folder.collapsed`를 무시하고 편집·끌기·메뉴가 없다.
+- 플라이아웃 행: `onRejoin` 있음, `onMenu`·`menuButton`·`dnd` 없음.
+- 현재 대화 행 다시 선택 → 포커스 트리거로 / 다른 행 → F4(작성기 textarea, 터치는 `.conversation-title`).
+- 새 답글 ↳는 묶음에 표시하지 않는다(행에만).
+
+**수용 기준 (web 레인·QA 체크용 — `it` 제목에 ID 그대로)**
+
+| ID | given → then | 검증 |
+|---|---|---|
+| RAIL-FLY-AC-01 | 1280×800 수동 접힘, 공간 40 + 폴더 3 → 묶음 컨테이너 `scrollHeight ≤ clientHeight`, 묶음 버튼 3개, 각 56×52 ±1 | 브라우저 QA(ego, DOM 측정) |
+| RAIL-FLY-AC-02 | 폴더 0개 → 묶음 2개(채널·대화), 폴더 조회 실패 → 2개 + 모든 채널이 「채널」 묶음에 | 컴포넌트 |
+| RAIL-FLY-AC-03 | 묶음 배지 = 묶음 안(나간 채널 제외) 멘션 합(`collapsedSummary`), 0이고 안 읽음이면 점, 둘 다 없으면 없음. 트리거 `aria-label`에 같은 상태 | 컴포넌트 |
+| RAIL-FLY-AC-04 | fine 포인터 오버 → 150ms 전 패널 DOM 0, 뒤에 패널 1·`aria-expanded=true`. 트리거 → 안전 영역 → 패널 이동 중 닫히지 않음. 밖으로 나가면 300ms 뒤 닫힘 | 컴포넌트(fake timers) + 브라우저 QA 1280 |
+| RAIL-FLY-AC-05 | 트리거 포커스 + Enter / Space / → → 패널 열림 + `activeElement` = 선택 항목(없으면 첫 항목). Esc → 닫히고 `activeElement` = 트리거. 마지막 행에서 Tab → 패널 닫힘, `activeElement` ≠ `body` | 컴포넌트 |
+| RAIL-FLY-AC-06 | 패널 행 = 기존 `SpaceListItem`(버튼, 행 메뉴 버튼 0). 현재 대화 행 `aria-current="page"`. 다른 행 선택 → `onSelect(id)` 1회 + 패널 닫힘 + `activeElement` = 작성기 textarea(터치면 `.conversation-title`). 현재 대화 행 다시 선택 → `activeElement` = 트리거. 둘 다 ≠ `body` | 컴포넌트 |
+| RAIL-FLY-AC-07 | 패널 left = 레일 right + 8 ±1, 폭 260 ±1, 패널 bottom ≤ innerHeight − 8, 40행 목록은 패널 내부만 스크롤(문서 `scrollHeight ≤ innerHeight`) | 브라우저 QA 1280·1100 |
+| RAIL-FLY-AC-08 | 1100 + 스레드 열림(자동 접힘)에서 같은 동작. 스레드 닫힘으로 260 펼침이 되면 열린 패널 닫힘·DOM 0 | 브라우저 QA 1100 |
+| RAIL-FLY-AC-09 | compact(390)·medium(768)·펼친 1280에서 묶음·패널 DOM 0, 현행 목록과 픽셀 차이 없음 | 브라우저 QA 390/768/1280 |
+| RAIL-FLY-AC-10 | coarse 포인터: 오버로 열리지 않음, 탭으로 열림, 바깥 탭으로 닫힘, 행 높이 ≥ 44 | 컴포넌트(matchMedia mock) + 브라우저 QA |
+| RAIL-FLY-AC-11 | light·dark 모두 묶음 라벨 대비 ≥ 4.5:1, 배지·선택 3px 선 ≥ 3:1, 포커스 링 보임 | 브라우저 QA + design-visual-qa R7·R8 |
+| RAIL-FLY-AC-12 | `prefers-reduced-motion: reduce` → 전환 0ms | 컴포넌트(토큰 값) |
+| RAIL-FLY-AC-13 | 열린 패널에서 포커스한 항목이 목록 갱신으로 사라지면 포커스 = 다음 항목 또는 트리거(`body` 아님) | 컴포넌트 |
+| RAIL-FLY-AC-14 | 레일 폴더 rail 분기(`visually-hidden` h2) 제거 후 1280 폴더 3개에서 `documentElement.scrollHeight ≤ innerHeight`(문서 스크롤 회귀 없음) | 브라우저 QA |
+| RAIL-FLY-AC-15 | 1280×720 수동 접힘(묶음 영역 약 90px): 묶음 컨테이너만 세로 스크롤, 문서 스크롤 0, 포커스한 묶음은 `scrollIntoView`로 보임 | 브라우저 QA 1280×720 |
 
 ### 2-4. CMP-05 `ConversationHeader` · CMP-06 `MessageList` · CMP-09 `NewMessagesDivider` · CMP-10 `DateSeparator` (D §6-2, §8, §10-2)
 
@@ -683,7 +793,7 @@
 - 위치: `.sidebar-actions`의 「이동…」(`.sidebar-jump`) 바로 아래, 공간 섹션(채널·DM) 위에 고정되는 한 줄 `.sidebar-saved`. 대화 목록과 함께 스크롤되지 않는다.
 - 형태: `.sidebar-jump` 행 패턴 재사용 — 높이 32px(정밀 포인터·폭 &gt; 640px, 채널 행과 동일) · 40px(coarse·접힘) · 44px(compact), 행 사이 `margin-bottom` 없음, 패딩 `0 var(--space-2) 0 var(--space-3)`, 글자 `--text-sm`, 반경 `--radius-md`. **테두리 없음**(「이동…」 입력형 행과 구분 — 일반 이동 항목). 왼쪽 16px 글리프(`BookmarkIcon`, §2-16-12 ASSETS 기록 — `icons.tsx`의 기존 방식: 직접 그린 Lucide `bookmark` 형태 SVG, `currentColor`, `aria-hidden`) + 텍스트 「저장된 항목」(G-95). 개수 배지 없음(★ — 읽지 않음 배지와 혼동, 대안: 저장 수 muted 숫자 — 상한 근처가 아니면 의미가 약해 제외).
 - 요소: `<a href="/saved">`(라우트 `{ kind: 'saved' }` 제안, D §4-2 「URL이 상태」). 현재 화면이면 `aria-current="page"` + 면 `--bg-active`(선택된 공간 행과 같은 규칙). hover `--bg-hover`.
-- 접힘 사이드바(`--sidebar-w-collapsed`): 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「저장된 항목」(공간 행 접힘 규칙과 같음).
+- 접힘 사이드바(`--sidebar-w-collapsed`): 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「저장된 항목」(상단 단일 목적지 접힘 규칙 — 공간 목록은 RAIL-FLY §2-3-1 묶음으로 바뀌어 더는 근거가 아님, 2026-12-13).
 - Tab 순서: 검색 입력(§2-23-1) → **저장된 항목** → 채널 찾기·DM 시작 아이콘(기존 순서 뒤) → 공간 목록. (2026-12-13 §2-23: 「이동…」 제거 → 검색 입력)
 
 #### 2-16-5. 「저장된 항목」 화면 (메인 영역, `/saved`)
@@ -1060,7 +1170,7 @@
 - 글리프: `icons.tsx` 기존 방식 — 직접 그린 단순 SVG 16×16, `currentColor`, `aria-hidden`, 기존 글리프와 같은 선 굵기. 새 파일·패키지 0.
 - 배지: **총 안 읽은 메시지 수**(모든 대화 `unread_count` 합, 스레드 답글 제외). 기존 CMP-04 `UnreadBadge`의 스타일·토큰·상한 표기(`BADGE_CAP`, 넘으면 「99+」)를 재사용하고, 0이면 렌더하지 않는다. 접근 이름 = G-124 「안 읽은 메시지 {n}개」. 의미 차이는 §2-18-8 확인 필요 1.
 - 요소: `<a href="/unreads">`. 현재 화면이면 `aria-current="page"` + 면 `--bg-active`(저장 행과 같은 규칙).
-- 접힘 사이드바: 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「새 글」(저장 행과 같음). 배지는 접힘 규칙의 기존 배지 위치를 따른다.
+- 접힘 사이드바: 글리프만 보이고 텍스트는 `visually-hidden`, `title` 「새 글」(저장 행과 같음). 접힘에서는 숫자 배지를 그리지 않고 개수는 `visually-hidden` 접근 이름 꼬리로만 둔다(현행 코드 `Sidebar.tsx` `UnreadsLink`; 옛 근거였던 공간 행 접힘 배지 규칙은 RAIL-FLY §2-3-1로 없어짐, 2026-12-13).
 - Tab 순서: 검색 입력(§2-23-1) → 저장된 항목 → **새 글** → 채널 찾기·DM 시작 아이콘 → 공간 목록. (2026-12-13 §2-23: 「이동…」 제거 → 검색 입력)
 
 #### 2-18-2. 화면 구조 (메인 영역, `/unreads`)
@@ -1608,7 +1718,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 늦은 응답 | GET·프레임 순서 역전 | 목록 원천은 **전체 목록(GET·프레임)뿐** — 쓰기 응답 본문으로 부분 갱신하지 않는다. GET은 `createLatestRequests`(마지막에 시작한 GET만 settle). 프레임이 도착하면 그보다 먼저 시작된 진행 중 GET 결과는 버린다(REVIEW 3.13) | — | — |
 | 긴 이름 | 40자(한글) | 머리 1줄 말줄임 + `title`. Dialog 제목·삭제 본문은 줄바꿈(`overflow-wrap:anywhere`) | — | — |
 | 폴더 30개(상한) | `folders.length ≥ SIDEBAR_FOLDER_LIMIT` | 상단 동작 줄 「새 폴더…」는 그대로 보임. 누르면 만들기 Dialog가 입력란 대신 G-208 상한 문장 + 「닫기」만(요청 0) | — | 폴더 삭제 |
-| 사이드바 접힘(레일 72px) | §2-3 접힘 | ★ 폴더 머리 `visually-hidden`(`h2` 텍스트만, **버튼 아님·탭 정류장 0**), 채널은 **폴더 순서대로 평면**(접힌 폴더 안 채널도 보임 — 레일에는 펼칠 머리가 없어 숨기면 닿을 수 없음). 「⋯」·진입점·빈 문구 0. 채널 행 이름(aria-label)은 기존 `collapsedLabel` 그대로 | 채널 선택. 메뉴는 채널 행 우클릭·`Shift+F10`(채널 메뉴만) | 펼침 |
+| 사이드바 접힘(레일 72px) | §2-3 접힘 | 레일에서는 폴더 묶음 플라이아웃의 섹션으로 표시(§2-3-1, RAIL-FLY 2026-12-13 개정 — 옛 「`visually-hidden` 머리 + 폴더 순서 평면 행」 폐기). 폴더 이름 = 섹션 제목, `folder.collapsed` 무시(모두 펼침). 「⋯」·진입점·끌기 0, 빈 폴더 = 「비어 있음」 | 「폴더」 묶음 열기 → 채널 선택. 폴더·채널 메뉴 없음(펼친 사이드바 전용) | 펼침 |
 | compact(≤640) | §3-1 | 전체 화면 공간 목록: 폴더마다 기존 카드형 `.space-list` 1장 + 머리는 카드 위 제목 줄(버튼, 3rem·글자 크기 = 채널 이름과 같은 compact `.space-item` `--text-lg`, 굵기 600 — 2026-12-13). 「⋯」 항상 보임(44×44). 메뉴 = 기존 액션 시트(`Dialog` 전체 폭, `MessageActionSheet`와 같은 모양). 길게 누르기(500ms, 기존 메시지 길게 누르기 값 재사용) = 메뉴 | 동일 | — |
 | 권한 | 모든 역할(owner·member) 동일. 봇 계정은 사람 UI 없음 | — | — | — |
 
@@ -1696,7 +1806,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 빈 폴더 | `p` | 「비어 있음」 |
 | 쓰기 결과 | 기존 StatusRegion(`aria-live="polite"`) | G-216(성공)·G-215(실패) 1회 |
 | 조회 실패 안내 | `role="status"` | G-214 1회 |
-| 레일 | 머리 `h2.visually-hidden` | 폴더 이름(머리글 탐색으로 묶음 경계 인지) |
+| 레일 | 「폴더」 플라이아웃(`role="region"`) 안 섹션 제목(§2-3-1) | 폴더 이름(RAIL-FLY 2026-12-13 개정 — 옛 `h2.visually-hidden` 폐기) |
 
 #### 2-22-11. 반응형·측정 기준 (390 · 900 · 1280, 라이트·다크; 구간 §3-1)
 
@@ -1705,7 +1815,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 1280 | wide(펼침 260 / 스레드 열림이어도 ≥1120이라 펼침) | 260px | 높이 = 같은 사이드바 `.space-item` 높이(정밀 포인터 32px, coarse 44px) ±0.5, 글자 크기 = 채널 이름(`--text-md`) | 기존 32px + 채널 행 `#`·들여쓰기 12px(`--space-3`, 「채널」 섹션 채널 행과 같음), DM은 점(영환님 2026-12-13, §2-3) | 「⋯」 hover/focus 시 24×24 이상, 자리 고정 / 진입점 24×24 이상 |
 | 900 | medium | 260px | 1280과 같음 | 같음 | 같음 |
 | 390 | compact | 전체 화면 | 3rem(48px) 이상, 글자 크기 = 채널 이름(`--text-lg`) 600 | 기존 3rem 카드 행 + 채널 행 `#`·시작 여백 기존 + `--space-3`(12px), DM은 점(§2-3) | 「⋯」·진입점 항상 보임 44×44 이상 |
-| 1024–1119 + 스레드 / 수동 접기 | wide 레일 | 72px | `visually-hidden` | 기존 레일 44×44, 폴더 순서 평면 | 0 |
+| 1024–1119 + 스레드 / 수동 접기 | wide 레일 | 72px | 「폴더」 묶음 플라이아웃의 섹션 제목(§2-3-1) | 플라이아웃 안 펼친 행(fine 32px / coarse 44px) | 0 |
 
 - 세 폭 모두 `documentElement.scrollWidth ≤ innerWidth`, 사이드바 가로 스크롤 0. 40자 이름도 머리 1줄.
 - 색: 머리 글자 `--text-muted`(펼침·안 읽음 없음) / `--text`(접힘 + 안 읽음), 화살표 `currentColor`, 합계 배지 기존 `.unread-badge`(`--accent-strong`/`--on-accent-strong`), 빈 문구 `--text-muted`. 비텍스트(화살표·「⋯」·`folder-plus`)는 `--text-muted`가 `--bg-app` 위 3:1 이상(두 스킴, 토큰 린트 쌍 기존). **새 색·간격·크기 토큰 0** — 행 높이는 `.space-item` 재사용.
@@ -1762,7 +1872,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | FOLDER-AC-16 | 폴더 선택 → PUT 1회 → 그 채널 행이 새 폴더 안, `activeElement` = 그 행. 대상 폴더 접힘이면 = 대상 머리 + G-216. 같은 폴더 선택 → 요청 0. 「폴더에서 빼기」 → DELETE 1회 → 「채널」 섹션 | 컴포넌트 |
 | FOLDER-AC-17 | 채널 메뉴 「새 폴더…」 → 만들기 201 + PUT 204 → 포커스 = 옮긴 채널 행. PUT 실패 → 폴더 남음·G-215·포커스 새 폴더 머리 | 컴포넌트 |
 | FOLDER-AC-18 | `sidebar_folders.changed` 수신 → 목록 통째 교체, 열린 메뉴 닫힘·포커스 연 요소(사라졌으면 FF7), 진행 중이던 이전 GET 응답은 무시 | 컴포넌트(가짜 WS) |
-| FOLDER-AC-19 | 레일(72px): 폴더 머리 `h2.visually-hidden` 텍스트, 사이드바 안 `button[aria-expanded]` 0, 채널 행 순서 = 폴더 순서 평면(접힌 폴더 안 채널 포함), 「⋯」·진입점 0 | 컴포넌트 + ego-browser 1024(스레드 열림) |
+| FOLDER-AC-19 | ~~레일(72px): 폴더 머리 `h2.visually-hidden` 텍스트, 사이드바 안 `button[aria-expanded]` 0, 채널 행 순서 = 폴더 순서 평면(접힌 폴더 안 채널 포함), 「⋯」·진입점 0~~ (RAIL-FLY 2026-12-13 폐기 — 레일 폴더는 묶음 플라이아웃 섹션, §2-3-1 RAIL-FLY-AC-02·14로 대체) | 컴포넌트 + ego-browser 1024(스레드 열림) |
 | FOLDER-AC-20 | `Ctrl+Alt+↓` 순서 = 표시 순서, 접힌 폴더 안 건너뜀. `Ctrl+Alt+Shift+↓`는 접힌 폴더 안 안 읽은 채널에 도착하고 그 행이 보임 | 컴포넌트 |
 | FOLDER-AC-21 | 1280·900: 폴더 머리 높이 = 같은 사이드바 `.space-item`(채널 행) 높이 ±0.5px, 머리 글자 font-size 계산값 = 같은 사이드바 채널 이름(`.space-name`) font-size(정밀·coarse·compact), weight = `.space-section-title`, 합계 배지 오른쪽 끝 < 「⋯」 왼쪽 끝, 머리·채널 행 hover·포커스 전후 배지 `getBoundingClientRect().x` 변화 0(머리 「⋯」는 `visibility:hidden` 자리 확보, 행 「⋯」는 겹침), 「⋯」 전체가 사이드바 상자 안 | ego-browser DOM 측정 |
 | FOLDER-AC-22 | 390: 머리 ≥ 48px, 「⋯」·진입점 `getBoundingClientRect` ≥ 44×44, 세 폭 모두 `scrollWidth ≤ innerWidth`, 40자 이름 머리 1줄(높이 불변) | ego-browser DOM 측정 |
@@ -1892,7 +2002,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 구간·상태 | 끌기 |
 |---|---|
 | wide·medium 펼침(260px) | P1(마우스)·T1(coarse 터치 — 예: 태블릿) 모두 |
-| 레일(72px, 수동 접힘·1024–1119 스레드 열림) | **끔**(머리가 숨어 대상 없음, 시작 0). 메뉴 경로만 |
+| 레일(72px, 수동 접힘·1024–1119 스레드 열림) | **끔**(플라이아웃 행에 끌기 없음 — §2-3-1, 시작 0). 메뉴는 펼친 사이드바에서 |
 | compact(≤640, 전체 화면 목록) | T1. 자동 스크롤 같은 규칙(컨테이너 `.space-sections`). 고스트 폭 = 카드 행 폭. 메뉴는 기존 액션 시트 |
 | 폴더 0개 | 끌기 0(대상 없음). 「채널」 행은 끌 수 없다 |
 | 폴더 조회 실패(§2-22-3) | 끔(진입점과 같은 이유 — 없는 폴더 기준 쓰기 방지) |
@@ -1963,7 +2073,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | DND-AC-21 | 새 의존성 0(`apps/web/package.json` `dependencies` = react·react-dom), 새 토큰 0(`pnpm check:design-tokens`) | diff + 정적 검사 |
 | DND-AC-22 | (서버 레인 ★1안) PUT 앵커 본문: 같은 폴더 재배치 → 순서 바뀜 + 프레임 1회 + GET `conversation_ids` = position 순. 앵커가 폴더 밖·나간 채널 → 끝. 본문 없음 → 끝(기존 동작). 0019 백필 후 기존 사용자 GET 순서 = 백필 전 순서 | int(서버 레인) |
 
-### 2-23. CMP-44 `MessageSearch` — 메시지 검색 1단계 (search-spec 2026-12-13, 서버 계약 = 레인 공유 계약 `packages/shared/src/search.ts`·TRD R3.39·ADR-007(서버 레인 소유), P FR-OPS-06, 문구 COPY_GAPS G-225–G-237 · 2단계 G-238–G-244)
+### 2-23. CMP-44 `MessageSearch` — 메시지 검색 1단계 (search-spec 2026-12-13, 서버 계약 = 레인 공유 계약 `packages/shared/src/search.ts`·TRD R3.39·ADR-007(서버 레인 소유), P FR-OPS-06, 문구 COPY_GAPS G-225–G-237 · 2단계 G-245–G-251)
 
 > **개정 2026-12-13 search2-spec (Designer):** ① 후보 1 — compact 머리 「뒤로」 = 검색 진입 출처(★D16, §2-23-3 구성 1·SF11·AC-06). ② 2단계 = 필터(대화·작성자·날짜) + 최근 검색어(메모리 5개) — 서버 계약 제안 §2-23-15, 단계 계획 §2-23-16, 필터 §2-23-17, 최근 검색 §2-23-18, 상태·포커스 §2-23-19, 렌더 §2-23-20, 결정 §2-23-21(D17–D26), 수용 기준 §2-23-22(AC-39–58), 파일 §2-23-23. 1단계 절 가운데 바뀐 곳(D5·필터 자리·Tab·AC-07·AC-35)은 「(search2-spec)」으로 표시.
 
@@ -2308,7 +2418,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `searchQuerySchema` | `.strict()`이므로 **현재 서버는 새 파라미터에 400**을 준다 → **서버가 먼저 배포**되고 웹이 그 뒤 필터를 보낸다(같은 PR이면 순서 무관, 다른 PR이면 서버 먼저) | 하위 호환: 파라미터 없는 요청은 1단계와 같은 결과 |
 | 날짜 해석(KST 하루 경계) | 날짜는 **Asia/Seoul 달력 날짜**(UTC+9 고정, 일광절약 없음)로 해석. `after=A` → `created_at >= A 00:00:00+09:00`(포함). `before=B` → `created_at < (B+1일) 00:00:00+09:00`(B 하루 전체 포함 — 반열린 구간). 예: 2026-12-13(일) 하루 = `after=2026-12-13&before=2026-12-13` → `[2026-12-13T00:00+09:00, 2026-12-14T00:00+09:00)`. 한쪽만 있으면 그쪽만 제한 | 「종료일 포함」이 사람의 말과 같다. 서버·웹이 같은 시간대 규칙을 쓰도록 shared에 순수 함수(예: `kstDayStart(date)`) 제안 |
 | 날짜 검증 | 형식 `^\d{4}-\d{2}-\d{2}$` + 실제 달력 날짜(2026-02-30 = 400). `after > before` = 400. 미래 날짜 허용(결과 0) | 400은 입력 오류, 0건은 정상 결과로 구분 |
-| 오류 코드 | 필터 값 형식·순서·반복 오류 = **400 `invalid_filter`**(새 상수 `SEARCH_ERROR_INVALID_FILTER` 제안). `q` 오류는 기존 `invalid_query` 그대로 | 웹이 원인을 「검색어」가 아니라 「필터」로 말하게(G-242). 대안: `invalid_query` 재사용 — 웹이 원인을 구분하지 못해 G-235 「검색어를 고쳐…」가 거짓 원인이 됨(제외) |
+| 오류 코드 | 필터 값 형식·순서·반복 오류 = **400 `invalid_filter`**(새 상수 `SEARCH_ERROR_INVALID_FILTER` 제안). `q` 오류는 기존 `invalid_query` 그대로 | 웹이 원인을 「검색어」가 아니라 「필터」로 말하게(G-249). 대안: `invalid_query` 재사용 — 웹이 원인을 구분하지 못해 G-235 「검색어를 고쳐…」가 거짓 원인이 됨(제외) |
 | 권한(존재 오라클 방지) | 비참여·탈퇴·삭제·존재하지 않는 `conversation_id` → **200 + 결과 0건**(403·404 아님). 존재하지 않는·범위 밖 `author_id` → 200 + 0건. 접근 필터(ADR-007 §2 멤버십·삭제 조건)를 그대로 먼저 적용하고 필터는 그 위에 AND | 응답 코드로 대화·사용자 존재를 알 수 없게(`/api/users/names`의 「없는 ID는 빠질 뿐」과 같은 원칙) |
 | 정렬·`total` | `total`·`total_capped`는 **필터를 적용한 뒤** 센 값. 관련도·최신순 규칙 그대로 | 웹 「{n}건」이 지금 보이는 결과의 수 |
 | 커서 | 커서에 `q`·`sort`·필터 4개 값을 묶는다(서명 또는 해시). 필터·정렬·`q` 중 하나라도 다른 요청에 커서를 보내면 **400 `invalid_query`**(기존 커서 무효 처리 그대로 — 웹 `cursorExpired`·「다시 검색」) | 필터가 바뀐 뒤 옛 커서로 섞인 페이지가 오지 않게. 웹은 필터가 바뀌면 커서 없이 첫 페이지를 요청하므로 정상 흐름에서는 생기지 않는다 |
@@ -2342,28 +2452,28 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - **보이는 때:** idle·results·empty·filtered_empty·invalid_filter·failed·loading 상태에서 보이고 누를 수 있다. idle에서는 수·정렬 없이 필터 줄만 — 검색어 전에 필터를 먼저 고를 수 있다(요청 0, 다음 Enter에 적용).
 - **칩 `.search-filter-chip`** = 테두리·면을 가진 **비대화형 래퍼**(`<span>`) 안에 **형제 버튼**: 트리거 `.search-filter-trigger`와 (활성일 때) 해제 `.search-filter-clear` — 버튼 안에 버튼을 넣지 않는다(중첩 대화형 요소 금지, 해제 클릭이 트리거로 전파되어 팝오버가 열리지 않게 — Codex 1라운드). 「대화」「작성자」「날짜」 순서 고정. 트리거 = `<button type="button" aria-haspopup="dialog" aria-expanded>`(★D19: `aria-pressed`를 같이 두지 않는다 — 한 버튼에 토글·팝업 두 뜻이 겹치면 낭독이 모순된다. 활성 여부는 라벨 텍스트가 말한다).
   - 치수: 높이 32px(fine, `width > 640`) · 40px(coarse) · 44px(compact), 패딩 `0 var(--space-2) 0 var(--space-3)`, 반경 `--radius-md`, 테두리 1px `--border`(`--bg-app` 대비 3:1 — 정렬 세그먼트와 같은 쌍), 면 `--bg-app`, 글자 `--text-sm` `--text`, 끝에 꺾쇠 `ChevronRightIcon` 12px `rotate(90deg)`(`aria-hidden`, `--text-muted` — 폴더 접기 꺾쇠와 같은 회전 규칙). hover `--bg-hover`. 포커스 `--focus-ring` 2px. 칩 사이 간격 `var(--space-2)`, 줄 `flex-wrap: wrap`(★ 가로 스크롤 금지 — 390에서 줄바꿈).
-  - **비활성:** 라벨 = G-238 「대화」/「작성자」/「날짜」 + 꺾쇠.
-  - **활성:** 라벨 = 「대화: #회의록-공유」처럼 `{이름}: {값}`(G-238 `chipActive`), 굵기 600, 면 `--bg-active`, 테두리 `--border` 그대로(새 토큰 0). 값 부분 `max-inline-size: 14rem`(compact `calc(100vw - 8rem)`) 1줄 말줄임 + `title` 전체 값. 꺾쇠 대신 트리거 오른쪽 형제로 **해제 버튼** `.search-filter-clear`(같은 래퍼 테두리 안, 트리거와 형제인 별도 `<button>`, `aria-label` G-238 `chipRemove` 「대화 필터 해제」, 글리프 `PlusIcon` 12px `rotate(45deg)` = ×(★D26 기존 글리프 재사용 — DESIGN_REFERENCE §3-4), 크기 24×24(fine — 2.5.8 최소) · 44×44(compact·coarse — 칩 바깥 높이 44를 지키려고 `margin-block: -1px; margin-inline-end: -1px`로 칩 테두리에 겹침, §2-23-20 실측)). 색만으로 활성을 표시하지 않는다(값 텍스트 + 굵기 + 해제 버튼).
-  - **「필터 모두 지우기」** `.search-filter-clear-all`: 활성 필터가 1개 이상일 때만 칩 줄 끝에 텍스트 버튼(G-238 `clearAll`, `--text-sm` `--accent-text`, hover 밑줄, 높이는 칩과 같음).
-- **팝오버(선택 상자) `.search-filter-pop`** — 비모달 `role="dialog"` `aria-label` = G-239 제목(「대화로 좁히기」 등), 트리거 아래 `top: calc(100% + var(--space-1))`, 왼쪽 끝 = 칩 왼쪽(열 오른쪽 끝을 넘으면 오른쪽 끝 = 열 오른쪽 끝으로 붙임), 폭 `min(20rem, 열 폭)`, 면 `--bg-app`, 테두리 `--border-subtle`, `--shadow-float`, `--radius-lg`, 패딩 `var(--space-2)`. 검색 드롭다운과 같은 층(페이지 머리 안 `overflow: visible` 조상 — 클립 0, AC-31과 같은 측정). 동시에 하나만 열림. 열림·닫힘 애니메이션 없음.
+  - **비활성:** 라벨 = G-245 「대화」/「작성자」/「날짜」 + 꺾쇠.
+  - **활성:** 라벨 = 「대화: #회의록-공유」처럼 `{이름}: {값}`(G-245 `chipActive`), 굵기 600, 면 `--bg-active`, 테두리 `--border` 그대로(새 토큰 0). 값 부분 `max-inline-size: 14rem`(compact `calc(100vw - 8rem)`) 1줄 말줄임 + `title` 전체 값. 꺾쇠 대신 트리거 오른쪽 형제로 **해제 버튼** `.search-filter-clear`(같은 래퍼 테두리 안, 트리거와 형제인 별도 `<button>`, `aria-label` G-245 `chipRemove` 「대화 필터 해제」, 글리프 `PlusIcon` 12px `rotate(45deg)` = ×(★D26 기존 글리프 재사용 — DESIGN_REFERENCE §3-4), 크기 24×24(fine — 2.5.8 최소) · 44×44(compact·coarse — 칩 바깥 높이 44를 지키려고 `margin-block: -1px; margin-inline-end: -1px`로 칩 테두리에 겹침, §2-23-20 실측)). 색만으로 활성을 표시하지 않는다(값 텍스트 + 굵기 + 해제 버튼).
+  - **「필터 모두 지우기」** `.search-filter-clear-all`: 활성 필터가 1개 이상일 때만 칩 줄 끝에 텍스트 버튼(G-245 `clearAll`, `--text-sm` `--accent-text`, hover 밑줄, 높이는 칩과 같음).
+- **팝오버(선택 상자) `.search-filter-pop`** — 비모달 `role="dialog"` `aria-label` = G-246 제목(「대화로 좁히기」 등), 트리거 아래 `top: calc(100% + var(--space-1))`, 왼쪽 끝 = 칩 왼쪽(열 오른쪽 끝을 넘으면 오른쪽 끝 = 열 오른쪽 끝으로 붙임), 폭 `min(20rem, 열 폭)`, 면 `--bg-app`, 테두리 `--border-subtle`, `--shadow-float`, `--radius-lg`, 패딩 `var(--space-2)`. 검색 드롭다운과 같은 층(페이지 머리 안 `overflow: visible` 조상 — 클립 0, AC-31과 같은 측정). 동시에 하나만 열림. 열림·닫힘 애니메이션 없음.
   - **compact(≤ 640):** 떠 있지 않고 칩 줄 **바로 아래 흐름 블록**(전체 폭, 그림자 없음, 위아래 1px `--border-subtle`) — 검색 드롭다운 compact 규칙과 같음(가상 키보드·좁은 폭에서 떠 있는 상자가 잘리지 않게). 행 44px.
-  - **대화·작성자 팝오버:** 위 = 찾기 입력(`role="combobox" aria-autocomplete="list"`, placeholder G-239 「대화 이름 찾기」/「이름 찾기」, 높이 32/44), 아래 = `role="listbox"`(단일 선택 ★D18, `aria-label` = 제목). 첫 옵션 「모든 대화」/「모든 작성자」(= 해제). 작성자 목록은 둘째 옵션에 「나 ({내 이름})」(G-239 `me`). 그다음 대화 = 사이드바 표시 순서(채널 `HashIcon` / DM `Avatar` 16px + 이름 + 「채널」/「DM」 텍스트 — 검색 드롭다운 옵션과 같은 행), 작성자 = 이름 가나다순(봇이면 CMP-26 배지, 비활성이면 G-50 「비활성」 텍스트). 현재 값 옵션 `aria-selected="true"` + 굵기 600·면 `--bg-active`. 찾기는 `matchSpaces`와 같은 포함 일치(대소문자 무시, IME 조합 중 키 무시 — §2-23-2 규칙 1). 일치 0 → 목록 자리에 G-239 「일치하는 대화가 없습니다」/「일치하는 사람이 없습니다」(`role="status"`). 목록 최대 높이 `min(20rem, 100dvh − 위치 − var(--space-4))`, 안쪽 세로 스크롤. 옵션 행 32(fine)·40(coarse)·44(compact).
-  - **날짜 팝오버:** `role="radiogroup"` 4개 라디오 행 — 「오늘」·「최근 7일」·「최근 30일」·「직접 지정」(G-240). 프리셋 해석(KST 달력, 오늘 = 기기 시각의 Asia/Seoul 날짜): 오늘 = `after=before=오늘`, 최근 7일 = `after=오늘−6일, before=오늘`(오늘 포함 7일), 최근 30일 = `after=오늘−29일, before=오늘`. 예(오늘 2026-12-13): 7일 = 2026-12-07–2026-12-13, 30일 = 2026-11-14–2026-12-13. 「직접 지정」을 고르면 아래에 `<input type="date">` 두 개(「시작일」·「종료일」, 라벨 보임, 높이 32/44, 둘 중 하나는 비워도 됨). 라디오·날짜 입력의 브라우저 기본 강조색은 쓰지 않는다 — `accent-color: var(--accent-strong)`(라디오 점·날짜 선택기, 기존 토큰; 앱에 `accent-color` 사용례가 아직 없어 이 규칙이 첫 사용) + 「적용」(`.btn.btn-primary`). **적용은 명시적(★ — Codex 1라운드):** 라디오는 APG radio group대로 화살표가 선택을 옮기기만 하고 **적용하지 않는다**. 확정 = 「적용」 버튼 또는 라디오 그룹에서 Enter(프리셋·직접 지정 모두 같음) → 닫힘·재검색. 「직접 지정」이 아닐 때 날짜 입력은 숨김. 대안: 프리셋 클릭 즉시 적용 — 화살표 탐색 중 첫 이동에서 적용·닫힘이 일어나 「직접 지정」에 키보드로 닿지 못해 제외. 오류: 둘 다 비움 → G-240 `dateRequired`, 시작 > 종료 → `dateOrder`(입력 아래 `--danger-text` `--text-xs`, `aria-describedby`, 「적용」 요청 0). 날짜 해제는 칩 ×.
+  - **대화·작성자 팝오버:** 위 = 찾기 입력(`role="combobox" aria-autocomplete="list"`, placeholder G-246 「대화 이름 찾기」/「이름 찾기」, 높이 32/44), 아래 = `role="listbox"`(단일 선택 ★D18, `aria-label` = 제목). 첫 옵션 「모든 대화」/「모든 작성자」(= 해제). 작성자 목록은 둘째 옵션에 「나 ({내 이름})」(G-246 `me`). 그다음 대화 = 사이드바 표시 순서(채널 `HashIcon` / DM `Avatar` 16px + 이름 + 「채널」/「DM」 텍스트 — 검색 드롭다운 옵션과 같은 행), 작성자 = 이름 가나다순(봇이면 CMP-26 배지, 비활성이면 G-50 「비활성」 텍스트). 현재 값 옵션 `aria-selected="true"` + 굵기 600·면 `--bg-active`. 찾기는 `matchSpaces`와 같은 포함 일치(대소문자 무시, IME 조합 중 키 무시 — §2-23-2 규칙 1). 일치 0 → 목록 자리에 G-246 「일치하는 대화가 없습니다」/「일치하는 사람이 없습니다」(`role="status"`). 목록 최대 높이 `min(20rem, 100dvh − 위치 − var(--space-4))`, 안쪽 세로 스크롤. 옵션 행 32(fine)·40(coarse)·44(compact).
+  - **날짜 팝오버:** `role="radiogroup"` 4개 라디오 행 — 「오늘」·「최근 7일」·「최근 30일」·「직접 지정」(G-247). 프리셋 해석(KST 달력, 오늘 = 기기 시각의 Asia/Seoul 날짜): 오늘 = `after=before=오늘`, 최근 7일 = `after=오늘−6일, before=오늘`(오늘 포함 7일), 최근 30일 = `after=오늘−29일, before=오늘`. 예(오늘 2026-12-13): 7일 = 2026-12-07–2026-12-13, 30일 = 2026-11-14–2026-12-13. 「직접 지정」을 고르면 아래에 `<input type="date">` 두 개(「시작일」·「종료일」, 라벨 보임, 높이 32/44, 둘 중 하나는 비워도 됨). 라디오·날짜 입력의 브라우저 기본 강조색은 쓰지 않는다 — `accent-color: var(--accent-strong)`(라디오 점·날짜 선택기, 기존 토큰; 앱에 `accent-color` 사용례가 아직 없어 이 규칙이 첫 사용) + 「적용」(`.btn.btn-primary`). **적용은 명시적(★ — Codex 1라운드):** 라디오는 APG radio group대로 화살표가 선택을 옮기기만 하고 **적용하지 않는다**. 확정 = 「적용」 버튼 또는 라디오 그룹에서 Enter(프리셋·직접 지정 모두 같음) → 닫힘·재검색. 「직접 지정」이 아닐 때 날짜 입력은 숨김. 대안: 프리셋 클릭 즉시 적용 — 화살표 탐색 중 첫 이동에서 적용·닫힘이 일어나 「직접 지정」에 키보드로 닿지 못해 제외. 오류: 둘 다 비움 → G-247 `dateRequired`, 시작 > 종료 → `dateOrder`(입력 아래 `--danger-text` `--text-xs`, `aria-describedby`, 「적용」 요청 0). 날짜 해제는 칩 ×.
   - **키보드:** 칩 Enter/Space/`↓` → 팝오버 열고 포커스 = 찾기 입력(대화·작성자) 또는 현재 라디오(날짜, 없으면 「오늘」). 찾기 입력에서 `↓/↑` = listbox 활성 이동(`aria-activedescendant`, 끝에서 멈춤), Enter = 선택. 라디오는 화살표 = 선택 이동(적용 아님), Space = 선택, Enter = 「적용」. Esc = 닫기(값 변화 0) → 포커스 칩. 팝오버 밖으로 Tab 이탈·바깥 클릭 → 닫힘(값 변화 0).
   - **선택 결과:** 선택(옵션 Enter·클릭, 날짜 「적용」·라디오 그룹 Enter) → 팝오버 닫힘 → **포커스 = 그 칩 트리거**(활성 라벨로 바뀐 칩 — 낭독 「대화: #회의록-공유」) → 검색어가 있으면 즉시 재검색. 같은 값 다시 선택 = 요청 0.
 - **즉시 재검색 규칙(★D20):** 필터 선택·해제·「필터 모두 지우기」 = 검색어가 있으면(`searchSession.q` 비어 있지 않음) 같은 `q`·`sort`로 **첫 페이지** 재요청(`cursor` 없음 — 필터가 바뀌면 커서 무효, §2-23-15). 기존 목록은 `aria-busy="true"`로 남기고(정렬 전환과 같음) 응답이 오면 통째 교체 + 맨 위 스크롤. 늦은 응답 버림(`createLatestRequests`). 검색어가 없으면(idle) 요청 0 — 다음 Enter에 적용. **입력 중 서버 요청 0(★D10)은 검색어 입력에만** 해당 — 필터 선택은 확정 행동이라 즉시 요청.
 - **해제:** 칩 × → 그 필터만 해제, 포커스 = 같은 칩 트리거(×가 사라지므로). 「필터 모두 지우기」 → 전부 해제, 포커스 = 첫 칩 「대화」(버튼이 사라지므로). 둘 다 검색어가 있으면 재검색.
-- **수·낭독:** 수 「{n}건」 형식 그대로(필터 적용 후 `total`). 필터가 하나라도 있으면 첫 페이지 낭독 = G-243 「필터 적용 검색 결과 {n}건」/capped/없음.
+- **수·낭독:** 수 「{n}건」 형식 그대로(필터 적용 후 `total`). 필터가 하나라도 있으면 첫 페이지 낭독 = G-250 「필터 적용 검색 결과 {n}건」/capped/없음.
 - **메모리:** 필터 값은 `searchSession.filters`(대화 id · 작성자 id · 날짜 {프리셋 | after/before})에만. 결과 → 대화 → 「뒤로」 복귀(D9) 시 필터·칩 라벨 그대로, 요청 0. 다른 검색어로 새 검색 = **필터 유지**(★D21 — 칩이 보이므로 적용 중임을 안다. 대안: 새 검색마다 해제 — 같은 대화 안에서 낱말을 바꿔 찾는 흐름을 끊어 제외). 새로고침·로그아웃·401 = 폐기. 프리셋 날짜는 프리셋 이름으로 저장하되, **첫 페이지 요청(새 검색·정렬 전환·필터 변경·「다시 시도」·「다시 검색」) 때만** 오늘 기준으로 `after`/`before`를 계산해 그 결과 세션에 고정한다. 「더 보기」는 고정된 날짜를 그대로 보낸다(자정을 넘겨도 커서와 같은 필터 — §2-23-15 커서 묶음 400 방지, Codex 1라운드). 칩 라벨은 프리셋 이름 그대로.
 - **값이 사라질 때:** 고른 대화를 그 사이 나가거나 대화가 삭제됨 → 칩 라벨 「대화: 알 수 없는 대화」(G-231), 서버는 0건(§2-23-15 권한) → filtered_empty. 작성자 이름 미해석 → 「작성자: 알 수 없음」(G-51).
-- **긴 값:** 대화 이름 80자·표시 이름 64자 → 칩 값 말줄임(14rem·compact `100vw − 8rem`) + `title`, 칩 줄 줄바꿈, 가로 넘침 0. 직접 지정 날짜 라벨 = G-240 `rangeLabel` 「12월 1일–12월 10일」(올해가 아니면 「2025년 12월 1일–…」).
+- **긴 값:** 대화 이름 80자·표시 이름 64자 → 칩 값 말줄임(14rem·compact `100vw − 8rem`) + `title`, 칩 줄 줄바꿈, 가로 넘침 0. 직접 지정 날짜 라벨 = G-247 `rangeLabel` 「12월 1일–12월 10일」(올해가 아니면 「2025년 12월 1일–…」).
 
 #### 2-23-18. 최근 검색어 (2단계 — 메모리 전용, 계약 0)
 
 - **저장:** `searchSession`과 같은 메모리(AppShell)에 `recent: string[]`(정규화·trim 값, 최대 **5개** — 웹 상수 ★ `SEARCH_RECENT_MAX = 5`, 최근 것이 앞). 검색 실행(옵션 0·Enter·최근 항목 실행 — 정렬·필터·「더 보기」 아님)마다 맨 앞에 넣고 같은 문자열은 앞으로 옮김(중복 0), 6번째는 버린다. 길이 초과(G-227)로 요청 0인 검색은 넣지 않는다. 대화 제안 선택은 넣지 않는다(이동 수단). 새로고침·로그아웃·401·계정 전환 = 비움. localStorage·sessionStorage·IndexedDB·Cache Storage·URL 0(B7, `check:no-persist-cache`). 대안: 서버 저장 — 새 계약 축(범위 밖).
 - **열림 조건 — 1단계 D5 개정(★D22):** 입력이 **비어 있고** 포커스가 있으며 `recent.length ≥ 1`이면 드롭다운이 열려 「최근 검색」 섹션만 보인다. `recent.length === 0`이면 1단계 D5 그대로 닫힘(내용 없음). 입력에 글자가 들어가면 최근 섹션은 사라지고 1단계 드롭다운(옵션 0 + 대화 제안)으로 바뀐다(★ — 같은 목록에 섞으면 Enter 기본값이 흐려짐. 대안: 입력값으로 최근 검색어도 거르기 — 3단계 후보).
-- **구성:** 그룹 라벨 「최근 검색」(G-244 `recentGroup`, `role="presentation"`, 1단계 「대화」 라벨과 같은 모양) + 옵션 최대 5개. 행: `ClockIcon` 16px(`aria-hidden`, `--text-muted`, 기존 글리프 재사용) + 검색어(1줄 말줄임, `--text-md` `--text`) + 오른쪽 삭제 ×(`PlusIcon` 12px `rotate(45deg)`, 24×24 fine · 44×44 compact, hover `--bg-hover`, `title` G-244 `recentRemove`). 행 높이 32/40/44(1단계 옵션과 같음). 드롭다운 위치·폭은 1단계(§2-23-2)와 같다.
-- **ARIA·낭독(★D23):** 같은 `role="listbox"`(이름 「검색 제안」 그대로) 안 `role="option"`, 옵션 접근 이름 = 「최근 검색: {q}」(G-244 `recentOption` — 보이는 검색어를 포함, 2.5.3). 삭제 ×는 listbox 안에 버튼을 둘 수 없으므로 **포인터 전용**(`<span aria-hidden="true">`, `pointerdown` `preventDefault`로 입력 blur 방지) + 키보드 대체 = 활성 옵션에서 `Delete`(mac `fn+⌫`)·`Shift+Delete`. 옵션마다 `aria-describedby` = 숨긴 안내 「Delete 키로 삭제」(G-244 `recentDeleteHint`, 1개를 공유). 대안: APG grid combobox(행마다 셀 2개) — 스크린리더별 지원 차이가 커서 제외.
+- **구성:** 그룹 라벨 「최근 검색」(G-251 `recentGroup`, `role="presentation"`, 1단계 「대화」 라벨과 같은 모양) + 옵션 최대 5개. 행: `ClockIcon` 16px(`aria-hidden`, `--text-muted`, 기존 글리프 재사용) + 검색어(1줄 말줄임, `--text-md` `--text`) + 오른쪽 삭제 ×(`PlusIcon` 12px `rotate(45deg)`, 24×24 fine · 44×44 compact, hover `--bg-hover`, `title` G-251 `recentRemove`). 행 높이 32/40/44(1단계 옵션과 같음). 드롭다운 위치·폭은 1단계(§2-23-2)와 같다.
+- **ARIA·낭독(★D23):** 같은 `role="listbox"`(이름 「검색 제안」 그대로) 안 `role="option"`, 옵션 접근 이름 = 「최근 검색: {q}」(G-251 `recentOption` — 보이는 검색어를 포함, 2.5.3). 삭제 ×는 listbox 안에 버튼을 둘 수 없으므로 **포인터 전용**(`<span aria-hidden="true">`, `pointerdown` `preventDefault`로 입력 blur 방지) + 키보드 대체 = 활성 옵션에서 `Delete`(mac `fn+⌫`)·`Shift+Delete`. 옵션마다 `aria-describedby` = 숨긴 안내 「Delete 키로 삭제」(G-251 `recentDeleteHint`, 1개를 공유). 대안: APG grid combobox(행마다 셀 2개) — 스크린리더별 지원 차이가 커서 제외.
 - **키보드:** 열릴 때 활성 없음(`aria-activedescendant` 비움 — 빈 입력 Enter = 동작 없음 유지). `↓` = 첫 최근 옵션 활성, 끝에서 멈춤, 첫 옵션에서 `↑` = 활성 해제. Enter(활성) = 그 검색어를 입력에 채우고 **현재 필터로 검색 실행**(SF3 — 포커스 `h1`, 최근 목록 맨 앞으로). `Delete` = 그 항목 삭제, 활성은 다음 항목(없으면 이전, 0개면 드롭다운 닫힘), 포커스는 입력 유지. Esc = 닫기(값 변화 0). 글자 입력 = 최근 섹션 닫히고 1단계 드롭다운. IME 조합 중 규칙(§2-23-2 1) 그대로.
 - **마우스·터치:** 행 클릭 = Enter와 같음. × 클릭 = 삭제(검색 실행 0, 드롭다운 열림 유지, 포커스 입력). compact × 44×44.
 - **낭독:** 열림 시 combobox `aria-expanded="true"`, 활성 옵션 이름 낭독. 삭제 뒤 live 낭독 없음(활성 옵션 이동 낭독으로 충분).
@@ -2372,13 +2482,13 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 | 상태 | 진입 조건 | 표시 | 접근성 | 가능한 동작(실제로 상태를 바꾸는 것만) | 탈출 |
 |---|---|---|---|---|---|
-| **filtered_empty**(필터 0건) | 2xx `total === 0`이고 필터 1개 이상 | 요약 줄 「0건」 + `EmptyState`: 제목 G-234 `emptyTitle(q)` + 본문 G-241 「적용한 필터({필터 요약}) 안에서는 찾지 못했습니다. 필터를 지우면 참여 중인 모든 대화에서 다시 찾습니다」(`{필터 요약}` = 활성 칩 라벨을 「 · 」로 이음 — 실제 원인을 이름으로) + 주 버튼 「필터 지우기」(G-241 `clearFilters`) + 보조 「검색 칸으로 이동」. 정렬 숨김, 칩 줄 보임 | StatusRegion G-243 `announceFilteredNone`, 제목 `h2 tabindex=-1` | 「필터 지우기」 = 필터 전부 해제 + 같은 `q`·`sort` 재검색(실제로 loading으로 감, 포커스 `h1`) · 칩으로 필터 바꾸기 · 「검색 칸으로 이동」 | 재검색 2xx |
+| **filtered_empty**(필터 0건) | 2xx `total === 0`이고 필터 1개 이상 | 요약 줄 「0건」 + `EmptyState`: 제목 G-234 `emptyTitle(q)` + 본문 G-248 「적용한 필터({필터 요약}) 안에서는 찾지 못했습니다. 필터를 지우면 참여 중인 모든 대화에서 다시 찾습니다」(`{필터 요약}` = 활성 칩 라벨을 「 · 」로 이음 — 실제 원인을 이름으로) + 주 버튼 「필터 지우기」(G-248 `clearFilters`) + 보조 「검색 칸으로 이동」. 정렬 숨김, 칩 줄 보임 | StatusRegion G-250 `announceFilteredNone`, 제목 `h2 tabindex=-1` | 「필터 지우기」 = 필터 전부 해제 + 같은 `q`·`sort` 재검색(실제로 loading으로 감, 포커스 `h1`) · 칩으로 필터 바꾸기 · 「검색 칸으로 이동」 | 재검색 2xx |
 | **empty**(필터 없음 0건) | 2xx `total === 0`, 필터 0개 | 1단계 그대로(G-234 — 「필터」를 원인으로 말하지 않음) | 1단계 | 1단계 | 1단계 |
-| **invalid_filter**(400 `invalid_filter`) | 서버가 필터 값을 거부(대개 웹 버그·오래된 세션) | `ErrorState` G-242 「필터 값을 처리하지 못했습니다. 필터를 지우고 다시 검색해 주세요」 + 「필터 지우기」(누르면 해제 + 재검색) — 「다시 시도」 없음(같은 요청 = 같은 400) | `role="alert"` 1회 | 「필터 지우기」 | 재검색 2xx |
+| **invalid_filter**(400 `invalid_filter`) | 서버가 필터 값을 거부(대개 웹 버그·오래된 세션) | `ErrorState` G-249 「필터 값을 처리하지 못했습니다. 필터를 지우고 다시 검색해 주세요」 + 「필터 지우기」(누르면 해제 + 재검색) — 「다시 시도」 없음(같은 요청 = 같은 400) | `role="alert"` 1회 | 「필터 지우기」 | 재검색 2xx |
 | **filter_loading** | 필터 변경 재검색 응답 전 | 기존 목록 유지 + `aria-busy="true"`(정렬 전환과 같음), 칩 줄·정렬 그대로 | 낭독 없음 | 다른 필터·정렬(늦은 응답 버림) | 2xx·오류 |
 | **filter_pending**(idle에서 필터만) | 검색어 없이 칩 선택 | 칩 활성 표시만, 요청 0, idle 본문 그대로 | — | Enter로 검색 | Enter |
 | **recent_open** | 빈 입력 포커스 + 최근 ≥ 1 | 드롭다운 「최근 검색」 섹션(§2-23-18) | combobox 낭독 | 실행·삭제 | Esc·blur·입력 |
-| 필터 팝오버 대화 목록 미로딩 | 셸 대화 목록 로딩 중·실패 | 팝오버 목록 자리 CMP-17 `Skeleton` 3행 / 실패면 G-239 `listFailed` 「목록을 불러오지 못했습니다」 + 「다시 시도」(목록 재요청 — 실제로 로딩으로 감) | `role="status"` | 다시 시도 | 목록 2xx |
+| 필터 팝오버 대화 목록 미로딩 | 셸 대화 목록 로딩 중·실패 | 팝오버 목록 자리 CMP-17 `Skeleton` 3행 / 실패면 G-246 `listFailed` 「목록을 불러오지 못했습니다」 + 「다시 시도」(목록 재요청 — 실제로 로딩으로 감) | `role="status"` | 다시 시도 | 목록 2xx |
 | 작성자 목록 미로딩 | `GET /api/members` 로딩·실패 | 「모든 작성자」·「나」·이름 캐시 항목이 먼저 보이고 아래 `Skeleton` / 실패면 같은 `listFailed` + 「다시 시도」 | `role="status"` | 다시 시도 | 2xx |
 | 결과 오류(failed·contract) + 필터 | 1단계 오류 상태 | 1단계 그대로(칩 줄은 보이고 누를 수 있음 — 필터를 바꾸면 첫 페이지 재요청) | 1단계 | 1단계 + 필터 변경 | 1단계 |
 | rate_limited + 필터 변경 | 429 대기 중(`Retry-After` 전, 기존 `session.ts` `blockedUntil`) 칩 선택·해제 | 칩 값·라벨은 바뀌지만 **요청 0**(대기 규칙 §2-23-4 우선 — Codex 2라운드). 오류 문장 그대로, 「다시 시도」 `aria-disabled` 유지 | 낭독 없음 | 대기 뒤 「다시 시도」 = **현재 필터**로 첫 페이지 1회 | 2xx |
@@ -2438,7 +2548,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 | # | 확인 필요 | ★ 기본값 |
 |---|---|---|
-| 1 | 400 `invalid_filter` 새 코드 | **분리 필수**(★, CONTRACT_CHANGE_NEEDED). 웹은 오류 코드로만 상태를 고른다 — 필터 유무로 `invalid_query`를 필터 오류로 바꿔 읽지 않는다(검색어 수 초과를 필터 탓으로 안내하면 「필터 지우기」 뒤에도 같은 400 — Codex 2라운드). 서버가 재사용으로 정하면 웹은 1단계 invalid 상태만 쓰고 G-242·invalid_filter 상태는 구현하지 않는다 |
+| 1 | 400 `invalid_filter` 새 코드 | **분리 필수**(★, CONTRACT_CHANGE_NEEDED). 웹은 오류 코드로만 상태를 고른다 — 필터 유무로 `invalid_query`를 필터 오류로 바꿔 읽지 않는다(검색어 수 초과를 필터 탓으로 안내하면 「필터 지우기」 뒤에도 같은 400 — Codex 2라운드). 서버가 재사용으로 정하면 웹은 1단계 invalid 상태만 쓰고 G-249·invalid_filter 상태는 구현하지 않는다 |
 | 2 | 비활성 작성자 고르기 | 이름 캐시에 있을 때만(새 API 0). 요청이 있으면 3단계 |
 | 3 | 「오늘」 기준 시간대 | Asia/Seoul 고정(앱 테스트 TZ와 같음). 해외 기기 사용 시 차이 — 개인 앱이라 수용 |
 | 4 | `SEARCH_RECENT_MAX` 5 | 웹 상수(브리프 값). 실사용 후 조정 |
@@ -2448,22 +2558,22 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | ID | 기준(주어진 상태 → 관찰 결과) | 검증 방법 |
 |---|---|---|
 | SEARCH-AC-39 (신규 search2-spec) | results 상태: `.search-filter-slot`이 요약 줄 첫 자식, 안에 칩 버튼 3개(이름 「대화」·「작성자」·「날짜」 순), 각 `aria-haspopup="dialog"`·`aria-expanded="false"`, `aria-pressed` 없음. Tab 순서 = 입력 → 칩 3 → 정렬 2 → 첫 카드(AC-35 개정) | 컴포넌트 |
-| SEARCH-AC-40 (신규 search2-spec) | 칩 Enter → `aria-expanded="true"`, `role="dialog"` 이름 G-239, `activeElement` = 찾기 입력(대화·작성자)/현재 라디오(날짜). Esc → 닫힘, 요청 0, `activeElement` = 칩 | 컴포넌트 |
-| SEARCH-AC-41 (신규 search2-spec) | 대화 팝오버: 옵션 1 = 「모든 대화」, 이후 사이드바 표시 순서, 찾기 「회」 → 이름에 「회」 포함만. 일치 0 → G-239 없음 문구. 옵션 Enter → 닫힘, 칩 라벨 「대화: {이름}」(600, `--bg-active`), 해제 버튼 이름 「대화 필터 해제」, `activeElement` = 칩, `GET /api/search?…&conversation_id={id}` 1회(`cursor` 없음) | 컴포넌트(가짜 데이터 소스) |
+| SEARCH-AC-40 (신규 search2-spec) | 칩 Enter → `aria-expanded="true"`, `role="dialog"` 이름 G-246, `activeElement` = 찾기 입력(대화·작성자)/현재 라디오(날짜). Esc → 닫힘, 요청 0, `activeElement` = 칩 | 컴포넌트 |
+| SEARCH-AC-41 (신규 search2-spec) | 대화 팝오버: 옵션 1 = 「모든 대화」, 이후 사이드바 표시 순서, 찾기 「회」 → 이름에 「회」 포함만. 일치 0 → G-246 없음 문구. 옵션 Enter → 닫힘, 칩 라벨 「대화: {이름}」(600, `--bg-active`), 해제 버튼 이름 「대화 필터 해제」, `activeElement` = 칩, `GET /api/search?…&conversation_id={id}` 1회(`cursor` 없음) | 컴포넌트(가짜 데이터 소스) |
 | SEARCH-AC-42 (신규 search2-spec) | 작성자 팝오버: 옵션 1 「모든 작성자」, 옵션 2 「나 ({이름})」, 그다음 활성 멤버 ∪ 이름 캐시(중복 0, 가나다순), 새 API 요청 0(`/api/members`·`/api/users/names` 외 없음). 선택 → `author_id` 포함 1회 | 컴포넌트 |
-| SEARCH-AC-43 (신규 search2-spec) | 날짜(가짜 시계 2026-12-13 KST): 「오늘」 → `after=2026-12-13&before=2026-12-13`, 「최근 7일」 → `after=2026-12-07&before=2026-12-13`, 「최근 30일」 → `after=2026-11-14&before=2026-12-13`. 직접 지정 시작 12-10·종료 12-01 → G-240 `dateOrder`, 요청 0. 둘 다 비움 → `dateRequired`, 요청 0. 자정을 넘긴 세션에서 「더 보기」 → 첫 페이지와 같은 `after`/`before`(커서 400 0), 같은 세션에서 필터·정렬 변경(첫 페이지) → 새 오늘 기준. 라디오 화살표 이동 → 요청 0·팝오버 열림 유지, Enter·「적용」 → 1회 | 컴포넌트(가짜 타이머) |
+| SEARCH-AC-43 (신규 search2-spec) | 날짜(가짜 시계 2026-12-13 KST): 「오늘」 → `after=2026-12-13&before=2026-12-13`, 「최근 7일」 → `after=2026-12-07&before=2026-12-13`, 「최근 30일」 → `after=2026-11-14&before=2026-12-13`. 직접 지정 시작 12-10·종료 12-01 → G-247 `dateOrder`, 요청 0. 둘 다 비움 → `dateRequired`, 요청 0. 자정을 넘긴 세션에서 「더 보기」 → 첫 페이지와 같은 `after`/`before`(커서 400 0), 같은 세션에서 필터·정렬 변경(첫 페이지) → 새 오늘 기준. 라디오 화살표 이동 → 요청 0·팝오버 열림 유지, Enter·「적용」 → 1회 | 컴포넌트(가짜 타이머) |
 | SEARCH-AC-44 (신규 search2-spec) | 즉시 재검색: 검색어 있음 + 필터 변경 → 첫 페이지 1회, 목록 `aria-busy` 동안 기존 행 유지, 늦은 이전 응답 무시. 검색어 없음(idle) + 필터 선택 → 요청 0, 다음 Enter 요청에 필터 포함. 같은 값 재선택 → 요청 0. 팝오버 찾기 입력 타자 → 요청 0. 429 `Retry-After: 30` 대기 중 필터 변경 → 요청 0·칩 라벨 바뀜, 30초 뒤 「다시 시도」 → 바뀐 필터로 1회 | 컴포넌트(가짜 타이머) |
 | SEARCH-AC-45 (신규 search2-spec) | 활성 칩 DOM: 래퍼 안 트리거·해제 버튼이 형제(`button button` 중첩 0), 해제 클릭 → 팝오버 열림 0. 칩 × → 그 필터만 빠진 재요청 1회, `activeElement` = 같은 칩. 「필터 모두 지우기」(활성 ≥ 1일 때만 DOM에 있음) → 필터 0 재요청 1회, `activeElement` = 「대화」 칩 | 컴포넌트 |
-| SEARCH-AC-46 (신규 search2-spec) | filtered_empty: 필터 있는 0건 → 본문에 활성 칩 라벨 텍스트 포함(G-241), 「필터 지우기」 누름 → 필터 0 재요청 1회·`activeElement` = `h1`. 필터 없는 0건 → G-234 그대로, 「필터」 낱말 0 | 컴포넌트 |
-| SEARCH-AC-47 (신규 search2-spec) | 400 `invalid_filter` → G-242 + `role=alert`, 「다시 시도」 0개, 「필터 지우기」 → 재요청 1회 | 컴포넌트 |
-| SEARCH-AC-48 (신규 search2-spec) | 낭독: 필터 1개 이상 첫 페이지 2xx → StatusRegion G-243 `announceFiltered(n)` 1회, 0건 → `announceFilteredNone` | 컴포넌트 |
+| SEARCH-AC-46 (신규 search2-spec) | filtered_empty: 필터 있는 0건 → 본문에 활성 칩 라벨 텍스트 포함(G-248), 「필터 지우기」 누름 → 필터 0 재요청 1회·`activeElement` = `h1`. 필터 없는 0건 → G-234 그대로, 「필터」 낱말 0 | 컴포넌트 |
+| SEARCH-AC-47 (신규 search2-spec) | 400 `invalid_filter` → G-249 + `role=alert`, 「다시 시도」 0개, 「필터 지우기」 → 재요청 1회 | 컴포넌트 |
+| SEARCH-AC-48 (신규 search2-spec) | 낭독: 필터 1개 이상 첫 페이지 2xx → StatusRegion G-250 `announceFiltered(n)` 1회, 0건 → `announceFilteredNone` | 컴포넌트 |
 | SEARCH-AC-49 (신규 search2-spec) | 복귀: 필터 2개 적용 → 카드 → 대화 → 「뒤로」 → 칩 라벨 2개 그대로, `GET /api/search` 추가 0. 다른 검색어 Enter → 필터 유지(요청에 포함). 새로고침 → 필터 0. 저장소 4종·URL에 필터 값 0 | 컴포넌트 + 정적 검사 |
 | SEARCH-AC-50 (신규 search2-spec) | 390·900·1280 × 라이트·다크(필터 비활성·활성 2개, 팝오버 3종 각각 열림): `scrollWidth ≤ innerWidth`, 칩 줄 가로 스크롤 0(`.search-filter-slot` `scrollWidth ≤ clientWidth`, `overflow-x` ≠ `auto/scroll`), compact 칩·해제·팝오버 행·「필터 지우기」 ≥ 44px, fine 해제 버튼 ≥ 24×24, 팝오버 rect가 `overflow ≠ visible` 모든 조상 안 + 열 오른쪽 끝 이내(wide), compact 팝오버 `top ≥ 칩 줄 bottom`·폭 = 열 폭 | ego-browser DOM 측정 |
 | SEARCH-AC-51 (신규 search2-spec) | 대비(라이트·다크): 칩 테두리 `--border` 대 `--bg-app` ≥ 3:1, 활성 칩 글자 `--text` 대 `--bg-active` ≥ 4.5:1, 「필터 모두 지우기」 `--accent-text` 대 `--bg-app` ≥ 4.5:1, 꺾쇠·× 글리프 `--text-muted` 대 면 ≥ 3:1, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 계산 |
 | SEARCH-AC-52 (신규 search2-spec) | 긴 값: 대화 이름 80자·표시 이름 64자 활성 칩 → 값 말줄임 + `title` 전체, 칩 높이 불변, 390 가로 넘침 0 | ego-browser |
 | SEARCH-AC-53 (신규 search2-spec) | 고른 대화를 나감 → 칩 「대화: 알 수 없는 대화」, 서버 0건 → filtered_empty(403·404 화면 아님) | 컴포넌트 |
 | SEARCH-AC-54 (신규 search2-spec) | 최근 검색: 「a」·「b」·「a」·「c」·「d」·「e」·「f」 순 검색 → `recent` = f,e,d,c,a(5개, 중복 0, b 버려짐). 길이 초과 검색·대화 제안 선택 → 추가 0. 새로고침 → 0개. 저장소 4종에 검색어 0 | 컴포넌트 + 정적 검사 |
-| SEARCH-AC-55 (신규 search2-spec) | 빈 입력 포커스 + 최근 ≥ 1 → `aria-expanded="true"`, 그룹 라벨 G-244, 옵션 수 = 최근 수, 옵션 이름 「최근 검색: {q}」, `aria-activedescendant` 비어 있음, Enter → 요청 0. 최근 0 → `aria-expanded="false"`(D5 그대로 — AC-07 개정). 글자 입력 → 최근 옵션 0·옵션 0 「다음에 대한 결과 표시」 | 컴포넌트 |
+| SEARCH-AC-55 (신규 search2-spec) | 빈 입력 포커스 + 최근 ≥ 1 → `aria-expanded="true"`, 그룹 라벨 G-251, 옵션 수 = 최근 수, 옵션 이름 「최근 검색: {q}」, `aria-activedescendant` 비어 있음, Enter → 요청 0. 최근 0 → `aria-expanded="false"`(D5 그대로 — AC-07 개정). 글자 입력 → 최근 옵션 0·옵션 0 「다음에 대한 결과 표시」 | 컴포넌트 |
 | SEARCH-AC-56 (신규 search2-spec) | 최근 `↓` → 첫 항목 활성, Enter → 입력 값 = 그 q, `GET /api/search` 1회(현재 필터 포함), `activeElement` = `h1`, 최근 맨 앞으로. `Delete` → 항목 삭제·다음 활성·`activeElement` = 입력·요청 0. 마지막 1개 삭제 → 드롭다운 닫힘 | 컴포넌트 |
 | SEARCH-AC-57 (신규 search2-spec) | × 포인터: `pointerdown` 기본 막음(입력 blur 0), 클릭 → 삭제·요청 0·드롭다운 열림 유지. compact ×·행 ≥ 44px, fine × ≥ 24×24. ×가 탭 정류장 아님·접근성 트리에 없음(`aria-hidden`), 옵션에 `aria-describedby` 「Delete 키로 삭제」 | 컴포넌트 + ego-browser 390 |
 | SEARCH-AC-58 (신규 search2-spec) | 최근 검색 드롭다운 390·900·1280 × 라이트·다크: 드롭다운 = 입력 폭(compact 0–innerWidth, 입력 아래), 클립 0(AC-31 측정), 가로 넘침 0, 긴 검색어(100자) 1줄 말줄임 | ego-browser DOM 측정 |
@@ -2478,7 +2588,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `features/search/SearchResults.tsx` | 요약 줄 첫 자식 = 필터 줄, filtered_empty·invalid_filter 상태, 필터 변경 재요청(`createLatestRequests`) | — |
 | `features/search/SearchBox.tsx` | 빈 입력 + 최근 ≥ 1 열림(★D22), 최근 옵션·`Delete`·포인터 × | — |
 | `features/search/` | — | `SearchFilters.tsx`(칩 3 + 해제 + 모두 지우기), `FilterPopover.tsx`(dialog + 찾기 combobox/listbox, 날짜 radiogroup + 직접 지정), `filter-dates.ts`(KST 프리셋 → after/before 순수 함수, 단위 테스트) |
-| `features/search/copy.ts` | G-238–G-244 키 추가 | — |
+| `features/search/copy.ts` | G-245–G-251 키 추가 | — |
 | `features/search/search.css` | `.search-filter-slot` `flex-basis: 100%` | `.search-filter-chip`·`.search-filter-clear`·`.search-filter-clear-all`·`.search-filter-pop`·`.search-recent-*` |
 | `data/search.ts` | 요청에 선택 파라미터(값 있을 때만), 400 `invalid_filter` 구분 | — |
 | `features/layout/AppShell.tsx` | compact 머리 「뒤로」 = `origin`으로 replace(★D16, 후보 1 — 2단계 이전에 웹 레인이 먼저 반영 가능) | — |
@@ -2735,7 +2845,7 @@ DOM 순서 = 시각 순서: **Sidebar → ConversationHeader → MessageList →
 | Q-3 | 「전송 중」에서 대응 키가 같은 `message.created`가 오면 즉시 「저장 확인」으로 바꿀지(D4 "HTTP 결과로만"과 충돌) | CMP-07 | Jarvis |
 | Q-4 | Composer placeholder 문구 | CMP-11 | Designer |
 | Q-5 | 3,800 code point 이후 글자 수 카운터 형식(남은 수 / 현재/상한) | CMP-11 | Designer |
-| Q-6 | Sidebar 수동 접기 토글의 위치·아이콘·라벨, 수동 접힘과 1120 자동 규칙이 겹칠 때 우선순위 | CMP-02 | Designer |
+| Q-6 | Sidebar 수동 접기 토글의 위치·아이콘·라벨, 수동 접힘과 1120 자동 규칙이 겹칠 때 우선순위(비고: 레일 목록 = 묶음(RAIL-FLY, §2-3-1) — 이 항목과 독립, 미해결 유지) | CMP-02 | Designer |
 | Q-7 | `UnreadBadge` 99+일 때 `aria-label` 숫자(실제 값 / 「99+」) | CMP-04 | Designer |
 | Q-8 | MessageList `role="list"` vs `role="log"` 최종 | CMP-06 | Developer와 확정(D §7-2) |
 | Q-9 | 스레드가 열린 채 폭이 구간을 넘을 때 포커스 위치 | CMP-01·13 | Designer |
