@@ -1,5 +1,6 @@
 import { SEARCH_RATE_PER_MIN, SEARCH_TOTAL_CAP, type SearchHit, type SearchResponse } from '../../shared.js';
 import { encodeSearchCursor, type SearchCursorKey } from './cursor.js';
+import type { SearchFilters } from './filters.js';
 import { findMatches } from './matches.js';
 import type { SearchRow, SearchStore } from './store.js';
 
@@ -11,6 +12,10 @@ export interface SearchInput {
   readonly sort: SearchCursorKey['sort'];
   readonly after?: SearchCursorKey;
   readonly limit: number;
+  /** 2단계 필터(R3.41). 비어 있으면 1단계와 같은 결과. */
+  readonly filters: SearchFilters;
+  /** 다음 커서에 넣는 질의 지문(filters.ts searchFingerprint). */
+  readonly fingerprint: string;
 }
 
 export type SearchOutcome = { readonly kind: 'ok'; readonly response: SearchResponse } | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number };
@@ -39,8 +44,11 @@ const toHit = (row: SearchRow, terms: readonly string[]): SearchHit => ({
   matches: findMatches(row.body, terms),
 });
 
-const cursorOf = (row: SearchRow, sort: SearchCursorKey['sort']): string =>
-  encodeSearchCursor(sort === 'relevance' ? { sort, score: row.score, micros: row.createdMicros, id: row.id } : { sort, micros: row.createdMicros, id: row.id });
+const cursorOf = (row: SearchRow, sort: SearchCursorKey['sort'], fingerprint: string): string =>
+  encodeSearchCursor(
+    sort === 'relevance' ? { sort, score: row.score, micros: row.createdMicros, id: row.id } : { sort, micros: row.createdMicros, id: row.id },
+    fingerprint,
+  );
 
 /** 메시지 검색(FR-OPS-06 1단계). 상태 변경·이벤트 없음. 검색어·본문은 로그·계측에 넘기지 않는다(B6). */
 export function createSearchService(deps: SearchServiceDeps): SearchService {
@@ -76,8 +84,16 @@ export function createSearchService(deps: SearchServiceDeps): SearchService {
   };
 
   async function run(userId: string, input: SearchInput): Promise<SearchOutcome> {
-    const request = { userId, terms: input.terms, phrase: input.phrase, sort: input.sort, limit: input.limit + 1, ...(input.after === undefined ? {} : { after: input.after }) };
-    const queries = [store.page(request), store.count(userId, input.terms, SEARCH_TOTAL_CAP)] as const;
+    const request = {
+      userId,
+      terms: input.terms,
+      phrase: input.phrase,
+      sort: input.sort,
+      limit: input.limit + 1,
+      filters: input.filters,
+      ...(input.after === undefined ? {} : { after: input.after }),
+    };
+    const queries = [store.page(request), store.count(userId, input.terms, SEARCH_TOTAL_CAP, input.filters)] as const;
     try {
       const [rows, counted] = await Promise.all(queries);
       const items = rows.slice(0, input.limit);
@@ -86,7 +102,7 @@ export function createSearchService(deps: SearchServiceDeps): SearchService {
         kind: 'ok',
         response: {
           results: items.map((row) => toHit(row, input.terms)),
-          next_cursor: last === undefined ? null : cursorOf(last, input.sort),
+          next_cursor: last === undefined ? null : cursorOf(last, input.sort, input.fingerprint),
           total: Math.min(counted, SEARCH_TOTAL_CAP),
           total_capped: counted > SEARCH_TOTAL_CAP,
         },
