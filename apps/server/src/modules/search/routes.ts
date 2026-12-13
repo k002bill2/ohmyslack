@@ -28,7 +28,12 @@ async function handle(search: SearchService, request: FastifyRequest, reply: Fas
   const input = parseInput(request);
   let outcome: SearchOutcome;
   try {
-    outcome = await search.search(userId, input);
+    outcome = await search.search(userId, input, (listener) => {
+      // 응답을 다 쓰기 전에 연결이 닫힘 = 클라이언트 끊김(웹의 최신 요청 우선 취소 등).
+      reply.raw.once('close', () => {
+        if (!reply.raw.writableFinished) listener();
+      });
+    });
   } catch (e) {
     if (e instanceof SearchTimeoutError) throw new HttpError(503, SEARCH_ERROR_TIMEOUT);
     throw e;
@@ -42,7 +47,7 @@ async function handle(search: SearchService, request: FastifyRequest, reply: Fas
 
 /**
  * 메시지 검색 라우트(TRD R3.39, FR-OPS-06 1단계). 사람 메인 리스너 전용 — 봇 리스너에는 등록하지 않는다.
- * 검사 순서: 인증 401(가드) → 입력 400 → 상한 429(계정당 진행 중 1건 → 분당 버킷, R3.40) → 조회. 로그에는 라우트 패턴만 남고 쿼리스트링(검색어)은 남지 않는다.
+ * 검사 순서: 인증 401(가드) → 입력 400 → 상한 429(계정당 실행 1 + 대기 1 → 분당 버킷, R3.40) → 조회. 로그에는 라우트 패턴만 남고 쿼리스트링(검색어)은 남지 않는다.
  */
 export function registerSearchRoutes(app: FastifyInstance, deps: SearchRouteDeps): void {
   app.get('/api/search', { config: { access: 'account' }, preHandler: deps.account }, (request, reply) => handle(deps.search, request, reply));
