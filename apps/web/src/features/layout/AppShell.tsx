@@ -2,13 +2,13 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer,
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
 import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
-import { PanelRightIcon, Sidebar, cycleOrder } from '../sidebar';
+import { PanelRightIcon, Sidebar, UsersIcon, cycleOrder } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
-import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, ERROR_COPY, HISTORY_COPY, PREFERENCES_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
+import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, ERROR_COPY, HISTORY_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
-import { SessionList } from '../sessions';
+import { SessionList, SmartphoneIcon } from '../sessions';
 import { prefixedFailureText } from '../spaces';
 import { SavedItems } from '../saved';
 import { createSearchSession, SearchResults } from '../search';
@@ -16,7 +16,7 @@ import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { Reminders } from '../reminders';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
-import { PreferencesDialog, type PreferencesSection } from '../preferences';
+import { AccountPanel, PreferencesDialog, type PreferencesSection } from '../preferences';
 import { canManageChannelBots, LeftChannelNotice, RejoinButton, useActiveBots, useBotChannelMenu, useConversationMembers, type BotChannelControlProps } from '../conversation-membership';
 import type { MentionCandidate } from '../conversation';
 import type { ActionResult } from '../../data';
@@ -649,14 +649,26 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     const request = dataSource.requestHtmlSnapshot;
     return request === undefined ? undefined : (attachmentId: string) => request.call(dataSource, attachmentId);
   }, [dataSource]);
-  // 환경설정 섹션은 여기서 조립한다 — 섹션 추가 = 항목 하나 추가. 0개면 설정 아이콘을 숨긴다.
-  const preferenceSections = useMemo<readonly PreferencesSection[]>(
-    () =>
-      pushEnv !== null && dataSource.push
-        ? [{ id: 'notifications', label: PREFERENCES_COPY.sections.notifications, description: PREFERENCES_COPY.notificationsDescription, content: <PushSettings env={pushEnv} server={dataSource.push} /> }]
-        : [],
-    [pushEnv, dataSource.push],
-  );
+  // 환경설정 섹션은 여기서 조립한다 — 섹션 추가 = 항목 하나 추가. 0개(계정 미도착)면 설정 버튼을 숨긴다.
+  // 순서(2026-12-13 영환님 지시): 내 계정 → 알림(push 가능) → 로그인한 기기(세션 API) → 멤버 관리(owner + 멤버 API).
+  const account = snap.account;
+  const preferenceSections = useMemo<readonly PreferencesSection[]>(() => {
+    if (account === undefined) return [];
+    const logout = dataSource.logout === undefined ? undefined : () => void dataSource.logout?.();
+    const sections: PreferencesSection[] = [
+      { id: 'account', label: PREFERENCES_COPY.sections.account, content: <AccountPanel account={account} {...(logout ? { onLogout: logout } : {})} /> },
+    ];
+    if (pushEnv !== null && dataSource.push) {
+      sections.push({ id: 'notifications', label: PREFERENCES_COPY.sections.notifications, description: PREFERENCES_COPY.notificationsDescription, content: <PushSettings env={pushEnv} server={dataSource.push} /> });
+    }
+    if (dataSource.listSessions && dataSource.revokeSession) {
+      sections.push({ id: 'sessions', label: SESSION_LIST_COPY.title, icon: <SmartphoneIcon />, hideTitle: true, content: <SessionList {...sessionApi} /> });
+    }
+    if (account.role === 'owner' && dataSource.listMembers && dataSource.createInvite && dataSource.deactivateMember) {
+      sections.push({ id: 'members', label: MEMBER_ADMIN_COPY.title, icon: <UsersIcon />, hideTitle: true, content: <MemberAdmin account={account} {...memberApi} /> });
+    }
+    return sections;
+  }, [account, dataSource, pushEnv, sessionApi, memberApi]);
   const root = snap.messages.find((m) => m.id === state.threadRootId && m.conversationId === state.conversationId);
   // 나간 채널은 스레드도 닫힌 것으로 본다 — 답글 작성기로 나간 채널에 보내지 않게(Codex r1 P2).
   const threadOpen = space !== undefined && root !== undefined && space.left !== true;
@@ -1102,11 +1114,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(dataSource.reload ? { onRetryList: () => dataSource.reload?.() } : {})}
       {...(searchSession === null ? {} : { onOpenSearch: openSearch, searchCurrent: settings === 'search' })}
       {...(split.toggleNav === undefined ? {} : { onToggleCollapse: split.toggleNav })}
-      {...(dataSource.listMembers && dataSource.createInvite && dataSource.deactivateMember
-        ? { onManageMembers: () => setSettings('members') }
-        : {})}
-      {...(dataSource.listSessions && dataSource.revokeSession ? { onManageSessions: () => setSettings('sessions') } : {})}
-      {...(dataSource.logout ? { onLogout: () => void dataSource.logout?.() } : {})}
       {...(dataSource.joinChannel ? { onRejoin: rejoin } : {})}
       {...(preferenceSections.length > 0 ? { onOpenPreferences: () => setOverlay('preferences') } : {})}
     />
@@ -1465,7 +1472,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {overlay === 'notifications' && pushEnv !== null && dataSource.push && (
         <PushDialog env={pushEnv} server={dataSource.push} onClose={() => setOverlay(null)} />
       )}
-      {/* 환경설정도 compact에서 연다(설정 아이콘은 compact 공간 목록 계정 카드에도 있다). */}
+      {/* 환경설정도 compact에서 연다(「환경설정」 버튼은 compact 공간 목록 하단에도 있다). */}
       {overlay === 'preferences' && preferenceSections.length > 0 && (
         <PreferencesDialog sections={preferenceSections} onClose={() => setOverlay(null)} />
       )}

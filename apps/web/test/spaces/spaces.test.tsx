@@ -62,7 +62,7 @@ function emptyServer(role: 'owner' | 'member' = 'owner') {
 }
 
 describe('Sidebar 진입점·빈 상태', () => {
-  it('빈(관리자): 「첫 채널을 만들어 보세요」 + 「채널 만들기」, 상단 「채널 찾기」·「DM 시작」, 하단 표시 이름 + 「로그아웃」', async () => {
+  it('빈(관리자): 「첫 채널을 만들어 보세요」 + 「채널 만들기」, 상단 「채널 찾기」·「DM 시작」, 하단 「환경설정」 버튼 하나(AC1)', async () => {
     installViewport(1280);
     const { server } = emptyServer('owner');
     mount(server);
@@ -72,8 +72,8 @@ describe('Sidebar 진입점·빈 상태', () => {
     expect(within(nav).getByRole('button', { name: '채널 만들기' })).toBeTruthy();
     expect(within(nav).getByRole('button', { name: '채널 찾기' })).toBeTruthy();
     expect(within(nav).getByRole('button', { name: 'DM 시작' })).toBeTruthy();
-    expect(within(nav).getByText('A')).toBeTruthy();
-    expect(within(nav).getByRole('button', { name: '로그아웃' })).toBeTruthy();
+    expect(within(nav).getByRole('button', { name: '환경설정' })).toBeTruthy();
+    expect(within(nav).queryByRole('button', { name: '로그아웃' })).toBeNull();
   });
 
   it('빈(비관리자): 「채널이 없습니다 — 관리자만 생성」, 「채널 만들기」 없음, 「채널 찾기」 있음', async () => {
@@ -303,16 +303,17 @@ describe('CMP-24 DmStarter', () => {
 });
 
 describe('로그아웃', () => {
-  it('「로그아웃」 → POST /api/auth/logout → 본문·checkpoint 정리 → 로그인 화면(/login), 세션 종료 문구 없음', async () => {
+  it('AC3 환경설정 「내 계정」 「로그아웃」 → POST /api/auth/logout → 본문·checkpoint 정리 → 로그인 화면(/login), 세션 종료 문구 없음', async () => {
     installViewport(1280);
     const server = new FakeServer();
     server.on('POST /api/auth/logout', () => ({ status: 204 }));
     const { sources, storage, paths } = mount(server);
     await settle();
     expect(readCheckpoint(ME, storage)).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '로그아웃' }));
+    fireEvent.click(screen.getByRole('button', { name: '환경설정' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '환경설정' })).getByRole('button', { name: '로그아웃' }));
     await settle();
-    expect(server.log).toContain('POST /api/auth/logout');
+    expect(server.log.filter((l) => l === 'POST /api/auth/logout')).toHaveLength(1);
     expect(screen.getByRole('button', { name: '로그인' })).toBeTruthy();
     expect(screen.queryByText('세션이 종료되었습니다')).toBeNull();
     expect(readCheckpoint(ME, storage)).toBeNull();

@@ -40,14 +40,12 @@ describe('사이드바 셸(시안 01·04)', () => {
     expect(SIDEBAR_TOGGLE_COPY.expand).toBe('사이드바 펼치기');
   });
 
-  it('계정 카드: 표시 이름 + 역할(관리자), 이니셜은 장식(aria-hidden, 텍스트 노드 없음)', () => {
+  // 2026-12-13: 계정 카드는 환경설정 「내 계정」 패널로 이동(test/preferences/preferences-dialog.test.tsx AccountPanel).
+  it('AC1 계정 카드 없음: 표시 이름·역할은 사이드바에 렌더하지 않는다', () => {
     const { container } = render(<Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} account={account} />);
-    expect(screen.getByText('강영환')).toBeTruthy();
-    expect(screen.getByText('관리자')).toBeTruthy();
-    const avatar = container.querySelector('.account-avatar');
-    expect(avatar?.getAttribute('aria-hidden')).toBe('true');
-    expect(avatar?.getAttribute('data-initial')).toBe('강');
-    expect(avatar?.textContent).toBe('');
+    expect(screen.queryByText('강영환')).toBeNull();
+    expect(screen.queryByText('관리자')).toBeNull();
+    expect(container.querySelector('.account-avatar')).toBeNull();
   });
 
   it('compact는 헤더 제목 「공간」(시안 04)', () => {

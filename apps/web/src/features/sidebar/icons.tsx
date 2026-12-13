@@ -82,15 +82,6 @@ export function UsersIcon() {
   );
 }
 
-/** 로그아웃(Lucide `log-out`). */
-export function LogOutIcon() {
-  return (
-    <svg {...BASE}>
-      <path d="M6 13.5H3.5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1H6M10.5 11 13.5 8l-3-3M13.5 8H6" />
-    </svg>
-  );
-}
-
 /** 환경설정 톱니(Lucide `settings` 형태, ISC — 16 격자로 다시 그림). */
 export function SettingsIcon() {
   return (

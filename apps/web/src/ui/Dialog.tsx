@@ -257,6 +257,8 @@ export function Dialog({ title, onClose, busy = false, children, size = 'default
   }, [entry, initialTarget]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // portal 자식 Dialog의 키는 React 트리로 버블돼 온다 — 자기 DOM 상자 밖 대상은 그 Dialog 몫(리뷰 P1-1).
+    if (!(e.target instanceof Node) || box.current?.contains(e.target) !== true) return;
     if (e.key === 'Escape') {
       if (isComposingKey(e.nativeEvent)) return;
       e.stopPropagation();
