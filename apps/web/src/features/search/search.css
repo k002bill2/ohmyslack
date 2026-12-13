@@ -401,7 +401,7 @@
 [data-layout='compact'] .search-filter-pop {
   position: static;
   inline-size: auto;
-  margin: var(--space-2) calc(-1 * var(--space-3)) 0;
+  margin: var(--space-2) 0 0;
   border: 0;
   border-block: 1px solid var(--border-subtle);
   border-radius: 0;

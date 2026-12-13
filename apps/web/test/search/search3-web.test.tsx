@@ -334,6 +334,8 @@ describe('search3-web 필터 칩·팝오버(§2-23-17)', () => {
     expect(css).toMatch(/\.search-filter-chips \{[^}]*flex-wrap: wrap/);
     expect(css).not.toMatch(/\.search-filter-[a-z-]+ \{[^}]*overflow-x: (auto|scroll)/);
     expect(css).toMatch(/\[data-layout='compact'\] \.search-filter-pop \{[^}]*position: static/);
+    // 390 실측 회귀: 음수 좌우 여백이면 칩 줄 scrollWidth 367 > clientWidth 355(AC-50) — 폭 = 열 폭.
+    expect(css).toMatch(/\[data-layout='compact'\] \.search-filter-pop \{[^}]*margin: var\(--space-2\) 0 0;/);
     expect(css).toMatch(/\[data-layout='compact'\] \.search-filter-clear \{[^}]*margin-block: -1px/);
     expect(css).toContain('accent-color: var(--accent-strong)');
   });
