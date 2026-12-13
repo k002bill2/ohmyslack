@@ -82,8 +82,9 @@ describe('CMP-34 환경설정 Dialog 크기', () => {
     expect(topLevelDecl(read('features/pwa/pwa.css'), '.push-settings', 'font-size')).toBe('var(--text-md)');
     const others = cssFiles(SRC).filter((f) => !f.endsWith('pwa.css') && !f.endsWith('preferences.css'));
     for (const f of others) expect(readFileSync(f, 'utf8'), f).not.toMatch(/\.push-settings\b/);
-    // 환경설정 패널 안에서는 주요 버튼 정렬(R-6)만 덮는다 — 글자 크기는 pwa.css 그대로.
-    expect([...css.matchAll(/[^\n}]*\.push-settings\b[^{]*\{([^}]*)\}/g)].map((m) => m[0].trim())).toEqual(['.preferences-panel .push-settings { align-items: flex-start; }']);
+    // 버튼 내용 폭 정렬은 pwa.css 한 곳 — 환경설정 패널은 덮지 않는다.
+    expect(topLevelDecl(read('features/pwa/pwa.css'), '.push-settings', 'align-items')).toBe('flex-start');
+    expect(css).not.toMatch(/\.push-settings\b/);
   });
 });
 

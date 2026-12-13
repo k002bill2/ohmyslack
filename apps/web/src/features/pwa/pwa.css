@@ -31,6 +31,12 @@
   gap: var(--space-2);
   font-size: var(--text-md);
   color: var(--text);
+  /* 버튼은 내용 폭(왼쪽 정렬), 2026-12-13 영환님 지시. 문장 계열은 아래에서 전체 폭 유지. */
+  align-items: flex-start;
+}
+.push-settings > p,
+.push-settings > .push-failure {
+  align-self: stretch;
 }
 .push-settings > p {
   margin: 0;

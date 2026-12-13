@@ -79,7 +79,6 @@
 .preferences-panel .member-list .member-row { padding-inline: 0; }
 .preferences-panel .empty-state { padding-inline: 0; }
 /* R-6 섹션 주요 버튼(로그아웃·알림 켜기/끄기·초대 링크 만들기): 설명 아래, 왼쪽 정렬, 내용 폭. 행 동작 버튼은 행 오른쪽 끝. */
-.preferences-panel .push-settings { align-items: flex-start; }
 .preferences-panel .member-admin-actions { flex-direction: column; align-items: flex-start; justify-content: flex-start; margin-block-end: var(--space-2); }
 .preferences-panel .member-admin-summary { flex: none; }
 .preferences-panel .member-admin-count { font-size: var(--text-md); font-weight: 600; }
