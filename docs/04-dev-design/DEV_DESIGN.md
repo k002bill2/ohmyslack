@@ -485,6 +485,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | (보조) 푸시 경로 | 단위 `apps/server/test/push/reminder-push.unit.test.ts` | payload `kind:"reminder"`·키 집합, `Topic` 없음, 같은 대화 메시지 알림의 60초 묶음과 서로 간섭 0 |
 | (보조) 격리 | 통합 `apps/server/test/messages/reminder-isolation.int.test.ts` | `conversation_changes`·unread·저장·반응 불변, 봇 라우트 404, 다른 사용자 목록 0 |
 | 웹(W-35 구현 2026-12-07) | 컴포넌트 `apps/web/test/reminders/reminders.test.tsx`, SW 단위 `apps/web/test/pwa/push-notify-reminder.test.ts` | REMIND-AC-01–11(UI_STATES §2-20-9, 각 `it` 제목에 ID), 시각 계산 단위 `apps/web/test/reminders/reminder-time.test.ts`(TZ Asia/Seoul 고정), 데이터 계층 `apps/web/test/reminders/reminders-data.test.ts`(재조회 요청 수·공유·조회별 오버레이 병합·계약 위반 → 미확인), SW: `kind:"reminder"` 제목·`tag`·옛 키 집합 유지. AC-12는 ego-browser·실기 QA |
+| 웹(stboard-web1 구현 2026-12-13) | 컴포넌트 `apps/web/test/status-board/status-board-sidebar.test.tsx`·`status-board-screen.test.tsx`·셸 통합 `status-board-shell.test.tsx` | STBOARD-AC-01·02·04–16 `[1]`(UI_STATES §2-24-13, 각 `it` 제목에 ID), 데이터 계층 `apps/web/test/status-board/status-boards-data.test.ts`(revision 규칙·null 뒤 revision 폐기·GET 시작 뒤 프레임 온 봇 응답 버림·진행 중 GET 공유·계약 위반·WS 프레임 safeParse·resume 재동기화). REMIND-AC-06 순서는 상태판 0개 조건(`reminders.test.tsx`). AC-03·17·18·19는 ego-browser, AC-20은 `check:no-persist-cache` |
 
 레인 분할(★): 서버 1(W-34) → 웹 1(W-35). 서버는 W-32와 같은 `push` 모듈을 고치므로 3a 병합 뒤 시작. 배포는 웹(SW) 먼저, 서버 나중.
 

@@ -306,8 +306,8 @@ describe('REMIND-AC-06 사이드바 행', () => {
   const sidebar = (extra: Partial<Parameters<typeof Sidebar>[0]> = {}) =>
     render(<Sidebar spaces={[]} selectedId={null} collapsed={false} onSelect={() => undefined} onOpenSaved={() => undefined} onOpenUnreads={() => undefined} onOpenReminders={() => undefined} {...extra} />);
 
-  it('REMIND-AC-06 「새 글」 바로 다음 「나중에 알림」 링크(/reminders, 시계 글리프, 배지 없음)', () => {
-    sidebar();
+  it('REMIND-AC-06 상태판 0개일 때 「새 글」 바로 다음 「나중에 알림」 링크(/reminders, 시계 글리프, 배지 없음 — 상태판 ≥ 1은 STBOARD-AC-02)', () => {
+    sidebar({ onOpenStatus: () => undefined, statusSummary: null });
     const links = screen.getAllByRole('link');
     expect(links.map((a) => a.textContent)).toEqual(['저장된 항목', '새 글', REMINDER_COPY.screenTitle]);
     const link = links[2]!;

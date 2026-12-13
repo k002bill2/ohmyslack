@@ -15,6 +15,7 @@ import type { SidebarFoldersApi, SidebarFoldersSnapshot } from '../../data';
 import { SmartphoneIcon } from '../sessions';
 import { Skeleton } from '../../ui/Skeleton.js';
 import { RailBundles, type RailFocusWithin } from './RailBundles.js';
+import { StatusBoardLink } from '../status-board';
 
 export interface SidebarProps {
   readonly spaces: readonly Space[];
@@ -30,6 +31,10 @@ export interface SidebarProps {
   readonly onOpenReminders?: () => void;
   /** 지금 「나중에 알림」 화면이면 true(`aria-current="page"`). */
   readonly remindersCurrent?: boolean;
+  /** 「진행 현황」 행(UI_STATES §2-24-2 — 「새 글」 바로 아래). statusSummary가 null/없음(상태판 0개·첫 응답 전·실패)이면 렌더하지 않는다. */
+  readonly onOpenStatus?: () => void;
+  readonly statusCurrent?: boolean;
+  readonly statusSummary?: { readonly open: number; readonly alert: number } | null;
   readonly selectedId: string | null;
   /** §5-2 접힘(72px): 이름은 `aria-label`·툴팁으로만. */
   readonly collapsed: boolean;
@@ -296,6 +301,9 @@ export function Sidebar(props: SidebarProps) {
           </a>
         )}
         {props.onOpenUnreads && <UnreadsLink {...props} />}
+        {props.onOpenStatus && props.statusSummary != null && (
+          <StatusBoardLink summary={props.statusSummary} collapsed={collapsed} current={props.statusCurrent === true} onOpen={props.onOpenStatus} cap={BADGE_CAP} />
+        )}
         {props.onOpenReminders && (
           <a
             href="/reminders"
