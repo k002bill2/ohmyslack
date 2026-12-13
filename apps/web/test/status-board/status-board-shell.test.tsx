@@ -47,7 +47,7 @@ describe('STBOARD-AC-01·13 셸', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: STATUS_BOARD_COPY.title }));
   });
 
-  it('STBOARD-AC-13 board:null(마지막) → 사이드바 링크 0 + 화면 G-260, 새 봇 프레임 → 정렬 자리에 추가·링크 다시 나타남', async () => {
+  it('STBOARD-AC-13 board:null(마지막) → 사이드바 링크 0 + 화면 G-261, 새 봇 프레임 → 정렬 자리에 추가·링크 다시 나타남', async () => {
     const { h, setServer } = await boot('/status', 1280);
     expect(statusLink()).not.toBeNull();
     setServer([]);

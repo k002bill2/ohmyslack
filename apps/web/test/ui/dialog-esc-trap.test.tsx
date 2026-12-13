@@ -151,6 +151,34 @@ describe('Dialog — 포커스가 BODY일 때도 트랩', () => {
     expect(closed).toEqual(['자식', '부모']);
   });
 
+  it('중첩 — portal 자식 상자 안 Tab은 바깥 상자가 가로채지 않는다(리뷰 P1-1)', () => {
+    function ParentChild() {
+      return (
+        <Dialog title="부모" onClose={() => undefined}>
+          <button type="button">부모 버튼</button>
+          {createPortal(
+            <Dialog title="자식" onClose={() => undefined}>
+              <button type="button">자식 버튼</button>
+              <button type="button">자식 끝</button>
+            </Dialog>,
+            document.body,
+          )}
+        </Dialog>
+      );
+    }
+    render(<ParentChild />);
+    const childDialog = screen.getByRole('dialog', { name: '자식' });
+    const close = within(childDialog).getByRole('button', { name: '닫기' });
+    close.focus();
+    expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(true);
+    expect(childDialog.contains(document.activeElement)).toBe(true);
+    // 자식 경계(마지막 → 첫) 순환은 그대로.
+    const tail = within(childDialog).getByRole('button', { name: '자식 끝' });
+    tail.focus();
+    expect(fireEvent.keyDown(tail, { key: 'Tab' })).toBe(false);
+    expect(document.activeElement).toBe(close);
+  });
+
   it('중첩 — 부모·portal 자식이 열린 뒤 트리 다른 곳에서 나중에 연 최상위 Dialog가 위', () => {
     const closed: string[] = [];
     function Tree({ showS }: { readonly showS: boolean }) {

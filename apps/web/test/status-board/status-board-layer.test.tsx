@@ -77,7 +77,7 @@ const expand = async () => {
 };
 
 describe('STBOARD-AC-21 자리·접힘 텍스트', () => {
-  it('STBOARD-AC-21 펼친 사이드바 + open 3·alert 2 → .sidebar 안 section.status-layer 1개(이름 G-264), 공간 목록 뒤·.sidebar-account 앞, 「진행 3 · 실패 2」, aria-expanded=false', async () => {
+  it('STBOARD-AC-21 펼친 사이드바 + open 3·alert 2 → .sidebar 안 section.status-layer 1개(이름 G-265), 공간 목록 뒤·.sidebar-account 앞, 「진행 3 · 실패 2」, aria-expanded=false', async () => {
     await boot();
     const nav = document.querySelector<HTMLElement>('nav.sidebar')!;
     expect(nav.querySelectorAll('section.status-layer')).toHaveLength(1);
@@ -300,7 +300,7 @@ describe('STBOARD-AC-28 낭독(셸)', () => {
 });
 
 describe('STBOARD-AC-30 끊김 표시', () => {
-  it('STBOARD-AC-30 상태판 끊김(확인 GET 뒤에도) → 접힘 버튼 끝 경고 글리프 + 숨김 텍스트 G-256, 둘째 상태판 있으면 패널에 상태판 제목', async () => {
+  it('STBOARD-AC-30 상태판 끊김(확인 GET 뒤에도) → 접힘 버튼 끝 경고 글리프 + 숨김 텍스트 G-257, 둘째 상태판 있으면 패널에 상태판 제목', async () => {
     await boot('/', 1280, [fresh([item('r1', 'running')], { updated_at: ago(11) }), fresh([item('r9', 'running')], { bot_user_id: BOT_B, title: '가람 봇' })]);
     const glyph = toggle().querySelector('.status-layer-stale [data-icon="triangle-alert"]');
     expect(glyph?.getAttribute('aria-hidden')).toBe('true');

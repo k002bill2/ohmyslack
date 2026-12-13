@@ -67,7 +67,7 @@ const fullFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeSty
 /** 전체 시각(`title` 속성). */
 export const fullTime = (iso: string): string => fullFormat.format(new Date(iso));
 
-/** G-255 상태판 머리 「n분 전 갱신」. */
+/** G-256 상태판 머리 「n분 전 갱신」. */
 export function updatedText(updatedAt: string, now: number): string {
   const diff = Math.max(0, now - Date.parse(updatedAt));
   if (diff < MINUTE) return STATUS_BOARD_COPY.updatedNow;
@@ -76,7 +76,7 @@ export function updatedText(updatedAt: string, now: number): string {
   return STATUS_BOARD_COPY.updatedDate(dateFormat.format(new Date(updatedAt)));
 }
 
-/** G-258 행 시각: 미완료 + started_at → 경과, done + ended_at → 종료 시각, 아니면 null(빈 칸). */
+/** G-259 행 시각: 미완료 + started_at → 경과, done + ended_at → 종료 시각, 아니면 null(빈 칸). */
 export function itemTime(item: StatusBoardItemView, now: number): { readonly text: string; readonly iso: string } | null {
   if (isOpenItem(item)) {
     if (item.startedAt === undefined) return null;

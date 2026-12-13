@@ -136,7 +136,7 @@ describe('STBOARD-AC-09 링크', () => {
 });
 
 describe('STBOARD-AC-10 상태', () => {
-  it('STBOARD-AC-10 미완료 0 → G-259 + 완료 group 그대로, 요약 줄 없음', () => {
+  it('STBOARD-AC-10 미완료 0 → G-260 + 완료 group 그대로, 요약 줄 없음', () => {
     renderScreen([board({ items: [{ id: 'd', state: 'done', group: '최근 종결', label: '끝' }] })]);
     expect(screen.getByRole('heading', { level: 2, name: STATUS_BOARD_COPY.emptyTitle })).toBeTruthy();
     expect(screen.getByText(STATUS_BOARD_COPY.emptyBody)).toBeTruthy();
@@ -145,7 +145,7 @@ describe('STBOARD-AC-10 상태', () => {
     expect(document.querySelector('.status-board')!.getAttribute('data-state')).toBe('empty');
   });
 
-  it('STBOARD-AC-10 {boards: []} → G-260, 버튼 0', () => {
+  it('STBOARD-AC-10 {boards: []} → G-261, 버튼 0', () => {
     renderScreen([]);
     expect(screen.getByRole('heading', { level: 2, name: STATUS_BOARD_COPY.noBoardsTitle })).toBeTruthy();
     expect(screen.getByText(STATUS_BOARD_COPY.noBoardsBody)).toBeTruthy();
