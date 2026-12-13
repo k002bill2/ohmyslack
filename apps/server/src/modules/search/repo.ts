@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { withTransaction } from '../../db/pool.js';
+import { searchTermForms } from './forms.js';
 import { SearchTimeoutError, type SearchPageRequest, type SearchRow, type SearchStore } from './store.js';
 
 /** 검색 쿼리 하나의 시간 상한(트랜잭션 로컬 statement_timeout, 보안 SS-01①). 초과 → 503 `search_timeout`. */
@@ -39,17 +40,30 @@ const VISIBLE_FROM = `FROM conversation_members cm
   JOIN messages m ON m.conversation_id = cm.conversation_id AND m.deleted_at IS NULL
   WHERE cm.user_id = $1 AND cm.left_at IS NULL`;
 
-/** 검색어별 조건(모두 포함 AND). SQL 문자열에는 자리표시자 번호만 들어가고 검색어 값은 넣지 않는다. */
-const termFilter = (count: number, first: number): string =>
-  Array.from({ length: count }, (_, i) => ` AND m.body ILIKE $${first + i} ESCAPE '\\'`).join('');
+/** 자리표시자 $at부터 n개 중 하나라도 일치(OR). */
+const anyLike = (at: number, n: number): string => Array.from({ length: n }, (_, i) => `m.body ILIKE $${at + i} ESCAPE '\\'`).join(' OR ');
 
-const HIT_SELECT = `SELECT m.id, m.conversation_id, m.seq::text AS seq, m.thread_root_id, m.author_id, m.created_at, m.body,
+/**
+ * 검색어별 조건(모두 포함 AND), 검색어 하나 = NFC·NFD 형태 OR(R3.40). SQL 문자열에는 자리표시자 번호만 들어가고
+ * 검색어 값은 params로만 넘긴다. 검색어 SEARCH_TERMS_MAX(8)개 × 2형태 = 패턴 바인딩 최대 16개.
+ */
+const termFilter = (terms: readonly string[], first: number): { readonly sql: string; readonly params: readonly string[] } =>
+  terms.reduce<{ readonly sql: string; readonly params: readonly string[] }>(
+    (acc, term) => {
+      const patterns = searchTermForms(term).map(likePattern);
+      return { sql: `${acc.sql} AND (${anyLike(first + acc.params.length, patterns.length)})`, params: [...acc.params, ...patterns] };
+    },
+    { sql: '', params: [] },
+  );
+
+/** 구문 패턴은 $2(NFC)와 $alt(NFD) 두 개를 늘 바인딩한다(같은 값이어도 무해) — 정렬별 번호가 고정된다. */
+const hitSelect = (alt: number): string => `SELECT m.id, m.conversation_id, m.seq::text AS seq, m.thread_root_id, m.author_id, m.created_at, m.body,
     round(extract(epoch FROM m.created_at) * 1000000)::bigint AS micros,
-    (CASE WHEN m.body ILIKE $2 ESCAPE '\\' THEN 2 ELSE 0 END) + $3::int AS score`;
+    (CASE WHEN m.body ILIKE $2 ESCAPE '\\' OR m.body ILIKE $${alt} ESCAPE '\\' THEN 2 ELSE 0 END) + $3::int AS score`;
 
 /**
  * 관련도: 점수 DESC → 최신(created_at, id) DESC. 최신순: (created_at, id) DESC. 키셋은 정렬 키 전체.
- * 파라미터: $1 사용자, $2 구문 패턴, $3 검색어 수, 그 뒤 키셋 값·LIMIT, 마지막에 검색어 패턴들(정렬마다 번호가 다르다).
+ * 파라미터: $1 사용자, $2 구문 패턴(NFC), $3 검색어 수, 그 뒤 키셋 값·LIMIT·구문 패턴(NFD), 마지막에 검색어 형태별 패턴들(정렬마다 번호가 다르다).
  */
 const ORDER = {
   relevance: {
@@ -90,7 +104,8 @@ const toRow = (r: HitRow): SearchRow => ({
 
 async function page(query: Bounded, req: SearchPageRequest): Promise<readonly SearchRow[]> {
   const order = ORDER[req.sort];
-  const sql = `SELECT * FROM (${HIT_SELECT} ${VISIBLE_FROM}${termFilter(req.terms.length, order.limit + 1)}) h
+  const filter = termFilter(req.terms, order.limit + 2);
+  const sql = `SELECT * FROM (${hitSelect(order.limit + 1)} ${VISIBLE_FROM}${filter.sql}) h
     WHERE ${order.after}
     ORDER BY ${order.order}
     LIMIT $${order.limit}`;
@@ -99,14 +114,16 @@ async function page(query: Bounded, req: SearchPageRequest): Promise<readonly Se
     req.sort === 'relevance'
       ? [after?.micros ?? null, after?.sort === 'relevance' ? after.score : null, after?.id ?? null]
       : [after?.micros ?? null, after?.id ?? null];
-  const params = [req.userId, likePattern(req.phrase), req.terms.length, ...keyset, req.limit, ...req.terms.map(likePattern)];
+  const [phrase, phraseAlt = phrase] = searchTermForms(req.phrase).map(likePattern);
+  const params = [req.userId, phrase, req.terms.length, ...keyset, req.limit, phraseAlt, ...filter.params];
   const res = await query<HitRow>(sql, params);
   return res.rows.map(toRow);
 }
 
 async function count(query: Bounded, userId: string, terms: readonly string[], cap: number): Promise<number> {
-  const sql = `SELECT count(*)::int AS n FROM (SELECT 1 ${VISIBLE_FROM}${termFilter(terms.length, 3)} LIMIT $2) t`;
-  const res = await query<{ n: number }>(sql, [userId, cap + 1, ...terms.map(likePattern)]);
+  const filter = termFilter(terms, 3);
+  const sql = `SELECT count(*)::int AS n FROM (SELECT 1 ${VISIBLE_FROM}${filter.sql} LIMIT $2) t`;
+  const res = await query<{ n: number }>(sql, [userId, cap + 1, ...filter.params]);
   return res.rows[0]?.n ?? 0;
 }
 

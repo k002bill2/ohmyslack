@@ -32,7 +32,7 @@ import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
 import { useTouchActions } from '../../ui/touch-actions.js';
 import { useFocusAfterLeave } from './focus-after-leave.js';
 import { SpacePanel, type PanelKind } from './SpacePanel.js';
-import { initialShellState, shellReducer, adjacentSpace } from './shell-state.js';
+import { initialShellState, shellReducer, adjacentSpace, type ShellState } from './shell-state.js';
 import { useSplit } from './useSplit.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
@@ -64,6 +64,18 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
 type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders' | 'search';
 
 /** 주소의 설정 화면(새로고침 복원·뒤로가기). 아니면 null. */
+/** 검색 진입 출처(search2-back). 포커스 처리가 없는 화면(설정·공간 패널)은 기록하지 않는다(= 「공간」 폴백, BODY 낙하 방지). */
+type SearchOrigin =
+  | { readonly kind: 'conversation'; readonly conversationId: string; readonly threadRootId: string | null }
+  | { readonly kind: 'saved' | 'unreads' | 'reminders' };
+
+function searchOriginOf(settings: SettingsKind | null, panelOpen: boolean, state: ShellState): SearchOrigin | null {
+  if (panelOpen) return null;
+  if (settings === 'saved' || settings === 'unreads' || settings === 'reminders') return { kind: settings };
+  if (settings !== null || state.conversationId === null) return null;
+  return { kind: 'conversation', conversationId: state.conversationId, threadRootId: state.threadRootId };
+}
+
 function settingsFrom(history: RouteHistory | undefined): SettingsKind | null {
   const kind = history === undefined ? null : parseRoute(history.pathname()).kind;
   return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' || kind === 'reminders' || kind === 'search' ? kind : null;
@@ -138,6 +150,17 @@ function mentionsName(m: MessageItemData, name: string, names: readonly string[]
 /** 「나를 멘션」(MessageItem `mentionsSelf`): 삭제·내가 쓴 메시지는 아니다. 본문 목록과 스레드가 같은 규칙(Codex r2 P2). */
 function mentionsSelfOf(m: MessageItemData, selfName: string | undefined, selfId: string | undefined, names: readonly string[] | undefined): boolean {
   return selfName !== undefined && m.deleted !== true && (selfId === undefined || m.authorId !== selfId) && mentionsName(m, selfName, names);
+}
+
+/** F4 대화 진입 포커스 후보(앞에서부터 처음 있는 것). 터치는 입력란을 건너뛴다(가상 키보드). */
+/** 대화를 찾을 수 없음(MissingConversation): 「채널 찾기」 → compact 「뒤로」. */
+const MISSING_FOCUS = ['main.conversation-pane > .left-channel-notice button', 'main.conversation-pane > .conversation-header .conversation-back'] as const;
+const ENTRY_FOCUS = ['[data-composer="main"] textarea', 'main.conversation-pane > .composer-notice', '.conversation-title', ...MISSING_FOCUS] as const;
+const ENTRY_FOCUS_TOUCH = ['.conversation-title', ...MISSING_FOCUS] as const;
+
+function focusFirst(root: HTMLElement, selectors: readonly string[]): void {
+  const target = selectors.map((s) => root.querySelector<HTMLElement>(s)).find((el) => el !== null);
+  target?.focus({ preventScroll: true });
 }
 
 /** G-52: 상대가 비활성화된 DM은 본문·답글 작성기 대신 안내를 둔다(서버는 이 DM 쓰기를 403으로 거절). */
@@ -563,6 +586,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const unreadsOpenedGroup = useRef<{ readonly id: string; readonly order: readonly string[] } | null>(null);
   /** `openedFromSaved`가 가리키는 목록 화면(저장 목록 또는 새 글) — 그 대화의 「뒤로」가 돌아갈 곳. */
   const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders' | 'search'>('saved');
+  /** compact 검색 머리 「뒤로」가 돌아갈 곳(search2-back) — `/search`로 새로 진입할 때만 기록. null = 「공간」. 메모리만. */
+  const searchEntryOrigin = useRef<SearchOrigin | null>(null);
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
@@ -591,7 +616,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 로그아웃·계정 전환 = 검색 세션 폐기(§2-23-3).
   const searchAccount = useRef(snap.account?.id);
   useEffect(() => {
-    if (searchAccount.current !== undefined && searchAccount.current !== snap.account?.id) searchSession?.clear();
+    if (searchAccount.current !== undefined && searchAccount.current !== snap.account?.id) {
+      searchSession?.clear();
+      // 이전 계정의 진입 출처로 돌아가지 않게(s2-fix P3-3·S2-01).
+      searchEntryOrigin.current = null;
+    }
     searchAccount.current = snap.account?.id;
   }, [snap.account?.id, searchSession]);
 
@@ -737,12 +766,25 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   }, [dataSource, state.threadRootId]);
 
   // F4: 공간 전환 후 새 공간의 작성기. menu-bots-touch-focus: 터치 기기는 가상 키보드가 화면을 가리므로 대화 제목으로.
+  // 작성기가 없으면(G-52 locked DM·나간 채널) 안내 → 제목, 대화를 찾을 수 없으면 그 화면의 버튼 — BODY 낙하 방지(s2-fix P1-1).
+  // 스레드 패널이 마운트 포커스를 이미 가져갔으면(자식 effect가 먼저 돈다) 그대로 둔다.
   useEffect(() => {
     if (!focusComposer.current) return;
     focusComposer.current = false;
-    if (prefersNoAutoKeyboard()) shell.current?.querySelector<HTMLElement>('.conversation-title')?.focus({ preventScroll: true });
-    else shell.current?.querySelector<HTMLElement>('[data-composer="main"] textarea')?.focus();
+    const root = shell.current;
+    if (root === null || root.querySelector('.thread-panel')?.contains(document.activeElement) === true) return;
+    focusFirst(root, prefersNoAutoKeyboard() ? ENTRY_FOCUS_TOUCH : ENTRY_FOCUS);
   }, [state.conversationId, focusTick]);
+
+  // 열린 대화가 목록에서 사라져(다른 기기 나가기·삭제) 「찾을 수 없음」으로 바뀌고 포커스가 사라진 작성기와 함께 BODY로 떨어졌으면 그 화면으로.
+  const shownSpaceId = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = shownSpaceId.current;
+    shownSpaceId.current = space?.id ?? null;
+    if (space !== undefined || prev === null || prev !== state.conversationId) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    if (shell.current !== null) focusFirst(shell.current, MISSING_FOCUS);
+  }, [space, state.conversationId]);
 
   // 채널 삭제 성공 뒤(FR-CONV-06): 다음 대화의 제목(비텍스트) → 없으면 사이드바 선택 항목·사이드바. 작성기는 터치 여부와 무관하게 건너뛴다.
   useEffect(() => {
@@ -785,6 +827,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const openSearch = () => {
     if (searchSession === null) return;
     if (settings !== 'search') {
+      searchEntryOrigin.current = searchOriginOf(settings, panel !== null, state);
       openedFromSaved.current = null;
       setPanel(null);
       setSettings('search');
@@ -1078,6 +1121,39 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       onDone={goTo}
     />
   );
+  /**
+   * compact 검색 머리 「뒤로」(search2-back): 진입 직전 화면으로 replace — 기록을 거슬러 가지 않는다(history.back 금지).
+   * 주소가 먼저 같아져 주소 동기화 effect는 push하지 않는다. 출처 없음·사라진 대화 = 「공간」 + 「검색」 내비 포커스.
+   */
+  const backFromSearch = () => {
+    const origin = searchEntryOrigin.current;
+    searchEntryOrigin.current = null;
+    if (origin !== null && origin.kind === 'conversation' && snap.spaces.some((s) => s.id === origin.conversationId && s.left !== true)) {
+      const path = formatRoute({ kind: 'conversation', conversationId: origin.conversationId });
+      history?.replace(origin.threadRootId === null ? path : withThread(path, origin.threadRootId));
+      setSettings(null);
+      dispatch({ type: 'select-space', conversationId: origin.conversationId });
+      // SF11: 대화 진입 포커스(F4 작성기, 터치는 제목)를 그대로 쓴다. 스레드 출처는 ThreadPanel 마운트 포커스가 우선이고,
+      // 원문이 그사이 사라져 패널이 열리지 않으면 F4가 받는다(s2-fix P2-2).
+      if (origin.threadRootId !== null) dispatch({ type: 'open-thread', rootId: origin.threadRootId });
+      focusComposer.current = true;
+      bumpFocus();
+      return;
+    }
+    if (origin !== null && origin.kind !== 'conversation') {
+      // 목록 화면은 기존 진입 포커스(h1) — 방금 연 항목 복원은 그 목록에서 연 대화의 「뒤로」 경로에서만.
+      if (origin.kind === 'saved') savedOpened.current = null;
+      else if (origin.kind === 'unreads') unreadsOpened.current = null;
+      else remindersOpened.current = null;
+      history?.replace(formatRoute({ kind: origin.kind }));
+      setSettings(origin.kind);
+      return;
+    }
+    sidebarFocus.current = { conversationId: null, search: true };
+    history?.replace(formatRoute({ kind: 'root' }));
+    setSettings(null);
+    dispatch({ type: 'route', conversationId: null });
+  };
   const searchScreen = settings === 'search' && searchSession !== null && (
     <main className="conversation-pane saved-pane search-pane">
       <SearchResults
@@ -1103,13 +1179,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         }}
         {...(bp === 'compact'
           ? {
-              // 「뒤로」 = 항상 「공간」(QA r3): `/` replace — 주소가 먼저 같아져 주소 동기화 effect는 push하지 않는다.
-              onBack: () => {
-                sidebarFocus.current = { conversationId: null, search: true };
-                history?.replace(formatRoute({ kind: 'root' }));
-                setSettings(null);
-                dispatch({ type: 'route', conversationId: null });
-              },
+              onBack: backFromSearch,
             }
           : {})}
       />
