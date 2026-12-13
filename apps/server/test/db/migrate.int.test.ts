@@ -36,6 +36,8 @@ const TRD_TABLES = [
   // 0018(FR-CONV-07, ADR-006): 사이드바 폴더·배치.
   'sidebar_folder_items',
   'sidebar_folders',
+  // 0020(ADR-008): 봇 상태판.
+  'status_boards',
   'sync_clock',
   'thread_mutes',
   'thread_read_state',
