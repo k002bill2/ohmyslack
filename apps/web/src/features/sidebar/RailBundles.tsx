@@ -30,7 +30,7 @@ const ICON: Readonly<Record<RailBundleKey, () => ReactNode>> = {
 export function bundleLabel(b: RailBundle): string {
   const parts = [LABEL[b.key]];
   if (b.summary.mentions > 0) parts.push(mentionLabel(b.summary.mentions));
-  if (b.summary.unread) parts.push(SIDEBAR_FOLDER_COPY.summaryUnread);
+  if (b.summary.unread) parts.push(SIDEBAR_RAIL_COPY.unread);
   if (b.current) parts.push(SIDEBAR_RAIL_COPY.current);
   return parts.join(COLLAPSED_LABEL_SEPARATOR);
 }
@@ -65,15 +65,28 @@ interface PanelProps {
 }
 
 /** 패널 위치 = CSSOM 사용자 속성(CSP style-src 'self', SidebarMenu 방식). 레일 오른쪽 끝·트리거 위 + 뷰포트 안 clamp는 CSS. */
+function placePanel(el: HTMLElement | null, trigger: HTMLElement | null) {
+  if (el === null || trigger === null) return;
+  const rail = trigger.closest('.sidebar')?.getBoundingClientRect() ?? trigger.getBoundingClientRect();
+  el.style.setProperty('--rail-fly-x', `${rail.right}px`);
+  el.style.setProperty('--rail-fly-y', `${trigger.getBoundingClientRect().top}px`);
+  el.style.setProperty('--rail-fly-h', `${el.offsetHeight}px`);
+}
+
+/** 렌더마다 + 열려 있는 동안 `.rail-bundles` 스크롤·window resize마다 다시 잰다(트리거가 움직이면 패널도 따라감). */
 function usePanelPosition(panel: React.RefObject<HTMLDivElement | null>, trigger: HTMLElement | null) {
-  useLayoutEffect(() => {
-    const el = panel.current;
-    if (el === null || trigger === null) return;
-    const rail = trigger.closest('.sidebar')?.getBoundingClientRect() ?? trigger.getBoundingClientRect();
-    el.style.setProperty('--rail-fly-x', `${rail.right}px`);
-    el.style.setProperty('--rail-fly-y', `${trigger.getBoundingClientRect().top}px`);
-    el.style.setProperty('--rail-fly-h', `${el.offsetHeight}px`);
-  });
+  useLayoutEffect(() => placePanel(panel.current, trigger));
+  useEffect(() => {
+    if (trigger === null) return;
+    const sync = () => placePanel(panel.current, trigger);
+    const scroller = trigger.closest('.rail-bundles');
+    scroller?.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync, { passive: true });
+    return () => {
+      scroller?.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+    };
+  }, [panel, trigger]);
 }
 
 /** 포커스한 행이 목록 갱신으로 사라지면 같은 자리 다음 행, 없으면 트리거(body 금지 — REVIEW 3.14). */

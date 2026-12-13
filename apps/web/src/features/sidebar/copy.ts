@@ -12,7 +12,7 @@ export const SIDEBAR_SHELL_COPY = Object.freeze({
   sectionDms: '대화',
 });
 
-/** 접힌 레일 묶음·플라이아웃(RAIL-FLY, UI_STATES §2-3-1) 문구 — COPY_GAPS G-238–G-243. 「채널」·「대화」 라벨은 SIDEBAR_SHELL_COPY 재사용. */
+/** 접힌 레일 묶음·플라이아웃(RAIL-FLY, UI_STATES §2-3-1) 문구 — COPY_GAPS G-238–G-244. 「채널」·「대화」 라벨은 SIDEBAR_SHELL_COPY 재사용. */
 export const SIDEBAR_RAIL_COPY = Object.freeze({
   /** G-238 폴더 묶음 라벨·플라이아웃 머리 */
   folders: '폴더',
@@ -26,6 +26,8 @@ export const SIDEBAR_RAIL_COPY = Object.freeze({
   emptyChannels: '채널이 없습니다',
   /** G-243 선택 항목이 든 묶음 트리거 접근 이름 꼬리 */
   current: '현재 대화 포함',
+  /** G-244 안 읽음이 든 묶음 트리거 접근 이름 꼬리(채널·대화 공용 — 폴더 머리 G-213 「안 읽은 채널 있음」과 구분) */
+  unread: '안 읽음 있음',
 });
 
 /** 사이드바 폴더(CMP-43, UI_STATES §2-22) 문구 — COPY_GAPS §24 G-205–G-219 키 그대로. 수치는 공유 계약 상수에서 넣는다. */

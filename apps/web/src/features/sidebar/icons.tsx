@@ -131,7 +131,6 @@ export function ChevronRightIcon() {
   );
 }
 
-/** 새 폴더(Lucide `folder-plus` 형태, 16 격자 — 24 격자 경로의 2/3). */
 /** 레일 「폴더」 묶음(RAIL-FLY) — FolderPlusIcon에서 + 획만 뺀 같은 그리기. */
 export function FolderIcon() {
   return (
@@ -141,6 +140,7 @@ export function FolderIcon() {
   );
 }
 
+/** 새 폴더(Lucide `folder-plus` 형태, 16 격자 — 24 격자 경로의 2/3). */
 export function FolderPlusIcon() {
   return (
     <svg {...BASE}>
