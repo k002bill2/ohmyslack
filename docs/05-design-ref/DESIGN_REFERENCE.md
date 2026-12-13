@@ -159,8 +159,9 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 검색(P1)·설정·로그아웃·추가·참여·나가기 | `search`·`settings`·`log-out`·`plus`·`log-in`·`door-open` 계열 | ✅ / ⚠️ `log-in`·`door-open`은 빌드 시 확인 |
 | 메시지 검색(CMP-44 — 사이드바 「검색」 내비 항목(접힘 아이콘)·검색 페이지 입력 글리프·드롭다운 「결과 표시」 행) | `search` (재사용) | ✅ 새 아이콘 0 — 기존 `ui/icons.tsx` `SearchIcon` 16px. compact 「뒤로」는 기존 뒤로 글리프. 단축키 키캡 없음. 강조 `<mark>`는 아이콘 없이 `--warning-bg` 면 + 굵기. 2026-12-13 search-spec → search-page-spec 개정(전용 페이지), UI_STATES §2-23-9 |
 | 검색 2단계 필터·최근 검색(CMP-44 — 필터 칩 꺾쇠·칩 해제 ×·최근 검색 행·최근 항목 삭제 ×) | `chevron-right`(90° 회전) · `plus`(45° 회전 = ×) · `clock` (모두 재사용) | ✅ 새 아이콘 0 — 기존 `ChevronRightIcon`(폴더 접기와 같은 회전 규칙)·`PlusIcon`·`ClockIcon` 12–16px. 날짜 칩은 글리프 없음(텍스트만). 대안: Lucide `x`·`calendar` 새 글리프 — 재사용 우선으로 제외. 2026-12-13 search2-spec, UI_STATES §2-23-17·18 |
-| 멤버·관리자 | `users`·`shield` 계열 | ⚠️ 빌드 시 확인 |
+| 멤버·관리자 | `users` (`shield` 미사용) | ✅ 16 격자 인라인 SVG(Lucide `users` 형태, 선 1.5), `features/sidebar/icons.tsx` `UsersIcon` — 환경설정 「멤버 관리」 탭(2026-12-13 prefs-modal-design) |
 | 기기(세션 목록 진입·행) | `smartphone` / `laptop` | ✅ / ✅ (`laptop` raw 200, Claude-Fable §5-3 2026-11-10) |
+| 환경설정 섹션 탭(CMP-34) | `user` · `bell` · `smartphone` · `users` (`user`만 신규 인라인, 나머지 재사용) | ✅ 16px, 실선 1.5px로 통일 — 24 격자 글리프(`ui/icons.tsx` `UserIcon`·`BellIcon`)는 탭 안에서 `stroke-width 2.25`, 16 격자 글리프(`SmartphoneIcon`·`UsersIcon`)는 선 1.5 그대로. 선택 탭 막대 `--accent-strong` 3px. 2026-12-13 영환님 지시, U CMP-34 |
 | 코드 복사 / 복사됨 / 복사 실패 | `copy` / `check` / `x` | ✅ raw SVG 200 (2026-11-22) |
 | 저장된 항목(사이드바 행, FR-MSG-12) | `bookmark` | ✅ 16 격자에 직접 그린 인라인 SVG(Lucide `bookmark` 형태, 선 1.5), `ui/BookmarkIcon.tsx` 공용 — 사이드바·반응 칩 줄 「저장됨」 표시(2026-12-03 saved-icon·saved-chip, U §2-16-3·§2-16-4·ASSETS §8) |
 | 스레드 알림 켜짐 / 꺼짐(FR-MSG-15) | `bell` / `bell-off` | ✅ Lucide 24 격자 경로 그대로 인라인 SVG(선 2), `ui/icons.tsx` — 스레드 패널 헤더 토글 16px·스레드 요약 꺼짐 표지 12px(2026-12-07 thread-mute-web, U §2-19-2·§2-19-3·ASSETS §10) |
@@ -740,6 +741,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 |---|---|---|
 | R1 초안 v0.1 | 2026-11-07 | 최초 작성. PRD v1.1·TRD R1·개발설계서 R1 기준 정합 가정 10건 |
 | **R3 최종안 v1.0** | 2026-11-07 | Must-fix 9건 반영(거절 0), Should-fix 12건 반영, 자기 예고 수정 4건 반영. 전송 상태 6종·HTTP 결과 기준·투명도 금지, 연속 브레이크포인트·1120px 접힘 규칙, IME 우선순위 표, 초대 토큰 프래그먼트, 다크 모드 MVP 확정, S1/S3/CONV-02 화면 흐름·CMP-23~25, OFL 재확인에 따른 폰트 규칙 정정, PRD v1.2·TRD R3·개발설계서 R3 인용으로 정합 가정 A1–A10 종결 |
+| 개정 | 2026-12-13 | prefs-modal-design: §3-4 「멤버·관리자」 `users` ✅ 확정, 「환경설정 섹션 탭」 행 추가(새 토큰 0, `tokens.ts` `ICON_NAMES`에 `users`). |
 
 ---
 
