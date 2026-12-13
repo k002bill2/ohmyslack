@@ -1662,7 +1662,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 ```
 [앱 심볼 · 앱 이름 · 접기]                     ← 기존
-[검색  ] [저장된 항목] [새 글] [나중에 알림] [# DM + 폴더+]  ← 기존(2026-12-13 「이동…」 → 「검색」 내비, §2-23) + 맨 오른쪽 「새 폴더…」(folder-plus 아이콘, ★1)
+[검색  ] [저장된 항목] [새 글] [진행 현황] [나중에 알림] [# DM + 폴더+]  ← 기존(2026-12-13 「이동…」 → 「검색」 내비, §2-23) + 맨 오른쪽 「새 폴더…」(folder-plus 아이콘, ★1). 「진행 현황」은 상태판 ≥ 1일 때만(§2-24-2, stboard-spec 2026-12-13)
 ▾ 프로젝트                       ⋯               ← 폴더 머리(펼침)  section.space-section.space-folder
    • 기획                                   3
    • 디자인                         ↳
@@ -2129,7 +2129,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
   - 현재 경로가 `/search`가 아니면 `/search` **push**(스레드·공간 패널 닫힘 — 현행 `ec786263` 규칙) → 페이지 입력 포커스 + 전체 선택.
   - 이미 `/search`면 경로 변화 0, 입력 포커스 + 전체 선택(다시 누르면 다시 전체 선택). 값이 있으면 드롭다운 열림.
 - **내비 링크로 진입:** `/search` push(이미 `/search`면 동작 없음 — 링크 기본 대신 `preventDefault` + 입력 포커스). 진입 포커스 = 입력(세션에 검색어가 있으면 값 유지 + 전체 선택). 「뒤로」 복귀(D9)는 예외 — 방금 연 카드(SF5).
-- **Tab 순서(사이드바, 펼침):** 접기 버튼 → **「검색」** → 저장된 항목 → 새 글 → 나중에 알림 → 채널 찾기·DM 시작 → 폴더·공간 목록 → 하단 계정. 접힘·compact도 같은 순서(아이콘·행 모양만 다름). **페이지:** (compact 「뒤로」) → 검색 입력 → 정렬 버튼 2 → 카드 링크 … → 「더 보기」.
+- **Tab 순서(사이드바, 펼침):** 접기 버튼 → **「검색」** → 저장된 항목 → 새 글 → 진행 현황(상태판 ≥ 1일 때만, §2-24-2) → 나중에 알림 → 채널 찾기·DM 시작 → 폴더·공간 목록 → 하단 계정. 접힘·compact도 같은 순서(아이콘·행 모양만 다름). **페이지:** (compact 「뒤로」) → 검색 입력 → 정렬 버튼 2 → 카드 링크 … → 「더 보기」.
 
 #### 2-23-2. 드롭다운 (제안 목록, APG combobox — 목록 자동완성)
 
@@ -2594,6 +2594,211 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `features/search/search.css` | `.search-filter-slot` `flex-basis: 100%` | `.search-filter-chip`·`.search-filter-clear`·`.search-filter-clear-all`·`.search-filter-pop`·`.search-recent-*` |
 | `data/search.ts` | 요청에 선택 파라미터(값 있을 때만), 400 `invalid_filter` 구분 | — |
 | `features/layout/AppShell.tsx` | compact 머리 「뒤로」 = `origin`으로 replace(★D16, 후보 1 — 2단계 이전에 웹 레인이 먼저 반영 가능) | — |
+
+### 2-24. CMP-45 `StatusBoard` — 진행 현황 (stboard-spec 2026-12-13, 서버 계약 = 레인 공유 계약 `dev/handoff/briefs/stboard-contract.md`(읽기 전용)·`packages/shared/src/status-board.ts`·TRD(서버 레인 소유), 문구 COPY_GAPS G-252–G-266)
+
+「진행 현황」 = 봇이 통째로 올리는(PUT) 상태판을 **그 봇의 owner만** 보는 사이드바 행 + 전용 화면 `/status`(1단계)와, 미완료 항목이 있을 때 항상 보이는 접힌 레이어(2단계). 영환님 2026-12-13 요청 「진행 현황을 Jarvis DM 메시지 안에 두지 말고, 사이드바 『새 글』 아래 별도 항목으로 확인하게 하고, 이어서 완료되지 않은 진행 현황을 항상 보이는 레이어로도 띄워 달라」(선택 2).
+- **쓰는 계약(이름만):** `GET /api/status-boards`(account, `{boards: statusBoardSchema[]}`) · WS `status_board.updated` `{bot_user_id, board | null}` · 상수 `STATUS_BOARD_ITEM_STATES`·`STATUS_BOARD_OPEN_STATES`·`STATUS_BOARD_ITEMS_MAX`(50)·`STATUS_BOARD_STALE_MS`(600000). 값은 서버 레인이 TRD에서 확정하고 웹은 상수 이름으로만 읽는다(문구·테스트에 숫자 하드코딩 금지). 사람 쓰기 API·푸시·sync 기록 0.
+- **모든 문자열은 평문:** `title`·`group`·`label`·`detail`은 텍스트 노드로만 렌더(마크다운·링크 자동 인식·HTML 0, `innerHTML` 0). 로그 0(B6).
+- 참고 출처: 일반 관념(사이드바 상태 목록·플로팅 진행 표시). 상용 앱 화면·문구·아이콘 모양·수치 참고 없음(CLEANROOM §3). 재사용 패턴: 사이드바 `.sidebar-saved` 행·`.unread-badge`(§2-18-1), 목록 화면 머리(§2-16-5·§2-18-2), `EmptyState`·`ErrorState`·`Skeleton`(CMP-17), compact 「뒤로」 replace 규칙(§2-23-3 ★D16), 링크 대상 판정(`AppShell` `backFromSearch`의 「목록에 있고 `left !== true`」).
+- 컴포넌트 ID: CMP-45. 파일 제안 §2-24-12. 단계 표기: 수용 기준 `[1]` = 1단계(사이드바 행 + `/status`), `[2]` = 2단계(레이어, §2-24-14 이후).
+
+#### 2-24-0. 목적·구조
+- 목적(한 문장): 봇이 지금 무엇을 하고 있고 어디서 막혔는지를 대화 흐름을 뒤지지 않고 한 곳에서 확인하고, 막힌 항목의 원래 대화로 바로 간다. 성공 신호: 사이드바 배지만 보고 「실패·확인 필요가 있다」를 알아채고, 2번의 활성화(행 → 항목)로 그 요청 메시지에 닿는다.
+- 구조: 계약 §6이 1단계 IA를 「사이드바 행 + 전용 화면」으로 정했다 — 저장된 항목·새 글·나중에 알림·검색과 같은 「사이드바 내비 → 메인 페이지」(라우트 `{ kind: 'status' }` = `/status`, D §4-2 「URL이 상태」). 화면 안 구조만 대안을 비교했다:
+
+| 안 | 내용 | 장점 | 비용 |
+|---|---|---|---|
+| **★A 상태판 → group 섹션 → 행 목록** | 상태판마다 `section`(`h2` = `title`), 그 안 `group` 첫 등장 순서 소제목(`h3`) + 행 | 봇이 정한 묶음(레인·요청·최근 종결)을 그대로 보여 퍼블리셔 매핑(계약 §7)과 1:1. 기존 「새 글」 그룹 화면과 같은 제목 탐색 | 같은 상태가 여러 group에 흩어질 수 있음 → 사이드바 배지·머리 요약이 합계를 맡음 |
+| B 상태별 묶음(실패 → 확인 필요 → 진행 → 대기 → 완료) | group 무시, 웹이 상태로 재정렬 | 막힌 것이 늘 맨 위 | 봇이 정한 맥락(어느 레인·어느 요청)이 사라짐, 계약 「표시 순서 = 첫 등장 순서」와 충돌 |
+| C 표(열: 상태·항목·상세·시각) | `table` | 비교 쉬움 | 390에서 열 4개가 들어가지 않음, 행 링크와 표 의미가 겹침 |
+
+선택: ★A — 계약이 정한 순서를 지키고(B 탈락), compact까지 한 구조로 간다(C 탈락). 막힌 항목은 상태 글리프·머리 요약·사이드바 강조 배지로 찾는다.
+
+#### 2-24-1. 파생 값 (순수 함수 `summarize(boards)` — 화면·배지·레이어가 같은 값을 쓴다)
+- `open` = 모든 상태판 `items` 중 `state ∈ STATUS_BOARD_OPEN_STATES` 수. `alert` = 그중 `failed`·`attention` 수. `boards.length` = 상태판 수.
+- **상태판 순서(★):** `title` 한국어 정렬(`Intl.Collator('ko')`) → 같으면 `bot_user_id`. 실시간 갱신으로 순서가 바뀌지 않게 `title`이 바뀐 때만 재정렬. 대안: 사이드바 봇 DM 순서 — 봇 DM이 없을 수 있어 제외.
+- **group 순서:** 그 상태판 `items`에서 `group`이 처음 나온 순서(계약 §2). 행 순서 = `items` 순서 그대로(웹 재정렬 0).
+- **revision:** 상태판별로 받은 가장 높은 `revision`을 기억하고, 더 낮은 revision의 GET 응답·프레임은 버린다(계약 §4). `null` 프레임(삭제)은 revision과 무관하게 그 상태판 제거.
+- **생존(갱신 끊김) 판정:** `now − updated_at > STATUS_BOARD_STALE_MS`. 내용 불변 PUT은 프레임이 없어(계약 §4) 열어 둔 화면에서 `updated_at`이 낡아 보일 수 있으므로, 로컬 경과가 처음 `STATUS_BOARD_STALE_MS`를 넘는 순간 **확인 GET 1회**(`GET /api/status-boards`) + `visibilitychange`로 보일 때 1회를 하고, 그 응답의 `updated_at`으로도 넘을 때만 「갱신 끊김」을 그린다. 확인 GET은 상태판당 끊김 진입 1회(이미 끊김이면 반복 0). → REPORT `CONTRACT_CHANGE_NEEDED: 생존 신호`(내용 불변 PUT에도 `updated_at`만 담은 가벼운 프레임이 있으면 확인 GET이 필요 없다).
+- **표시 시계(네트워크 아님):** `/status` 화면 또는 2단계 레이어가 보이는 동안만 `STATUS_BOARD_TICK_MS`(웹 상수 ★ 60000) 간격으로 상대 시각(「n분 전 갱신」·「n분 경과」)과 끊김 판정을 **다시 계산**한다. 요청 0 — 폴링이 아니다. 숨은 탭(`document.hidden`)에서는 멈추고 보일 때 1회 즉시 계산.
+
+#### 2-24-2. 사이드바 진입 항목
+- **위치:** 「새 글」(`UnreadsLink`, `Sidebar.tsx` 172행) **바로 아래**, 「나중에 알림」 바로 위. 같은 `.sidebar-actions` 고정 영역. **상태판이 0개면 행 자체를 렌더하지 않는다**(계약 §6 — 그때 순서는 기존 「새 글 → 나중에 알림」 그대로). 목록을 아직 모를 때(첫 GET 응답 전)도 렌더하지 않는다(★ — 봇 없는 사용자에게 행이 잠깐 나타났다 사라지는 깜빡임 방지. 대안: 자리 예약 — 봇 없는 계정에서 빈 줄이 남아 제외).
+- **형태:** `.sidebar-saved` 행 그대로 — 실제 적용 규칙(`features/layout/refresh.css` 92–136행, layout.css보다 뒤에 import되어 덮어씀): `min-height` **32px**(`pointer: fine` 그리고 `width > 640px`) · **40px**(coarse) · **44px**(compact `[data-layout='compact']`), 패딩 `0 var(--space-2) 0 var(--space-3)`, 간격 `--space-2`, 반경 `--radius-md`, 글자 `--text-sm`, 테두리 없음, hover `--bg-hover`, 현재 화면 `aria-current="page"` + `--bg-active`. 접힘 레일은 40×40 정사각. **새 토큰 0.**
+- **구성(왼→오):** 글리프 16px(`ActivityIcon` — Lucide `activity` 형태, `features/sidebar/icons.tsx` 16 격자 규칙, `aria-hidden`) → 텍스트 「진행 현황」(G-252 `title`, `.sidebar-saved-text`) → 오른쪽 배지.
+- **배지:** `open ≥ 1`이면 `.unread-badge`(`aria-hidden="true"`, 숫자 = `open`, `BADGE_CAP` 넘으면 「99+」), `open = 0`이면 렌더하지 않음.
+  - **강조 변형(`alert ≥ 1`):** 같은 상자에 수정자 `.unread-badge.is-alert` — 면 `--danger-strong`(라이트 red 11·다크 red 9) + 글자 `--on-danger-strong`(토큰 정의상 4.5:1 이상, `ui/tokens.ts` 152–156행) + 숫자 앞 텍스트 접두 「!」(`STATUS_BOARD_COPY.alertMark`, 색만으로 구분하지 않음 — 1.4.1). 예: 「!12」. 기본 변형은 기존 `--accent-strong`/`--on-accent-strong` 그대로.
+  - **접근 이름:** 링크 이름 = 「진행 현황」 + `COLLAPSED_LABEL_SEPARATOR` + G-253 `badgeLabel(open)`(「미완료 {n}개」) 또는 `badgeLabelAlert(open, alert)`(「미완료 {n}개, 실패·확인 필요 {m}개」) — `UnreadsLink`와 같은 `visually-hidden` 꼬리 방식. `open = 0`이면 꼬리 없음.
+  - 배지 변화는 낭독하지 않는다(접근 이름만 바뀜 — §2-24-7 단일 낭독).
+- **접힘 레일(72px):** 글리프만, 텍스트 `visually-hidden`, `title` 「진행 현황」(접힌 `.sidebar-saved`와 같음). 숫자 배지 없음(`UnreadsLink` 규칙). `alert ≥ 1`이면 글리프 오른쪽 위 6px 원 `--danger-solid`(nontext, `--bg-sidebar` 대비 3:1 — 렌더 실측 §2-24-13) 1개, 개수는 접근 이름 꼬리로만.
+- **요소:** `<a href="/status">` — 형제 행과 같은 클릭 처리(보조 키 클릭은 브라우저 기본, 아니면 `preventDefault` + `onOpenStatus`). `/status`에서 `aria-current="page"`.
+- **Tab 순서:** 접기 → 「검색」 → 저장된 항목 → 새 글 → **진행 현황**(상태판 ≥ 1일 때만) → 나중에 알림 → 채널 찾기·DM 시작 → 폴더·공간 목록 → 하단 계정. 접힘·compact도 같은 순서. (§2-23-1 Tab 순서 줄·§2-22-1 ASCII 줄 함께 갱신. §2-18-1·§2-20-5의 「새 글 바로 아래 나중에 알림」 문장은 상태판 0개일 때의 순서로 읽는다 — STBOARD-AC-02가 우선.)
+
+#### 2-24-3. 「진행 현황」 화면 (메인 영역, `/status`)
+
+```
+진행 현황                                   ← h1 (compact: [← 뒤로] 진행 현황)
+미완료 12 · 실패·확인 필요 2                  ← 머리 요약 줄(전체 합)
+┌ Jarvis 진행 현황              3분 전 갱신 ┐  ← 상태판 section h2 + 오른쪽 갱신 시각
+│ ⚠ 갱신 끊김 — 12분 동안 새 상태가 오지 않았습니다 … [봇 대화 열기] │ ← 끊김일 때만
+│ 레인                                       │  ← group h3
+│ ◉  stboard-spec 명세 작성        12분 경과 │  ← 행: 글리프 · label(+detail) · 시각
+│    Designer · tier M                      │
+│ ✕  #a1b2 빌드 실패               3분 경과 │
+│ 최근 종결                                  │
+│ ✓  search2-int 병합            오후 3:42 종료│
+└───────────────────────────────────────────┘
+```
+
+**구성(위 → 아래)**
+1. **머리**(저장 목록·새 글 머리와 같은 높이·패딩 — 기존 `conversation-header saved-header` 재사용): `<h1 tabindex="-1">` 「진행 현황」(G-252). compact는 왼쪽 「뒤로」 44×44(§2-24-9). 작성기·스레드 토글 없음.
+2. **머리 요약 줄**(`--text-sm` `--text-muted`, `tabular-nums`): G-254 `summary(open, alert)` 「미완료 {n} · 실패·확인 필요 {m}」(`alert = 0`이면 「미완료 {n}」, `open = 0`이면 줄 없음). 숫자는 `toLocaleString('ko-KR')`.
+3. **상태판 섹션** `<section aria-labelledby>`(§2-24-1 순서): 머리 줄 = `<h2 tabindex="-1">` `title`(`--text-md` 600, 1줄 말줄임 + `title` 속성 전체) + 오른쪽 `<time datetime={updated_at}>` G-255 `updated(…)`(「방금 갱신」/「{n}분 전 갱신」/「{h}시간 전 갱신」/24시간 넘으면 「{M월 D일} 갱신」, `--text-xs` `--text-muted`, `title` = 전체 시각). 섹션 사이 `--space-4` + 1px `--border-subtle`. 상태판이 1개여도 `h2`를 그린다(봇 이름 확인용).
+4. **끊김 줄**(끊김일 때만, 상태판 머리 바로 아래): `role="status"` 한 줄 — 경고 글리프(`TriangleAlertIcon`) + G-256 `staleTitle` 「갱신 끊김」(600) + `staleBody(min)` 「{n}분 동안 새 상태가 오지 않았습니다. 봇이 멈췄거나 봇의 연결이 끊겼을 수 있습니다」 + 링크 「봇 대화 열기」(G-256 `openBotDm`, 그 봇과의 DM이 사이드바 목록에 있을 때만 — 실제로 봇에게 확인을 보낼 곳으로 이동). 면 `--warning-bg` + 글자 `--text`, 글리프 `--warning-text`, 반경 `--radius-md`, 패딩 `var(--space-2) var(--space-3)`. 아래 항목은 **그대로 보인다**(마지막으로 받은 값 — 흐리게 하지 않음, D3 투명도 금지). 「다시 시도」 버튼 없음(★ — 끊김은 봇 쪽 원인이라 웹 재요청으로 상태가 바뀌지 않는다. 재확인은 §2-24-1 확인 GET이 자동으로 한다).
+5. **group 소제목** `<h3>`(`--text-xs` 600 `--text-muted`, 위 여백 `--space-3`) = `group` 문자열 그대로. 그 아래 `<ul role="list">`.
+6. **행** `<li>` — 그리드 `grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: start`, 패딩 `var(--space-2) var(--space-3)`, 최소 높이 40px(fine 32px 아님 — 2줄 내용이 기본)·compact·coarse **44px**.
+   - 1열 **상태 글리프** 16px(§2-24-10 표, 모양으로 6종 구분 + 색) + 바로 뒤 `visually-hidden` 상태 이름 G-257(「진행 중」·「대기열」·「응답 대기」·「실패」·「확인 필요」·「완료」, 뒤에 「: 」). 글리프 `aria-hidden`. 모션 없음(진행 중도 정지 글리프 — 회전 애니메이션 0, `prefers-reduced-motion`과 무관하게).
+   - 2열 **label**(`--text-sm` `--text`, 최대 **2줄** 말줄임 `-webkit-line-clamp: 2` + 폴백 `max-block-size`, `word-break: keep-all; overflow-wrap: anywhere`, 잘리면 `title` 전체) / 아래 **detail**(있을 때만, `--text-xs` `--text-muted`, 최대 2줄 말줄임, 위 여백 `--space-1`).
+   - 3열 **시각**(`--text-xs` `--text-muted`, `tabular-nums`, `white-space: nowrap`, `text-align: end`, 줄지 않음): 미완료 + `started_at` → G-258 `elapsed(ms)` 「{n}분 경과」(60분 이상 「{h}시간 {m}분 경과」, 1분 미만 「방금 시작」) · `done` + `ended_at` → `endedAt(t)` 「{시각} 종료」(오늘이면 「오후 3:42」, 다른 날이면 「12월 12일 오후 3:42」) · 해당 시각 없음 → **빈 칸**(열은 `auto`라 행마다 시각 폭이 달라도 오른쪽 끝은 행 안쪽 끝에 맞음 — label 폭이 시각 길이에 따라 바뀌는 것은 허용, 시각 오른쪽 끝 정렬은 AC로 잰다). `<time datetime>` + `title` 전체 시각.
+   - **링크 행:** `link`가 있고 그 `conversation_id`가 셸 대화 목록에 있고 `left !== true`이면 행 전체 = `<a href>`(`display: grid` 위와 같음, hover `--bg-hover`, 포커스 `--focus-ring` 2px 안쪽 `outline-offset: -2px`, 반경 `--radius-md`). `href` = `message_id` 있으면 `/c/:conversation_id#message-:message_id`(★ — 기존 앵커 이동 `useMessageAnchor`로 가운데 스크롤·강조. 대상이 스레드 답글이면 기존 앵커 규칙이 스레드를 연다. 계약 link에 스레드 루트가 없어 `?thread=`를 웹이 만들지 않는다), 없으면 `/c/:conversation_id`. 링크 이름 = 보이는 텍스트(상태 이름 + label + detail + 시각) 그대로.
+   - **비링크 행:** `link` 없음 또는 대화가 목록에 없음/나감 → 같은 그리드의 `<div>`, 탭 정류장 0, hover 없음, 글자색 동일(흐리게 하지 않음 — 「비활성」은 이동이 없다는 뜻이지 내용이 덜 중요하다는 뜻이 아님). `aria-disabled` 링크로 만들지 않는다.
+   - **이동 대상이 사라짐:** 링크를 눌렀는데 앵커 대상이 없으면 기존 `MESSAGE_ANCHOR_COPY.notFound` 처리 그대로.
+7. 목록 끝: 「더 보기」 없음(상태판당 `STATUS_BOARD_ITEMS_MAX` 50 상한 — 한 번에 모두 그림). 50 × 상태판 수만큼 세로로 늘고 메인 영역 본문이 스크롤(머리 h1·요약 줄은 스크롤 영역 밖 고정 ★).
+
+**토큰:** 영역 글자 크기 `--text-md`(상태판 제목)·`--text-sm`(label·요약)·`--text-xs`(detail·시각·group) + `h1` 기존 머리 크기 = 4 이내. 새 색·크기 토큰 0.
+
+#### 2-24-4. 실시간·갱신 (새 폴링 0)
+| 사건 | 처리 |
+|---|---|
+| 앱 시작·로그인 | `GET /api/status-boards` 1회(사이드바 행 표시 판정). 진행 중 요청 공유 |
+| WS 재연결 성공(resume)·410 snapshot 재초기화 | 같은 GET 1회(계약 §4). 늦은 응답은 revision 규칙(§2-24-1)으로 버림 |
+| `status_board.updated` `board` | 그 `bot_user_id` 상태판을 **통째로 교체**(revision이 더 높을 때만). 새 봇이면 추가(§2-24-1 순서 자리에) |
+| `status_board.updated` `null` | 그 상태판 제거. 0개가 되면 사이드바 행 제거 + 화면은 「상태판 없음」(§2-24-5) |
+| 로컬 경과가 `STATUS_BOARD_STALE_MS`를 처음 넘음 · `visibilitychange` 보임 | 확인 GET 1회(§2-24-1) |
+| 표시 시계 `STATUS_BOARD_TICK_MS` | 상대 시각·끊김 재계산만(요청 0) |
+| 401 | 기존 공통 처리, 상태판 메모리 폐기 |
+- 저장: 상태판 데이터는 메모리만(B7 — localStorage·IndexedDB·Cache Storage 0, `check:no-persist-cache`).
+- **교체 중 키:** 행 React key = `item.id`(봇이 정한 안정 id), 상태판 key = `bot_user_id`, group key = `group` 문자열. 그래서 통째 교체여도 같은 id 행의 DOM이 유지되고 포커스가 남는다.
+
+#### 2-24-5. 상태 표 (1단계 — 사이드바 행·`/status`; `.status-board[data-state]` 값 = 첫 열 영문 이름)
+
+| 상태 | 진입 조건 | 사이드바 행 | `/status` 표시 | 접근성 | 가능한 동작(실제로 상태를 바꾸는 것만) | 탈출 |
+|---|---|---|---|---|---|---|
+| **loading** | 첫 GET 응답 전 | 렌더 0 | 머리 + CMP-17 `Skeleton` = 상태판 머리 줄 1 + 행 3(행 최소 높이와 같게) | 본문 `aria-busy="true"`, 낭독 0 | 사이드바 | 2xx → ready/empty/no_boards, 실패 → failed |
+| **ready** | 2xx, 상태판 ≥ 1, `open ≥ 1` | 행 + 배지(`alert ≥ 1`이면 강조) | §2-24-3 | — | 행 열기 | — |
+| **empty**(미완료 0) | 2xx, 상태판 ≥ 1, `open = 0` | 행(배지 없음) | 머리 요약 줄 없음 + 상단 CMP-17 `EmptyState` 「진행 중인 작업이 없습니다」 + 「봇이 새 작업을 시작하면 여기에 나타납니다」(G-259) — 그 아래 상태판 섹션은 **그대로**(`done`만 있는 「최근 종결」 group 등). 항목이 아예 0인 상태판은 머리 줄(제목·갱신 시각)만 | 제목 `<h2 tabindex="-1">` | 완료 행 열기 | 미완료 생김 → ready |
+| **no_boards**(상태판 0개) | 2xx `{boards: []}` — 직접 `/status` 진입, 또는 보는 중 마지막 상태판 삭제(`null` 프레임) | **렌더 0**(행 제거) | `EmptyState` 「표시할 진행 현황이 없습니다」 + 「진행 현황을 올리는 봇이 없거나, 봇이 진행 현황을 지웠습니다」(G-260). 버튼 없음(웹이 바꿀 수 있는 상태가 아님) | 제목 `h2 tabindex=-1` | 사이드바 | 상태판 생김 → ready/empty(행 다시 나타남) |
+| **stale**(갱신 끊김) | 확인 GET 뒤에도 `now − updated_at > STATUS_BOARD_STALE_MS`(상태판별) | 행 그대로(배지 규칙 같음 — 끊김은 배지에 표시하지 않음 ★, 대안: 배지 옆 점 — 실패 강조와 혼동) | 그 상태판에 끊김 줄(§2-24-3 구성 4), 항목은 마지막 값 그대로, 「n분 전 갱신」 계속 증가 | 끊김 줄 `role="status"`(진입 때 1회 낭독, 반복 0) | 「봇 대화 열기」(DM 있을 때) | 새 `updated_at`(프레임·GET) → 줄 제거 |
+| **failed**(첫 로드 실패) | 상태판을 한 번도 받지 못함 + 네트워크·5xx·타임아웃·오프라인 | 렌더 0(★ — 봇 유무를 모르므로 숨김. 재연결·재시작 GET이 성공하면 나타남) | CMP-17 `ErrorState` G-261 `loadFailed(cause)` 「진행 현황을 불러오지 못했습니다. {원인}」(`{원인}` = `ERROR_COPY`) + 「다시 시도」 | `role="alert"` 1회. 「다시 시도」 → loading, 포커스 `h1` | 「다시 시도」(GET 1회 — 실제로 loading으로 감) | 2xx |
+| **refresh_failed**(이미 받은 뒤 재동기화 실패) | 데이터 있음 + 재연결/확인 GET 실패 | 행 유지(마지막 값) | 데이터 유지 + 머리 요약 줄 아래 한 줄 G-261 `refreshFailed(cause)` 「최신 진행 현황을 불러오지 못했습니다. {원인}」 + 「다시 시도」 | `role="status"` | 「다시 시도」(GET 1회) | 2xx → 줄 제거 |
+| **contract**(응답 계약 위반) | 2xx인데 `statusBoardListResponseSchema` `safeParse` 실패 | 첫 로드면 렌더 0, 이미 데이터가 있으면 마지막 값 유지 | 첫 로드: `ErrorState` G-261 `contract` 「진행 현황을 표시하지 못했습니다. 다시 시도해 주세요」 + 「다시 시도」 / 데이터 있음: refresh_failed와 같은 줄(원인 = `contract`). 일부만 그리지 않음(★ 응답 전체 버림). 프레임 하나가 위반이면 그 프레임만 버리고 다음 재동기화를 기다림 | `role="alert"`/`status` 1회 | 「다시 시도」 | 정상 응답 |
+| **live_update**(보는 중 갱신) | 프레임·GET으로 상태판 교체 | 배지 수·강조 즉시 갱신 | 행 교체(키 = `item.id`), 스크롤 위치 유지, 포커스 규칙 §2-24-6 | 미완료 수가 바뀔 때만 단일 낭독(§2-24-7) | — | — |
+| **disconnected**(§5 「연결이 끊겼습니다」) | WS 끊김 | 행 유지 | 마지막 값 유지. 기존 연결 배너가 원인을 말함(이 화면 문구 추가 0). 끊김 판정·상대 시각 계산은 계속 | — | 행 열기 | 재연결 → GET 1회 |
+| **unauthorized**(401) | 어느 요청이든 | — | 기존 공통 처리 | — | — | — |
+- **긴 값:** label 120자 → 2줄 말줄임 + `title`. detail 200자 → 2줄 말줄임. `title` 40자 → 1줄 말줄임. `group` 24자 → 1줄 말줄임. 공백 없는 긴 토큰(경로·URL·run id) → `overflow-wrap: anywhere`, 가로 넘침 0. 시각 열은 줄지 않는다.
+- **큰·작은 수:** `open` 0 → 배지·요약 줄 없음, 1 → 「1」, 100 이상 → 배지 「99+」(`BADGE_CAP`)·요약 줄은 실제 수(쉼표). 상태판당 50(상한)·상태판 여러 개 → 그대로 모두 그림.
+- **시각 이상값:** `started_at`이 미래(봇·서버 시계 차) → 「방금 시작」(음수 경과 표시 0). `ended_at`이 있는데 미완료 → 경과 표시(`started_at` 기준), `ended_at` 무시. `done`인데 `ended_at` 없음 → 시각 빈 칸.
+
+#### 2-24-6. 포커스 규칙 (`body`로 떨어지면 결함 — REVIEW 3.14)
+| # | 사건 | 포커스 |
+|---|---|---|
+| STF1 | 사이드바 「진행 현황」으로 진입 | `h1`(`tabindex=-1`, `preventScroll`) — 형제 목록 화면과 같음 |
+| STF2 | 행 링크 → 대화 → 「뒤로」(compact 머리·브라우저 뒤로) → `/status` | 방금 연 행(같은 `item.id`·같은 `bot_user_id`) 링크(`restoreFocusId` — 새 글·저장 목록과 같은 경로). 그 행이 없어졌으면 그 group의 다음 행 → 이전 행 → group `h3`가 없으면 상태판 `h2` → `h1` |
+| STF3 | 실시간 교체 중 포커스가 행 링크에 있음 | 같은 `item.id`가 남으면 그대로(DOM 유지). 사라지면 같은 상태판의 **다음 링크 행 → 이전 링크 행 → 상태판 `h2`**(비링크 행은 포커스를 받지 않으므로 건너뜀). 상태판이 사라지면 다음 상태판 `h2` → 이전 → `h1`. 상태판 0개 → no_boards 제목 `h2`. 링크 행이 비링크로 바뀌면(대화에서 나감 등) 같은 규칙으로 다음 링크 |
+| STF4 | 「다시 시도」 | `h1`(버튼이 사라지므로) |
+| STF5 | 사이드바 행이 사라짐(상태판 0개)인데 포커스가 그 행 | 사이드바 「새 글」 행(없으면 「검색」 내비) |
+| STF6 | compact 「뒤로」 | §2-24-9 |
+
+#### 2-24-7. 스크린리더 낭독 (단일 낭독기)
+- 낭독 대상은 **미완료 수(`open`) 변화 하나뿐**. 행 추가·제거·상태 변화·상대 시각 갱신은 낭독하지 않는다(행 단위 폭주 금지 — 계약상 상태판은 분당 최대 `STATUS_BOARD_PUTS_PER_MINUTE`번 바뀔 수 있다).
+- 경로: AppShell 숨김 live 영역(`aria-live="polite"`, `setAnnouncement`) 하나. 사이드바 배지·`/status`·2단계 레이어가 각자 낭독하지 않고 `status-board` 기능의 `useStatusBoardAnnouncer` 한 곳이 낸다(중복 0).
+- 조건: `/status` 화면이 보일 때 또는 2단계 레이어가 펼쳐져 있을 때만(★ — 다른 화면에서 작업 중인 사용자에게 봇 진행을 계속 읽어 주지 않는다. 사이드바 배지는 접근 이름으로 언제든 확인 가능).
+- 묶기: 값이 바뀌면 `STATUS_BOARD_ANNOUNCE_MIN_MS`(웹 상수 ★ 15000) 안의 추가 변화를 모아 **마지막 값만** 1회: G-262 `announce(n)` 「미완료 작업 {n}개」 · `announceAlert(n, m)` 「미완료 작업 {n}개, 실패·확인 필요 {m}개」 · `announceNone` 「미완료 작업 없음」. 마지막 낭독 값과 같으면 0.
+- 끊김 줄 `role="status"`는 진입 때 1회 낭독. 줄 문장의 분 수는 진입 때 값으로 고정하고(★), 이후 증가는 상태판 머리 「n분 전 갱신」(낭독 영역 밖)이 맡는다 — status 영역 텍스트가 1분마다 바뀌어 반복 낭독되는 것을 막는다.
+- 오류는 보이는 `ErrorState`(`role="alert"`)·`role="status"` 줄이 맡는다(live 영역 중복 0).
+
+#### 2-24-8. 반응형·측정 기준 (390 · 900 · 1280, 라이트·다크; 구간 §3-1)
+| 폭 | 사이드바 행 | `/status` |
+|---|---|---|
+| **1280 (wide)** | 펼친 사이드바 32px(fine)/40px(coarse). `/status`에서 스레드 닫힘 → 사이드바 260 | 메인 1020. 본문 열 `max-inline-size: 48rem`(검색 페이지 열과 같은 규칙, 왼쪽 정렬, 좌우 패딩 `--space-6`) — 행 label과 시각 사이가 지나치게 멀어지지 않게 |
+| **1024–1119** | 스레드 열린 대화에서 진입 → 스레드 닫힘 → 자동 접힘 해제 | 열 = 메인 − 48 |
+| **수동 접힘(72px)** | 글리프 40×40 + (alert) 점 | 열 768 |
+| **900 (medium)** | 펼친 사이드바 행 | 메인 640, 열 592 |
+| **390 (compact)** | 「공간」 화면 행 44px | 전체 화면, 머리 「뒤로」 44×44 + `h1`, 좌우 패딩 `--space-3`, 행 최소 44px, 시각 열 유지(label 폭이 줄어듦) |
+- 세 폭 모두 `scrollWidth ≤ innerWidth`, 사이드바 `scrollWidth ≤ clientWidth`. 200% 확대(1280 → 640) = compact 표현(정상).
+- 모션: 없음(행 추가·제거·교체 애니메이션 0).
+
+#### 2-24-9. compact(≤ 640) 「뒤로」
+- `/status` 머리 「뒤로」 = 검색·새 글과 같은 규칙: **「공간」(`/`)으로 replace**(기록 push 0, `history.back()` 금지), 포커스 = 「공간」 화면의 **「진행 현황」 행**(`sidebarFocus` 메커니즘에 `status: true` 추가 — 검색의 `search: true`와 같은 방식). 그 사이 상태판이 0개가 되어 행이 없으면 「새 글」 행(STF5와 같음).
+- `/status` → 행 → 대화 → 대화 머리 「뒤로」 = `/status`(진입 출처 기억 — 저장·새 글과 같은 `openedFromScreen`에 `'status'` 추가), 포커스 STF2. 한 번 더 「뒤로」 = 「공간」.
+- 검색 진입 출처(§2-23-3 ★D16)에 「진행 현황」을 더한다: `/status`에서 `Ctrl/⌘+K`·「검색」 → 검색 머리 「뒤로」 = `/status`(`h1` 포커스).
+
+#### 2-24-10. 토큰·에셋 요약 (새 색·크기 토큰 0)
+| 상태 | 글리프(16px, `aria-hidden`) | 색(글리프만 — 텍스트는 `--text`) | 모양으로 구분 |
+|---|---|---|---|
+| `running` | `CirclePlayIcon`(Lucide `circle-play`) | `--accent-text` | 원 + 삼각 |
+| `queued` | `CircleDashedIcon`(Lucide `circle-dashed`) | `--text-muted` | 점선 원 |
+| `waiting` | `ClockIcon`(재사용, `ui/icons.tsx`) | `--text-muted` | 시계 |
+| `failed` | `CircleXIcon`(Lucide `circle-x`) | `--danger-text` | 원 + × |
+| `attention` | `TriangleAlertIcon`(Lucide `triangle-alert`) | `--warning-text` | 삼각 + ! |
+| `done` | `CircleCheckIcon`(Lucide `circle-check`) | `--success-text` | 원 + ✓ |
+- 사이드바 행 `ActivityIcon`(Lucide `activity`). 끊김 줄 경고 = `TriangleAlertIcon` 재사용. 새 글리프 6개(`activity`·`circle-play`·`circle-dashed`·`circle-x`·`triangle-alert`·`circle-check`) — DESIGN_REFERENCE §3-4 행 추가. 모두 `--bg-app` 대비 3:1 이상이어야 함(텍스트 역할 토큰이라 4.5:1 보장, `--text-muted`도 4.5:1).
+- 강조 배지: `--danger-strong`/`--on-danger-strong`(기존). 레일 점: `--danger-solid`(기존, nontext). 끊김 줄: `--warning-bg`·`--warning-text`(기존). 새 에셋 파일 0.
+
+#### 2-24-11. 확인 필요 (★ 기본값으로 진행)
+| # | 내용 | ★ 기본값 | 대안 |
+|---|---|---|---|
+| ST1 | 배지 수 | 미완료(`open`) 합. `done` 제외 | `failed`·`attention`만 — 진행 중 작업이 있다는 신호가 사라짐 |
+| ST2 | 강조 변형의 색 외 단서 | 숫자 앞 「!」 텍스트 접두 + 접근 이름 꼬리 | 배지 옆 점 — 레일 점과 모양이 겹침 |
+| ST3 | 첫 로드 전·실패 시 사이드바 행 | 숨김 | 자리 예약 |
+| ST4 | 끊김의 재시도 버튼 | 없음(확인 GET 자동), 「봇 대화 열기」 링크만 | 「다시 확인」 버튼 — 서버 값이 같으면 상태가 바뀌지 않는 버튼이 됨 |
+| ST5 | 낭독 범위 | `/status`·레이어 펼침일 때만, 15초 묶음 | 항상 — 다른 작업 중 소음 |
+| ST6 | 링크 대상 | `#message-:id` 앵커(스레드 쿼리 생성 0) | `?thread=:id` — 대상이 루트인지 웹이 모름 |
+| ST7 | 상태판 순서 | `title` 한국어 정렬 | 봇 DM 순서 |
+| ST8 | label 줄 수 | 2줄 말줄임 | 1줄 — 120자 label이 대부분 잘림 |
+
+#### 2-24-12. Developer 구현 파일 제안 (웹 레인 — 서버 계약 `packages/shared/src/status-board.ts` 머지 뒤)
+| 파일 | 변경 | 위치(현행 `73a948f1`) |
+|---|---|---|
+| `features/status-board/index.ts` (새) | 공개 API: `StatusBoardScreen`·`StatusBoardLink`(사이드바 행)·`useStatusBoards`·`summarize`·(2단계) `StatusBoardLayer` — 다른 기능은 이 경로로만(B8) | — |
+| `features/status-board/summarize.ts` (새) | 순수 함수: `open`·`alert`·상태판 순서·group 순서·끊김 판정(`now` 주입)·상대 시각 문자열 — 단위 테스트 | — |
+| `features/status-board/use-status-boards.ts` (새) | GET·WS 프레임 적용·revision 버림(`createLatestRequests` — REVIEW 3.13)·확인 GET·표시 시계(`STATUS_BOARD_TICK_MS`, 숨은 탭 정지)·메모리 전용 | — |
+| `features/status-board/StatusBoardScreen.tsx`·`StatusBoardRow.tsx`·`status-board.css`·`copy.ts`·`icons.tsx` (새) | §2-24-3 화면·행·상태 글리프 6종, `STATUS_BOARD_COPY`(G-252–G-262) | — |
+| `features/status-board/announcer.ts` (새) | 단일 낭독기(§2-24-7, `STATUS_BOARD_ANNOUNCE_MIN_MS` 묶기) | — |
+| `data/`(`http-source.ts`·새 `status-boards.ts`) | `GET /api/status-boards` + `statusBoardListResponseSchema` 검증(REVIEW 3.7 — 타입 인자·`as` 금지), WS `status_board.updated` 파싱·구독, 재연결·410에서 재동기화 신호 | `apps/web/src/data/` |
+| `app/route.ts` | `Route`에 `{ kind: 'status' }`, `FIXED`에 `'/status'`, `formatRoute` case | 6–28행(유니온)·30–42행(`FIXED`)·`formatRoute` |
+| `features/layout/AppShell.tsx` | `SettingsKind`·`ScreenOrigin`에 `'status'`(64–81행), Sidebar props `onOpenStatus`·`statusCurrent`·`statusSummary`(1061–1083행 옆), `openedFromScreen`에 `'status'`(588행), `backFromSearch` origin 분기(1128–1156행)에 `status`, compact 「뒤로」 = `/` replace + `sidebarFocus.current = { …, status: true }`, `statusScreen` 분기(`savedScreen` 1188행 옆) | 같음 |
+| `features/sidebar/Sidebar.tsx` | props(21–50행)에 `onOpenStatus?`·`statusCurrent?`·`statusSummary?: { open, alert } | null`(null = 상태판 0개 → 행 0). 「새 글」 `UnreadsLink`(172행·298행 호출) **다음**, 「나중에 알림」(299–314행) **앞**에 `<StatusBoardLink>` | 같음 |
+| `features/sidebar/icons.tsx` | — (상태판 글리프는 `features/status-board/icons.tsx`. 사이드바 행 `ActivityIcon`은 `status-board` 공개 API로 가져옴) | — |
+| `features/layout/refresh.css` | `.unread-badge.is-alert`(면 `--danger-strong`·글자 `--on-danger-strong`), 레일 점 `.sidebar-status-dot` | 92–136행 `.sidebar-saved` 블록 뒤 |
+| `ui/copy.ts` | — (문구는 `features/status-board/copy.ts` — 검색·폴더와 같은 기능별 copy 방식) | — |
+| 테스트 `apps/web/test/status-board/*.test.tsx` | STBOARD-AC-01–20 `it` 제목 그대로. **기존 `apps/web/test/reminders/reminders.test.tsx`의 REMIND-AC-06 「새 글 다음 나중에 알림」은 상태판 0개 조건으로 한정해 고친다**(상태판 ≥ 1이면 STBOARD-AC-02) | — |
+
+#### 2-24-13. 수용 기준 — 1단계 `[1]` (web 레인·QA 체크용 — 웹 레인은 ID를 `it` 제목에 그대로 쓴다)
+| ID | 기준(주어진 상태 → 관찰 결과) | 검증 방법 |
+|---|---|---|
+| STBOARD-AC-01 [1] | 상태판 ≥ 1: 사이드바에 `a[href="/status"]` 1개, 이름 「진행 현황」(+ 꼬리), `/status`에서 `aria-current="page"`. 상태판 0개(`{boards: []}`)·첫 GET 응답 전·첫 GET 실패 → 그 링크 0개 | 컴포넌트 |
+| STBOARD-AC-02 [1] | 상태판 ≥ 1: `.sidebar-actions` 안 링크 순서 = 검색 → 저장된 항목 → 새 글 → **진행 현황** → 나중에 알림. 상태판 0개 → 새 글 → 나중에 알림(REMIND-AC-06 유지) | 컴포넌트 |
+| STBOARD-AC-03 [1] | 행 높이 = 같은 폭·같은 포인터의 「새 글」 행 높이 ±0.5(fine 1280·900 = 32, coarse = 40, compact 390 = 44), 접힘 레일 40×40 | ego-browser DOM 측정 |
+| STBOARD-AC-04 [1] | 배지: 미완료 3(실패 0) → `.unread-badge` 텍스트 「3」, `.is-alert` 없음, 이름 꼬리 G-253 `badgeLabel(3)`. 미완료 12(실패 2) → 「!12」 + `.is-alert`(계산 배경 = `--danger-strong`), 꼬리 `badgeLabelAlert(12, 2)`. 미완료 0 → 배지 0·꼬리 0. 미완료 120 → 「99+」(`BADGE_CAP`), 꼬리는 실제 수. `done`은 세지 않음. 상태판 2개 → 합 | 컴포넌트 |
+| STBOARD-AC-05 [1] | 접힘 레일: 텍스트 `visually-hidden`, `title` 「진행 현황」, 숫자 배지 0, `alert ≥ 1`이면 `.sidebar-status-dot` 1개(배경 = `--danger-solid`), 0이면 0 | 컴포넌트 |
+| STBOARD-AC-06 [1] | `/status`: `h1` 「진행 현황」, 상태판마다 `section` + `h2` = `title`, 상태판 순서 = `title` 한국어 정렬, group `h3` 순서 = `items` 첫 등장 순서, 행 순서 = `items` 순서 | 컴포넌트 |
+| STBOARD-AC-07 [1] | 행: 상태별 글리프 `data-icon` 6종이 서로 다르고 `aria-hidden`, 행 텍스트에 G-257 상태 이름(`visually-hidden`) 포함. label·detail은 텍스트 노드(label에 `<b>x</b>`·`**x**`·`https://…` → 그 문자열 그대로, 자식 요소 0) | 컴포넌트 |
+| STBOARD-AC-08 [1] | 시각: `started_at` 12분 전 미완료 → 「12분 경과」, 75분 → 「1시간 15분 경과」, 미래 → 「방금 시작」, `done` + 오늘 `ended_at` → 「오후 3:42 종료」 형식, 시각 없음 → 빈 칸. `<time datetime>` 값 = 원 ISO. (TZ Asia/Seoul, 가짜 now) | 컴포넌트(가짜 타이머) |
+| STBOARD-AC-09 [1] | 링크: `link.conversation_id`가 목록에 있고 나가지 않음 → 행 = `a[href="/c/{cid}#message-{mid}"]`(mid 없으면 `/c/{cid}`), 누르면 기존 앵커 이동. 목록에 없음·`left === true`·link 없음 → `a` 0, 탭 정류장 0(`tabindex` 없음, `aria-disabled` 0) | 컴포넌트 |
+| STBOARD-AC-10 [1] | 상태: 미완료 0(완료 행만) → G-259 `EmptyState` + 완료 group 그대로. `{boards: []}` → G-260, 버튼 0. 첫 GET 네트워크 실패 → G-261 `loadFailed` + `role=alert` + 「다시 시도」(GET +1, 포커스 `h1`). 데이터 뒤 재동기화 실패 → 데이터 유지 + `refreshFailed` `role=status`. 계약 위반 → `contract`, 행 0개(부분 표시 0). 로딩 → `Skeleton` + `aria-busy="true"` | 컴포넌트 |
+| STBOARD-AC-11 [1] | 갱신 끊김: `updated_at` 11분 전 → 확인 GET 정확히 1회 → 응답도 11분 전이면 G-256 줄(`role=status`) + 항목 유지, 응답이 1분 전이면 줄 0. 끊김 중 표시 시계가 10번 돌아도 GET 추가 0. `visibilitychange` 보임 → GET 1회 | 컴포넌트(가짜 타이머·fetch 수) |
+| STBOARD-AC-12 [1] | 표시 시계: `/status` 열림 → `STATUS_BOARD_TICK_MS`마다 「n분 전 갱신」 재계산, 그동안 fetch 0. 다른 화면·숨은 탭 → 타이머 0 | 컴포넌트(가짜 타이머) |
+| STBOARD-AC-13 [1] | 실시간: `status_board.updated`(revision 5) → 그 상태판 교체, 이어서 revision 4 GET 응답 → 무시. `board: null` → 제거, 마지막이면 사이드바 링크 0 + 화면 G-260. 새 봇 상태판 → 정렬 자리에 추가. 재연결 resume·410 → GET 1회 | 컴포넌트 |
+| STBOARD-AC-14 [1] | 포커스 유지: 행 `id=r2` 링크에 포커스 → 같은 `r2`가 든 프레임 → 같은 DOM 요소에 포커스 유지. `r2`가 빠진 프레임 → 다음 링크 행(없으면 이전, 없으면 상태판 `h2`). 상태판 삭제 → 다음 상태판 `h2` → `h1`. 모든 경우 `activeElement !== body` | 컴포넌트 |
+| STBOARD-AC-15 [1] | 낭독: `/status`에서 미완료 3 → 4 → 5가 15초 안에 → live 영역 「미완료 작업 5개」 1회. 수가 같은 교체(label만 바뀜) → 0. 다른 화면에서 수 변화 → 0. 사이드바 배지는 낭독 0(이름만 바뀜) | 컴포넌트(가짜 타이머) |
+| STBOARD-AC-16 [1] | compact 390 `/status` 「뒤로」 44×44 → 경로 `/`(replace, `history.length` 변화 0), `activeElement` = 「진행 현황」 행. 행 → 대화 → 대화 「뒤로」 → `/status` + 연 행 포커스. 진입 뒤 상태판 0개가 되면 「뒤로」 포커스 = 「새 글」 행 | 컴포넌트 + ego-browser 390 |
+| STBOARD-AC-17 [1] | 긴 값: label 120자·detail 200자·공백 없는 80자 토큰 → 390·900·1280 `scrollWidth ≤ innerWidth`, label 높이 ≤ 2 × line-height + 1px, 시각 요소 폭이 짧은 label 행과 같고 오른쪽 끝이 행 안쪽 끝 ±1 | ego-browser DOM 측정 |
+| STBOARD-AC-18 [1] | 50개 + 상태판 2개 → 100행 모두 렌더, 머리 `h1`·요약 줄은 본문 스크롤에 움직이지 않음, 가로 넘침 0 | ego-browser |
+| STBOARD-AC-19 [1] | 대비(라이트·다크): 강조 배지 글자/면 ≥ 4.5:1, 레일 점/`--bg-sidebar` ≥ 3:1, 상태 글리프 6색/`--bg-app` ≥ 3:1, 끊김 줄 글자/`--warning-bg` ≥ 4.5:1, 새 토큰 0(`pnpm check:design-tokens`) | 캡처 + 검사 |
+| STBOARD-AC-20 [1] | 저장: 상태판 데이터 localStorage·sessionStorage·IndexedDB·Cache Storage 0(`check:no-persist-cache`), 로그에 `title`·`label`·`detail` 0 | 정적 검사 |
+
 
 ---
 
