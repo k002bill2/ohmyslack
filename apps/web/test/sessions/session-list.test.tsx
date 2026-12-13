@@ -129,6 +129,7 @@ describe('FR-AUTH-04 UI-AC-12 진입·라우트·제목 포커스', () => {
     mountLive(liveServer(WIRE), '/settings/sessions');
     await settle();
     expect(title()).toBeTruthy();
+    expect(document.activeElement).toBe(title());
     expect(screen.getByText(SESSION_LIST_COPY.unknownDevice)).toBeTruthy();
   });
 });

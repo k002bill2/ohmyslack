@@ -332,6 +332,20 @@ describe('사이드바 진입점·경로(D §4-2)', () => {
     expect(within(screen.getByRole('dialog', { name: '환경설정' })).queryByRole('tab', { name: '멤버 관리' })).toBeNull();
   });
 
+  it('딥링크 `/` → `/settings/members`(push·popstate) → 뒤로가기 → 멤버 관리 화면 사라짐', async () => {
+    installViewport(1280);
+    const { history } = mount(adminServer(), '/');
+    await settle();
+    act(() => history.navigate('/settings/members'));
+    await settle();
+    expect(history.pathname()).toBe('/settings/members');
+    expect(page()).toBeTruthy();
+    act(() => history.back());
+    await settle();
+    expect(screen.queryByRole('main', { name: '멤버 관리' })).toBeNull();
+    expect(history.pathname()).not.toBe('/settings/members');
+  });
+
   it('공간 선택 → 멤버 관리 닫고 `/c/:id`', async () => {
     installViewport(1280);
     const { history } = mount(adminServer());
