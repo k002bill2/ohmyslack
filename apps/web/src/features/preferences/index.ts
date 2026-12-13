@@ -2,3 +2,4 @@
 import './preferences.css';
 
 export { PreferencesDialog, type PreferencesSection } from './PreferencesDialog.js';
+export { AccountPanel } from './AccountPanel.js';

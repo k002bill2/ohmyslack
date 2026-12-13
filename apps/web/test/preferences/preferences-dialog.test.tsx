@@ -6,11 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App.js';
-import { PreferencesDialog, type PreferencesSection } from '../../src/features/preferences';
+import { AccountPanel, PreferencesDialog, type PreferencesSection } from '../../src/features/preferences';
 import { resetPushMemory, type PushEnv } from '../../src/features/pwa';
 import { PushSettings } from '../../src/features/pwa';
 import { Sidebar } from '../../src/features/sidebar';
-import { DIALOG_CLOSE_LABEL, PREFERENCES_COPY as P, PUSH_SETTINGS_COPY } from '../../src/ui/copy.js';
+import { DIALOG_CLOSE_LABEL, MEMBER_ADMIN_COPY, PREFERENCES_COPY as P, PUSH_SETTINGS_COPY, SESSION_LIST_COPY, SIDEBAR_COPY } from '../../src/ui/copy.js';
 import { breakpoints } from '../../src/ui/tokens.js';
 import { memory } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
@@ -170,31 +170,161 @@ describe('사이드바 설정 아이콘', () => {
   });
 });
 
+describe('「내 계정」 패널(AccountPanel)', () => {
+  it('AC2 계정 카드: 표시 이름 + 역할(관리자), 이니셜은 장식(aria-hidden, 텍스트 노드 없음), 「로그아웃」은 onLogout이 있을 때만', () => {
+    const { container, rerender } = render(<AccountPanel account={account} />);
+    expect(screen.getByText('강영환')).toBeTruthy();
+    expect(screen.getByText(MEMBER_ADMIN_COPY.roles.owner)).toBeTruthy();
+    const avatar = container.querySelector('.account-avatar');
+    expect(avatar?.getAttribute('aria-hidden')).toBe('true');
+    expect(avatar?.getAttribute('data-initial')).toBe('강');
+    expect(avatar?.textContent).toBe('');
+    expect(screen.queryByRole('button', { name: SIDEBAR_COPY.logout })).toBeNull();
+    const onLogout = vi.fn();
+    rerender(<AccountPanel account={{ ...account, role: 'member' }} onLogout={onLogout} />);
+    expect(screen.getByText(MEMBER_ADMIN_COPY.roles.member)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: SIDEBAR_COPY.logout }));
+    expect(onLogout).toHaveBeenCalledOnce();
+  });
+});
+
+/** 세션·멤버·로그아웃 API를 모두 갖춘 메모리 데이터 소스. */
+function fullSource(role: 'owner' | 'member', withPush = true) {
+  const me = { ...account, role };
+  return Object.assign(memory({ account: me }), {
+    ...(withPush ? { push: server } : {}),
+    logout: vi.fn(async () => undefined),
+    listSessions: vi.fn(async () => ({
+      ok: true as const,
+      value: [
+        { id: 's1', deviceLabel: 'Mac · Chrome', createdAt: '2026-11-01T00:00:00.000Z', lastSeenAt: '2026-12-13T00:00:00.000Z', current: true },
+        { id: 's2', deviceLabel: 'iPhone · Safari', createdAt: '2026-11-01T00:00:00.000Z', lastSeenAt: '2026-12-10T00:00:00.000Z', current: false },
+      ],
+    })),
+    revokeSession: vi.fn(async () => ({ ok: true as const, value: null })),
+    listMembers: vi.fn(async () => ({
+      ok: true as const,
+      value: [
+        { id: 'u1', displayName: '강영환', role: 'owner' as const },
+        { id: 'u2', displayName: 'B', role: 'member' as const },
+      ],
+    })),
+    createInvite: vi.fn(async () => ({ ok: false as const, status: 403 as const })),
+    deactivateMember: vi.fn(async () => ({ ok: true as const, value: null })),
+  });
+}
+
+async function openPreferences(user: ReturnType<typeof userEvent.setup>) {
+  const trigger = await screen.findByRole('button', { name: P.open });
+  await act(async () => {
+    await user.click(trigger);
+  });
+  return { trigger, dialog: screen.getByRole('dialog', { name: P.title }) };
+}
+
 describe('AppShell 환경설정 배선', () => {
-  it('push가 없으면(섹션 0개) 설정 아이콘을 숨긴다', async () => {
+  it('AC4 push가 없어도 「환경설정」 버튼이 보이고 「내 계정」 섹션 하나로 열린다', async () => {
     installViewport(1280);
+    const user = userEvent.setup();
     render(<App dataSource={memory({ account })} />);
-    await screen.findByText(account.displayName);
     await screen.findByRole('navigation', { name: '공간' });
-    expect(screen.queryByRole('button', { name: P.open })).toBeNull();
+    const { dialog } = await openPreferences(user);
+    expect(within(dialog).getAllByRole('tab').map((t) => t.textContent)).toEqual([P.sections.account]);
+    const panel = within(dialog).getByRole('tabpanel', { name: P.sections.account });
+    expect(within(panel).getByText(account.displayName)).toBeTruthy();
+    expect(within(panel).getByText(MEMBER_ADMIN_COPY.roles.owner)).toBeTruthy();
+  });
+
+  it('AC2 owner: 섹션 순서 내 계정 → 알림 → 로그인한 기기 → 멤버 관리, 처음엔 「내 계정」 선택', async () => {
+    installViewport(1280);
+    const user = userEvent.setup();
+    render(<App dataSource={fullSource('owner')} />);
+    const { dialog } = await openPreferences(user);
+    const tabs = within(dialog).getAllByRole('tab');
+    expect(tabs.map((t) => t.textContent)).toEqual([P.sections.account, P.sections.notifications, SESSION_LIST_COPY.title, MEMBER_ADMIN_COPY.title]);
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('AC2 member: 「멤버 관리」 탭 0, 내 계정 역할은 「멤버」', async () => {
+    installViewport(1280);
+    const user = userEvent.setup();
+    render(<App dataSource={fullSource('member', false)} />);
+    const { dialog } = await openPreferences(user);
+    expect(within(dialog).getAllByRole('tab').map((t) => t.textContent)).toEqual([P.sections.account, SESSION_LIST_COPY.title]);
+    expect(within(dialog).queryByRole('tab', { name: MEMBER_ADMIN_COPY.title })).toBeNull();
+    expect(within(dialog).getByText(MEMBER_ADMIN_COPY.roles.member)).toBeTruthy();
+  });
+
+  it('AC3 「내 계정」 「로그아웃」 → 기존 logout 1회(확인 없음)', async () => {
+    installViewport(1280);
+    const user = userEvent.setup();
+    const ds = fullSource('owner');
+    render(<App dataSource={ds} />);
+    const { dialog } = await openPreferences(user);
+    await act(async () => {
+      await user.click(within(dialog).getByRole('button', { name: SIDEBAR_COPY.logout }));
+    });
+    expect(ds.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC3 「멤버 관리」 패널: 목록 + 비활성화 확인 Dialog, Esc는 위 Dialog만 닫고 환경설정은 남는다', async () => {
+    installViewport(1280);
+    const user = userEvent.setup();
+    render(<App dataSource={fullSource('owner')} />);
+    const { dialog } = await openPreferences(user);
+    await act(async () => {
+      await user.click(within(dialog).getByRole('tab', { name: MEMBER_ADMIN_COPY.title }));
+    });
+    const panel = within(dialog).getByRole('tabpanel', { name: MEMBER_ADMIN_COPY.title });
+    await act(async () => {
+      await user.click(await within(panel).findByRole('button', { name: 'B 비활성화' }));
+    });
+    expect(screen.getAllByRole('dialog')).toHaveLength(2);
+    await user.keyboard('{Escape}');
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: P.title })).toBeTruthy();
+  });
+
+  it('AC3 「로그인한 기기」 패널: 목록 + 기기 로그아웃 확인 Dialog, Esc는 위 Dialog만 닫고 환경설정은 남는다', async () => {
+    installViewport(1280);
+    const user = userEvent.setup();
+    const ds = fullSource('member', false);
+    render(<App dataSource={ds} />);
+    const { dialog } = await openPreferences(user);
+    await act(async () => {
+      await user.click(within(dialog).getByRole('tab', { name: SESSION_LIST_COPY.title }));
+    });
+    expect(ds.listSessions).toHaveBeenCalled();
+    // 탭 전환 뒤 포커스는 탭에 남는다(SessionList 마운트 때 제목 포커스보다 나중).
+    expect(document.activeElement).toBe(within(dialog).getByRole('tab', { name: SESSION_LIST_COPY.title }));
+    const panel = within(dialog).getByRole('tabpanel', { name: SESSION_LIST_COPY.title });
+    await act(async () => {
+      await user.click(await within(panel).findByRole('button', { name: /^iPhone · Safari 로그아웃/ }));
+    });
+    expect(screen.getAllByRole('dialog')).toHaveLength(2);
+    await user.keyboard('{Escape}');
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: P.title })).toBeTruthy();
+    expect(ds.revokeSession).not.toHaveBeenCalled();
   });
 
   it.each([
     ['wide', 1280],
     ['compact', breakpoints.compactMax],
-  ])('%s: push가 있으면 설정 아이콘 → 「환경설정」 Dialog의 「알림」 섹션', async (_name, width) => {
+  ])('AC5 %s: 화살표로 「알림」 섹션 이동, Esc로 닫으면 포커스가 하단 「환경설정」 버튼으로 돌아간다', async (_name, width) => {
     installViewport(width);
     const user = userEvent.setup();
     render(<App dataSource={Object.assign(memory({ account }), { push: server })} />);
-    const trigger = await screen.findByRole('button', { name: P.open });
-    await act(async () => {
-      await user.click(trigger);
-    });
-    const dialog = screen.getByRole('dialog', { name: P.title });
-    expect(within(dialog).getByRole('tab', { name: P.sections.notifications }).getAttribute('aria-selected')).toBe('true');
+    const { dialog, trigger } = await openPreferences(user);
+    within(dialog).getByRole('tab', { name: P.sections.account }).focus();
+    await user.keyboard('{ArrowDown}');
+    const tab = within(dialog).getByRole('tab', { name: P.sections.notifications });
+    expect(document.activeElement).toBe(tab);
+    expect(tab.getAttribute('aria-selected')).toBe('true');
     expect(within(dialog).getByRole('tabpanel', { name: P.sections.notifications })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });
 

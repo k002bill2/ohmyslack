@@ -43,6 +43,16 @@
 .preferences-panel {
   flex: 1 1 auto;
   min-inline-size: 0;
+  /* 멤버 관리 목록처럼 긴 내용은 패널 안에서 스크롤 — Dialog 폭·높이 규칙은 그대로. */
+  max-block-size: min(32rem, 70vh);
+  overflow: auto;
+}
+/* 「내 계정」: 계정 카드 + 그 아래 「로그아웃」(왼쪽 정렬). */
+.preferences-account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
 }
 .preferences-panel-title {
   margin: 0 0 var(--space-2);

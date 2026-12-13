@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Dialog } from '../../ui/Dialog.js';
 import { PREFERENCES_COPY } from '../../ui/copy.js';
 
@@ -39,6 +39,19 @@ export function PreferencesDialog({ sections, onClose }: {
   const current = sections.find((s) => s.id === selectedId) ?? sections[0];
   const tabId = (id: string) => `${baseId}-tab-${id}`;
   const panelId = (id: string) => `${baseId}-panel-${id}`;
+  /** 탭을 바꾼 직후 포커스를 그 탭에 둔다 — 새 패널 내용이 마운트 때 자기 제목으로 포커스를 옮겨도(SessionList) 탭 목록 키 이동이 이어지게. */
+  const keepTabFocus = useRef(false);
+  // 부모 effect는 자식 effect 뒤에 돈다 — 패널 내용의 마운트 포커스보다 나중에 탭으로 되돌린다.
+  useEffect(() => {
+    if (!keepTabFocus.current) return;
+    keepTabFocus.current = false;
+    tabs.current.get(selectedId)?.focus();
+  }, [selectedId]);
+  const select = (id: string) => {
+    if (id === current?.id) return;
+    keepTabFocus.current = true;
+    setSelectedId(id);
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const index = sections.findIndex((s) => s.id === current?.id);
@@ -46,7 +59,7 @@ export function PreferencesDialog({ sections, onClose }: {
     const target = to === null ? undefined : sections[to];
     if (target === undefined) return;
     e.preventDefault();
-    setSelectedId(target.id);
+    select(target.id);
     tabs.current.get(target.id)?.focus();
   };
 
@@ -70,7 +83,7 @@ export function PreferencesDialog({ sections, onClose }: {
                 aria-selected={selected}
                 aria-controls={panelId(s.id)}
                 tabIndex={selected ? 0 : -1}
-                onClick={() => setSelectedId(s.id)}
+                onClick={() => select(s.id)}
               >
                 {s.icon}
                 <span>{s.label}</span>
