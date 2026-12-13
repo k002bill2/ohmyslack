@@ -54,6 +54,15 @@ describe('검색 강조 구간 NFC·NFD', () => {
       { start: 2, length: 2 },
     ]);
   });
+
+  it('SEARCH2-HARD-10 NFD 본문 음절 중간에서 끝나는 일치(가 → 각)는 강조하지 않음, 받침까지 맞으면 강조', () => {
+    // 각 = ᄀ+ᅡ+ᆨ: 「가」의 NFD(ᄀ+ᅡ)가 부분 일치하지만 끝 다음이 종성 — 강조 범위만 버린다.
+    expect(findMatches(nfd('각'), ['가'])).toEqual([]);
+    expect(findMatches(`${nfd('각')} ${nfd('가')}`, ['가'])).toEqual([{ start: 4, length: 2 }]);
+    expect(findMatches(nfd('각'), ['각'])).toEqual([{ start: 0, length: 3 }]);
+    // NFC 본문은 음절 하나가 한 글자라 영향 없음.
+    expect(findMatches('각 가', ['가'])).toEqual([{ start: 2, length: 1 }]);
+  });
 });
 
 describe('검색 커서·LIKE 패턴', () => {
