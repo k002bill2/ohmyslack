@@ -1,4 +1,5 @@
 import type { SearchMatch } from '../../shared.js';
+import { searchTermForms } from './forms.js';
 
 const REGEXP_SPECIAL = /[\\^$.*+?()[\]{}|/]/g;
 const escapeRegExp = (term: string): string => term.replace(REGEXP_SPECIAL, (c) => `\\${c}`);
@@ -29,9 +30,9 @@ function merge(sorted: readonly SearchMatch[]): SearchMatch[] {
 
 /**
  * 검색 결과 강조 구간(TRD R3.39): body 대상, 대소문자 무시, 검색어별 모든 일치, 겹침 병합, 시작 오름차순.
- * 검색어는 NFC 정규화된 q에서 나온 값이다. HTML을 만들지 않는다 — 웹이 오프셋으로 텍스트 노드를 나눈다.
+ * 검색어마다 NFC·NFD 두 형태로 찾아 원문 body 오프셋으로 병합한다(R3.40). HTML을 만들지 않는다 — 웹이 오프셋으로 텍스트 노드를 나눈다.
  */
 export function findMatches(body: string, terms: readonly string[]): SearchMatch[] {
-  const all = terms.flatMap((term) => occurrences(body, term));
+  const all = terms.flatMap(searchTermForms).flatMap((form) => occurrences(body, form));
   return merge([...all].sort((a, b) => a.start - b.start || b.length - a.length));
 }

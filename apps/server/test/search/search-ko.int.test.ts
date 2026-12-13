@@ -75,7 +75,7 @@ async function seed(): Promise<{ who: Awaited<ReturnType<typeof as>>; ids: Recor
 }
 
 describe('한국어 합성 평가', () => {
-  it('SEARCH-SRV-02 SEARCH-SRV-03 합성 질의 세트 결과 ID 집합 일치(와일드카드 문자는 리터럴)', async () => {
+  it('SEARCH-SRV-02 SEARCH-SRV-03 SEARCH2-HARD-08 합성 질의 세트 결과 ID 집합 일치(와일드카드 문자는 리터럴)', async () => {
     const { who, ids } = await seed();
     expect(CASES.length).toBeGreaterThanOrEqual(15);
     for (const c of CASES) {

@@ -38,6 +38,24 @@ describe('검색 강조 구간', () => {
   });
 });
 
+describe('검색 강조 구간 NFC·NFD', () => {
+  const nfd = (s: string): string => s.normalize('NFD');
+
+  it('SEARCH2-HARD-05 SEARCH2-HARD-07 NFC 검색어로 NFD 본문 일치 오프셋, 섞인 본문은 두 형태 병합', () => {
+    const n = nfd('위젯').length;
+    expect(findMatches(`새 ${nfd('위젯')}을`, ['위젯'])).toEqual([{ start: 2, length: n }]);
+    expect(findMatches(`${nfd('위젯')}위젯 위젯`, ['위젯'])).toEqual([
+      { start: 0, length: n + 2 },
+      { start: n + 3, length: 2 },
+    ]);
+    expect(findMatches('새 위젯을', [nfd('위젯')])).toEqual([{ start: 2, length: 2 }]);
+    expect(findMatches(`É ${nfd('é')}`, ['é'])).toEqual([
+      { start: 0, length: 1 },
+      { start: 2, length: 2 },
+    ]);
+  });
+});
+
 describe('검색 커서·LIKE 패턴', () => {
   it('SEARCH-SRV-05 커서 왕복, 정렬 불일치·형식 밖·19자리 범위 밖·추가 필드는 undefined', () => {
     const r = encodeSearchCursor({ sort: 'relevance', score: 3, micros: '1765000000000000', id: ID });

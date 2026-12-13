@@ -32,7 +32,7 @@ afterEach(async () => {
 const pct = (sorted: readonly number[], p: number): number => sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] ?? NaN;
 
 describe.skipIf(process.env['SEARCH_PERF'] !== '1')('검색 성능(opt-in)', () => {
-  it('SEARCH-SRV-13 100k행 p50/p95 측정(기준 p95 ≤ 300ms는 보고로 판정)', async () => {
+  it('SEARCH-SRV-13 SEARCH2-HARD-09 100k행 p50/p95 측정(기준 p95 ≤ 300ms는 보고로 판정)', async () => {
     let now = Date.parse('2026-12-13T00:00:00.000Z');
     ctx = await setupConvInt({ clock: () => now });
     const c = ctx;
