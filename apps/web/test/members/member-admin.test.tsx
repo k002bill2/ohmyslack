@@ -307,12 +307,36 @@ describe('멤버 비활성화 확인 Dialog(UI_STATES §2-8, §2-12 비활성화
 });
 
 describe('사이드바 진입점·경로(D §4-2)', () => {
-  it('owner: 하단 「멤버 관리」 → `/settings/members` push → 뒤로가기로 이전 화면', async () => {
+  // 2026-12-13: 사이드바 하단 「멤버 관리」 아이콘 → 환경설정 Dialog 「멤버 관리」 섹션. `/settings/members` 딥링크는 그대로(아래 테스트들).
+  it('AC2 owner: 하단 「환경설정」 → 「멤버 관리」 탭 패널에 목록, 주소는 바뀌지 않는다', async () => {
     installViewport(1280);
     const { history } = mount(adminServer(), '/');
     await settle();
     const nav = screen.getByRole('navigation', { name: '공간' });
-    fireEvent.click(within(nav).getByRole('button', { name: '멤버 관리' }));
+    expect(within(nav).queryByRole('button', { name: '멤버 관리' })).toBeNull();
+    fireEvent.click(within(nav).getByRole('button', { name: '환경설정' }));
+    const dialog = screen.getByRole('dialog', { name: '환경설정' });
+    fireEvent.click(within(dialog).getByRole('tab', { name: '멤버 관리' }));
+    await settle();
+    const panel = within(dialog).getByRole('tabpanel', { name: '멤버 관리' });
+    expect(within(panel).getAllByRole('listitem').map((r) => r.textContent)).toEqual(['A관리자', 'B멤버비활성화', 'C멤버비활성화']);
+    expect(history.pathname()).not.toBe('/settings/members');
+  });
+
+  it('AC2 member: 하단·환경설정 어디에도 「멤버 관리」 진입점 없음', async () => {
+    installViewport(1280);
+    mount(adminServer('member'), '/');
+    await settle();
+    expect(screen.queryByRole('button', { name: '멤버 관리' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '환경설정' }));
+    expect(within(screen.getByRole('dialog', { name: '환경설정' })).queryByRole('tab', { name: '멤버 관리' })).toBeNull();
+  });
+
+  it('딥링크 `/` → `/settings/members`(push·popstate) → 뒤로가기 → 멤버 관리 화면 사라짐', async () => {
+    installViewport(1280);
+    const { history } = mount(adminServer(), '/');
+    await settle();
+    act(() => history.navigate?.('/settings/members'));
     await settle();
     expect(history.pathname()).toBe('/settings/members');
     expect(page()).toBeTruthy();
@@ -320,13 +344,6 @@ describe('사이드바 진입점·경로(D §4-2)', () => {
     await settle();
     expect(screen.queryByRole('main', { name: '멤버 관리' })).toBeNull();
     expect(history.pathname()).not.toBe('/settings/members');
-  });
-
-  it('member: 「멤버 관리」 진입점 없음', async () => {
-    installViewport(1280);
-    mount(adminServer('member'), '/');
-    await settle();
-    expect(screen.queryByRole('button', { name: '멤버 관리' })).toBeNull();
   });
 
   it('공간 선택 → 멤버 관리 닫고 `/c/:id`', async () => {

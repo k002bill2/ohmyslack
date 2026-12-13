@@ -711,6 +711,8 @@ export const PREFERENCES_COPY = {
   sectionsLabel: '설정 항목',
   sections: {
     notifications: '알림',
+    /** 2026-12-13: 사이드바 하단 계정 카드(이름·역할·로그아웃)를 옮긴 섹션. 로그인한 기기·멤버 관리 섹션 이름은 각 화면 제목을 재사용. */
+    account: '내 계정',
   },
   notificationsDescription: '이 기기에서 받을 알림을 켜거나 끕니다.',
 } as const;

@@ -43,10 +43,29 @@
 .preferences-panel {
   flex: 1 1 auto;
   min-inline-size: 0;
+  /* 멤버 관리 목록처럼 긴 내용은 패널 안에서 스크롤 — Dialog 폭·높이 규칙은 그대로. */
+  max-block-size: min(32rem, 70vh);
+  overflow: auto;
+}
+/* 「내 계정」: 계정 카드 + 그 아래 「로그아웃」(왼쪽 정렬). */
+.preferences-account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
 }
 .preferences-panel-title {
   margin: 0 0 var(--space-2);
   font-size: var(--text-md);
+}
+/* hideTitle 섹션: 내용 컴포넌트의 h1이 제목 — 패널 제목(h3)과 같은 크기 토큰. */
+.preferences-panel h1 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
+/* 멤버 관리 패널: 「멤버 N명」 요약이 패널 제목(h1)보다 크지 않게 — /settings/members 전체 화면은 members.css 기본 그대로. */
+.preferences-panel .member-admin-count {
+  font-size: var(--text-sm);
 }
 .preferences-panel-description {
   margin: 0 0 var(--space-3);

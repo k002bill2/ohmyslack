@@ -106,15 +106,20 @@ const WIRE = [
 ];
 
 describe('FR-AUTH-04 UI-AC-12 진입·라우트·제목 포커스', () => {
-  it('사이드바 「로그인한 기기」(member 역할에도 보임) → /settings/sessions, 제목에 포커스', async () => {
+  // 2026-12-13: 사이드바 하단 「로그인한 기기」 아이콘 → 환경설정 Dialog 「로그인한 기기」 섹션. `/settings/sessions` 딥링크는 아래 테스트 그대로.
+  it('AC2 하단 「환경설정」 → 「로그인한 기기」 탭(member 역할에도 보임) → 목록, 탭에 포커스, 주소는 바뀌지 않는다', async () => {
     installViewport(1280);
     const server = liveServer(WIRE);
     const { history } = mountLive(server);
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: SESSION_LIST_COPY.title }));
+    expect(screen.queryByRole('button', { name: SESSION_LIST_COPY.title })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '환경설정' }));
+    const dialog = screen.getByRole('dialog', { name: '환경설정' });
+    const tab = within(dialog).getByRole('tab', { name: SESSION_LIST_COPY.title });
+    fireEvent.click(tab);
     await settle();
-    expect(history.pathname()).toBe('/settings/sessions');
-    expect(document.activeElement).toBe(title());
+    expect(history.pathname()).not.toBe('/settings/sessions');
+    expect(document.activeElement).toBe(tab);
     expect(server.log).toContain('GET /api/sessions');
     expect(rows()).toHaveLength(2);
   });
@@ -124,6 +129,7 @@ describe('FR-AUTH-04 UI-AC-12 진입·라우트·제목 포커스', () => {
     mountLive(liveServer(WIRE), '/settings/sessions');
     await settle();
     expect(title()).toBeTruthy();
+    expect(document.activeElement).toBe(title());
     expect(screen.getByText(SESSION_LIST_COPY.unknownDevice)).toBeTruthy();
   });
 });
