@@ -6,6 +6,7 @@
 import type { WsClientFrame, WsServerFrame } from '../../../../packages/shared/src/index.js';
 import { savedChangedFrameSchema } from '../../../../packages/shared/src/saved.js';
 import { sidebarFoldersChangedFrameSchema } from '../../../../packages/shared/src/sidebar-folders.js';
+import { statusBoardUpdatedFrameSchema } from '../../../../packages/shared/src/status-board.js';
 
 export interface SocketLike {
   onopen: ((ev: unknown) => void) | null;
@@ -53,6 +54,11 @@ function parseFrame(data: unknown): WsServerFrame | null {
       // 사이드바 폴더(개인 상태)도 같은 규칙 — 틀리면 버리고 다음 복귀의 GET이 맞춘다.
       if ((value as { type: string }).type === 'sidebar_folders.changed') {
         const parsed = sidebarFoldersChangedFrameSchema.safeParse(value);
+        return parsed.success ? parsed.data : null;
+      }
+      // 봇 상태판(개인 상태)도 같은 규칙 — 위반 프레임 하나만 버리고 다음 재동기화 GET을 기다린다(UI_STATES §2-24-5 contract).
+      if ((value as { type: string }).type === 'status_board.updated') {
+        const parsed = statusBoardUpdatedFrameSchema.safeParse(value);
         return parsed.success ? parsed.data : null;
       }
       return value as WsServerFrame;
