@@ -158,6 +158,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 더보기 | `ellipsis` | ✅ |
 | 검색(P1)·설정·로그아웃·추가·참여·나가기 | `search`·`settings`·`log-out`·`plus`·`log-in`·`door-open` 계열 | ✅ / ⚠️ `log-in`·`door-open`은 빌드 시 확인 |
 | 메시지 검색(CMP-44 — 사이드바 「검색」 내비 항목(접힘 아이콘)·검색 페이지 입력 글리프·드롭다운 「결과 표시」 행) | `search` (재사용) | ✅ 새 아이콘 0 — 기존 `ui/icons.tsx` `SearchIcon` 16px. compact 「뒤로」는 기존 뒤로 글리프. 단축키 키캡 없음. 강조 `<mark>`는 아이콘 없이 `--warning-bg` 면 + 굵기. 2026-12-13 search-spec → search-page-spec 개정(전용 페이지), UI_STATES §2-23-9 |
+| 검색 2단계 필터·최근 검색(CMP-44 — 필터 칩 꺾쇠·칩 해제 ×·최근 검색 행·최근 항목 삭제 ×) | `chevron-right`(90° 회전) · `plus`(45° 회전 = ×) · `clock` (모두 재사용) | ✅ 새 아이콘 0 — 기존 `ChevronRightIcon`(폴더 접기와 같은 회전 규칙)·`PlusIcon`·`ClockIcon` 12–16px. 날짜 칩은 글리프 없음(텍스트만). 대안: Lucide `x`·`calendar` 새 글리프 — 재사용 우선으로 제외. 2026-12-13 search2-spec, UI_STATES §2-23-17·18 |
 | 멤버·관리자 | `users`·`shield` 계열 | ⚠️ 빌드 시 확인 |
 | 기기(세션 목록 진입·행) | `smartphone` / `laptop` | ✅ / ✅ (`laptop` raw 200, Claude-Fable §5-3 2026-11-10) |
 | 코드 복사 / 복사됨 / 복사 실패 | `copy` / `check` / `x` | ✅ raw SVG 200 (2026-11-22) |
@@ -492,6 +493,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 키 | 동작 | 포커스 결과 |
 |---|---|---|
 | `Ctrl/⌘+K` | 메시지 검색 페이지(`/search`)로 이동·입력 전체 선택(2026-12-13 search-page-spec) | 검색 페이지 입력란 |
+| `Delete` / `Shift+Delete` (검색 드롭다운 「최근 검색」 활성 옵션) | 그 최근 검색어 삭제(새 전역 단축키 아님 — 2026-12-13 search2-spec, UI_STATES §2-23-18) | 검색 입력 유지(활성 = 다음 항목) |
 | `Ctrl+Alt+↑ / Ctrl+Alt+↓` (mac `⌃⌥↑/↓`) | 이전/다음 공간 | 작성기 |
 | `Ctrl+Alt+Shift+↑ / ↓` | 읽지 않은 공간만 이동 | 작성기 |
 | `Enter` (작성기) | 전송(§7-4 우선순위 적용) | 작성기 유지 |
