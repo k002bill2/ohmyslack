@@ -7,7 +7,6 @@
   gap: var(--space-4);
   /* 확정 길이 — 퍼센트는 fit-content Dialog 안에서 순환 참조라 무시된다. 뷰포트 여백: Dialog 좌우 패딩 + 같은 폭 바깥 여백. */
   inline-size: min(48rem, calc(100vw - 4 * var(--space-6)));
-  min-block-size: min(22rem, 60vh);
 }
 .preferences-tabs {
   flex: none;
@@ -43,8 +42,7 @@
 .preferences-panel {
   flex: 1 1 auto;
   min-inline-size: 0;
-  /* 멤버 관리 목록처럼 긴 내용은 패널 안에서 스크롤 — Dialog 폭·높이 규칙은 그대로. */
-  max-block-size: min(32rem, 70vh);
+  /* 멤버 관리 목록처럼 긴 내용은 패널 안에서 스크롤 — 높이는 아래 R-4·R-7이 본문에 고정한다. */
   overflow: auto;
 }
 /* 「내 계정」: 계정 카드 + 그 아래 「로그아웃」(왼쪽 정렬). */
@@ -54,37 +52,58 @@
   align-items: flex-start;
   gap: var(--space-3);
 }
-.preferences-panel-title {
+/* R-1 아이콘: 4탭 모두 16px. 24 격자(ui/icons) 글리프는 굵기 2.25 → 16px에서 1.5px로, 16 격자(선 1.5) 글리프와 같게. */
+.preferences-tab svg { flex: none; width: 16px; height: 16px; }
+.preferences-tab svg[viewBox='0 0 24 24'] { stroke-width: 2.25; }
+/* R-2 선택 탭: 면 + 굵기 + 막대(색만으로 구분하지 않음). */
+.preferences-tab[aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent-strong); }
+/* R-3 패널 머리: h3(내 계정·알림)와 컴포넌트 h1(기기·멤버)을 같은 상자로. 높이 44 = 탭 높이 → 첫 탭과 상단·중심 일치. */
+.preferences-panel-title,
+.preferences-panel h1.member-admin-title {
+  display: flex; align-items: center; min-block-size: 44px;
   margin: 0 0 var(--space-2);
-  font-size: var(--text-md);
+  font-size: var(--text-lg); font-weight: 700; line-height: var(--leading-tight);
 }
-/* hideTitle 섹션: 내용 컴포넌트의 h1이 제목 — 패널 제목(h3)과 같은 크기 토큰. */
-.preferences-panel h1 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-md);
+.preferences-panel-title:has(+ .preferences-panel-description) { margin-block-end: 0; }
+.preferences-panel-description { margin: 0 0 var(--space-4); font-size: var(--text-sm); color: var(--text-muted); }
+/* R-4 높이 고정(wide·medium): 7rem = Dialog 패딩 2×--space-6 + 머리 44px + 머리 아래 --space-4. */
+@media (width > 640px) {
+  .preferences-body { block-size: min(32rem, calc(90vh - 7rem)); min-block-size: 0; }
+  .preferences-panel { max-block-size: none; }
 }
-/* 멤버 관리 패널: 「멤버 N명」 요약이 패널 제목(h1)보다 크지 않게 — /settings/members 전체 화면은 members.css 기본 그대로. */
-.preferences-panel .member-admin-count {
-  font-size: var(--text-sm);
-}
-.preferences-panel-description {
-  margin: 0 0 var(--space-3);
-  color: var(--text-muted);
-}
+/* R-5 좌측 기준선 하나: 패널 안 행·카드·빈 문구의 가로 안쪽 여백 0. 계정은 멤버 행과 같은 32px 아바타 행. */
+.preferences-account .account-card { flex: none; padding: 0; background: none; gap: var(--space-3); min-block-size: 44px; }
+.preferences-account .account-avatar { width: 32px; height: 32px; background: var(--bg-active); color: var(--text); font-weight: 600; }
+.preferences-account .account-name { font-weight: 600; }
+.preferences-account .account-role { font-size: var(--text-sm); }
+.preferences-panel .member-list .member-row { padding-inline: 0; }
+.preferences-panel .empty-state { padding-inline: 0; }
+/* R-6 섹션 주요 버튼(로그아웃·알림 켜기/끄기·초대 링크 만들기): 설명 아래, 왼쪽 정렬, 내용 폭. 행 동작 버튼은 행 오른쪽 끝. */
+.preferences-panel .push-settings { align-items: flex-start; }
+.preferences-panel .member-admin-actions { flex-direction: column; align-items: flex-start; justify-content: flex-start; margin-block-end: var(--space-2); }
+.preferences-panel .member-admin-summary { flex: none; }
+.preferences-panel .member-admin-count { font-size: var(--text-md); font-weight: 600; }
+/* R-10 탭·패널 본문 글자를 --text-md(15px)로 고정 — 상속 기본 16px이 섞이면 Dialog 안 크기가 5단계가 된다(실측). */
+.preferences-body { font-size: var(--text-md); }
+/* R-9 Dialog 전체 글자 크기 4단계(20 제목·17 패널 머리·15 본문·13 보조) — 「이 기기」 표지 12px(--text-xs)를 13px로. */
+.preferences-panel .session-this-device { font-size: var(--text-sm); }
+/* R-8 행 버튼 한 줄(긴 이름은 이름 쪽이 말줄임). */
+.preferences-panel .member-row .btn-secondary { white-space: nowrap; }
 
-/* compact(≤640): 목록이 상단 가로 탭 줄(가로 스크롤, 줄바꿈 없음), Dialog는 화면 폭(.dialog 규칙). */
+/* compact(≤640): 탭 목록이 패널 위, Dialog는 화면 폭(.dialog 규칙). */
 @media (width <= 640px) {
   .preferences-body {
     flex-direction: column;
     inline-size: auto;
-    min-block-size: auto;
   }
   .preferences-tabs {
-    flex-direction: row;
     inline-size: auto;
-    overflow-x: auto;
   }
-  .preferences-tab {
-    flex: none;
-  }
+  /* R-7 compact: 높이 고정 + 탭 2열 격자(N개 → ⌈N/2⌉행). 라벨이 칸보다 길면 줄바꿈(잘림 금지). */
+  .preferences-body { block-size: min(32rem, calc(90vh - 6rem)); }
+  .preferences-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); overflow: visible; flex: none; }
+  .preferences-tab { white-space: normal; padding: 0 var(--space-2); }
+  .preferences-tab[aria-selected='true'] { box-shadow: inset 0 -3px 0 var(--accent-strong); }
+  .preferences-panel { flex: 1 1 auto; min-block-size: 0; max-block-size: none; }
+  .preferences-panel .member-row .btn-secondary { min-block-size: 44px; } /* 터치 44px */
 }

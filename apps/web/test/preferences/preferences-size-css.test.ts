@@ -31,15 +31,36 @@ describe('CMP-34 환경설정 Dialog 크기', () => {
   const css = read('features/preferences/preferences.css');
   const compact = css.slice(css.indexOf('@media (width <= 640px)'));
 
-  it('wide·medium: 본문 min(48rem, 100vw − 4×--space-6) · 최소 높이 min(22rem, 60vh) · 목록 12rem', () => {
+  const wide = css.slice(css.indexOf('@media (width > 640px)'), css.indexOf('@media (width <= 640px)'));
+
+  it('wide·medium: 본문 폭 min(48rem, 100vw − 4×--space-6) · 높이 고정 min(32rem, 90vh − 7rem)(패널 max 해제) · 목록 12rem', () => {
     expect(topLevelDecl(css, '.preferences-body', 'inline-size')).toBe('min(48rem, calc(100vw - 4 * var(--space-6)))');
-    expect(topLevelDecl(css, '.preferences-body', 'min-block-size')).toBe('min(22rem, 60vh)');
+    expect(topLevelDecl(css, '.preferences-body', 'min-block-size')).toBeUndefined();
+    expect(topLevelDecl(css, '.preferences-panel', 'max-block-size')).toBeUndefined();
     expect(topLevelDecl(css, '.preferences-tabs', 'inline-size')).toBe('12rem');
+    expect(wide).toMatch(/\.preferences-body \{ block-size: min\(32rem, calc\(90vh - 7rem\)\); min-block-size: 0; \}/);
+    expect(wide).toMatch(/\.preferences-panel \{ max-block-size: none; \}/);
   });
 
-  it('compact(≤640)는 그대로 + 새 최소 높이가 새지 않는다(auto)', () => {
-    expect(compact).toMatch(/\.preferences-body \{\s*flex-direction: column;\s*inline-size: auto;\s*min-block-size: auto;\s*\}/);
-    expect(compact).toMatch(/\.preferences-tabs \{\s*flex-direction: row;\s*inline-size: auto;\s*overflow-x: auto;\s*\}/);
+  it('compact(≤640): 높이 고정 min(32rem, 90vh − 6rem) + 탭 2열 격자, 가로 스크롤 탭 줄 없음', () => {
+    expect(compact).toMatch(/\.preferences-body \{\s*flex-direction: column;\s*inline-size: auto;\s*\}/);
+    expect(compact).toMatch(/\.preferences-body \{ block-size: min\(32rem, calc\(90vh - 6rem\)\); \}/);
+    expect(compact).toMatch(/\.preferences-tabs \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); gap: var\(--space-1\); overflow: visible; flex: none; \}/);
+    expect(compact).toMatch(/\.preferences-tab \{ white-space: normal;/);
+    expect(compact).not.toMatch(/overflow-x/);
+    expect(compact).not.toMatch(/flex-direction: row/);
+    expect(css).not.toMatch(/min\(22rem, 60vh\)/);
+  });
+
+  it('선택 탭 막대 3px --accent-strong: 세로 탭은 왼쪽, compact는 아래', () => {
+    const top = css.slice(0, css.indexOf('@media'));
+    expect(top).toMatch(/\.preferences-tab\[aria-selected='true'\] \{ box-shadow: inset 3px 0 0 var\(--accent-strong\); \}/);
+    expect(compact).toMatch(/\.preferences-tab\[aria-selected='true'\] \{ box-shadow: inset 0 -3px 0 var\(--accent-strong\); \}/);
+  });
+
+  it('탭 아이콘 16px, 24 격자 글리프는 stroke-width 2.25(16px에서 1.5px)', () => {
+    expect(css).toMatch(/\.preferences-tab svg \{ flex: none; width: 16px; height: 16px; \}/);
+    expect(css).toMatch(/\.preferences-tab svg\[viewBox='0 0 24 24'\] \{ stroke-width: 2\.25; \}/);
   });
 
   it('다른 CSS 파일은 환경설정 선택자를 선언하지 않는다(뒤에 불러온 파일이 덮어쓸 수 없음 — 공통 .dialog 규칙 불변)', () => {
@@ -47,16 +68,22 @@ describe('CMP-34 환경설정 Dialog 크기', () => {
     for (const f of others) expect(readFileSync(f, 'utf8'), f).not.toMatch(/\.preferences-(body|tabs)\b/);
   });
 
-  it('멤버 관리 패널(환경설정 안): 「멤버 N명」 요약은 패널 제목 h1(--text-md)보다 작다 — /settings/members 기본 규칙은 그대로(QA D3)', () => {
-    expect(topLevelDecl(css, '.preferences-panel .member-admin-count', 'font-size')).toBe('var(--text-sm)');
-    expect(topLevelDecl(css, '.preferences-panel h1', 'font-size')).toBe('var(--text-md)');
+  it('패널 머리: h3와 컴포넌트 h1(기기·멤버 공통 .member-admin-title)이 같은 44px·--text-lg 상자, 「멤버 N명」(--text-md)은 머리보다 작다 — /settings/members 기본 규칙은 그대로(QA D3)', () => {
+    const head = css.match(/\.preferences-panel-title,\n\.preferences-panel h1\.member-admin-title \{([^}]*)\}/)?.[1] ?? '';
+    expect(head).toMatch(/min-block-size: 44px;/);
+    expect(head).toMatch(/font-size: var\(--text-lg\);/);
+    expect(head).toMatch(/font-weight: 700;/);
+    expect(css).not.toMatch(/\n\.preferences-panel h1 \{/);
+    expect(css).toMatch(/\.preferences-panel \.member-admin-count \{ font-size: var\(--text-md\); font-weight: 600; \}/);
     expect(topLevelDecl(read('features/members/members.css'), '.member-admin-count', 'font-size')).toBe('var(--text-xl)');
   });
 
   it('알림 패널 글자는 기본 본문 크기 토큰(--text-md), .push-settings는 pwa.css에서만 선언', () => {
     expect(topLevelDecl(read('features/pwa/pwa.css'), '.push-settings', 'font-size')).toBe('var(--text-md)');
-    const others = cssFiles(SRC).filter((f) => !f.endsWith('pwa.css'));
+    const others = cssFiles(SRC).filter((f) => !f.endsWith('pwa.css') && !f.endsWith('preferences.css'));
     for (const f of others) expect(readFileSync(f, 'utf8'), f).not.toMatch(/\.push-settings\b/);
+    // 환경설정 패널 안에서는 주요 버튼 정렬(R-6)만 덮는다 — 글자 크기는 pwa.css 그대로.
+    expect([...css.matchAll(/[^\n}]*\.push-settings\b[^{]*\{([^}]*)\}/g)].map((m) => m[0].trim())).toEqual(['.preferences-panel .push-settings { align-items: flex-start; }']);
   });
 });
 

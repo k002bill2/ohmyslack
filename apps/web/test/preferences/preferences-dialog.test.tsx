@@ -270,6 +270,19 @@ describe('AppShell 환경설정 배선', () => {
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
   });
 
+  it('owner 4탭 모두 장식 아이콘 svg 정확히 1개(user·bell·smartphone·users)', async () => {
+    installViewport(1280);
+    const user = userEvent.setup();
+    render(<App dataSource={fullSource('owner')} />);
+    const { dialog } = await openPreferences(user);
+    const tabs = within(dialog).getAllByRole('tab');
+    expect(tabs).toHaveLength(4);
+    for (const tab of tabs) expect(tab.querySelectorAll('svg'), tab.textContent ?? '').toHaveLength(1);
+    expect(tabs.map((t) => t.querySelector('svg')?.getAttribute('aria-hidden'))).toEqual(['true', 'true', 'true', 'true']);
+    expect(tabs[0]?.querySelector('svg')?.getAttribute('data-icon')).toBe('user');
+    expect(tabs[1]?.querySelector('svg')?.getAttribute('data-icon')).toBe('bell');
+  });
+
   it('AC2 member: 「멤버 관리」 탭 0, 내 계정 역할은 「멤버」', async () => {
     installViewport(1280);
     const user = userEvent.setup();
@@ -355,12 +368,13 @@ describe('AppShell 환경설정 배선', () => {
 
 describe('preferences.css', () => {
   const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../src/features/preferences/preferences.css'), 'utf8');
-  it('Dialog(elevated 면) 위 탭 hover는 --bg-hover-strong, 탭 44px, compact는 가로 스크롤 줄', () => {
+  it('Dialog(elevated 면) 위 탭 hover는 --bg-hover-strong, 탭 44px, compact는 2열 격자(가로 스크롤·줄바꿈 금지 없음)', () => {
     expect(css).toMatch(/\.preferences-tab:hover \{\s*background: var\(--bg-hover-strong\)/);
     expect(css).toContain('min-block-size: 44px');
     const compact = css.slice(css.indexOf('@media (width <= 640px)'));
-    expect(compact).toContain('flex-direction: row');
-    expect(compact).toContain('overflow-x: auto');
+    expect(compact).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(compact).not.toContain('overflow-x');
+    expect(compact).toContain('white-space: normal');
     expect(css).toContain('white-space: nowrap');
   });
 });
