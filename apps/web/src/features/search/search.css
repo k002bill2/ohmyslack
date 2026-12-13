@@ -181,6 +181,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 최근 검색(§2-23-18): × = 포인터 전용(aria-hidden), 24×24 fine · 44×44 compact. */
+.search-recent-remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.search-recent-remove:hover {
+  background: var(--bg-hover);
+}
+[data-layout='compact'] .search-recent-remove {
+  inline-size: 44px;
+  block-size: 44px;
+  margin-inline-end: calc(-1 * var(--space-3));
+}
 .search-option-results .search-option-label,
 .search-option[data-unread='true'] .search-option-label {
   font-weight: 600;
@@ -229,9 +249,306 @@
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
+/* 2단계 필터 줄(§2-23-17 ★D17): 요약 줄 첫 줄 전체 폭 → 수·정렬 줄. 줄바꿈만, 가로 스크롤 0. */
 .search-filter-slot {
-  flex: 1 1 0;
+  position: relative;
+  flex-basis: 100%;
   min-width: 0;
+}
+.search-count {
+  flex: 1 1 0;
+}
+.search-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.search-filter-chip {
+  display: inline-flex;
+  align-items: stretch;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+}
+.search-filter-chip[data-active='true'] {
+  background: var(--bg-active);
+}
+.search-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.search-filter-chip[data-active='true'] .search-filter-trigger {
+  font-weight: 600;
+  padding-inline-end: var(--space-1);
+}
+.search-filter-trigger:hover,
+.search-filter-clear:hover {
+  background: var(--bg-hover);
+}
+.search-filter-trigger:focus-visible,
+.search-filter-clear:focus-visible,
+.search-filter-clear-all:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.search-filter-value {
+  overflow: hidden;
+  max-inline-size: 14rem;
+  text-overflow: ellipsis;
+}
+.search-filter-chevron {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+.search-filter-chevron svg {
+  width: 12px;
+  height: 12px;
+  transform: rotate(90deg);
+}
+.search-filter-clear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  align-self: center;
+  margin-inline-end: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.search-filter-x {
+  display: inline-flex;
+}
+.search-filter-x svg,
+.search-recent-remove svg {
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg);
+}
+.search-filter-clear-all {
+  min-height: 32px;
+  padding: 0 var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.search-filter-clear-all:hover {
+  text-decoration: underline;
+}
+/* 429 대기 중 필터 변경 불가(§2-23 rate_limited + 필터 변경): 1단계 「다시 시도」 비활성 모양과 같은 토큰. */
+.search-filter-chip[data-disabled='true'] {
+  border-color: var(--border-subtle);
+  background: var(--bg-app);
+}
+.search-filter-trigger[aria-disabled='true'],
+.search-filter-trigger[aria-disabled='true']:hover,
+.search-filter-clear[aria-disabled='true'],
+.search-filter-clear[aria-disabled='true']:hover,
+.search-filter-clear-all[aria-disabled='true'],
+.search-filter-clear-all[aria-disabled='true']:hover,
+.search-filter-option[aria-disabled='true'],
+.search-filter-option[aria-disabled='true']:hover {
+  background: transparent;
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: default;
+}
+.search-filter-apply[aria-disabled='true'],
+.search-filter-apply[aria-disabled='true']:hover {
+  border-color: var(--border-subtle);
+  background: var(--bg-app);
+  color: var(--text-muted);
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .search-filter-trigger,
+  .search-filter-clear-all {
+    min-height: 38px;
+  }
+  .search-filter-clear {
+    inline-size: 44px;
+    block-size: 38px;
+  }
+}
+[data-layout='compact'] .search-filter-trigger {
+  min-height: 42px;
+}
+[data-layout='compact'] .search-filter-value {
+  max-inline-size: calc(100vw - 8rem);
+}
+[data-layout='compact'] .search-filter-clear {
+  inline-size: 44px;
+  block-size: 44px;
+  margin-block: -1px;
+  margin-inline-end: -1px;
+}
+[data-layout='compact'] .search-filter-clear-all {
+  min-height: 44px;
+}
+/* 팝오버(비모달 dialog): wide는 칩 아래 떠 있음(자리는 SearchFilters가 잰다), compact는 칩 줄 아래 흐름 블록. */
+.search-filter-pop {
+  position: absolute;
+  z-index: 41;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  box-sizing: border-box;
+  inline-size: min(20rem, 100%);
+  margin-block-start: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-app);
+  box-shadow: var(--shadow-float);
+}
+[data-layout='compact'] .search-filter-pop {
+  position: static;
+  inline-size: auto;
+  margin: var(--space-2) 0 0;
+  border: 0;
+  border-block: 1px solid var(--border-subtle);
+  border-radius: 0;
+  box-shadow: none;
+}
+.search-filter-find,
+.search-filter-field input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.search-filter-list {
+  overflow-y: auto;
+  max-block-size: min(20rem, 60dvh);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.search-filter-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.search-filter-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 꼬리표(「채널」·「DM」·비활성)는 긴 이름 옆에서도 한 줄(QA P3) — 줄어드는 쪽은 이름뿐. */
+.search-filter-option .search-option-kind {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.search-filter-option:hover {
+  background: var(--bg-hover);
+}
+.search-filter-option[data-active='true'] {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.search-filter-option[aria-selected='true'] {
+  background: var(--bg-active);
+  font-weight: 600;
+}
+.search-filter-note {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.search-filter-skeleton {
+  display: block;
+  block-size: 24px;
+  margin-block-start: var(--space-1);
+}
+.search-filter-radios {
+  display: flex;
+  flex-direction: column;
+}
+.search-filter-radio,
+.search-filter-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.search-filter-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+.search-filter-radio input,
+.search-filter-field input {
+  accent-color: var(--accent-strong);
+}
+.search-filter-range {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+.search-filter-error {
+  margin: var(--space-1) 0 0;
+  color: var(--danger-text);
+  font-size: var(--text-xs);
+}
+.search-filter-apply {
+  margin-block-start: var(--space-2);
+}
+@media (pointer: coarse) {
+  .search-filter-option,
+  .search-filter-radio {
+    min-height: 40px;
+  }
+}
+[data-layout='compact'] .search-filter-option,
+[data-layout='compact'] .search-filter-radio,
+[data-layout='compact'] .search-filter-find,
+[data-layout='compact'] .search-filter-field input {
+  min-height: 44px;
+}
+.search-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
 }
 .search-sort {
   display: inline-flex;

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import type { Space } from '../../data';
-import { HashIcon, SearchIcon } from '../sidebar';
+import { ClockIcon } from '../../ui/icons.js';
+import { HashIcon, PlusIcon, SearchIcon } from '../sidebar';
 import { normalizeSearchQuery, SEARCH_QUERY_MAX } from '../../../../../packages/shared/src/search.js';
 import { SEARCH_COPY } from './copy.js';
 import type { SearchSession } from './session.js';
@@ -68,21 +69,28 @@ export interface SearchBoxProps {
 /** CMP-44 SearchBox — 검색 페이지 머리 입력 combobox + 드롭다운(APG combobox 목록 자동완성, §2-23-1·2). 입력만으로는 서버 요청 0(★D10). */
 export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, lead }: SearchBoxProps) {
   const draft = useSyncExternalStore(session.subscribe, () => session.get().draft, () => session.get().draft);
+  const recent = useSyncExternalStore(session.subscribe, () => session.get().recent, () => session.get().recent);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
+  /** 최근 검색 활성 옵션(-1 = 없음 — 빈 입력 Enter는 동작 0, §2-23-18). */
+  const [recentActive, setRecentActive] = useState(-1);
   const listId = useId();
+  const hintId = useId();
   const list = useRef<HTMLUListElement>(null);
   const ime = useImeWindow();
   const q = normalizeSearchQuery(draft);
-  // 포커스 + 빈 아닌 검색어(QA D3 — compact도 blur·결과 복귀 때 닫힘).
-  const open = focused && q !== '' && !dismissed;
+  // 빈 입력 + 최근 ≥ 1이면 「최근 검색」(★D22), 아니면 1단계: 포커스 + 빈 아닌 검색어(QA D3 — compact도 blur·결과 복귀 때 닫힘).
+  const recentMode = q === '' && recent.length > 0;
+  const open = focused && !dismissed && (q !== '' || recentMode);
+  const currentRecent = Math.min(recentActive, recent.length - 1);
+  const recentId = (i: number) => `${listId}-r${i}`;
   const suggestions = q === '' ? [] : matchSpaces(spaces, titleOf, q).slice(0, SEARCH_SUGGESTIONS_MAX);
   const count = 1 + suggestions.length;
   const current = Math.min(active, count - 1);
   const tooLong = q.length > SEARCH_QUERY_MAX;
   const optionId = (i: number) => `${listId}-${i}`;
-  const activeOption = open ? optionId(current) : null;
+  const activeOption = !open ? null : recentMode ? (currentRecent >= 0 ? recentId(currentRecent) : null) : optionId(current);
   useEffect(() => {
     if (activeOption === null) return;
     list.current?.querySelector<HTMLElement>(`[id="${activeOption}"]`)?.scrollIntoView?.({ block: 'nearest' });
@@ -102,6 +110,40 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, lea
     onPickSpace(picked.id);
   };
 
+  const runRecent = (item: string) => {
+    session.setDraft(item);
+    setDismissed(true);
+    setRecentActive(-1);
+    onSearch(item);
+  };
+  /** 최근 항목 삭제(SF19): 활성은 다음 항목(없으면 이전), 포커스 입력 유지, 요청 0. */
+  const removeRecent = (index: number) => {
+    const item = recent[index];
+    if (item === undefined) return;
+    session.removeRecent(item);
+    if (recentActive >= 0) setRecentActive(Math.min(index, recent.length - 2));
+  };
+  const onRecentKey = (e: KeyboardEvent<HTMLInputElement>): boolean => {
+    if (!open || !recentMode) return false;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setRecentActive(e.key === 'ArrowDown' ? Math.min(currentRecent + 1, recent.length - 1) : Math.max(currentRecent - 1, -1));
+      return true;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const item = recent[currentRecent];
+      if (item !== undefined) runRecent(item);
+      return true;
+    }
+    if (e.key === 'Delete' && currentRecent >= 0) {
+      e.preventDefault();
+      removeRecent(currentRecent);
+      return true;
+    }
+    return false;
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     // 조합 중 키는 IME 몫 — 자체 키 처리보다 먼저(SEARCH-AC-11).
     if (composing(e, ime.active.current)) return;
@@ -111,12 +153,14 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, lea
       ime.justComposed.current = false;
       return;
     }
+    if (onRecentKey(e)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!open) {
-        if (e.key === 'ArrowDown' && q !== '') {
+        if (e.key === 'ArrowDown' && (q !== '' || recent.length > 0)) {
           setDismissed(false);
           setActive(0);
+          setRecentActive(-1);
         }
         return;
       }
@@ -137,7 +181,48 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, lea
     }
   };
 
-  const dropdown = open && (
+  const recentDropdown = open && recentMode && (
+    <ul ref={list} id={listId} role="listbox" aria-label={SEARCH_COPY.listboxLabel} className="search-dropdown search-recent">
+      <li role="presentation" className="search-group-label">
+        {SEARCH_COPY.recentGroup}
+      </li>
+      {recent.map((item, i) => (
+        <li
+          key={item}
+          id={recentId(i)}
+          role="option"
+          aria-selected={currentRecent === i}
+          aria-label={SEARCH_COPY.recentOption(item)}
+          aria-describedby={hintId}
+          className="search-option search-recent-option"
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runRecent(item)}
+        >
+          <span className="search-option-row">
+            <span className="search-glyph" aria-hidden="true">
+              <ClockIcon />
+            </span>
+            <span className="search-option-label">{item}</span>
+            <span
+              className="search-recent-remove"
+              aria-hidden="true"
+              title={SEARCH_COPY.recentRemove}
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                removeRecent(i);
+              }}
+            >
+              <PlusIcon />
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+  const dropdown = open && !recentMode && (
     <ul ref={list} id={listId} role="listbox" aria-label={SEARCH_COPY.listboxLabel} className="search-dropdown">
       <li
         id={optionId(0)}
@@ -216,10 +301,12 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, lea
               session.setDraft(e.target.value);
               setDismissed(false);
               setActive(0);
+              setRecentActive(-1);
             }}
             onFocus={() => {
               setFocused(true);
               setDismissed(false);
+              setRecentActive(-1);
             }}
             onBlur={() => setFocused(false)}
             onKeyDown={onKeyDown}
@@ -228,6 +315,10 @@ export function SearchBox({ session, spaces, titleOf, onSearch, onPickSpace, lea
         </div>
       </div>
       {dropdown}
+      {recentDropdown}
+      <span id={hintId} hidden>
+        {SEARCH_COPY.recentDeleteHint}
+      </span>
     </div>
   );
 }

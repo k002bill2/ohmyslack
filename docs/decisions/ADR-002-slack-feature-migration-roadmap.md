@@ -53,7 +53,7 @@
 - clarify 구조화(FR-BOT-12 제안, D-4 ★) — 텍스트 경로가 실제로 불편하다는 관찰 증거가 있을 때만.
 
 ### 3단계 — 사용 증거 후
-- 한국어 메시지 검색(FR-OPS-06, L) — 0단계 합성 평가 먼저. 결과 강조는 오프셋 반환, `ts_headline` HTML 직접 삽입 금지(Claude-Fable §4-3).
+- 한국어 메시지 검색(FR-OPS-06, L) — 0단계 합성 평가 먼저. 결과 강조는 오프셋 반환, `ts_headline` HTML 직접 삽입 금지(Claude-Fable §4-3). 검색 2단계(2026-12-13) = 필터(대화·작성자·날짜) + 최근 검색어(메모리) — 항목 2·계약 축 1(`GET /api/search` 필터 파라미터 + `invalid_filter`, TRD R3.41, ADR-007 §3).
 - 채널에서 Jarvis 부르기 — `BOT_CHANNEL_SPEC` FR-BOT-08–11(D-4 ★), Q1–Q8 결정 후.
 - 버튼형 승인 FR-BOT-07 — 보류(D-6 ★). 착수 시 조건: `request_id` 결속 필수, 버튼은 1회 승인·거절만(`session`·`always`는 텍스트 전용), 텍스트 `/approve` 병행(C-1 ★).
 

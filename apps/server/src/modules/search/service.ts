@@ -1,5 +1,6 @@
 import { SEARCH_RATE_PER_MIN, SEARCH_TOTAL_CAP, type SearchHit, type SearchResponse } from '../../shared.js';
 import { encodeSearchCursor, type SearchCursorKey } from './cursor.js';
+import type { SearchFilters } from './filters.js';
 import { findMatches } from './matches.js';
 import { SEARCH_STATEMENT_TIMEOUT_MS } from './repo.js';
 import type { SearchRow, SearchStore } from './store.js';
@@ -12,6 +13,10 @@ export interface SearchInput {
   readonly sort: SearchCursorKey['sort'];
   readonly after?: SearchCursorKey;
   readonly limit: number;
+  /** 2단계 필터(R3.41). 비어 있으면 1단계와 같은 결과. */
+  readonly filters: SearchFilters;
+  /** 다음 커서에 넣는 질의 지문(filters.ts searchFingerprint). */
+  readonly fingerprint: string;
 }
 
 export type SearchOutcome = { readonly kind: 'ok'; readonly response: SearchResponse } | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number };
@@ -26,11 +31,13 @@ export interface SearchService {
 export interface SearchServiceDeps {
   readonly store: SearchStore;
   readonly clock: () => number;
-  /** 대기 상한 ms(기본 SEARCH_STATEMENT_TIMEOUT_MS — 진행 중 검색은 그 안에 끝난다). 테스트 주입용. */
+  /** 대기 상한 ms(기본 SEARCH_QUEUE_WAIT_MS). 테스트 주입용. */
   readonly queueWaitMs?: number;
 }
 
 const WINDOW_MS = 60_000;
+/** 대기 상한: 실행 상한(SQL 문 기준) + 풀 연결 획득·BEGIN·SET LOCAL 여유. 앞 검색이 실행 상한으로 503 끝나는 순간 대기자가 429가 되지 않게(r2 P3-1). */
+export const SEARCH_QUEUE_WAIT_MS = SEARCH_STATEMENT_TIMEOUT_MS + 500;
 /** 계정당 「실행 1 + 대기 1」 상한(보안 SS-01②, TRD R3.40) 거절(밀려남·대기 초과)의 Retry-After 초. */
 const SEARCH_BUSY_RETRY_AFTER_SECONDS = 1;
 const BUSY: SearchOutcome = { kind: 'rate_limited', retryAfterSeconds: SEARCH_BUSY_RETRY_AFTER_SECONDS };
@@ -51,13 +58,16 @@ const toHit = (row: SearchRow, terms: readonly string[]): SearchHit => ({
   matches: findMatches(row.body, terms),
 });
 
-const cursorOf = (row: SearchRow, sort: SearchCursorKey['sort']): string =>
-  encodeSearchCursor(sort === 'relevance' ? { sort, score: row.score, micros: row.createdMicros, id: row.id } : { sort, micros: row.createdMicros, id: row.id });
+const cursorOf = (row: SearchRow, sort: SearchCursorKey['sort'], fingerprint: string): string =>
+  encodeSearchCursor(
+    sort === 'relevance' ? { sort, score: row.score, micros: row.createdMicros, id: row.id } : { sort, micros: row.createdMicros, id: row.id },
+    fingerprint,
+  );
 
 /** 메시지 검색(FR-OPS-06 1단계). 상태 변경·이벤트 없음. 검색어·본문은 로그·계측에 넘기지 않는다(B6). */
 export function createSearchService(deps: SearchServiceDeps): SearchService {
   const { store, clock } = deps;
-  const queueWaitMs = deps.queueWaitMs ?? SEARCH_STATEMENT_TIMEOUT_MS;
+  const queueWaitMs = deps.queueWaitMs ?? SEARCH_QUEUE_WAIT_MS;
   const windows = new Map<string, number[]>();
   /** 진행 중 검색이 있는 계정(메모리, 단일 프로세스). page·count 두 쿼리가 모두 끝난 뒤 release가 대기자에게 넘기거나 지운다. */
   const running = new Set<string>();
@@ -86,9 +96,18 @@ export function createSearchService(deps: SearchServiceDeps): SearchService {
     next.settle(true);
   };
 
-  /** 진행 중 검색이 끝나기를 기다린다. 기존 대기자는 밀어낸다(웹 createLatestRequests와 같은 최신 우선). */
+  /** 진행 중 검색이 끝나기를 기다린다. 기존 대기자는 밀어낸다(웹 createLatestRequests와 같은 최신 우선). 이미 끊긴 요청은 대기·밀어내기 없이 false. */
   const wait = (userId: string, onAbandon: OnAbandon | undefined): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
+      let abandoned = false;
+      let onGone = (): void => {
+        abandoned = true;
+      };
+      onAbandon?.(() => onGone());
+      if (abandoned) {
+        resolve(false);
+        return;
+      }
       waiting.get(userId)?.settle(false);
       let done = false;
       const waiter: Waiter = {
@@ -102,7 +121,7 @@ export function createSearchService(deps: SearchServiceDeps): SearchService {
       };
       const timer = setTimeout(() => waiter.settle(false), queueWaitMs);
       waiting.set(userId, waiter);
-      onAbandon?.(() => waiter.settle(false));
+      onGone = () => waiter.settle(false);
     });
 
   return {
@@ -125,8 +144,16 @@ export function createSearchService(deps: SearchServiceDeps): SearchService {
   };
 
   async function run(userId: string, input: SearchInput): Promise<SearchOutcome> {
-    const request = { userId, terms: input.terms, phrase: input.phrase, sort: input.sort, limit: input.limit + 1, ...(input.after === undefined ? {} : { after: input.after }) };
-    const queries = [store.page(request), store.count(userId, input.terms, SEARCH_TOTAL_CAP)] as const;
+    const request = {
+      userId,
+      terms: input.terms,
+      phrase: input.phrase,
+      sort: input.sort,
+      limit: input.limit + 1,
+      filters: input.filters,
+      ...(input.after === undefined ? {} : { after: input.after }),
+    };
+    const queries = [store.page(request), store.count(userId, input.terms, SEARCH_TOTAL_CAP, input.filters)] as const;
     try {
       const [rows, counted] = await Promise.all(queries);
       const items = rows.slice(0, input.limit);
@@ -135,7 +162,7 @@ export function createSearchService(deps: SearchServiceDeps): SearchService {
         kind: 'ok',
         response: {
           results: items.map((row) => toHit(row, input.terms)),
-          next_cursor: last === undefined ? null : cursorOf(last, input.sort),
+          next_cursor: last === undefined ? null : cursorOf(last, input.sort, input.fingerprint),
           total: Math.min(counted, SEARCH_TOTAL_CAP),
           total_capped: counted > SEARCH_TOTAL_CAP,
         },

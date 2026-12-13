@@ -608,7 +608,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const [overlay, setOverlay] = useState<'shortcuts' | 'notifications' | 'preferences' | null>(null);
   /** CMP-44 검색 세션(메모리만, ★D1·D9). 데이터 소스 수명에 하나 — 결과 화면을 다시 열어도 같은 세션. */
   const searchSession = useMemo(
-    () => (dataSource.search === undefined ? null : createSearchSession({ search: (q, sort, cursor) => dataSource.search!(q, sort, cursor), announce: setAnnouncement })),
+    () => (dataSource.search === undefined ? null : createSearchSession({ search: (q, sort, cursor, filters) => dataSource.search!(q, sort, cursor, filters), announce: setAnnouncement })),
     [dataSource, setAnnouncement],
   );
   /** 검색 입력 포커스 + 전체 선택 요청(SF1·SF9). */
@@ -788,15 +788,26 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     focusFirst(root, prefersNoAutoKeyboard() ? ENTRY_FOCUS_TOUCH : ENTRY_FOCUS);
   }, [state.conversationId, focusTick]);
 
+  // QA §4-2: 목록이 확정됐는데(로딩·catch-up 아님) 주소의 대화가 없으면 빈 화면 대신 안내(나간 채널 새로고침·삭제·오타).
+  // 동작은 성공했지만 목록에서 아직 확인되지 않은 대화는 데이터 계층이 `pendingIds`로 알린다(Codex r1·r3 P2).
+  const listSettled = (snap.listState ?? 'ready') === 'ready' && snap.connection !== 'catching-up';
+  const unconfirmed = state.conversationId !== null && (snap.pendingIds ?? []).includes(state.conversationId);
+  const missingShown = !members && space === undefined && state.conversationId !== null && listSettled && !unconfirmed;
+
   // 열린 대화가 목록에서 사라져(다른 기기 나가기·삭제) 「찾을 수 없음」으로 바뀌고 포커스가 사라진 작성기와 함께 BODY로 떨어졌으면 그 화면으로.
+  // 사라진 순간(catch-up 중이면 화면이 아직 없다)에는 표시만 하고, 「찾을 수 없음」이 실제로 그려진 커밋에서 판정한다(r2 P3-3).
   const shownSpaceId = useRef<string | null>(null);
+  const lostSpaceId = useRef<string | null>(null);
   useEffect(() => {
     const prev = shownSpaceId.current;
     shownSpaceId.current = space?.id ?? null;
-    if (space !== undefined || prev === null || prev !== state.conversationId) return;
+    if (space !== undefined) lostSpaceId.current = null;
+    else if (prev !== null && prev === state.conversationId) lostSpaceId.current = prev;
+    if (!missingShown || lostSpaceId.current === null || lostSpaceId.current !== state.conversationId) return;
+    lostSpaceId.current = null;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     if (shell.current !== null) focusFirst(shell.current, MISSING_FOCUS);
-  }, [space, state.conversationId]);
+  }, [space, state.conversationId, missingShown]);
 
   // 채널 삭제 성공 뒤(FR-CONV-06): 다음 대화의 제목(비텍스트) → 없으면 사이드바 선택 항목·사이드바. 작성기는 터치 여부와 무관하게 건너뛴다.
   useEffect(() => {
@@ -1168,6 +1179,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         spaces={snap.spaces}
         input={{ spaces: searchSpaces, titleOf: spaceTitle, onSearch: runSearch, onPickSpace: pickSearchSpace }}
         {...(dataSource.searchAuthor === undefined ? {} : { authorOf: dataSource.searchAuthor.bind(dataSource) })}
+        {...(snap.account === undefined ? {} : { me: snap.account })}
+        {...(dataSource.listMembers === undefined ? {} : { listMembers: dataSource.listMembers.bind(dataSource) })}
         onFocusInput={openSearch}
         onOpen={(href) => {
           const url = new URL(href, 'https://app.invalid');
@@ -1397,11 +1410,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(deletion === undefined ? {} : { deletion })}
     />
   );
-  // QA §4-2: 목록이 확정됐는데(로딩·catch-up 아님) 주소의 대화가 없으면 빈 화면 대신 안내(나간 채널 새로고침·삭제·오타).
-  // 동작은 성공했지만 목록에서 아직 확인되지 않은 대화는 데이터 계층이 `pendingIds`로 알린다(Codex r1·r3 P2).
-  const listSettled = (snap.listState ?? 'ready') === 'ready' && snap.connection !== 'catching-up';
-  const unconfirmed = state.conversationId !== null && (snap.pendingIds ?? []).includes(state.conversationId);
-  const missing = !members && space === undefined && state.conversationId !== null && listSettled && !unconfirmed && (
+  const missing = missingShown && (
     <MissingConversation
       breakpoint={bp}
       // 숨은 `?thread=`가 복원돼 있어도 한 번에 목록으로(`back`은 스레드부터 닫는다 — Codex r1 P2).

@@ -558,15 +558,19 @@ describe('CMP-44 검색 전용 페이지(§2-23 page-spec 신규 AC)', () => {
     expect(screen.queryByRole('combobox', { name: SEARCH_COPY.inputLabel })).toBeNull();
   });
 
-  it('SEARCH-AC-35 /search Tab 순서: 페이지 입력 → 「관련도순」 → 「최신순」 → 첫 카드, 필터 자리는 포커스 대상·보이는 텍스트 0', async () => {
+  it('SEARCH-AC-35 (SEARCH-AC-39 개정, 2단계 필터 칩) /search Tab 순서: 페이지 입력 → 필터 칩 3 → 「관련도순」 → 「최신순」 → 첫 카드', async () => {
     const { user, input, answer, search } = setup(1280);
     await search('회의');
     await answer(0, page([hit('m1'), hit('m2')]));
     const slot = document.querySelector('.search-filter-slot') as HTMLElement;
     expect(slot.getAttribute('data-slot')).toBe('filters');
-    expect(slot.textContent).toBe('');
-    expect(slot.querySelectorAll('a, button, input, [tabindex]')).toHaveLength(0);
+    const chips = [...slot.querySelectorAll<HTMLElement>('.search-filter-trigger')];
+    expect(chips).toHaveLength(3);
     input().focus();
+    for (const chip of chips) {
+      await user.tab();
+      expect(document.activeElement).toBe(chip);
+    }
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: SEARCH_COPY.sortRelevance }));
     await user.tab();
