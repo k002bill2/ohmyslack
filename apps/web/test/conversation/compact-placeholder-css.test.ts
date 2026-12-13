@@ -28,6 +28,7 @@ const CSS_ORDER = [
   'features/sessions/sessions.css', // features/sessions/index.ts:2
   'features/members/members.css', // features/members/index.ts:2
   'features/search/search.css', // features/search/SearchBox.tsx:7(AppShell.tsx → ../search 경유)
+  'features/status-board/status-board.css', // features/status-board/StatusBoardLink.tsx:5(sidebar/Sidebar.tsx → ../status-board 경유, refresh.css보다 앞)
   'features/unreads/unreads.css', // features/unreads/UnreadsScreen.tsx:9
   'features/thread/thread.css', // features/thread/index.ts:2
   'features/pwa/pwa.css', // features/pwa/index.ts:2

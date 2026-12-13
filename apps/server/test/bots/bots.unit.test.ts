@@ -55,6 +55,7 @@ function fakePool(): { pool: pg.Pool; params: unknown[][] } {
       if (u !== undefined) u.status = 'disabled';
       return res([]);
     }
+    if (sql.startsWith('DELETE FROM status_boards')) return res([]);
     if (sql.startsWith('UPDATE bot_tokens SET revoked_at = $2 WHERE bot_user_id')) {
       const hit = live(p[0] as string);
       for (const t of hit) t.revoked_at = p[1] as Date;

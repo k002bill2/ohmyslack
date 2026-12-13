@@ -14,6 +14,7 @@ import { FolderedSpaceList, type FolderCreateLink } from './SidebarFolders.js';
 import type { SidebarFoldersApi, SidebarFoldersSnapshot } from '../../data';
 import { Skeleton } from '../../ui/Skeleton.js';
 import { RailBundles, type RailFocusWithin } from './RailBundles.js';
+import { StatusBoardLink } from '../status-board';
 
 export interface SidebarProps {
   readonly spaces: readonly Space[];
@@ -29,6 +30,12 @@ export interface SidebarProps {
   readonly onOpenReminders?: () => void;
   /** 지금 「나중에 알림」 화면이면 true(`aria-current="page"`). */
   readonly remindersCurrent?: boolean;
+  /** 「진행 현황」 행(UI_STATES §2-24-2 — 「새 글」 바로 아래). statusSummary가 null/없음(상태판 0개·첫 응답 전·실패)이면 렌더하지 않는다. */
+  readonly onOpenStatus?: () => void;
+  readonly statusCurrent?: boolean;
+  readonly statusSummary?: { readonly open: number; readonly alert: number } | null;
+  /** 진행 현황 레이어(UI_STATES §2-24-15 ★C): 공간 목록 뒤·계정 카드 앞 고정 슬롯. 펼친 사이드바에서만 렌더. */
+  readonly statusLayer?: ReactNode;
   readonly selectedId: string | null;
   /** §5-2 접힘(72px): 이름은 `aria-label`·툴팁으로만. */
   readonly collapsed: boolean;
@@ -271,6 +278,9 @@ export function Sidebar(props: SidebarProps) {
           </a>
         )}
         {props.onOpenUnreads && <UnreadsLink {...props} />}
+        {props.onOpenStatus && props.statusSummary != null && (
+          <StatusBoardLink summary={props.statusSummary} collapsed={collapsed} current={props.statusCurrent === true} onOpen={props.onOpenStatus} cap={BADGE_CAP} />
+        )}
         {props.onOpenReminders && (
           <a
             href="/reminders"
@@ -309,6 +319,7 @@ export function Sidebar(props: SidebarProps) {
         )}
       </div>
       <SpaceListBody {...props} folderCreate={folderCreate} railFocus={railFocus} />
+      {!collapsed && props.statusLayer}
       {props.onToggleCollapse && collapsed && (
         <div className="sidebar-expand">
           <IconAction label={SIDEBAR_TOGGLE_COPY.expand} onClick={props.onToggleCollapse}>

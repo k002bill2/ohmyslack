@@ -17,6 +17,7 @@ export * from './saved.js';
 export * from './search.js';
 export * from './thread-mute.js';
 export * from './sidebar-folders.js';
+export * from './status-board.js';
 export * from './reminders.js';
 export * from './sync.js';
 export * from './realtime.js';

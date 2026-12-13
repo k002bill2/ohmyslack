@@ -37,6 +37,7 @@ import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/t
 import { createThreadMuteState } from './thread-mutes.js';
 import { reminderWriteResponseSchema } from '../../../../packages/shared/src/reminders.js';
 import { createReminderState, toReminderEntry } from './reminders.js';
+import { createStatusBoardState } from './status-boards.js';
 import { parseSttStatus, parseTranscript } from './stt.js';
 import { createApi, HttpStatusError, isUnreachable, NetworkError, TimeoutError, type FetchLike } from './api.js';
 import { emptyFold, foldDeleted, foldMessage, foldReactions, orderedMessages, type FoldState } from './fold.js';
@@ -160,7 +161,7 @@ function toSpace(c: Summary, names: ReadonlyMap<string, string>, reads: Readonly
     unreadReplyCount: unreadReplies(c, reads),
     lastReadSeq: read,
     // 봇 DM 판정은 목록 projection의 peer_kind — 비활성 봇은 GET /api/members(활성만)에 없어도 배지·고정 유지(W-22b, Codex W-19b P2).
-    ...(c.kind === 'dm' && c.peer_kind === 'bot' ? { bot: true } : {}),
+    ...(c.kind === 'dm' && c.peer_kind === 'bot' ? { bot: true, ...(c.peer_user_id === null ? {} : { botUserId: c.peer_user_id }) } : {}),
     ...(peerInactive === undefined ? {} : { peerInactiveName: peerInactive }),
   };
 }
@@ -240,6 +241,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     (item) => toReminderEntry(item, (id) => author(id) || AUTHOR_NAME_COPY.unknown, (id) => bots.has(id)),
     failureOf,
   );
+  /** 봇 상태판(진행 현황, TRD R3.40 — status-boards.ts). 메모리만. */
+  const statusBoards = createStatusBoardState({ fetchList: () => api.get('/api/status-boards'), failureOf, onChange: () => emit() });
   const reminderFlights = new Map<string, Promise<ActionResult<null>>>();
   let reminderInFlight: ReadonlySet<string> = new Set();
   let account: Account | undefined;
@@ -658,6 +661,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       ...(reminderEntries === undefined ? {} : { reminderEntries }),
       reminderDroppedConversations: reminders.droppedConversations(),
       reminderInFlight,
+      statusBoards: statusBoards.snapshot(),
       ...(account === undefined ? {} : { account }),
     });
     listeners.forEach((l) => l());
@@ -699,6 +703,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     sidebarFolders.clear();
     mutes.clear();
     reminders.clear();
+    statusBoards.clear();
     spaces = [];
     summaries = [];
     leftChannels = new Map();
@@ -915,6 +920,11 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     // 사이드바 폴더(FR-CONV-07): 본인 연결의 전체 목록으로 통째로 교체(진행 중 GET은 버림).
     if (frame.type === 'sidebar_folders.changed') {
       sidebarFolders.replace(frame.folders);
+      return;
+    }
+    // 봇 상태판(UI_STATES §2-24-4): 그 봇 상태판 통째 교체·제거(revision 규칙은 status-boards.ts).
+    if (frame.type === 'status_board.updated') {
+      statusBoards.applyFrame(frame.bot_user_id, frame.board);
       return;
     }
     if (frame.type === 'message.deleted') {
@@ -1486,6 +1496,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         void sidebarFolders.refresh();
         // 나중에 알림도 sync에 없다 — 시작·재연결·전경 복귀(visibilitychange) 때 1회(REMIND-AC-09).
         void reminders.refresh();
+        // 봇 상태판도 sync에 없다 — 시작·재연결·410 리셋 뒤 1회(STBOARD-AC-13). 끊김 전 요청을 공유하지 않는다(REVIEW 3.13).
+        void statusBoards.resync();
       } else if (gen === generation && !ended && listState === 'ready' && sidebarFolders.snapshot().status === 'loading') {
         // 위 catch와 같은 규칙(예외 없이 ok=false로 끝난 복귀).
         void sidebarFolders.refresh();
@@ -2243,6 +2255,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     setReminder: (messageId, remindAt) => attemptReminder(messageId, remindAt),
     clearReminder: (messageId) => attemptReminder(messageId, null),
     refreshReminders: () => (ended ? Promise.resolve({ ok: false, status: 'network' }) : reminders.refresh()),
+    refreshStatusBoards: () => (ended ? Promise.resolve() : statusBoards.refresh()),
     listUnread: (conversationId, afterSeq) => {
       // 세션 종료·삭제·목록에 없는 대화(접근 상실)는 GET 0(Codex r1 P2-5).
       if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) return Promise.resolve({ ok: false, status: 'network' });
