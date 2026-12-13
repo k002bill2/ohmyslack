@@ -32,7 +32,7 @@ import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
 import { useTouchActions } from '../../ui/touch-actions.js';
 import { useFocusAfterLeave } from './focus-after-leave.js';
 import { SpacePanel, type PanelKind } from './SpacePanel.js';
-import { initialShellState, shellReducer, adjacentSpace } from './shell-state.js';
+import { initialShellState, shellReducer, adjacentSpace, type ShellState } from './shell-state.js';
 import { useSplit } from './useSplit.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
@@ -64,6 +64,18 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
 type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders' | 'search';
 
 /** 주소의 설정 화면(새로고침 복원·뒤로가기). 아니면 null. */
+/** 검색 진입 출처(search2-back). 포커스 처리가 없는 화면(설정·공간 패널)은 기록하지 않는다(= 「공간」 폴백, BODY 낙하 방지). */
+type SearchOrigin =
+  | { readonly kind: 'conversation'; readonly conversationId: string; readonly threadRootId: string | null }
+  | { readonly kind: 'saved' | 'unreads' | 'reminders' };
+
+function searchOriginOf(settings: SettingsKind | null, panelOpen: boolean, state: ShellState): SearchOrigin | null {
+  if (panelOpen) return null;
+  if (settings === 'saved' || settings === 'unreads' || settings === 'reminders') return { kind: settings };
+  if (settings !== null || state.conversationId === null) return null;
+  return { kind: 'conversation', conversationId: state.conversationId, threadRootId: state.threadRootId };
+}
+
 function settingsFrom(history: RouteHistory | undefined): SettingsKind | null {
   const kind = history === undefined ? null : parseRoute(history.pathname()).kind;
   return kind === 'members' || kind === 'sessions' || kind === 'saved' || kind === 'unreads' || kind === 'reminders' || kind === 'search' ? kind : null;
@@ -563,6 +575,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const unreadsOpenedGroup = useRef<{ readonly id: string; readonly order: readonly string[] } | null>(null);
   /** `openedFromSaved`가 가리키는 목록 화면(저장 목록 또는 새 글) — 그 대화의 「뒤로」가 돌아갈 곳. */
   const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders' | 'search'>('saved');
+  /** compact 검색 머리 「뒤로」가 돌아갈 곳(search2-back) — `/search`로 새로 진입할 때만 기록. null = 「공간」. 메모리만. */
+  const searchEntryOrigin = useRef<SearchOrigin | null>(null);
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
@@ -785,6 +799,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const openSearch = () => {
     if (searchSession === null) return;
     if (settings !== 'search') {
+      searchEntryOrigin.current = searchOriginOf(settings, panel !== null, state);
       openedFromSaved.current = null;
       setPanel(null);
       setSettings('search');
@@ -1077,6 +1092,39 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       onDone={goTo}
     />
   );
+  /**
+   * compact 검색 머리 「뒤로」(search2-back): 진입 직전 화면으로 replace — 기록을 거슬러 가지 않는다(history.back 금지).
+   * 주소가 먼저 같아져 주소 동기화 effect는 push하지 않는다. 출처 없음·사라진 대화 = 「공간」 + 「검색」 내비 포커스.
+   */
+  const backFromSearch = () => {
+    const origin = searchEntryOrigin.current;
+    searchEntryOrigin.current = null;
+    if (origin !== null && origin.kind === 'conversation' && snap.spaces.some((s) => s.id === origin.conversationId)) {
+      const path = formatRoute({ kind: 'conversation', conversationId: origin.conversationId });
+      history?.replace(origin.threadRootId === null ? path : withThread(path, origin.threadRootId));
+      setSettings(null);
+      dispatch({ type: 'select-space', conversationId: origin.conversationId });
+      if (origin.threadRootId === null) {
+        // SF11: 대화 진입 포커스(F4 작성기, 터치는 제목)를 그대로 쓴다.
+        focusComposer.current = true;
+        bumpFocus();
+      } else dispatch({ type: 'open-thread', rootId: origin.threadRootId });
+      return;
+    }
+    if (origin !== null && origin.kind !== 'conversation') {
+      // 목록 화면은 기존 진입 포커스(h1) — 방금 연 항목 복원은 그 목록에서 연 대화의 「뒤로」 경로에서만.
+      if (origin.kind === 'saved') savedOpened.current = null;
+      else if (origin.kind === 'unreads') unreadsOpened.current = null;
+      else remindersOpened.current = null;
+      history?.replace(formatRoute({ kind: origin.kind }));
+      setSettings(origin.kind);
+      return;
+    }
+    sidebarFocus.current = { conversationId: null, search: true };
+    history?.replace(formatRoute({ kind: 'root' }));
+    setSettings(null);
+    dispatch({ type: 'route', conversationId: null });
+  };
   const searchScreen = settings === 'search' && searchSession !== null && (
     <main className="conversation-pane saved-pane search-pane">
       <SearchResults
@@ -1102,13 +1150,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         }}
         {...(bp === 'compact'
           ? {
-              // 「뒤로」 = 항상 「공간」(QA r3): `/` replace — 주소가 먼저 같아져 주소 동기화 effect는 push하지 않는다.
-              onBack: () => {
-                sidebarFocus.current = { conversationId: null, search: true };
-                history?.replace(formatRoute({ kind: 'root' }));
-                setSettings(null);
-                dispatch({ type: 'route', conversationId: null });
-              },
+              onBack: backFromSearch,
             }
           : {})}
       />
