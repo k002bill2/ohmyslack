@@ -57,6 +57,8 @@ interface PanelProps {
   readonly error: boolean;
   readonly focusPanel: boolean;
   readonly onFocused: () => void;
+  /** 패널 안 포커스 진입 → 고정(오버로 열린 패널도 유예 타이머로 닫히지 않게). */
+  readonly onFocusIn: () => void;
   readonly onClose: () => void;
   readonly onPointerEnter: () => void;
   readonly onPointerLeave: () => void;
@@ -95,7 +97,8 @@ function useFocusRescue(panel: React.RefObject<HTMLDivElement | null>, trigger: 
   };
 }
 
-function PanelEmpty({ bundle, sidebar }: { readonly bundle: RailBundle; readonly sidebar: SidebarProps }) {
+/** 빈 묶음 행동. 트리거로 먼저 → 닫기 → Dialog 열기 — Dialog가 트리거를 복귀 대상으로 잡는다(취소해도 body 금지, REVIEW 3.14). */
+function PanelEmpty({ bundle, sidebar, backToTrigger }: { readonly bundle: RailBundle; readonly sidebar: SidebarProps; readonly backToTrigger: () => void }) {
   const dms = bundle.key === 'dms';
   const owner = sidebar.account?.role === 'owner';
   const action = dms
@@ -107,7 +110,12 @@ function PanelEmpty({ bundle, sidebar }: { readonly bundle: RailBundle; readonly
     <div className="rail-flyout-empty">
       <p>{dms ? SIDEBAR_RAIL_COPY.emptyDms : SIDEBAR_RAIL_COPY.emptyChannels}</p>
       {action && (
-        <button type="button" className="btn btn-secondary rail-flyout-action" onClick={action.run}>
+        <button type="button" className="btn btn-secondary rail-flyout-action"
+          onClick={() => {
+            backToTrigger();
+            action.run();
+          }}
+        >
           {action.label}
         </button>
       )}
@@ -162,7 +170,10 @@ function RailFlyout(p: PanelProps) {
     <SpaceListItem key={space.id} space={space} selected={space.id === sidebar.selectedId} collapsed={false} onSelect={choose} {...(sidebar.onRejoin ? { onRejoin: sidebar.onRejoin } : {})} />
   );
   return (
-    <div ref={panel} id={p.id} role="region" aria-label={SIDEBAR_RAIL_COPY.panelLabel(LABEL[bundle.key])} className="rail-flyout" onKeyDown={onKeyDown} onBlur={onBlur} onFocus={onRowFocus} onPointerEnter={p.onPointerEnter} onPointerLeave={p.onPointerLeave}>
+    <div ref={panel} id={p.id} role="region" aria-label={SIDEBAR_RAIL_COPY.panelLabel(LABEL[bundle.key])} className="rail-flyout" onKeyDown={onKeyDown} onBlur={onBlur} onFocus={(e) => {
+        p.onFocusIn();
+        onRowFocus(e);
+      }} onPointerEnter={p.onPointerEnter} onPointerLeave={p.onPointerLeave}>
       <div className="rail-flyout-head">
         <span className="rail-flyout-title">{LABEL[bundle.key]}</span>
         <span className="rail-flyout-count">{SIDEBAR_RAIL_COPY.count(bundle.spaces.length)}</span>
@@ -171,7 +182,7 @@ function RailFlyout(p: PanelProps) {
         {p.error ? (
           <ErrorState message={ERROR_COPY.network} {...(sidebar.onRetryList ? { onRetry: sidebar.onRetryList } : {})} />
         ) : bundle.spaces.length === 0 && bundle.key !== 'folders' ? (
-          <PanelEmpty bundle={bundle} sidebar={sidebar} />
+          <PanelEmpty bundle={bundle} sidebar={sidebar} backToTrigger={backToTrigger} />
         ) : (
           bundle.sections.map((s) => (
             <section key={s.key} className="space-section">
@@ -207,8 +218,14 @@ function useVanishedBundle(open: RailBundleKey | null, list: readonly RailBundle
   });
 }
 
+/** 레일 안 포커스 추적(Sidebar가 펼침 전환 때 포커스를 펼친 목록으로 넘기는 데 쓴다). */
+export interface RailFocusWithin {
+  readonly onFocus: () => void;
+  readonly onBlur: (e: FocusEvent<HTMLElement>) => void;
+}
+
 /** 레일 묶음 목록. 오류(목록 0 + 요청 실패)면 「채널」 묶음 1개 + 패널 안 ErrorState(72px 폭에서 문장 불가). */
-export function RailBundles({ sidebar, error }: { readonly sidebar: SidebarProps; readonly error: boolean }) {
+export function RailBundles({ sidebar, error, focusWithin }: { readonly sidebar: SidebarProps; readonly error: boolean; readonly focusWithin?: RailFocusWithin }) {
   const hover = !useTouchActions();
   const fly = useRailFlyout(hover);
   const root = useRef<HTMLDivElement>(null);
@@ -233,7 +250,7 @@ export function RailBundles({ sidebar, error }: { readonly sidebar: SidebarProps
     }
   };
   return (
-    <div ref={root} className="rail-bundles">
+    <div ref={root} className="rail-bundles" onFocus={focusWithin?.onFocus} onBlur={focusWithin?.onBlur}>
       {list.map((b) => {
         const open = fly.state.open === b.key;
         const id = `${panelId}-${b.key}`;
@@ -271,6 +288,7 @@ export function RailBundles({ sidebar, error }: { readonly sidebar: SidebarProps
                 error={error}
                 focusPanel={fly.state.focusPanel}
                 onFocused={fly.focused}
+                onFocusIn={fly.pin}
                 onClose={fly.close}
                 onPointerEnter={fly.keep}
                 onPointerLeave={fly.leave}

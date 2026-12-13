@@ -50,7 +50,7 @@ export function railBundles(spaces: readonly Space[], folders: readonly SidebarF
 
 export interface RailFlyoutState {
   readonly open: RailBundleKey | null;
-  /** 클릭·탭·키보드로 연 경우 — 포인터 이탈로 닫히지 않는다. */
+  /** 클릭·탭·키보드로 연 경우, 또는 패널 안으로 포커스가 들어온 경우 — 포인터 이탈로 닫히지 않는다. */
   readonly pinned: boolean;
   /** 키보드로 열어 패널 항목에 포커스를 보내야 함. */
   readonly focusPanel: boolean;
@@ -102,5 +102,10 @@ export function useRailFlyout(hover: boolean) {
     setState({ open: key, pinned: true, focusPanel: true });
   };
   const focused = () => setState((s) => (s.focusPanel ? { ...s, focusPanel: false } : s));
-  return { state, enter, leave, keep, toggle, openByKeyboard, close, focused };
+  /** 오버로 연 패널에 키보드 포커스가 들어오면 고정 — 유예 타이머가 포커스한 행을 언마운트하지 않게(REVIEW 3.14). */
+  const pin = () => {
+    keep();
+    setState((s) => (s.open !== null && !s.pinned ? { ...s, pinned: true } : s));
+  };
+  return { state, enter, leave, keep, toggle, openByKeyboard, close, focused, pin };
 }
