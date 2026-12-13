@@ -548,11 +548,12 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 |---|---|---|
 | `index.ts` | 모듈 공개 API(라우트 등록 함수·서비스 생성) | `app.ts`가 메인 리스너에만 등록(봇 리스너 등록 0, B9) |
 | `routes.ts` | `GET /api/search` 등록, `access: account` 메타(`markAccountGuard`), 쿼리 검증(shared `searchQuerySchema` — NFC·trim·공백 분리·검색어 수 — 와 cursor 해석 → 400 `invalid_query`), 서비스의 429 결과에 `Retry-After` 헤더 | 판정 순서 401 → 400 → 429 → 조회(TRD R3.39). 레지스트리 테스트가 새 라우트를 자동 수집 |
-| `service.ts` | 계정별 레이트리밋(메모리 60초 창, 버킷 `search` — 400 뒤에만 소비 → 429 `search_rate_limited`), 페이지(limit+1)·`total`(cap+1) 조회 병렬, repo 결과에 `matches`를 붙여 응답·다음 cursor 조립 | 접근 판정은 repo SQL의 멤버십 필터 — `account` 메타 + 멤버십 필터 패턴(`GET /api/conversations`와 같음). 다중 대화 검색이라 단건 `assertAccess`를 반복하지 않는다(B2 우회 아님 — 대화 단위 메타가 아님) |
-| `repo.ts` | 검색 전용 SQL 1곳: `messages`·`conversations`·`conversation_members` 테이블을 읽는다. 가시성 조건 = `messages/saved-repo.ts` `VISIBLE_FROM`과 같음(메시지·대화 `deleted_at IS NULL`, 요청자 멤버십 `left_at IS NULL`) — 같은 조건을 쓰는 이유를 쿼리 주석으로 남김. 검색어별 `ILIKE … ESCAPE '\'` AND, 파라미터 바인딩, `total` = `count(*) FROM (… LIMIT cap+1)` | 읽기 전용, 마이그레이션 0, 다른 모듈 repo import 0(B1) |
+| `service.ts` | 계정당 진행 중 검색 1건 상한(메모리, 초과 429 `search_rate_limited` + `Retry-After: 1`, 버킷보다 먼저 판정 → 버킷 미소비, page·count 모두 끝나면 해제 — TRD R3.40), 계정별 레이트리밋(메모리 60초 창, 버킷 `search` — 400 뒤에만 소비 → 429 `search_rate_limited`), 페이지(limit+1)·`total`(cap+1) 조회 병렬, repo 결과에 `matches`를 붙여 응답·다음 cursor 조립 | 접근 판정은 repo SQL의 멤버십 필터 — `account` 메타 + 멤버십 필터 패턴(`GET /api/conversations`와 같음). 다중 대화 검색이라 단건 `assertAccess`를 반복하지 않는다(B2 우회 아님 — 대화 단위 메타가 아님) |
+| `repo.ts` | 검색 전용 SQL 1곳: `messages`·`conversations`·`conversation_members` 테이블을 읽는다. 가시성 조건 = `messages/saved-repo.ts` `VISIBLE_FROM`과 같음(메시지·대화 `deleted_at IS NULL`, 요청자 멤버십 `left_at IS NULL`) — 같은 조건을 쓰는 이유를 쿼리 주석으로 남김. 검색어별 `ILIKE … ESCAPE '\'` AND(검색어 하나 = NFC·NFD 형태 OR, 구문 +2도 같은 OR — R3.40), 파라미터 바인딩, `total` = `count(*) FROM (… LIMIT cap+1)` | 읽기 전용, 마이그레이션 0, 다른 모듈 repo import 0(B1) |
 | `store.ts` | `SearchStore` 인터페이스(페이지·count) — 서비스 단위 테스트·주입 경계 | 타입만 |
 | `cursor.ts` | keyset 커서 인코딩·디코딩(불투명 base64url — 형식·정렬 불일치·범위 위반·19자리 숫자는 400) | 순수 함수(단위 테스트) |
-| `matches.ts` | `body`의 UTF-16 오프셋 계산(검색어별 모든 일치·대소문자 무시·겹침 병합·시작 오름차순) | 순수 함수(단위 테스트). HTML 생성 0 |
+| `matches.ts` | `body`의 UTF-16 오프셋 계산(검색어별 모든 일치 — NFC·NFD 두 형태 모두 원문 오프셋, R3.40 — ·대소문자 무시·겹침 병합·시작 오름차순) | 순수 함수(단위 테스트). HTML 생성 0 |
+| `forms.ts` | 검색어 비교 형태 `searchTermForms`(NFC·NFD, 같으면 하나 — R3.40) | 순수 함수. repo·matches가 같은 규칙을 쓴다 |
 | shared `packages/shared/src/search.ts` | `SEARCH_*` 상수·오류 코드 상수·`searchResponseSchema` | B5 단일 정의(정본 값 TRD §5 R3.39) |
 
 #### 6-9-2. 서버 테스트 ID (서버 레인 — `it` 제목 앞에 ID)
@@ -570,6 +571,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 - **SEARCH-SRV-11** `total` 상한·`total_capped`.
 - **SEARCH-SRV-12** `matches` 오프셋(한글·이모지 서로게이트·영문 대소문자·겹침 병합) — 단위.
 - **SEARCH-SRV-13** 성능 opt-in `SEARCH_PERF=1`(100k행, p50/p95) — CI 제외, ADR-007 §5 측정 입력.
+- **SEARCH2-HARD-01–09** 검색 강화(TRD R3.40): 01–04 계정당 동시 1건(`search-concurrency.int` — 429·`Retry-After: 1`·버킷 미소비, 종료 후 200, 503·예외 후 해제, 다른 계정 무영향) · 05–07 NFD 본문 일치(`search-nfd.int`·matches 단위 — NFD 본문 ↔ NFC 검색어, NFC 본문 ↔ NFD 검색어, 섞인 본문 두 형태 matches) · 08 = SEARCH-SRV-02 합성 세트 불변 · 09 = SEARCH-SRV-13 재측정(ADR-007 §7).
 
 웹 쪽 테스트 ID(SEARCH-AC-nn)는 Designer 레인이 UI 명세(`docs/07-ui-spec/`)에서 정한다.
 
