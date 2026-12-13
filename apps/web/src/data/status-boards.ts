@@ -1,6 +1,6 @@
 /**
  * 봇 상태판(진행 현황, TRD R3.40 · UI_STATES §2-24-1·§2-24-4). 개인 상태 — sync·change log에 없다.
- * 시작·재연결 복귀·410 재초기화·화면의 확인 GET 때 `GET /api/status-boards` 1회(진행 중 요청 공유), WS `status_board.updated`로 상태판별 통째 교체.
+ * 시작·화면의 확인 GET 때 `GET /api/status-boards` 1회(진행 중 요청 공유), 재연결 복귀·410 재초기화 때는 새 요청 1회(이전 요청 무효화), WS `status_board.updated`로 상태판별 통째 교체.
  * 메모리만(B7). 규칙:
  * - 프레임끼리는 기억한 revision보다 클 때만 적용, `board: null`은 revision과 무관하게 제거 + 기억 revision 폐기(재생성 revision 1 수용).
  * - GET 응답은 DB 스냅샷이라 revision과 무관하게 채택한다. 단 요청 시작 뒤 그 봇의 프레임이 왔으면 그 봇 항목만 버린다(늦은 GET 무효화, AC-13).
@@ -42,6 +42,8 @@ export interface StatusBoardState {
   snapshot(): StatusBoardsSnapshot;
   /** GET 1회. 진행 중이면 그 요청을 공유한다. */
   refresh(): Promise<void>;
+  /** 재연결·410 복귀: 진행 중 요청을 공유하지 않고 새 요청 1회, 이전 요청은 무효화(늦은 응답 settle 무시, REVIEW 3.13). */
+  resync(): Promise<void>;
   /** WS `status_board.updated`(shared 스키마로 검증된 값). */
   applyFrame(botUserId: string, board: WireBoard | null): void;
   /** 401·로그아웃: 메모리 폐기 + 진행 중 GET 무효화. */
@@ -134,16 +136,19 @@ export function createStatusBoardState(deps: {
     });
   };
 
+  /** 새 요청을 시작하고 flight로 삼는다 — run()의 requests.start가 이전 요청을 끊는다. */
+  const startFlight = (): Promise<void> => {
+    const current = run().finally(() => {
+      if (flight === current) flight = null;
+    });
+    flight = current;
+    return current;
+  };
+
   return {
     snapshot: () => cached,
-    refresh() {
-      if (flight !== null) return flight;
-      const current = run().finally(() => {
-        if (flight === current) flight = null;
-      });
-      flight = current;
-      return current;
-    },
+    refresh: () => flight ?? startFlight(),
+    resync: startFlight,
     applyFrame(botUserId, board) {
       frameSeq += 1;
       lastFrame = new Map(lastFrame).set(botUserId, frameSeq);

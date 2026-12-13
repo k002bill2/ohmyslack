@@ -37,6 +37,34 @@ type ScreenState = 'loading' | 'failed' | 'contract' | 'no_boards' | 'empty' | '
 
 const linkSelector = (k: StatusFocusKey) => `[data-status-bot="${CSS.escape(k.botUserId)}"][data-status-item="${CSS.escape(k.itemId)}"] .status-row-link`;
 const boardHeading = (bot: string) => `[data-status-board="${CSS.escape(bot)}"] h2`;
+const groupLinkSelector = (bot: string, group: string, itemId: string) =>
+  `[data-status-board="${CSS.escape(bot)}"] [data-status-group="${CSS.escape(group)}"] ${linkSelector({ botUserId: bot, itemId })}`;
+
+/**
+ * 연 행 키 → 열 때 그 행의 group·그 group 항목 id 순서(STF2). 돌아오면 화면이 다시 마운트되므로 열 때 기억한다.
+ * 키 객체 동일성에 기댄다(셸이 onOpen으로 받은 객체를 그대로 restoreFocus로 돌려준다). 메모리만(B7).
+ */
+const openedGroups = new WeakMap<StatusFocusKey, { readonly group: string; readonly items: readonly string[] }>();
+
+function rememberGroup(key: StatusFocusKey, boards: readonly StatusBoardView[]): void {
+  const items = boards.find((b) => b.botUserId === key.botUserId)?.items ?? [];
+  const group = items.find((i) => i.id === key.itemId)?.group;
+  if (group !== undefined) openedGroups.set(key, Object.freeze({ group, items: Object.freeze(items.filter((i) => i.group === group).map((i) => i.id)) }));
+}
+
+/**
+ * STF2 복귀 대상(현재 DOM): 연 행 링크 → 열 때 같은 group의 다음 링크 행 → 이전 링크 행(지금도 그 group에 있을 때만) → 상태판 h2.
+ * 없으면 null(호출부가 h1). 기억이 없는 키(복제·직접 만든 키)면 연 행 링크 → 상태판 h2.
+ */
+function restoreTarget(el: HTMLElement, key: StatusFocusKey): HTMLElement | null {
+  const exact = el.querySelector<HTMLElement>(linkSelector(key));
+  if (exact !== null) return exact;
+  const memo = openedGroups.get(key);
+  const at = memo?.items.indexOf(key.itemId) ?? -1;
+  const candidates = memo === undefined || at < 0 ? [] : [...memo.items.slice(at + 1), ...memo.items.slice(0, at).reverse()];
+  const sibling = candidates.map((id) => el.querySelector<HTMLElement>(groupLinkSelector(key.botUserId, memo?.group ?? '', id))).find((t) => t !== null);
+  return sibling ?? el.querySelector<HTMLElement>(boardHeading(key.botUserId));
+}
 
 /** 상태판별 링크 행 순서(포커스 대체 순서 계산용). */
 function linkOrder(boards: readonly StatusBoardView[], reachable: (id: string) => boolean): ReadonlyMap<string, readonly string[]> {
@@ -92,7 +120,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
     const pending = restorePending.current;
     if (pending !== null && boards !== undefined) {
       restorePending.current = null;
-      const target = el.querySelector<HTMLElement>(linkSelector(pending)) ?? el.querySelector<HTMLElement>(boardHeading(pending.botUserId));
+      const target = restoreTarget(el, pending);
       if (target !== null) {
         target.focus({ preventScroll: true });
         mounted.current = true;
@@ -140,7 +168,10 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
     void refresh();
   };
 
-  const open = (href: string, key: StatusFocusKey | null) => props.onOpen(href, key);
+  const open = (href: string, key: StatusFocusKey | null) => {
+    if (key !== null) rememberGroup(key, boards ?? []);
+    props.onOpen(href, key);
+  };
 
   const renderBoard = (board: StatusBoardView) => {
     const headingId = `${titleId}-${board.botUserId}`;
@@ -180,7 +211,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
           </div>
         )}
         {groupItems(board.items).map((g) => (
-          <div key={g.group} className="status-group">
+          <div key={g.group} className="status-group" data-status-group={g.group}>
             <h3 className="status-group-title" title={g.group}>
               {g.group}
             </h3>

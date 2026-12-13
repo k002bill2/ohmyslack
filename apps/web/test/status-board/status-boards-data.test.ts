@@ -117,6 +117,20 @@ describe('STBOARD-AC-13 실시간·재동기화(store)', () => {
     expect(state.snapshot().boards).toBeUndefined();
   });
 
+  it('STBOARD-AC-13 resume: 끊김 전 시작한 GET이 늦게 와도 resume 뒤 새 GET 결과 채택', async () => {
+    const { state, calls } = store();
+    const before = state.refresh();
+    const after = state.resync();
+    const shared = state.refresh();
+    expect(calls).toHaveLength(2);
+    calls[1]!.resolve({ boards: [board({ revision: 2, title: '새 GET' })] });
+    await Promise.all([after, shared]);
+    calls[0]!.resolve({ boards: [board({ revision: 1, title: '끊김 전 GET' })] });
+    await before;
+    expect(ids(state)).toEqual([`${BOT_A}@2`]);
+    expect(state.snapshot().boards![0]!.title).toBe('새 GET');
+  });
+
   it('STBOARD-AC-10 계약 위반 응답 → error contract, 데이터는 그대로(부분 표시 0)', async () => {
     const { state, calls } = store();
     const p = state.refresh();

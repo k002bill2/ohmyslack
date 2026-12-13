@@ -1496,8 +1496,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         void sidebarFolders.refresh();
         // 나중에 알림도 sync에 없다 — 시작·재연결·전경 복귀(visibilitychange) 때 1회(REMIND-AC-09).
         void reminders.refresh();
-        // 봇 상태판도 sync에 없다 — 시작·재연결·410 리셋 뒤 1회(STBOARD-AC-13).
-        void statusBoards.refresh();
+        // 봇 상태판도 sync에 없다 — 시작·재연결·410 리셋 뒤 1회(STBOARD-AC-13). 끊김 전 요청을 공유하지 않는다(REVIEW 3.13).
+        void statusBoards.resync();
       } else if (gen === generation && !ended && listState === 'ready' && sidebarFolders.snapshot().status === 'loading') {
         // 위 catch와 같은 규칙(예외 없이 ok=false로 끝난 복귀).
         void sidebarFolders.refresh();
