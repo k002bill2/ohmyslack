@@ -10,6 +10,7 @@ import type { MessagesService } from '../messages/service.js';
 import type { MetricsRecorder } from '../ops/metrics.js';
 import { conversationRefOf, markReadAs, snapshotOf, syncAs } from '../sync/routes.js';
 import type { SyncService } from '../sync/service.js';
+import { registerBotStatusBoardRoutes, type StatusBoardService } from '../status-board/index.js';
 import type { BotRateKind, BotRateLimiter, RateDecision } from './rate-limit.js';
 import type { BotService } from './service.js';
 
@@ -27,6 +28,8 @@ export interface BotRouteDeps {
   readonly uploadProbe?: BotUploadProbe;
   /** 있으면 봇 메시지 생성(봇 발신) 결과를 `bot_delivery_result`(direction=out)로 기록한다(PRD §10). */
   readonly metrics?: MetricsRecorder;
+  /** 있으면 상태판 PUT/DELETE(TRD §3, FR-BOT-12)를 등록한다. 메인 앱과 같은 인스턴스(`domainServices.statusBoards`). */
+  readonly statusBoards?: StatusBoardService;
 }
 
 /**
@@ -340,4 +343,12 @@ export function registerBotRoutes(app: FastifyInstance, deps: BotRouteDeps): voi
     markReadAs(deps.sync, requireBot(request).botUserId, request.body),
   );
   if (deps.attachments !== undefined) registerBotAttachmentRoutes(app, deps, deps.attachments);
+  if (deps.statusBoards !== undefined) {
+    registerBotStatusBoardRoutes(app, {
+      statusBoards: deps.statusBoards,
+      token,
+      botUserIdOf: (request) => requireBot(request).botUserId,
+      take: (botUserId) => deps.limiter.take(botUserId, 'status_board'),
+    });
+  }
 }

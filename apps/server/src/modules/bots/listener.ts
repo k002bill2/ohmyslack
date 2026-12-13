@@ -10,6 +10,7 @@ import type { ConversationsService } from '../conversations/service.js';
 import type { MessagesService } from '../messages/service.js';
 import type { OpsLogger } from '../ops/logger.js';
 import { guardedRecorder, type MetricsRecorder } from '../ops/metrics.js';
+import type { StatusBoardService } from '../status-board/index.js';
 import type { SyncService } from '../sync/service.js';
 import { createBotRateLimiter, type BotRateLimiter } from './rate-limit.js';
 import { registerBotRoutes, type BotUploadProbe } from './routes.js';
@@ -38,6 +39,8 @@ export interface BotAppOptions {
   readonly uploadProbe?: BotUploadProbe;
   /** 있으면 봇 송수신 결과를 `bot_delivery_result`로 기록한다(PRD §10). 메인 앱과 같은 기록기. */
   readonly metrics?: MetricsRecorder;
+  /** 있으면 상태판 PUT/DELETE를 등록한다(FR-BOT-12). 메인 앱과 같은 인스턴스(`domainServices.statusBoards`). */
+  readonly statusBoards?: StatusBoardService;
 }
 
 declare module 'fastify' {
@@ -115,6 +118,7 @@ export function buildBotApp(options: BotAppOptions): FastifyInstance {
     ...(options.attachments === undefined ? {} : { attachments: options.attachments }),
     ...(options.uploadProbe === undefined ? {} : { uploadProbe: options.uploadProbe }),
     ...(metrics === undefined ? {} : { metrics }),
+    ...(options.statusBoards === undefined ? {} : { statusBoards: options.statusBoards }),
   });
   if (options.realtime !== undefined) {
     registerBotRealtime(app, {
