@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { withTransaction } from '../../db/pool.js';
+import type { SearchFilters } from './filters.js';
 import { searchTermForms } from './forms.js';
 import { SearchTimeoutError, type SearchPageRequest, type SearchRow, type SearchStore } from './store.js';
 
@@ -56,6 +57,26 @@ const termFilter = (terms: readonly string[], first: number): { readonly sql: st
     { sql: '', params: [] },
   );
 
+type Clause = { readonly sql: string; readonly params: readonly unknown[] };
+
+/**
+ * 2단계 필터 조건(R3.41) — 가시성 조건(VISIBLE_FROM) 위에 AND로만 더한다. 대화·작성자는 같은 쿼리의 조건이라
+ * 비참여·없는 id는 별도 존재 조회 없이 0건이 된다(존재 오라클 없음). 날짜는 에포크 초(+09:00 경계, filters.ts)로 바인딩한다.
+ */
+function scopeFilter(filters: SearchFilters | undefined, first: number): Clause {
+  const parts: readonly (readonly [string, unknown] | undefined)[] = [
+    filters?.conversationId === undefined ? undefined : ['m.conversation_id = $#::uuid', filters.conversationId],
+    filters?.authorId === undefined ? undefined : ['m.author_id = $#::uuid', filters.authorId],
+    filters?.createdFromSeconds === undefined ? undefined : ['m.created_at >= to_timestamp($#::double precision)', filters.createdFromSeconds],
+    filters?.createdBeforeSeconds === undefined ? undefined : ['m.created_at < to_timestamp($#::double precision)', filters.createdBeforeSeconds],
+  ];
+  return parts.reduce<Clause>((acc, part) => {
+    if (part === undefined) return acc;
+    const [sql, value] = part;
+    return { sql: `${acc.sql} AND ${sql.replace('$#', () => `$${first + acc.params.length}`)}`, params: [...acc.params, value] };
+  }, { sql: '', params: [] });
+}
+
 /** 구문 패턴은 $2(NFC)와 $alt(NFD) 두 개를 늘 바인딩한다(같은 값이어도 무해) — 정렬별 번호가 고정된다. */
 const hitSelect = (alt: number): string => `SELECT m.id, m.conversation_id, m.seq::text AS seq, m.thread_root_id, m.author_id, m.created_at, m.body,
     round(extract(epoch FROM m.created_at) * 1000000)::bigint AS micros,
@@ -105,7 +126,8 @@ const toRow = (r: HitRow): SearchRow => ({
 async function page(query: Bounded, req: SearchPageRequest): Promise<readonly SearchRow[]> {
   const order = ORDER[req.sort];
   const filter = termFilter(req.terms, order.limit + 2);
-  const sql = `SELECT * FROM (${hitSelect(order.limit + 1)} ${VISIBLE_FROM}${filter.sql}) h
+  const scope = scopeFilter(req.filters, order.limit + 2 + filter.params.length);
+  const sql = `SELECT * FROM (${hitSelect(order.limit + 1)} ${VISIBLE_FROM}${filter.sql}${scope.sql}) h
     WHERE ${order.after}
     ORDER BY ${order.order}
     LIMIT $${order.limit}`;
@@ -115,15 +137,16 @@ async function page(query: Bounded, req: SearchPageRequest): Promise<readonly Se
       ? [after?.micros ?? null, after?.sort === 'relevance' ? after.score : null, after?.id ?? null]
       : [after?.micros ?? null, after?.id ?? null];
   const [phrase, phraseAlt = phrase] = searchTermForms(req.phrase).map(likePattern);
-  const params = [req.userId, phrase, req.terms.length, ...keyset, req.limit, phraseAlt, ...filter.params];
+  const params = [req.userId, phrase, req.terms.length, ...keyset, req.limit, phraseAlt, ...filter.params, ...scope.params];
   const res = await query<HitRow>(sql, params);
   return res.rows.map(toRow);
 }
 
-async function count(query: Bounded, userId: string, terms: readonly string[], cap: number): Promise<number> {
+async function count(query: Bounded, userId: string, terms: readonly string[], cap: number, filters?: SearchFilters): Promise<number> {
   const filter = termFilter(terms, 3);
-  const sql = `SELECT count(*)::int AS n FROM (SELECT 1 ${VISIBLE_FROM}${filter.sql} LIMIT $2) t`;
-  const res = await query<{ n: number }>(sql, [userId, cap + 1, ...filter.params]);
+  const scope = scopeFilter(filters, 3 + filter.params.length);
+  const sql = `SELECT count(*)::int AS n FROM (SELECT 1 ${VISIBLE_FROM}${filter.sql}${scope.sql} LIMIT $2) t`;
+  const res = await query<{ n: number }>(sql, [userId, cap + 1, ...filter.params, ...scope.params]);
   return res.rows[0]?.n ?? 0;
 }
 
@@ -137,6 +160,6 @@ export function createPgSearchStore(pool: pg.Pool, options: PgSearchStoreOptions
   const query = boundedQuery(pool, options.statementTimeoutMs ?? SEARCH_STATEMENT_TIMEOUT_MS);
   return {
     page: (req) => page(query, req),
-    count: (userId, terms, cap) => count(query, userId, terms, cap),
+    count: (userId, terms, cap, filters) => count(query, userId, terms, cap, filters),
   };
 }

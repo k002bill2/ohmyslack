@@ -139,4 +139,17 @@ describe('s2-fix compact 검색 「뒤로」 출처 보강', () => {
     expect(hist.pathname()).toBe('/');
     expect(document.activeElement).toBe(nav());
   });
+
+  it('SEARCH2-BACK-16 열린 대화가 catch-up 중에 목록에서 사라짐 → catch-up 끝나 「찾을 수 없음」이 그려진 뒤 포커스 그 화면(BODY 아님)', async () => {
+    const { user, patch } = setup('/c/c1');
+    await ctrlK(user);
+    await user.click(back());
+    expect(document.activeElement).toBe(composer());
+    await patch((s) => ({ ...s, connection: 'catching-up', spaces: s.spaces.filter((x) => x.id !== 'c1') }));
+    expect(document.querySelector('.left-channel-notice')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    await patch((s) => ({ ...s, spaces: s.spaces.filter((x) => x.id !== 'c1') }));
+    expect(document.querySelector('.left-channel-notice')).not.toBeNull();
+    expect(document.querySelector('main.conversation-pane')?.contains(document.activeElement)).toBe(true);
+  });
 });
