@@ -173,8 +173,8 @@
 |---|---|---|---|
 | 닫힘 | 기본 | 묶음 아이콘 + 라벨 + 합계 배지, `aria-expanded="false"` | 오버 대기 / 키보드 열기 / 탭 |
 | 열림 대기 | fine 포인터가 묶음 위에 들어옴 | 변화 없음(`RAIL_FLYOUT_OPEN_DELAY_MS` 동안) | 지연 경과 → 열림(오버) · 그 전에 나감 → 닫힘 |
-| 열림(오버) | 지연 경과 | 플라이아웃 표시, 트리거 `data-open` 면 `--bg-active`·라벨 `--text`, `aria-expanded="true"`. 포커스 이동 없음 | 트리거·안전 영역·패널 밖으로 나감 → 닫힘 유예 / 다른 묶음 오버 → 즉시 교체(지연 없음) / 클릭 → 고정 |
-| 열림(고정) | 트리거 클릭·탭 또는 키보드 열기 | 같음. 포인터가 나가도 닫히지 않음 | Esc · 바깥 pointerdown · 같은 트리거 다시 클릭 · 항목 선택 · Tab 이탈 |
+| 열림(오버) | 지연 경과 | 플라이아웃 표시, 트리거 `data-open` 면 `--bg-active`·라벨 `--text`, `aria-expanded="true"`. 포커스 이동 없음 | 트리거·안전 영역·패널 밖으로 나감 → 닫힘 유예 / 다른 묶음 오버 → 즉시 교체(지연 없음) / 클릭 → 고정 / 패널 안 포커스 진입 → 열림(고정) |
+| 열림(고정) | 트리거 클릭·탭 또는 키보드 열기, 또는 패널 안 포커스 진입(오버로 연 경우) | 같음. 포인터가 나가도 닫히지 않고 다른 묶음 오버로도 교체되지 않음(닫힘 유예 타이머 취소 — 포커스한 행이 언마운트되지 않게) | Esc · 바깥 pointerdown · 같은 트리거 다시 클릭 · 항목 선택 · Tab 이탈 |
 | 키보드 열림 | 트리거 포커스 + Enter/Space/→ | 열림(고정) + 선택 항목(없으면 첫 항목)에 포커스 | Esc·← → 닫고 트리거로 포커스 / Tab 이탈 → 닫음(포커스는 다음 요소) |
 | 닫힘 유예 | 오버 열림에서 포인터가 나감 | 열린 채 `RAIL_FLYOUT_CLOSE_GRACE_MS` | 다시 들어옴 → 열림 / 경과 → 닫힘 |
 | 로딩 | 대화 목록 또는 폴더 첫 조회 전 | 묶음 자리에 `Skeleton` 정사각 3개(44×44). 묶음 버튼 없음 | 응답 |
@@ -209,9 +209,11 @@
 
 **ARIA·키보드**
 - **disclosure 버튼 + 비모달 패널**(`menu`·`dialog` 아님 — `menu`는 항목을 `menuitem`으로 바꿔 `aria-current` 의미를 잃고, `dialog`는 포커스 트랩·모달 의미가 과하다). 트리거 = `<button aria-expanded aria-controls={panelId} aria-label>`(라벨 + 상태, 구분자 기존 `COLLAPSED_LABEL_SEPARATOR`). 패널 = `<div id role="region" aria-label="{묶음} 목록">`(G-239) 안 기존 `<ul class="space-list">` + `SpaceListItem`(버튼, `aria-current="page"` 유지).
-- 패널 안 ↑↓ = 행 이동(순환, Home/End), Enter = 선택(`onSelect`). 다른 행 선택 → 패널 닫힘, 포커스는 기존 F4(`AppShell` 공간 전환 후 작성기 textarea, 터치·가상 키보드 기기는 `.conversation-title`). **현재 대화 행을 다시 고르면** 대화 전환이 없어 F4가 실행되지 않으므로 패널을 닫고 트리거로 포커스. Tab = 다음 행, 마지막 행 다음 Tab으로 벗어나면 닫힘. 트리거 간 ↑↓ 이동 없음.
+- 패널 안 ↑↓ = 행 이동(순환, Home/End), Enter = 선택(`onSelect`). 다른 행 선택 → 패널 닫힘. 포커스: **compact 또는 자동 접힘(1024–1119 + 스레드 열림)**이면 기존 F4(`AppShell` 공간 전환 후 작성기 textarea, 터치·가상 키보드 기기는 `.conversation-title`) — 선택이 스레드를 닫아 레일이 펼친 목록으로 바뀌기 때문. **수동 접힘(≥1120)**은 레일이 남으므로 F4 없이 트리거에 포커스가 남는다. **현재 대화 행을 다시 고르면** 대화 전환이 없어 F4가 실행되지 않으므로 패널을 닫고 트리거로 포커스. Tab = 다음 행, 마지막 행 다음 Tab으로 벗어나면 닫힘. 트리거 간 ↑↓ 이동 없음.
 - 오버로 연 패널은 포커스를 옮기지 않는다. 트리거 포커스 + ↓ = 패널 첫 항목.
-- 포커스는 어떤 비동기 단계에서도 `body`로 떨어지지 않는다(REVIEW 3.14). 포커스한 항목이 사라지면 같은 패널 다음 항목, 없으면 트리거.
+- 포커스는 어떤 비동기 단계에서도 `body`로 떨어지지 않는다(REVIEW 3.14). 포커스한 항목이 사라지면 같은 패널 다음 항목, 없으면 트리거. 열린 묶음 자체가 사라지면(「폴더」 묶음 제거) 닫고, 포커스가 `body`면 「채널」 트리거로.
+- **레일 → 펼친 목록 전환**(스레드 닫힘·폭 변화로 묶음이 사라짐): 포커스가 레일 안(트리거·패널)이었으면 펼친 사이드바의 현재 대화 행, 없으면 첫 행(없으면 첫 버튼·링크). 포커스가 이미 다른 연결된 요소에 있으면 건드리지 않는다.
+- **빈 묶음 행동 버튼**(「DM 시작」·「채널 찾기」·「채널 만들기」): 트리거로 포커스를 옮기고 패널을 닫은 뒤 Dialog를 연다. Dialog가 트리거를 복귀 대상으로 잡으므로 취소해도 트리거로 돌아온다.
 - 열림·닫힘 낭독은 `aria-expanded` 변화로 충분(StatusRegion 낭독 추가 없음).
 
 **DOM 배치 (잘림 방지)**
@@ -231,7 +233,7 @@
 - 폴더 조회 실패 또는 폴더 0개 → 묶음 2개(채널·대화).
 - 폴더 플라이아웃은 `folder.collapsed`를 무시하고 편집·끌기·메뉴가 없다.
 - 플라이아웃 행: `onRejoin` 있음, `onMenu`·`menuButton`·`dnd` 없음.
-- 현재 대화 행 다시 선택 → 포커스 트리거로 / 다른 행 → F4(작성기 textarea, 터치는 `.conversation-title`).
+- 현재 대화 행 다시 선택 → 포커스 트리거로 / 다른 행 → 자동 접힘·compact는 F4(작성기 textarea, 터치는 `.conversation-title`), 수동 접힘(≥1120)은 트리거 유지.
 - 새 답글 ↳는 묶음에 표시하지 않는다(행에만).
 
 **수용 기준 (web 레인·QA 체크용 — `it` 제목에 ID 그대로)**
@@ -243,7 +245,7 @@
 | RAIL-FLY-AC-03 | 묶음 배지 = 묶음 안(나간 채널 제외) 멘션 합(`collapsedSummary`), 0이고 안 읽음이면 점, 둘 다 없으면 없음. 트리거 `aria-label`에 같은 상태 | 컴포넌트 |
 | RAIL-FLY-AC-04 | fine 포인터 오버 → 150ms 전 패널 DOM 0, 뒤에 패널 1·`aria-expanded=true`. 트리거 → 안전 영역 → 패널 이동 중 닫히지 않음. 밖으로 나가면 300ms 뒤 닫힘 | 컴포넌트(fake timers) + 브라우저 QA 1280 |
 | RAIL-FLY-AC-05 | 트리거 포커스 + Enter / Space / → → 패널 열림 + `activeElement` = 선택 항목(없으면 첫 항목). Esc → 닫히고 `activeElement` = 트리거. 마지막 행에서 Tab → 패널 닫힘, `activeElement` ≠ `body` | 컴포넌트 |
-| RAIL-FLY-AC-06 | 패널 행 = 기존 `SpaceListItem`(버튼, 행 메뉴 버튼 0). 현재 대화 행 `aria-current="page"`. 다른 행 선택 → `onSelect(id)` 1회 + 패널 닫힘 + `activeElement` = 작성기 textarea(터치면 `.conversation-title`). 현재 대화 행 다시 선택 → `activeElement` = 트리거. 둘 다 ≠ `body` | 컴포넌트 |
+| RAIL-FLY-AC-06 | 패널 행 = 기존 `SpaceListItem`(버튼, 행 메뉴 버튼 0). 현재 대화 행 `aria-current="page"`. 다른 행 선택 → `onSelect(id)` 1회 + 패널 닫힘 + `activeElement` = 작성기 textarea(터치면 `.conversation-title`; 수동 접힘 ≥1120은 트리거 유지). 현재 대화 행 다시 선택 → `activeElement` = 트리거. 둘 다 ≠ `body` | 컴포넌트 |
 | RAIL-FLY-AC-07 | 패널 left = 레일 right + 8 ±1, 폭 260 ±1, 패널 bottom ≤ innerHeight − 8, 40행 목록은 패널 내부만 스크롤(문서 `scrollHeight ≤ innerHeight`) | 브라우저 QA 1280·1100 |
 | RAIL-FLY-AC-08 | 1100 + 스레드 열림(자동 접힘)에서 같은 동작. 스레드 닫힘으로 260 펼침이 되면 열린 패널 닫힘·DOM 0 | 브라우저 QA 1100 |
 | RAIL-FLY-AC-09 | compact(390)·medium(768)·펼친 1280에서 묶음·패널 DOM 0, 현행 목록과 픽셀 차이 없음 | 브라우저 QA 390/768/1280 |
