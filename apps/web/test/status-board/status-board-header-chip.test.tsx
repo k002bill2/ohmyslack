@@ -1,5 +1,5 @@
-/** CMP-45 compact 대화 머리 칩(UI_STATES §2-24-21, STBOARD-AC-31–37). 참고 출처: 일반 관념(헤더 상태 칩). */
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+/** CMP-45 compact 대화 머리 칩(UI_STATES §2-24-21, STBOARD-AC-31–37·39·40). 참고 출처: 일반 관념(헤더 상태 칩). */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { StatusBoard } from '../../../../packages/shared/src/status-board.js';
 import { createMemoryHistory } from '../../src/app/route.js';
@@ -131,5 +131,44 @@ describe('STBOARD-AC-31–37 compact 대화 머리 칩', () => {
     await settle();
     expect(chip()).toBeNull();
     expect(liveText()).toBe(before);
+  });
+
+  it('STBOARD-AC-39 칩 → /status → 머리 「뒤로」 버튼 → 원래 대화(replace), 포커스 body 아님. /status 행으로 대화를 거치면 출처 기억 해제 → 「공간」', async () => {
+    const linked = [board({ items: [{ id: 'r1', state: 'running', group: '레인', label: '링크 행', link: { conversation_id: CONV } }] })];
+    const { history } = await boot(390, linked);
+    fireEvent.click(chip()!);
+    await settle();
+    expect(history.pathname()).toBe('/status');
+    const entries = history.entries().length;
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    await settle();
+    expect(history.pathname()).toBe(CONV_PATH);
+    expect(history.entries().length).toBe(entries);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).not.toBeNull();
+    expect(chip()).not.toBeNull();
+    fireEvent.click(chip()!);
+    await settle();
+    fireEvent.click(document.querySelector<HTMLAnchorElement>('[data-status-item="r1"] a')!);
+    await settle();
+    expect(history.pathname()).toBe(CONV_PATH);
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    await settle();
+    expect(history.pathname()).toBe('/status');
+    fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
+    await settle();
+    expect(history.pathname()).toBe('/');
+  });
+
+  it('STBOARD-AC-40 칩에 포커스 중 open → 0 → 칩 제거, 포커스 = 같은 머리 안 컨트롤(body 아님)', async () => {
+    const { h } = await boot(390);
+    act(() => chip()!.focus());
+    expect(document.activeElement).toBe(chip());
+    const done = board({ revision: 2, items: [{ id: 'd1', state: 'done', group: '최근 종결', label: '끝', ended_at: minutesAgo(0) }] });
+    await act(async () => h.server.socket.push({ type: 'status_board.updated', bot_user_id: done.bot_user_id, board: done }));
+    await settle();
+    expect(chip()).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(header()!.contains(document.activeElement)).toBe(true);
   });
 });
