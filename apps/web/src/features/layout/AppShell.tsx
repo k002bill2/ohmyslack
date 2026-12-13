@@ -152,6 +152,17 @@ function mentionsSelfOf(m: MessageItemData, selfName: string | undefined, selfId
   return selfName !== undefined && m.deleted !== true && (selfId === undefined || m.authorId !== selfId) && mentionsName(m, selfName, names);
 }
 
+/** F4 대화 진입 포커스 후보(앞에서부터 처음 있는 것). 터치는 입력란을 건너뛴다(가상 키보드). */
+/** 대화를 찾을 수 없음(MissingConversation): 「채널 찾기」 → compact 「뒤로」. */
+const MISSING_FOCUS = ['main.conversation-pane > .left-channel-notice button', 'main.conversation-pane > .conversation-header .conversation-back'] as const;
+const ENTRY_FOCUS = ['[data-composer="main"] textarea', 'main.conversation-pane > .composer-notice', '.conversation-title', ...MISSING_FOCUS] as const;
+const ENTRY_FOCUS_TOUCH = ['.conversation-title', ...MISSING_FOCUS] as const;
+
+function focusFirst(root: HTMLElement, selectors: readonly string[]): void {
+  const target = selectors.map((s) => root.querySelector<HTMLElement>(s)).find((el) => el !== null);
+  target?.focus({ preventScroll: true });
+}
+
 /** G-52: 상대가 비활성화된 DM은 본문·답글 작성기 대신 안내를 둔다(서버는 이 DM 쓰기를 403으로 거절). */
 function composerLocked(space: Space): boolean {
   return space.kind === 'dm' && space.peerInactiveName !== undefined;
@@ -605,7 +616,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 로그아웃·계정 전환 = 검색 세션 폐기(§2-23-3).
   const searchAccount = useRef(snap.account?.id);
   useEffect(() => {
-    if (searchAccount.current !== undefined && searchAccount.current !== snap.account?.id) searchSession?.clear();
+    if (searchAccount.current !== undefined && searchAccount.current !== snap.account?.id) {
+      searchSession?.clear();
+      // 이전 계정의 진입 출처로 돌아가지 않게(s2-fix P3-3·S2-01).
+      searchEntryOrigin.current = null;
+    }
     searchAccount.current = snap.account?.id;
   }, [snap.account?.id, searchSession]);
 
@@ -751,12 +766,25 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   }, [dataSource, state.threadRootId]);
 
   // F4: 공간 전환 후 새 공간의 작성기. menu-bots-touch-focus: 터치 기기는 가상 키보드가 화면을 가리므로 대화 제목으로.
+  // 작성기가 없으면(G-52 locked DM·나간 채널) 안내 → 제목, 대화를 찾을 수 없으면 그 화면의 버튼 — BODY 낙하 방지(s2-fix P1-1).
+  // 스레드 패널이 마운트 포커스를 이미 가져갔으면(자식 effect가 먼저 돈다) 그대로 둔다.
   useEffect(() => {
     if (!focusComposer.current) return;
     focusComposer.current = false;
-    if (prefersNoAutoKeyboard()) shell.current?.querySelector<HTMLElement>('.conversation-title')?.focus({ preventScroll: true });
-    else shell.current?.querySelector<HTMLElement>('[data-composer="main"] textarea')?.focus();
+    const root = shell.current;
+    if (root === null || root.querySelector('.thread-panel')?.contains(document.activeElement) === true) return;
+    focusFirst(root, prefersNoAutoKeyboard() ? ENTRY_FOCUS_TOUCH : ENTRY_FOCUS);
   }, [state.conversationId, focusTick]);
+
+  // 열린 대화가 목록에서 사라져(다른 기기 나가기·삭제) 「찾을 수 없음」으로 바뀌고 포커스가 사라진 작성기와 함께 BODY로 떨어졌으면 그 화면으로.
+  const shownSpaceId = useRef<string | null>(null);
+  useEffect(() => {
+    const prev = shownSpaceId.current;
+    shownSpaceId.current = space?.id ?? null;
+    if (space !== undefined || prev === null || prev !== state.conversationId) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    if (shell.current !== null) focusFirst(shell.current, MISSING_FOCUS);
+  }, [space, state.conversationId]);
 
   // 채널 삭제 성공 뒤(FR-CONV-06): 다음 대화의 제목(비텍스트) → 없으면 사이드바 선택 항목·사이드바. 작성기는 터치 여부와 무관하게 건너뛴다.
   useEffect(() => {
@@ -1099,16 +1127,16 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const backFromSearch = () => {
     const origin = searchEntryOrigin.current;
     searchEntryOrigin.current = null;
-    if (origin !== null && origin.kind === 'conversation' && snap.spaces.some((s) => s.id === origin.conversationId)) {
+    if (origin !== null && origin.kind === 'conversation' && snap.spaces.some((s) => s.id === origin.conversationId && s.left !== true)) {
       const path = formatRoute({ kind: 'conversation', conversationId: origin.conversationId });
       history?.replace(origin.threadRootId === null ? path : withThread(path, origin.threadRootId));
       setSettings(null);
       dispatch({ type: 'select-space', conversationId: origin.conversationId });
-      if (origin.threadRootId === null) {
-        // SF11: 대화 진입 포커스(F4 작성기, 터치는 제목)를 그대로 쓴다.
-        focusComposer.current = true;
-        bumpFocus();
-      } else dispatch({ type: 'open-thread', rootId: origin.threadRootId });
+      // SF11: 대화 진입 포커스(F4 작성기, 터치는 제목)를 그대로 쓴다. 스레드 출처는 ThreadPanel 마운트 포커스가 우선이고,
+      // 원문이 그사이 사라져 패널이 열리지 않으면 F4가 받는다(s2-fix P2-2).
+      if (origin.threadRootId !== null) dispatch({ type: 'open-thread', rootId: origin.threadRootId });
+      focusComposer.current = true;
+      bumpFocus();
       return;
     }
     if (origin !== null && origin.kind !== 'conversation') {
