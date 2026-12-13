@@ -662,10 +662,10 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       sections.push({ id: 'notifications', label: PREFERENCES_COPY.sections.notifications, description: PREFERENCES_COPY.notificationsDescription, content: <PushSettings env={pushEnv} server={dataSource.push} /> });
     }
     if (dataSource.listSessions && dataSource.revokeSession) {
-      sections.push({ id: 'sessions', label: SESSION_LIST_COPY.title, icon: <SmartphoneIcon />, content: <SessionList {...sessionApi} /> });
+      sections.push({ id: 'sessions', label: SESSION_LIST_COPY.title, icon: <SmartphoneIcon />, hideTitle: true, content: <SessionList {...sessionApi} /> });
     }
     if (account.role === 'owner' && dataSource.listMembers && dataSource.createInvite && dataSource.deactivateMember) {
-      sections.push({ id: 'members', label: MEMBER_ADMIN_COPY.title, icon: <UsersIcon />, content: <MemberAdmin account={account} {...memberApi} /> });
+      sections.push({ id: 'members', label: MEMBER_ADMIN_COPY.title, icon: <UsersIcon />, hideTitle: true, content: <MemberAdmin account={account} {...memberApi} /> });
     }
     return sections;
   }, [account, dataSource, pushEnv, sessionApi, memberApi]);

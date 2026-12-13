@@ -51,6 +51,21 @@ function Harness({ sections }: { readonly sections: readonly PreferencesSection[
   );
 }
 
+describe('PreferencesDialog hideTitle', () => {
+  it('hideTitle 섹션은 패널 h3 없이 내용 h1만 제목으로 남고, 일반 섹션은 h3를 유지한다', () => {
+    const own: PreferencesSection = { id: 'own', label: '로그인한 기기', hideTitle: true, description: '숨김 설명', content: <h1>로그인한 기기</h1> };
+    const plain: PreferencesSection = { id: 'plain', label: '내 계정', content: <p>내용</p> };
+    render(<PreferencesDialog sections={[own, plain]} onClose={() => {}} />);
+    const panel = screen.getByRole('tabpanel');
+    expect(panel.getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: '로그인한 기기' }).id);
+    expect(within(panel).queryByRole('heading', { level: 3 })).toBeNull();
+    expect(within(panel).queryByText('숨김 설명')).toBeNull();
+    expect(screen.getAllByRole('heading', { name: '로그인한 기기' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('tab', { name: '내 계정' }));
+    expect(within(screen.getByRole('tabpanel')).getByRole('heading', { level: 3, name: '내 계정' })).toBeTruthy();
+  });
+});
+
 describe('PreferencesDialog(환경설정 — 섹션 배열 구조)', () => {
   it('섹션 1개여도 세로 tablist를 보이고 「알림」 패널에 PushSettings가 그대로 렌더된다', async () => {
     render(<PreferencesDialog sections={[notifications]} onClose={() => {}} />);

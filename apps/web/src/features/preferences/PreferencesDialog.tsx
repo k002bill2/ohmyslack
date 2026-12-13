@@ -12,6 +12,8 @@ export interface PreferencesSection {
   readonly icon?: ReactNode;
   /** 패널 제목 아래 설명 한 줄. */
   readonly description?: string;
+  /** true면 패널 h3·설명을 그리지 않는다 — 내용 컴포넌트가 자기 h1을 제목으로 가질 때(탭 이름·aria-labelledby는 그대로). */
+  readonly hideTitle?: boolean;
   readonly content: ReactNode;
 }
 
@@ -94,8 +96,8 @@ export function PreferencesDialog({ sections, onClose }: {
         {current !== undefined && (
           // APG tabs: 패널을 Tab 정지점으로(tabIndex 0) — 텍스트만 있는 섹션도 탭 다음에 내용으로 갈 수 있게. 단순하게 항상 둔다.
           <div className="preferences-panel" role="tabpanel" id={panelId(current.id)} aria-labelledby={tabId(current.id)} tabIndex={0}>
-            <h3 className="preferences-panel-title">{current.label}</h3>
-            {current.description !== undefined && <p className="preferences-panel-description">{current.description}</p>}
+            {current.hideTitle !== true && <h3 className="preferences-panel-title">{current.label}</h3>}
+            {current.hideTitle !== true && current.description !== undefined && <p className="preferences-panel-description">{current.description}</p>}
             {current.content}
           </div>
         )}

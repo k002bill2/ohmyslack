@@ -58,6 +58,11 @@
   margin: 0 0 var(--space-2);
   font-size: var(--text-md);
 }
+/* hideTitle 섹션: 내용 컴포넌트의 h1이 제목 — 패널 제목(h3)과 같은 크기 토큰. */
+.preferences-panel h1 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
 .preferences-panel-description {
   margin: 0 0 var(--space-3);
   color: var(--text-muted);
