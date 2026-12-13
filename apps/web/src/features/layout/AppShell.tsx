@@ -1114,11 +1114,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(dataSource.reload ? { onRetryList: () => dataSource.reload?.() } : {})}
       {...(searchSession === null ? {} : { onOpenSearch: openSearch, searchCurrent: settings === 'search' })}
       {...(split.toggleNav === undefined ? {} : { onToggleCollapse: split.toggleNav })}
-      {...(dataSource.listMembers && dataSource.createInvite && dataSource.deactivateMember
-        ? { onManageMembers: () => setSettings('members') }
-        : {})}
-      {...(dataSource.listSessions && dataSource.revokeSession ? { onManageSessions: () => setSettings('sessions') } : {})}
-      {...(dataSource.logout ? { onLogout: () => void dataSource.logout?.() } : {})}
       {...(dataSource.joinChannel ? { onRejoin: rejoin } : {})}
       {...(preferenceSections.length > 0 ? { onOpenPreferences: () => setOverlay('preferences') } : {})}
     />

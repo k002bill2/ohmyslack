@@ -150,22 +150,32 @@ describe('포커스 트랩 × roving tabindex(Codex P1-2)', () => {
   });
 });
 
-describe('사이드바 설정 아이콘', () => {
-  it('순서: 멤버 관리 → 세션 → 환경설정 → 로그아웃, 계정 카드 아래 알림 카드는 없다', () => {
+describe('사이드바 하단 「환경설정」 버튼(2026-12-13)', () => {
+  it.each([
+    ['펼침', false, false],
+    ['접힘', true, false],
+    ['compact', false, true],
+  ])('AC1 %s: 하단은 「환경설정」 버튼 1개 — 계정 카드·멤버 관리·로그인한 기기·로그아웃 0', (_name, collapsed, compact) => {
     const { container } = render(
-      <Sidebar spaces={[]} selectedId={null} collapsed={false} onSelect={() => {}} account={account}
-        onManageMembers={() => {}} onManageSessions={() => {}} onOpenPreferences={() => {}} onLogout={() => {}} />,
+      <Sidebar spaces={[]} selectedId={null} collapsed={collapsed} {...(compact ? { compact: true } : {})} onSelect={() => {}} account={account} onOpenPreferences={() => {}} />,
     );
-    const card = container.querySelector('.account-card') as HTMLElement;
-    const labels = within(card).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-    expect(labels.indexOf(P.open)).toBe(labels.length - 2);
-    expect(container.querySelector('.sidebar-account')?.children.length).toBe(1);
+    const bottom = container.querySelector('.sidebar-account') as HTMLElement;
+    expect(within(bottom).getAllByRole('button').map((b) => b.textContent)).toEqual([P.open]);
+    expect(container.querySelector('.account-card')).toBeNull();
+    for (const name of [MEMBER_ADMIN_COPY.title, SESSION_LIST_COPY.title, SIDEBAR_COPY.logout]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    const trigger = screen.getByRole('button', { name: P.open });
+    expect(trigger.getAttribute('title')).toBe(P.open);
+    expect(trigger.getAttribute('aria-label')).toBe(collapsed ? P.open : null);
   });
 
-  it('접힌 사이드바에서도 보이고, onOpenPreferences가 없으면 숨는다', () => {
+  it('AC1 account·onOpenPreferences 중 하나라도 없으면 버튼을 렌더하지 않는다', () => {
     const { rerender } = render(<Sidebar spaces={[]} selectedId={null} collapsed onSelect={() => {}} account={account} onOpenPreferences={() => {}} />);
     expect(screen.getByRole('button', { name: P.open })).toBeTruthy();
     rerender(<Sidebar spaces={[]} selectedId={null} collapsed onSelect={() => {}} account={account} />);
+    expect(screen.queryByRole('button', { name: P.open })).toBeNull();
+    rerender(<Sidebar spaces={[]} selectedId={null} collapsed onSelect={() => {}} onOpenPreferences={() => {}} />);
     expect(screen.queryByRole('button', { name: P.open })).toBeNull();
   });
 });

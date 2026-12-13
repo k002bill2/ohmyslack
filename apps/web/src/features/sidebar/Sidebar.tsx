@@ -2,17 +2,16 @@ import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNo
 import type { Account, ListState, Space } from '../../data';
 import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
 import { ClockIcon } from '../../ui/icons.js';
-import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, REMINDER_COPY, SAVED_COPY, UNREADS_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
+import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, REMINDER_COPY, SAVED_COPY, UNREADS_COPY, PREFERENCES_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SIDEBAR_FOLDER_COPY, SIDEBAR_SHELL_COPY } from './copy.js';
-import { AppMark, FolderPlusIcon, HashIcon, LogOutIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon, UsersIcon } from './icons.js';
+import { AppMark, FolderPlusIcon, HashIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon } from './icons.js';
 import { SEARCH_COPY } from '../search';
 import { BADGE_CAP } from './UnreadBadge.js';
 import { SpaceListItem } from './SpaceListItem.js';
 import { pinBotDms } from './folders.js';
 import { FolderedSpaceList, type FolderCreateLink } from './SidebarFolders.js';
 import type { SidebarFoldersApi, SidebarFoldersSnapshot } from '../../data';
-import { SmartphoneIcon } from '../sessions';
 import { Skeleton } from '../../ui/Skeleton.js';
 import { RailBundles, type RailFocusWithin } from './RailBundles.js';
 
@@ -36,7 +35,7 @@ export interface SidebarProps {
   /** compact(≤640) 전체 화면 공간 목록(시안 04): 헤더 제목 「공간」 + 카드형 섹션. 없으면 false. */
   readonly compact?: boolean;
   readonly onSelect: (id: string) => void;
-  /** 내 계정(하단 표시 이름 + 「로그아웃」). role = owner면 「채널 만들기」 진입점을 렌더한다. */
+  /** 내 계정. 있으면 하단 「환경설정」 버튼을 렌더한다(onOpenPreferences와 함께). role = owner면 「채널 만들기」 진입점을 렌더한다. */
   readonly account?: Account;
   /** 목록 요청 상태(로딩 Skeleton·오류 ErrorState). 없으면 ready. */
   readonly listState?: ListState;
@@ -54,13 +53,7 @@ export interface SidebarProps {
   readonly onToggleCollapse?: () => void;
   /** 오류 상태 「다시 시도」. */
   readonly onRetryList?: () => void;
-  /** owner 전용 하단 「멤버 관리」(`/settings/members`). role이 owner가 아니면 렌더하지 않는다. */
-  readonly onManageMembers?: () => void;
-  /** 모든 역할 하단 「로그인한 기기」(`/settings/sessions`, G-63·UI-D10). 「로그아웃」 옆. */
-  readonly onManageSessions?: () => void;
-  /** 하단 「로그아웃」. */
-  readonly onLogout?: () => void;
-  /** 계정 영역 설정 아이콘 → 「환경설정」 Dialog(알림 등, 2026-11-23). 없으면(섹션 0개) 아이콘을 렌더하지 않는다. 접힘에서도 보인다. */
+  /** 하단 「환경설정」 버튼 → Dialog(내 계정·알림·로그인한 기기·멤버 관리, 2026-12-13). 없으면 버튼을 렌더하지 않는다. 접힘에서는 아이콘만. */
   readonly onOpenPreferences?: () => void;
   /** 「나간 채널 · 다시 참여」(UI_STATES §2-3) → `POST …/join`. 없으면 버튼을 렌더하지 않는다. */
   readonly onRejoin?: (id: string) => void;
@@ -208,28 +201,10 @@ function IconAction({ label, onClick, children, ref }: { readonly label: string;
   );
 }
 
-/** 하단 계정 카드(시안 01): 이니셜 원형 + 표시 이름 + 역할. */
-function AccountCard({ account, children }: { readonly account: Account; readonly children?: ReactNode }) {
-  return (
-    <div className="account-card">
-      {/* 이니셜은 CSS `attr()`로 그린다 — 장식이라 텍스트 노드로 두면 표시 이름 텍스트 질의가 중복된다. */}
-      <span className="account-avatar" aria-hidden="true" data-initial={Array.from(account.displayName)[0] ?? ''} />
-      <span className="account-meta">
-        <span className="account-name" title={account.displayName}>
-          {account.displayName}
-        </span>
-        <span className="account-role">{MEMBER_ADMIN_COPY.roles[account.role]}</span>
-      </span>
-      {children}
-    </div>
-  );
-}
-
 /**
  * CMP-02 Sidebar · CMP-03 SpaceList — `nav aria-label="공간"`(디자인 §7-2).
- * 상단 「채널 찾기」·「DM 시작」(+ owner 「채널 만들기」), 하단 내 계정(표시 이름 + 「로그아웃」).
- * 하단 `.sidebar-account`에 owner 전용 「멤버 관리」 진입점(W-10h).
- * W-11a(시안 01·04·09): 앱 심볼 헤더(compact는 「공간」 제목), 섹션 「채널」·「대화」, 계정 카드.
+ * 상단 「채널 찾기」·「DM 시작」(+ owner 「채널 만들기」), 하단 「환경설정」 버튼 하나(2026-12-13 — 계정 카드·멤버 관리·로그인한 기기·로그아웃은 환경설정 Dialog 섹션).
+ * W-11a(시안 01·04·09): 앱 심볼 헤더(compact는 「공간」 제목), 섹션 「채널」·「대화」.
  * 「새 폴더…」(UI_STATES §2-22-2 ★1): 상단 동작 줄 맨 오른쪽. 열림 상태는 여기, 만들기 Dialog는 FolderedSpaceList가 렌더한다.
  */
 export function Sidebar(props: SidebarProps) {
@@ -341,30 +316,18 @@ export function Sidebar(props: SidebarProps) {
           </IconAction>
         </div>
       )}
-      {account !== undefined && (
+      {account !== undefined && props.onOpenPreferences && (
         <div className="sidebar-account">
-          <AccountCard account={account}>
-            {account.role === 'owner' && props.onManageMembers && (
-              <IconAction label={MEMBER_ADMIN_COPY.title} onClick={props.onManageMembers}>
-                <UsersIcon />
-              </IconAction>
-            )}
-            {props.onManageSessions && (
-              <IconAction label={SESSION_LIST_COPY.title} onClick={props.onManageSessions}>
-                <SmartphoneIcon />
-              </IconAction>
-            )}
-            {props.onOpenPreferences && (
-              <IconAction label={PREFERENCES_COPY.open} onClick={props.onOpenPreferences}>
-                <SettingsIcon />
-              </IconAction>
-            )}
-            {props.onLogout && (
-              <IconAction label={SIDEBAR_COPY.logout} onClick={props.onLogout}>
-                <LogOutIcon />
-              </IconAction>
-            )}
-          </AccountCard>
+          <button
+            type="button"
+            className="sidebar-saved sidebar-preferences"
+            {...(collapsed ? { 'aria-label': PREFERENCES_COPY.open } : {})}
+            title={PREFERENCES_COPY.open}
+            onClick={props.onOpenPreferences}
+          >
+            <SettingsIcon />
+            <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{PREFERENCES_COPY.open}</span>
+          </button>
         </div>
       )}
     </nav>

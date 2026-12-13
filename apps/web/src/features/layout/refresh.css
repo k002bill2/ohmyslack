@@ -183,6 +183,10 @@
 .sidebar-account > :not(.account-card) {
   font-size: var(--text-xs);
 }
+/* 하단 「환경설정」 버튼(2026-12-13): 위 작은 글자 규칙 대신 「저장된 항목」 행과 같은 글자 크기. */
+.sidebar-account > .sidebar-preferences {
+  font-size: var(--text-sm);
+}
 @media (pointer: fine) and (width > 640px) {
   .icon-button.sidebar-icon-action {
     width: 32px;
