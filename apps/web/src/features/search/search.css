@@ -181,6 +181,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 최근 검색(§2-23-18): × = 포인터 전용(aria-hidden), 24×24 fine · 44×44 compact. */
+.search-recent-remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.search-recent-remove:hover {
+  background: var(--bg-hover);
+}
+[data-layout='compact'] .search-recent-remove {
+  inline-size: 44px;
+  block-size: 44px;
+  margin-inline-end: calc(-1 * var(--space-3));
+}
 .search-option-results .search-option-label,
 .search-option[data-unread='true'] .search-option-label {
   font-weight: 600;

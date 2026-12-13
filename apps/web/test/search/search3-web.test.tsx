@@ -338,3 +338,95 @@ describe('search3-web 필터 칩·팝오버(§2-23-17)', () => {
     expect(css).toContain('accent-color: var(--accent-strong)');
   });
 });
+
+describe('search3-web 최근 검색어 드롭다운(§2-23-18)', () => {
+  it('SEARCH-AC-55 최근 0 → 빈 입력 포커스 닫힘, 최근 ≥ 1 → 열림·그룹 라벨·옵션 이름 「최근 검색: q」·activedescendant 비움·Enter 요청 0, 글자 입력 → 1단계 드롭다운', async () => {
+    const { user, calls, input, answer, search, openPage } = setup();
+    await openPage();
+    await user.click(input());
+    expect(input().getAttribute('aria-expanded')).toBe('false');
+    await search('회의');
+    await answer(0, page([hit('m1')]));
+    await search('배포');
+    await answer(1, page([hit('m1')]));
+    await user.clear(input());
+    expect(input().getAttribute('aria-expanded')).toBe('true');
+    const list = screen.getByRole('listbox', { name: SEARCH_COPY.listboxLabel });
+    expect(within(list).getByText(SEARCH_COPY.recentGroup)).toBeTruthy();
+    expect(within(list).getAllByRole('option').map((o) => o.getAttribute('aria-label'))).toEqual([SEARCH_COPY.recentOption('배포'), SEARCH_COPY.recentOption('회의')]);
+    expect(input().hasAttribute('aria-activedescendant')).toBe(false);
+    await user.keyboard('{Enter}');
+    expect(calls).toHaveLength(2);
+    await user.keyboard('회');
+    expect(screen.queryByText(SEARCH_COPY.recentGroup)).toBeNull();
+    expect(screen.getAllByRole('option')[0]?.textContent).toContain(SEARCH_COPY.showResults('회'));
+  });
+
+  it('SEARCH-AC-56 ↓ → 첫 항목 활성, Enter → 입력 값·요청 1회(현재 필터)·포커스 h1·맨 앞으로, Delete → 삭제·다음 활성·입력 유지·요청 0, 마지막 삭제 → 닫힘', async () => {
+    const { user, calls, input, answer, search } = setup();
+    await search('회의');
+    await answer(0, page([hit('m1')]));
+    await search('배포');
+    await answer(1, page([hit('m1')]));
+    await user.click(chip(SEARCH_COPY.filterConversation));
+    await user.keyboard('gen{ArrowDown}{Enter}');
+    await answer(2, page([hit('m1')]));
+    await user.click(input());
+    await user.clear(input());
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(input().getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[1]!.id);
+    await user.keyboard('{Enter}');
+    expect((input() as HTMLInputElement).value).toBe('회의');
+    expect(calls[3]).toMatchObject({ q: '회의', filters: { conversationId: 'c1' } });
+    expect(document.activeElement).toBe(h1());
+    await answer(3, page([hit('m1')]));
+    await user.click(input());
+    await user.clear(input());
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))).toEqual([SEARCH_COPY.recentOption('회의'), SEARCH_COPY.recentOption('배포')]);
+    await user.keyboard('{ArrowDown}{Delete}');
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))).toEqual([SEARCH_COPY.recentOption('배포')]);
+    expect(input().getAttribute('aria-activedescendant')).toBe(screen.getAllByRole('option')[0]!.id);
+    expect(document.activeElement).toBe(input());
+    await user.keyboard('{Shift>}{Delete}{/Shift}');
+    expect(input().getAttribute('aria-expanded')).toBe('false');
+    expect(calls).toHaveLength(4);
+  });
+
+  it('SEARCH-AC-57 × 포인터: pointerdown 기본 막음, 클릭 → 삭제·요청 0·열림 유지, ×는 aria-hidden·탭 정류장 아님, 옵션 aria-describedby 「Delete 키로 삭제」', async () => {
+    const { user, calls, input, answer, search } = setup();
+    await search('회의');
+    await answer(0, page([hit('m1')]));
+    await search('배포');
+    await answer(1, page([hit('m1')]));
+    await user.clear(input());
+    const opt = screen.getAllByRole('option')[0]!;
+    const hint = document.getElementById(opt.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe(SEARCH_COPY.recentDeleteHint);
+    const x = opt.querySelector('.search-recent-remove') as HTMLElement;
+    expect(x.getAttribute('aria-hidden')).toBe('true');
+    expect(x.getAttribute('title')).toBe(SEARCH_COPY.recentRemove);
+    expect(x.matches('button, [tabindex]')).toBe(false);
+    expect(fireEvent.pointerDown(x)).toBe(false);
+    await user.click(x);
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(input().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(input());
+    expect(calls).toHaveLength(2);
+    expect(css).toMatch(/\[data-layout='compact'\] \.search-recent-remove \{[^}]*44px/);
+  });
+
+  it('SEARCH-AC-54 길이 초과·대화 제안 선택 → 최근 추가 0, 저장소에 검색어 0', async () => {
+    const { user, input, answer, search } = setup();
+    await search('회의');
+    await answer(0, page([hit('m1')]));
+    await user.clear(input());
+    await user.click(input());
+    await user.keyboard('x'.repeat(101) + '{Enter}');
+    await user.clear(input());
+    await user.keyboard('gene{ArrowDown}{Enter}');
+    await user.click(document.querySelector('nav .sidebar-search-nav') as HTMLElement);
+    await user.clear(input());
+    expect(screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))).toEqual([SEARCH_COPY.recentOption('회의')]);
+    expect(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage })).not.toContain('회의');
+  });
+});
