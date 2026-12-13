@@ -3,6 +3,7 @@ import { messageSchema } from './messages.js';
 import { messageReactionSchema } from './reactions.js';
 import { savedChangedFrameSchema } from './saved.js';
 import { sidebarFoldersChangedFrameSchema } from './sidebar-folders.js';
+import { statusBoardUpdatedFrameSchema } from './status-board.js';
 
 /** WebSocket 프레임 계약(정본: TRD §4 이벤트 표, §5 frame 64 KiB, §7 heartbeat 제안값). */
 export const WS_PATH = '/api/ws';
@@ -60,6 +61,8 @@ export const wsServerFrameSchema = z.discriminatedUnion('type', [
   savedChangedFrameSchema,
   /** 사람 연결 전용(FR-CONV-07): 그 사용자 본인의 사이드바 폴더 전체. conversation_id가 없다(개인 상태). */
   sidebarFoldersChangedFrameSchema,
+  /** 사람 연결 전용(FR-BOT-12): 그 봇 owner 본인 연결에만 상태판 전체(삭제면 null). conversation_id가 없다(개인 상태). */
+  statusBoardUpdatedFrameSchema,
   /** 봇 연결 전용: 그 봇의 대화 멤버십 변화(BOT_CHANNEL_SPEC §4-3). 사람 연결에는 보내지 않는다. */
   z.object({ type: z.literal('membership.changed'), conversation_id: z.uuid(), state: z.enum(['joined', 'left']) }),
   /** 사람 연결 전용: owner가 채널을 삭제했다(FR-CONV-06). 그 채널 멤버였던 사용자의 모든 연결에 보낸다. */

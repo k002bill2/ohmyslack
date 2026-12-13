@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { wsServerFrameSchema } from '../src/realtime.js';
+import {
+  STATUS_BOARD_BODY_MAX_BYTES,
+  STATUS_BOARD_ERROR_CODES,
+  STATUS_BOARD_ITEM_STATES,
+  STATUS_BOARD_ITEMS_MAX,
+  STATUS_BOARD_OPEN_STATES,
+  STATUS_BOARD_PUTS_PER_MINUTE,
+  STATUS_BOARD_STALE_MS,
+  statusBoardListResponseSchema,
+  statusBoardPutRequestSchema,
+  statusBoardSchema,
+  statusBoardUpdatedFrameSchema,
+} from '../src/status-board.js';
+
+const ID = '11111111-1111-4111-8111-111111111111';
+const item = { id: 'run-1', state: 'running', group: '레인', label: '작업 하나' } as const;
+const request = { title: 'Jarvis 진행 현황', items: [item], generated_at: '2026-12-13T00:00:00.000Z' };
+const board = { ...request, bot_user_id: ID, revision: 1, updated_at: '2026-12-13T00:00:01.000Z' };
+
+describe('봇 상태판 계약', () => {
+  it('FR-BOT-12 상수·상태 집합(미완료 = done 제외)', () => {
+    expect([STATUS_BOARD_ITEMS_MAX, STATUS_BOARD_BODY_MAX_BYTES, STATUS_BOARD_PUTS_PER_MINUTE, STATUS_BOARD_STALE_MS]).toEqual([50, 32_768, 30, 600_000]);
+    expect(STATUS_BOARD_OPEN_STATES).toEqual(STATUS_BOARD_ITEM_STATES.filter((s) => s !== 'done'));
+    expect(STATUS_BOARD_ERROR_CODES).toEqual({ linkInvalid: 'status_board_link_invalid', rateLimited: 'status_board_rate_limited' });
+  });
+
+  it('FR-BOT-12 PUT 본문: 항목 50개 통과·51개 거부, strict로 여분 키 거부', () => {
+    const items = (n: number) => Array.from({ length: n }, (_, i) => ({ ...item, id: `r${i}` }));
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, items: items(STATUS_BOARD_ITEMS_MAX) }).success).toBe(true);
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, items: items(STATUS_BOARD_ITEMS_MAX + 1) }).success).toBe(false);
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, extra: 1 }).success).toBe(false);
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, items: [{ ...item, extra: 1 }] }).success).toBe(false);
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, items: [{ ...item, link: { conversation_id: ID, extra: 1 } }] }).success).toBe(false);
+  });
+
+  it('FR-BOT-12 항목 길이·상태·link 형식', () => {
+    const one = (patch: Record<string, unknown>) => statusBoardPutRequestSchema.safeParse({ ...request, items: [{ ...item, ...patch }] }).success;
+    expect(one({ label: 'l'.repeat(120), detail: 'd'.repeat(200), group: 'g'.repeat(24), id: 'i'.repeat(64) })).toBe(true);
+    expect(one({ label: 'l'.repeat(121) })).toBe(false);
+    expect(one({ detail: 'd'.repeat(201) })).toBe(false);
+    expect(one({ group: '' })).toBe(false);
+    expect(one({ state: 'unknown' })).toBe(false);
+    expect(one({ link: { conversation_id: 'not-uuid' } })).toBe(false);
+    expect(one({ link: { conversation_id: ID, message_id: 'nope' } })).toBe(false);
+    expect(one({ link: { conversation_id: ID, message_id: ID }, started_at: '2026-12-13T00:00:00.000Z', ended_at: '2026-12-13T00:01:00.000Z' })).toBe(true);
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, title: 't'.repeat(41) }).success).toBe(false);
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, generated_at: '어제' }).success).toBe(false);
+  });
+
+  it('FR-BOT-12 목록 응답·WS status_board.updated 프레임(board null = 삭제)', () => {
+    expect(statusBoardListResponseSchema.parse({ boards: [board] }).boards).toEqual([board]);
+    expect(statusBoardSchema.safeParse({ ...board, revision: -1 }).success).toBe(false);
+    const frame = { type: 'status_board.updated', bot_user_id: ID, board };
+    const deleted = { type: 'status_board.updated', bot_user_id: ID, board: null };
+    expect(statusBoardUpdatedFrameSchema.parse(frame)).toEqual(frame);
+    expect(wsServerFrameSchema.parse(frame)).toEqual(frame);
+    expect(wsServerFrameSchema.parse(deleted)).toEqual(deleted);
+    expect(wsServerFrameSchema.safeParse({ type: 'status_board.updated', bot_user_id: ID }).success).toBe(false);
+  });
+});
