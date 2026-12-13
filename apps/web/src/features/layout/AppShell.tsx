@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer,
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
 import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
-import { PanelRightIcon, Sidebar, UsersIcon, cycleOrder } from '../sidebar';
+import { BADGE_CAP, PanelRightIcon, Sidebar, UsersIcon, cycleOrder } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { BellIcon, UserIcon } from '../../ui/icons.js';
@@ -15,7 +15,7 @@ import { SavedItems } from '../saved';
 import { createSearchSession, SearchResults } from '../search';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { Reminders } from '../reminders';
-import { StatusBoardLayer, StatusBoardScreen, summarize, useStatusBoardAnnouncer, useStatusLayerState, type StatusFocusKey } from '../status-board';
+import { StatusBoardHeaderChip, StatusBoardLayer, StatusBoardScreen, summarize, useStatusBoardAnnouncer, useStatusLayerState, type StatusFocusKey } from '../status-board';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { AccountPanel, PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -220,6 +220,8 @@ function ConversationPane(props: {
   readonly deletion?: HeaderDelete;
   /** FR-CONV-07 헤더 더보기 「폴더로 이동…」(폴더 조회 ready일 때만). 채널·참여 중일 때만 항목이 생긴다. */
   readonly folderMove?: HeaderFolderMove;
+  /** compact 대화 머리 진행 현황 칩(UI_STATES §2-24-21) — 머리 오른쪽 끝(Tab 순서 마지막). 호출자가 표시 조건을 판정한다. */
+  readonly statusChip?: ReactNode;
 }) {
   const { space, roots, breakpoint, membership, onSeen } = props;
   // 터치 우선 기기는 폭과 무관하게 길게 누르기 → 액션 시트(UI_STATES §2-15-2). 시간 위치는 폭 기준 그대로.
@@ -437,6 +439,7 @@ function ConversationPane(props: {
             <PanelRightIcon />
           </button>
         )}
+        {props.statusChip}
       </header>
       {botMenu.failure}
       {botMenu.dialog}
@@ -1442,6 +1445,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const pane = space && (
     <ConversationPane
       space={space}
+      {...(bp === 'compact' && dataSource.refreshStatusBoards !== undefined && settings !== 'status' && (snap.statusBoards?.boards?.length ?? 0) > 0
+        ? { statusChip: <StatusBoardHeaderChip summary={statusSummary} onOpen={openStatus} cap={BADGE_CAP} /> }
+        : {})}
       notice={
         <>
           {/* 스레드 대상 안내는 스레드가 닫혀 있을 때만 대화 화면에(열려 있으면 패널이 그린다). */}
