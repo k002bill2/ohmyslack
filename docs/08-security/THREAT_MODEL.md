@@ -387,7 +387,7 @@ flowchart LR
 | SF-4 | 대량 쓰기 자원 소모 | 폴더 30·이름 40자·계정별 60/분·사용자 advisory 잠금. **수용 위험(SEC-SF-L1, 2026-12-12 Jarvis):** 404 경로는 버킷 미소비라 로그인한 본인이 임의 id로 반복 요청 가능 — 영향은 본인 계정의 DB 풀 점유뿐(1인 사용·인증 필요). 필요 시 404 전용 탐색 카운터(응답은 404 유지) | 통합 상한·동시성, 단위 429 |
 | SF-5 | 개인 상태의 봇·타인 노출 | 봇 리스너 라우트 미등록, `sidebar_folders.changed`는 본인 사람 연결만, sync·`conversation_changes` 기록 0 | 통합 「봇 404」·「프레임 0」·「change 불변」 |
 
-### 7-2. 봇 상태판(FR-BOT-12, TRD R3.41, ADR-008) — 2026-12-13 stboard-server
+### 7-2. 봇 상태판(FR-BOT-12, TRD R3.42, ADR-008) — 2026-12-13 stboard-server
 
 봇이 쓰는 평문이 메시지 본문 밖에서 owner 화면에 그려지는 경로입니다. 서버 검증은 `apps/server/test/status-board/status-board.int.test.ts`(STBOARD-S-nn, DEV_DESIGN 6-10-2), 웹 렌더 검증은 stboard 웹 레인(UI 명세 `docs/07-ui-spec/` 테스트 ID)입니다.
 

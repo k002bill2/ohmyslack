@@ -1,7 +1,7 @@
 # ADR-008 봇 상태판 — 진행 현황을 메시지 밖 별도 화면으로
 
 - 상태: **채택** (2026-12-13 영환님 직접 요청 = ADR-002 §3 「사용 증거 후」 조건 충족). 1단계(서버 계약 + 사이드바 행·화면) 범위. 2단계(플로팅 레이어)는 같은 데이터의 웹 전용 후속.
-- 관련: PRD FR-BOT-12(P1) · TRD §2 `status_boards`, §3 `GET /api/status-boards`·`PUT`/`DELETE /api/bot/v1/status-board`, §4 `status_board.updated`, §5 상한, §5-2 (6)·(7)(R3.41) · DEV_DESIGN 6-6 FR-BOT-12·6-10 · 마이그레이션 `apps/server/migrations/0020_status_boards.sql` · shared `packages/shared/src/status-board.ts` · UI 명세 `docs/07-ui-spec/`(Designer 레인 병행) · ADR-001(봇 연동) · ADR-002 §3
+- 관련: PRD FR-BOT-12(P1) · TRD §2 `status_boards`, §3 `GET /api/status-boards`·`PUT`/`DELETE /api/bot/v1/status-board`, §4 `status_board.updated`, §5 상한, §5-2 (6)·(7)(R3.42) · DEV_DESIGN 6-6 FR-BOT-12·6-10 · 마이그레이션 `apps/server/migrations/0020_status_boards.sql` · shared `packages/shared/src/status-board.ts` · UI 명세 `docs/07-ui-spec/`(Designer 레인 병행) · ADR-001(봇 연동) · ADR-002 §3
 - 참고 출처: 일반 관념(봇 상태 게시). 상용 메신저 코드·화면 참고 없음(`CLEANROOM.md`).
 
 ## 1. 문제
@@ -18,7 +18,7 @@ Jarvis는 지금 owner와의 DM 메시지 1건을 5초마다 PATCH해 진행 현
 - 평문: 모든 문자열은 평문이다. 웹은 텍스트 노드로만 그리고 마크다운·HTML·자동 링크 해석 0.
 - 폭주 상한: 봇 user id별 버킷 `status_board` 30회/분(기존 봇 리스너 메모리 limiter `bots/rate-limit.ts` 재사용, 초과 429 + `Retry-After`), 본문 32,768바이트는 라우트 `bodyLimit`(413), 항목 50개. 토큰은 본문을 받기 전(onRequest)에 판정한다.
 - 로그: 필드는 `event`(`status_board_put`·`status_board_delete`)와 PUT의 `byte_size`만 — 제목·항목 문구·`revision` 기록 0(B6).
-- 상한·오류 코드·판정 순서(401 → 413 → 400 스키마 → 429 → 400 link): TRD §3·§5·§5-2(R3.41) 정본, shared 상수.
+- 상한·오류 코드·판정 순서(401 → 413 → 400 스키마 → 429 → 400 link): TRD §3·§5·§5-2(R3.42) 정본, shared 상수.
 - 수명: 봇 비활성화(로컬 CLI `bin/bot-admin.ts` → repo `disableBotRows`)는 같은 트랜잭션에서 행을 지우고, GET은 활성 봇만 거른다. 봇 `users` 행 실삭제는 FK `ON DELETE CASCADE`.
 
 ## 3. 범위

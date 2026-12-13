@@ -6,7 +6,7 @@ import type { WsClient } from '../realtime/ws-int-harness.js';
 import { boardBody, botCall, openWs, setupStboard, teardownStboard, type StboardContext } from './status-board-harness.js';
 
 /**
- * 상태판 저장 경합(TRD R3.41, THREAT_MODEL SB-6). 실제 pg 저장소를 감싸 경합 지점을 결정적으로 만든다:
+ * 상태판 저장 경합(TRD R3.42, THREAT_MODEL SB-6). 실제 pg 저장소를 감싸 경합 지점을 결정적으로 만든다:
  * - beforePut: 저장 트랜잭션 직전(토큰 가드·link 검증 통과 뒤)에 실행.
  * - afterPut: 저장이 COMMIT으로 끝난 직후 실행.
  * - gate: 설정돼 있으면 저장(put·remove)·목록 밖의 저장소 호출 첫 1건이 이 약속을 기다린다(COMMIT 뒤 추가 조회 지연).

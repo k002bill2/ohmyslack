@@ -4,10 +4,11 @@
  * 늦은 응답은 `createLatestRequests`(REVIEW 3.13)로 버린다: 첫 페이지 키 `first`, 다음 페이지 키 `more`.
  */
 import { createLatestRequests } from '../../data/latest-request.js';
-import type { SearchFailure, SearchFn, SearchHitEntry, SearchSort } from '../../data';
+import type { SearchFailure, SearchFilterParams, SearchFn, SearchHitEntry, SearchSort } from '../../data';
 import { SEARCH_COPY } from './copy.js';
+import { EMPTY_SEARCH_FILTERS, hasSearchFilterParams, resolveSearchFilters, SEARCH_RECENT_MAX, sameSearchFilters, type SearchFilters } from './filters.js';
 
-export type SearchView = 'idle' | 'loading' | 'results' | 'empty' | 'invalid' | 'rate_limited' | 'failed' | 'contract';
+export type SearchView = 'idle' | 'loading' | 'results' | 'empty' | 'filtered_empty' | 'invalid' | 'invalid_filter' | 'rate_limited' | 'failed' | 'contract';
 
 /** 결과 화면이 맞출 포커스·스크롤 요청. `tick`이 바뀔 때만 적용한다. */
 export type SearchFocus = { readonly kind: 'h1' } | { readonly kind: 'row'; readonly index: number } | { readonly kind: 'more' } | { readonly kind: 'none' };
@@ -34,6 +35,12 @@ export interface SearchState {
   readonly scrollTop: number;
   readonly focus: SearchFocus;
   readonly focusTick: number;
+  /** 고른 필터(§2-23-17 메모리 — 프리셋은 이름 그대로). idle에서도 고를 수 있다(요청 0). */
+  readonly filters: SearchFilters;
+  /** 마지막 첫 페이지 요청에 실제로 보낸 필터(날짜 고정) — 「더 보기」·filtered_empty·낭독 판정은 이 값으로. */
+  readonly sentFilters: SearchFilterParams;
+  /** 최근 검색어(§2-23-18, 최근 것이 앞, 최대 SEARCH_RECENT_MAX) — 메모리만. */
+  readonly recent: readonly string[];
 }
 
 /** 상태 표(§2-23-4) 이름 — 화면의 `data-state`는 이 하나의 파생 값만 쓴다. */
@@ -41,7 +48,8 @@ export function viewOf(s: SearchState): SearchView {
   if (s.q === null) return 'idle';
   if (s.phase === 'error' && s.error !== null) return s.error.kind;
   if (s.phase === 'loading' && !s.resorting) return 'loading';
-  return s.hits.length === 0 && s.phase === 'done' ? 'empty' : 'results';
+  if (s.hits.length === 0 && s.phase === 'done') return hasSearchFilterParams(s.sentFilters) ? 'filtered_empty' : 'empty';
+  return 'results';
 }
 
 const INITIAL: SearchState = {
@@ -62,6 +70,9 @@ const INITIAL: SearchState = {
   scrollTop: 0,
   focus: { kind: 'none' },
   focusTick: 0,
+  filters: EMPTY_SEARCH_FILTERS,
+  sentFilters: {},
+  recent: [],
 };
 export const initialSearchState: SearchState = Object.freeze(INITIAL);
 
@@ -74,6 +85,10 @@ export interface SearchSession {
   readonly setSort: (sort: SearchSort) => void;
   readonly more: () => void;
   readonly retry: () => void;
+  /** 필터 변경(§2-23-17 ★D20): 검색어가 있으면 같은 q·sort 첫 페이지 재요청, 없거나 429 대기 중이면 요청 0. 같은 값이면 무시. */
+  readonly setFilters: (filters: SearchFilters, focus?: SearchFocus) => void;
+  /** 최근 검색어 하나 삭제(요청 0). */
+  readonly removeRecent: (q: string) => void;
   /** 결과 행을 열 때: 연 행·스크롤 위치 기억(뒤로 복귀용). */
   readonly markOpened: (messageId: string, scrollTop: number) => void;
   readonly isBlocked: () => boolean;
@@ -109,7 +124,9 @@ export function createSearchSession({ search, announce, now = Date.now }: Search
     if (blocked()) return;
     latest.abort('more');
     const req = latest.start('first');
+    const sent = resolveSearchFilters(state.filters, now());
     set({
+      sentFilters: sent,
       q,
       sort,
       phase: 'loading',
@@ -120,7 +137,7 @@ export function createSearchSession({ search, announce, now = Date.now }: Search
       ...(resorting ? {} : { hits: [], total: 0, capped: false, nextCursor: null, openedId: null, scrollTop: 0 }),
       ...focusOn(focus),
     });
-    void search(q, sort, null).then((result) => {
+    void search(q, sort, null, sent).then((result) => {
       req.settle(() => {
         if (!result.ok) {
           set({ phase: 'error', resorting: false, error: result, hits: [], nextCursor: null, blockedUntil: blockFor(result) });
@@ -138,7 +155,20 @@ export function createSearchSession({ search, announce, now = Date.now }: Search
           scrollTop: 0,
           ...focusOn({ kind: 'none' }),
         });
-        announce(page.hits.length === 0 ? SEARCH_COPY.announceNone : page.totalCapped ? SEARCH_COPY.announceCapped() : SEARCH_COPY.announce(page.total));
+        const filtered = hasSearchFilterParams(sent);
+        announce(
+          page.hits.length === 0
+            ? filtered
+              ? SEARCH_COPY.announceFilteredNone
+              : SEARCH_COPY.announceNone
+            : page.totalCapped
+              ? filtered
+                ? SEARCH_COPY.announceFilteredCapped()
+                : SEARCH_COPY.announceCapped()
+              : filtered
+                ? SEARCH_COPY.announceFiltered(page.total)
+                : SEARCH_COPY.announce(page.total),
+        );
       });
     });
   };
@@ -152,6 +182,7 @@ export function createSearchSession({ search, announce, now = Date.now }: Search
     setDraft: (draft) => set({ draft }),
     run(q) {
       const sort = state.q === null ? 'relevance' : state.sort;
+      set({ recent: [q, ...state.recent.filter((r) => r !== q)].slice(0, SEARCH_RECENT_MAX) });
       if (!blocked()) {
         firstPage(q, sort, false, { kind: 'h1' });
         return;
@@ -185,7 +216,7 @@ export function createSearchSession({ search, announce, now = Date.now }: Search
       if (q === null || cursor === null || state.more === 'loading' || state.phase !== 'done' || blocked()) return;
       const req = latest.start('more');
       set({ more: 'loading', moreError: null });
-      void search(q, state.sort, cursor).then((result) => {
+      void search(q, state.sort, cursor, state.sentFilters).then((result) => {
         req.settle(() => {
           if (!result.ok) {
             set({ more: 'idle', moreError: result, blockedUntil: blockFor(result) });
@@ -204,6 +235,13 @@ export function createSearchSession({ search, announce, now = Date.now }: Search
     retry() {
       if (state.q !== null) firstPage(state.q, state.sort, false, { kind: 'h1' });
     },
+    setFilters(filters, focus = { kind: 'none' }) {
+      if (sameSearchFilters(filters, state.filters)) return;
+      set({ filters });
+      if (state.q === null || blocked()) return;
+      firstPage(state.q, state.sort, state.hits.length > 0, focus);
+    },
+    removeRecent: (q) => set({ recent: state.recent.filter((r) => r !== q) }),
     markOpened: (openedId, scrollTop) => set({ openedId, scrollTop }),
     isBlocked: blocked,
     clear() {

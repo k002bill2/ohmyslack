@@ -67,8 +67,8 @@ export interface Message {
 }
 
 /** 디자인 §6-4 연결 상태 4종. */
-export type { SearchAuthor, SearchAuthorFn, SearchFailure, SearchFailureCause, SearchFn, SearchHitEntry, SearchMatchView, SearchPage, SearchResult, SearchSort } from './search.js';
-import type { SearchAuthor, SearchResult, SearchSort } from './search.js';
+export type { SearchAuthor, SearchAuthorFn, SearchFailure, SearchFailureCause, SearchFilterParams, SearchFn, SearchHitEntry, SearchMatchView, SearchPage, SearchResult, SearchSort } from './search.js';
+import type { SearchAuthor, SearchFilterParams, SearchResult, SearchSort } from './search.js';
 
 export type ConnectionState = 'connected' | 'reconnecting' | 'offline' | 'catching-up';
 
@@ -390,7 +390,7 @@ export interface DataSource extends SpacesApi, MembershipApi {
   /** `GET /api/saved?cursor=&limit=` 한 페이지(cursor null = 첫 페이지). */
   listSaved?(cursor: string | null): Promise<ActionResult<SavedPage>>;
   /** `GET /api/search?q=&sort=&cursor=`(FR-OPS-06, U §2-23) 한 페이지. 검색어·결과는 어디에도 저장하지 않는다(B7). */
-  search?(q: string, sort: SearchSort, cursor: string | null): Promise<SearchResult>;
+  search?(q: string, sort: SearchSort, cursor: string | null, filters?: SearchFilterParams): Promise<SearchResult>;
   /** 검색 결과 행 작성자 — 렌더 때마다 지금 아는 이름·봇 여부(리뷰 P3-2). */
   searchAuthor?(authorId: string): SearchAuthor;
   /** `GET /api/stt/status`(음성 입력 지원 판정, U §2-17-1). 계정 준비(CSRF) 뒤에만 호출한다. */

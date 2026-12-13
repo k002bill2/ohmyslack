@@ -8,7 +8,7 @@ import { connectedBot } from '../bots/bot-ws-harness.js';
 import { subscribe, type WsClient } from '../realtime/ws-int-harness.js';
 import { boardBody, botCall, openWs, setupStboard, teardownStboard, type StboardContext } from './status-board-harness.js';
 
-/** 봇 상태판 서버 계약(TRD §2·§3·§4·§5 R3.41, PRD FR-BOT-12, ADR-008). 각 it 제목 = 수용 기준 ID(DEV_DESIGN 6-10). */
+/** 봇 상태판 서버 계약(TRD §2·§3·§4·§5 R3.42, PRD FR-BOT-12, ADR-008). 각 it 제목 = 수용 기준 ID(DEV_DESIGN 6-10). */
 let ctx: StboardContext;
 
 beforeAll(async () => {

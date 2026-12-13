@@ -1,9 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from 'react';
-import type { SearchAuthorFn, SearchFailure, Space } from '../../data';
+import type { ActionResult, Member, SearchAuthorFn, SearchFailure, Space } from '../../data';
 import { ERROR_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SEARCH_COPY } from './copy.js';
+import { EMPTY_SEARCH_FILTERS } from './filters.js';
 import { SearchBox, type SearchBoxProps } from './SearchBox.js';
+import { activeChipLabels, SearchFilters } from './SearchFilters.js';
 import { SearchHitItem } from './SearchHitItem.js';
 import { viewOf, type SearchSession, type SearchState } from './session.js';
 import './search.css';
@@ -25,6 +27,10 @@ export interface SearchResultsProps {
   readonly onFocusInput: () => void;
   /** compact 머리 「뒤로」(입력 왼쪽 같은 줄). */
   readonly onBack?: () => void;
+  /** 작성자 필터 「나 ({이름})」(§2-23-17). */
+  readonly me?: { readonly id: string; readonly displayName: string };
+  /** 작성자 필터 목록 출처 `GET /api/members`(새 API 0, §2-23-15). */
+  readonly listMembers?: () => Promise<ActionResult<readonly Member[]>>;
 }
 
 /** `{원인}` 문장(G-235 failed). 오프라인 전용 ERROR_COPY 문장이 없어 네트워크 문장을 쓴다. */
@@ -32,7 +38,7 @@ const causeOf = (f: SearchFailure): string =>
   f.kind === 'failed' ? (f.cause === 'timeout' ? ERROR_COPY.timeout : f.cause === 'server' ? ERROR_COPY.server : ERROR_COPY.network) : ERROR_COPY.network;
 
 const moreCause = (f: SearchFailure): string =>
-  f.kind === 'invalid'
+  f.kind === 'invalid' || f.kind === 'invalid_filter'
     ? SEARCH_COPY.cursorExpired
     : f.kind === 'rate_limited'
       ? f.retryAfter === null
@@ -46,6 +52,7 @@ function errorText(s: SearchState): string {
   const f = s.error;
   if (f === null) return '';
   if (f.kind === 'invalid') return SEARCH_COPY.invalid;
+  if (f.kind === 'invalid_filter') return SEARCH_COPY.invalidFilter;
   if (f.kind === 'rate_limited') return f.retryAfter === null ? SEARCH_COPY.rateLimitedNoWait : SEARCH_COPY.rateLimited(f.retryAfter);
   if (f.kind === 'contract') return SEARCH_COPY.contract;
   return SEARCH_COPY.failed(causeOf(f));
@@ -65,7 +72,7 @@ function useUnblockRender(until: number): void {
 /** CMP-44 결과 화면(§2-23-3·4). 상태는 `viewOf()` 하나만 — `.search-results[data-state]`. */
 const NO_AUTHOR: SearchAuthorFn = () => ({ name: '', bot: false });
 
-export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, onOpen, onFocusInput, onBack }: SearchResultsProps) {
+export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, onOpen, onFocusInput, onBack, me, listMembers }: SearchResultsProps) {
   const state = useSyncExternalStore(session.subscribe, session.get, session.get);
   const view = viewOf(state);
   const titleId = useId();
@@ -106,8 +113,21 @@ export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, on
     </button>
   );
   const blocked = session.isBlocked();
+  /** 429 대기 중 필터 변경 불가(「더 보기」 429 포함, 리뷰 P2-1) — 남은 초는 시도 시점에 잰다. */
+  const blockedNotice = blocked ? () => SEARCH_COPY.rateLimited(Math.max(1, Math.ceil((state.blockedUntil - Date.now()) / 1000))) : null;
   const loading = view === 'loading';
-  const showSummary = view === 'loading' || view === 'results' || view === 'empty';
+  const showSummary = view === 'loading' || view === 'results' || view === 'empty' || view === 'filtered_empty';
+  const zero = view === 'empty' || view === 'filtered_empty';
+  const filterSpaces = input.spaces.filter((s) => s.left !== true);
+  const hitAuthors = [...new Set(state.hits.map((h) => h.authorId))];
+  /** filtered_empty·invalid_filter 「필터 지우기」(SF17): 해제 + 같은 q·sort 재검색, 포커스 h1. */
+  const clearFilters = () => session.setFilters(EMPTY_SEARCH_FILTERS, { kind: 'h1' });
+  const clearFiltersButton = (
+    <button type="button" className="btn btn-primary search-clear-filters" onClick={clearFilters}>
+      {SEARCH_COPY.clearFilters}
+    </button>
+  );
+  const filterContext = { spaces: filterSpaces, titleOf: input.titleOf, authorOf, ...(me === undefined ? {} : { me }) };
   const spaceOf = (id: string) => spaces.find((s) => s.id === id && s.left !== true);
 
   const back = onBack === undefined ? null : (
@@ -127,13 +147,25 @@ export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, on
           <h1 id={titleId} className="search-title" tabIndex={-1} {...(state.q === null ? {} : { title: state.q })}>
             {state.q === null ? SEARCH_COPY.titleIdle : SEARCH_COPY.title(state.q)}
           </h1>
-          {showSummary && (
-            <div className="search-summary">
+          <div className="search-summary">
+            <SearchFilters
+              key={me?.id ?? ''}
+              value={state.filters}
+              onChange={(next) => session.setFilters(next)}
+              blockedNotice={blockedNotice}
+              spaces={filterSpaces}
+              titleOf={input.titleOf}
+              hitAuthors={hitAuthors}
+              authorOf={authorOf}
+              {...(me === undefined ? {} : { me })}
+              {...(listMembers === undefined ? {} : { listMembers })}
+            />
+            {showSummary && (
               <span className="search-count">
-                {loading ? '' : view === 'empty' ? SEARCH_COPY.count(0) : state.capped ? SEARCH_COPY.countCapped() : SEARCH_COPY.count(state.total)}
+                {loading ? '' : zero ? SEARCH_COPY.count(0) : state.capped ? SEARCH_COPY.countCapped() : SEARCH_COPY.count(state.total)}
               </span>
-              <div className="search-filter-slot" data-slot="filters" />
-              {view !== 'empty' && (
+            )}
+            {showSummary && !zero && (
                 <div role="group" aria-label={SEARCH_COPY.sortLabel} className="search-sort">
                   {(['relevance', 'newest'] as const).map((sort) => (
                     <button
@@ -151,8 +183,7 @@ export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, on
                   ))}
                 </div>
               )}
-            </div>
-          )}
+          </div>
         </div>
       </div>
       <div ref={body} className="search-page-body search-results" data-state={view}>
@@ -169,6 +200,22 @@ export function SearchResults({ session, spaces, input, authorOf = NO_AUTHOR, on
               <p>{SEARCH_COPY.emptyBody}</p>
               {focusInputButton}
             </div>
+          )}
+          {view === 'filtered_empty' && state.q !== null && (
+            <div className="saved-empty empty-state search-empty">
+              <h2 tabIndex={-1}>{SEARCH_COPY.emptyTitle(state.q)}</h2>
+              <p>{SEARCH_COPY.filteredEmptyBody(activeChipLabels(state.filters, filterContext).join(' · '))}</p>
+              <div className="search-empty-actions">
+                {clearFiltersButton}
+                {focusInputButton}
+              </div>
+            </div>
+          )}
+          {view === 'invalid_filter' && (
+            <>
+              <ErrorState message={errorText(state)} />
+              {clearFiltersButton}
+            </>
           )}
           {view === 'invalid' && (
             <>
