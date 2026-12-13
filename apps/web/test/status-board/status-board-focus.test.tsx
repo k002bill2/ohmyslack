@@ -49,7 +49,7 @@ function openThenBack(itemId: string, back: StatusBoard[], before: StatusBoard[]
 }
 
 describe('STBOARD-AC-14 STF2 뒤로 돌아온 포커스', () => {
-  it('STBOARD-AC-14 STF2 연 행이 남아 있으면 그 링크(키 모양 = {botUserId, itemId})', () => {
+  it('STBOARD-AC-14 STF2 연 행이 남아 있으면 그 링크(키 = {botUserId, itemId} + 열 때 group)', () => {
     const key = openThenBack('r2', opened());
     expect(key).toEqual(expect.objectContaining({ botUserId: BOT_A, itemId: 'r2' }));
     expect(document.activeElement).toBe(link('r2'));
