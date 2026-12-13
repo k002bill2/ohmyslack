@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SEARCH_RATE_PER_MIN } from '../../src/shared.js';
 import { createSearchService, type SearchStore } from '../../src/modules/search/index.js';
+import { SEARCH_STATEMENT_TIMEOUT_MS } from '../../src/modules/search/repo.js';
+import { SEARCH_QUEUE_WAIT_MS } from '../../src/modules/search/service.js';
 import type { SearchInput } from '../../src/modules/search/service.js';
 import { searchFingerprint } from '../../src/modules/search/filters.js';
 
@@ -31,6 +33,10 @@ function gatedStore() {
 }
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('검색 계정당 실행 1 + 대기 1', () => {
   it('SEARCH2-HARD-01 실행 중 새 요청은 대기 후 실행, 대기 중 더 새 요청이 오면 기존 대기자는 밀려나 429·Retry-After 1(버킷 미소비)', async () => {
@@ -114,5 +120,52 @@ describe('검색 계정당 실행 1 + 대기 1', () => {
     const again = await service.search('a', INPUT);
     expect(again.kind === 'rate_limited' && again.retryAfterSeconds).toBeGreaterThan(1);
     expect(g.calls()).toBe(SEARCH_RATE_PER_MIN);
+  });
+
+  it('SEARCH2-HARD-02 기본 대기 상한은 실행 상한 + 여유 — 앞 검색이 실행 상한 직후 끝나도 대기자는 429가 아니라 실행', async () => {
+    vi.useFakeTimers();
+    const g = gatedStore();
+    const service = createSearchService({ store: g.store, clock: () => 0 });
+    expect(SEARCH_QUEUE_WAIT_MS).toBeGreaterThan(SEARCH_STATEMENT_TIMEOUT_MS);
+    const first = service.search('a', INPUT);
+    await g.entered(0);
+    let settled = false;
+    const second = service.search('a', INPUT).then((out) => {
+      settled = true;
+      return out;
+    });
+    await vi.advanceTimersByTimeAsync(SEARCH_STATEMENT_TIMEOUT_MS + 100);
+    expect(settled).toBe(false);
+    g.release(0);
+    await first;
+    await g.entered(1);
+    g.release(1);
+    expect((await second).kind).toBe('ok');
+    expect(g.calls()).toBe(2);
+  });
+
+  it('SEARCH2-HARD-03 대기 진입 전에 이미 끊긴 요청은 실행·버킷 소비 없이 반환하고 살아 있는 대기자를 밀어내지 않는다', async () => {
+    const g = gatedStore();
+    const service = createSearchService({ store: g.store, clock: () => 0, queueWaitMs: 10_000 });
+    const first = service.search('a', INPUT);
+    await g.entered(0);
+    const live = service.search('a', INPUT);
+    await flush();
+    // 이미 끊김: 라우트가 리스너를 등록하는 순간 곧바로 부른다.
+    const gone = await service.search('a', INPUT, (listener) => listener());
+    expect(gone).toEqual({ kind: 'rate_limited', retryAfterSeconds: 1 });
+    g.release(0);
+    await first;
+    await g.entered(1);
+    g.release(1);
+    expect((await live).kind).toBe('ok');
+    expect(g.calls()).toBe(2);
+    // 끊긴 요청은 버킷을 쓰지 않았다 — 실행된 2건 외 남은 횟수가 모두 성공.
+    for (let i = 0; i < SEARCH_RATE_PER_MIN - 2; i += 1) {
+      const run = service.search('a', INPUT);
+      await g.entered(2 + i);
+      g.release(2 + i);
+      expect((await run).kind).toBe('ok');
+    }
   });
 });

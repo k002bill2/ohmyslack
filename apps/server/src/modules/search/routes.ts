@@ -44,6 +44,11 @@ async function handle(search: SearchService, request: FastifyRequest, reply: Fas
   let outcome: SearchOutcome;
   try {
     outcome = await search.search(userId, input, (listener) => {
+      // 인증·입력 검증 중에 이미 끊겼으면 'close'가 지나갔으므로 곧바로 알린다(r2 P3-2).
+      if (reply.raw.destroyed || request.raw.destroyed || request.raw.socket?.destroyed === true) {
+        listener();
+        return;
+      }
       // 응답을 다 쓰기 전에 연결이 닫힘 = 클라이언트 끊김(웹의 최신 요청 우선 취소 등).
       reply.raw.once('close', () => {
         if (!reply.raw.writableFinished) listener();

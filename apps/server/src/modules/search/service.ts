@@ -31,11 +31,13 @@ export interface SearchService {
 export interface SearchServiceDeps {
   readonly store: SearchStore;
   readonly clock: () => number;
-  /** 대기 상한 ms(기본 SEARCH_STATEMENT_TIMEOUT_MS — 진행 중 검색은 그 안에 끝난다). 테스트 주입용. */
+  /** 대기 상한 ms(기본 SEARCH_QUEUE_WAIT_MS). 테스트 주입용. */
   readonly queueWaitMs?: number;
 }
 
 const WINDOW_MS = 60_000;
+/** 대기 상한: 실행 상한(SQL 문 기준) + 풀 연결 획득·BEGIN·SET LOCAL 여유. 앞 검색이 실행 상한으로 503 끝나는 순간 대기자가 429가 되지 않게(r2 P3-1). */
+export const SEARCH_QUEUE_WAIT_MS = SEARCH_STATEMENT_TIMEOUT_MS + 500;
 /** 계정당 「실행 1 + 대기 1」 상한(보안 SS-01②, TRD R3.40) 거절(밀려남·대기 초과)의 Retry-After 초. */
 const SEARCH_BUSY_RETRY_AFTER_SECONDS = 1;
 const BUSY: SearchOutcome = { kind: 'rate_limited', retryAfterSeconds: SEARCH_BUSY_RETRY_AFTER_SECONDS };
@@ -65,7 +67,7 @@ const cursorOf = (row: SearchRow, sort: SearchCursorKey['sort'], fingerprint: st
 /** 메시지 검색(FR-OPS-06 1단계). 상태 변경·이벤트 없음. 검색어·본문은 로그·계측에 넘기지 않는다(B6). */
 export function createSearchService(deps: SearchServiceDeps): SearchService {
   const { store, clock } = deps;
-  const queueWaitMs = deps.queueWaitMs ?? SEARCH_STATEMENT_TIMEOUT_MS;
+  const queueWaitMs = deps.queueWaitMs ?? SEARCH_QUEUE_WAIT_MS;
   const windows = new Map<string, number[]>();
   /** 진행 중 검색이 있는 계정(메모리, 단일 프로세스). page·count 두 쿼리가 모두 끝난 뒤 release가 대기자에게 넘기거나 지운다. */
   const running = new Set<string>();
@@ -94,9 +96,18 @@ export function createSearchService(deps: SearchServiceDeps): SearchService {
     next.settle(true);
   };
 
-  /** 진행 중 검색이 끝나기를 기다린다. 기존 대기자는 밀어낸다(웹 createLatestRequests와 같은 최신 우선). */
+  /** 진행 중 검색이 끝나기를 기다린다. 기존 대기자는 밀어낸다(웹 createLatestRequests와 같은 최신 우선). 이미 끊긴 요청은 대기·밀어내기 없이 false. */
   const wait = (userId: string, onAbandon: OnAbandon | undefined): Promise<boolean> =>
     new Promise<boolean>((resolve) => {
+      let abandoned = false;
+      let onGone = (): void => {
+        abandoned = true;
+      };
+      onAbandon?.(() => onGone());
+      if (abandoned) {
+        resolve(false);
+        return;
+      }
       waiting.get(userId)?.settle(false);
       let done = false;
       const waiter: Waiter = {
@@ -110,7 +121,7 @@ export function createSearchService(deps: SearchServiceDeps): SearchService {
       };
       const timer = setTimeout(() => waiter.settle(false), queueWaitMs);
       waiting.set(userId, waiter);
-      onAbandon?.(() => waiter.settle(false));
+      onGone = () => waiter.settle(false);
     });
 
   return {
