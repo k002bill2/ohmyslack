@@ -45,7 +45,7 @@ async function handle(search: SearchService, request: FastifyRequest, reply: Fas
   try {
     outcome = await search.search(userId, input, (listener) => {
       // 인증·입력 검증 중에 이미 끊겼으면 'close'가 지나갔으므로 곧바로 알린다(r2 P3-2).
-      if (reply.raw.destroyed || request.raw.destroyed || request.raw.socket?.destroyed === true) {
+      if (reply.raw.destroyed || request.raw.socket?.destroyed === true) {
         listener();
         return;
       }

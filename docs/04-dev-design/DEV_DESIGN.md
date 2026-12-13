@@ -571,7 +571,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 - **SEARCH-SRV-11** `total` 상한·`total_capped`.
 - **SEARCH-SRV-12** `matches` 오프셋(한글·이모지 서로게이트·영문 대소문자·겹침 병합) — 단위.
 - **SEARCH-SRV-13** 성능 opt-in `SEARCH_PERF=1`(100k행, p50/p95) — CI 제외, ADR-007 §5 측정 입력.
-- **SEARCH2-HARD-01–09** 검색 강화(TRD R3.40): 01–04 계정당 실행 1 + 대기 1(`search-concurrency.int`·`search-queue.unit` — 대기 후 200, 더 새 요청에 밀려남·대기 초과 429·`Retry-After: 1`·버킷 미소비, 끊긴 대기자 실행 0, 503·예외 후 대기자에게 넘김, 다른 계정 무영향) · 05–07 NFD 본문 일치(`search-nfd.int`·matches 단위 — NFD 본문 ↔ NFC 검색어, NFC 본문 ↔ NFD 검색어, 섞인 본문 두 형태 matches) · 08 = SEARCH-SRV-02 합성 세트 불변 · 09 = SEARCH-SRV-13 재측정(ADR-007 §7) · 10 NFD 음절 중간에서 끝나는 강조 버림(matches 단위, s2-fix).
+- **SEARCH2-HARD-01–12** 검색 강화(TRD R3.40): 01–04 계정당 실행 1 + 대기 1(`search-concurrency.int`·`search-queue.unit` — 대기 후 200, 더 새 요청에 밀려남·대기 초과 429·`Retry-After: 1`·버킷 미소비, 끊긴 대기자 실행 0, 503·예외 후 대기자에게 넘김, 다른 계정 무영향) · 05–07 NFD 본문 일치(`search-nfd.int`·matches 단위 — NFD 본문 ↔ NFC 검색어, NFC 본문 ↔ NFD 검색어, 섞인 본문 두 형태 matches) · 08 = SEARCH-SRV-02 합성 세트 불변 · 09 = SEARCH-SRV-13 재측정(ADR-007 §7) · 10 NFD 음절 중간에서 끝나는 강조 버림(matches 단위, s2-fix) · 11 기본 대기 상한 `SEARCH_QUEUE_WAIT_MS` = 실행 상한 + 500ms(`search-queue.unit` 가짜 타이머, search3-fix) · 12 대기 진입 전에 이미 끊긴 요청은 실행·버킷 소비·기존 대기자 밀어내기 0(`search-queue.unit`, search3-fix).
 
 웹 쪽 테스트 ID(SEARCH-AC-nn)는 Designer 레인이 UI 명세(`docs/07-ui-spec/`)에서 정한다.
 

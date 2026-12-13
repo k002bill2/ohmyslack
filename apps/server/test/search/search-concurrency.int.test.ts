@@ -78,7 +78,7 @@ describe('검색 계정당 실행 1 + 대기 1', () => {
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(1);
   });
 
-  it('SEARCH2-HARD-01 대기가 2초(검색 시간 상한)를 넘기면 429·Retry-After 1, 그 요청은 실행되지 않음', async () => {
+  it('SEARCH2-HARD-01 대기가 상한(SEARCH_QUEUE_WAIT_MS 2.5초)을 넘기면 429·Retry-After 1, 그 요청은 실행되지 않음', async () => {
     const held = heldStore();
     ctx = await setupConvInt({ searchStore: held.store });
     const c = ctx;

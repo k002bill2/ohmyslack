@@ -122,7 +122,7 @@ describe('검색 계정당 실행 1 + 대기 1', () => {
     expect(g.calls()).toBe(SEARCH_RATE_PER_MIN);
   });
 
-  it('SEARCH2-HARD-02 기본 대기 상한은 실행 상한 + 여유 — 앞 검색이 실행 상한 직후 끝나도 대기자는 429가 아니라 실행', async () => {
+  it('SEARCH2-HARD-11 기본 대기 상한은 실행 상한 + 여유 — 앞 검색이 실행 상한 직후 끝나도 대기자는 429가 아니라 실행', async () => {
     vi.useFakeTimers();
     const g = gatedStore();
     const service = createSearchService({ store: g.store, clock: () => 0 });
@@ -144,7 +144,7 @@ describe('검색 계정당 실행 1 + 대기 1', () => {
     expect(g.calls()).toBe(2);
   });
 
-  it('SEARCH2-HARD-03 대기 진입 전에 이미 끊긴 요청은 실행·버킷 소비 없이 반환하고 살아 있는 대기자를 밀어내지 않는다', async () => {
+  it('SEARCH2-HARD-12 대기 진입 전에 이미 끊긴 요청은 실행·버킷 소비 없이 반환하고 살아 있는 대기자를 밀어내지 않는다', async () => {
     const g = gatedStore();
     const service = createSearchService({ store: g.store, clock: () => 0, queueWaitMs: 10_000 });
     const first = service.search('a', INPUT);
