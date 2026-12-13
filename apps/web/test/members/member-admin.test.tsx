@@ -336,7 +336,7 @@ describe('사이드바 진입점·경로(D §4-2)', () => {
     installViewport(1280);
     const { history } = mount(adminServer(), '/');
     await settle();
-    act(() => history.navigate('/settings/members'));
+    act(() => history.navigate?.('/settings/members'));
     await settle();
     expect(history.pathname()).toBe('/settings/members');
     expect(page()).toBeTruthy();
