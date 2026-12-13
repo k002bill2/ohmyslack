@@ -1086,8 +1086,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         openedFromSaved.current = null;
         setSettings(null);
         // compact는 선택 뒤 사이드바가 화면에서 사라진다 → F4 규칙으로 포커스를 옮긴다(BODY 유실 방지).
-        // wide·medium은 사이드바가 남으므로 키보드 탐색 중인 포커스를 빼앗지 않는다.
-        if (bp === 'compact') {
+        // 자동 접힘(스레드)도 선택이 스레드를 닫아 레일 플라이아웃이 펼친 목록으로 바뀐다 → 같은 F4(RAIL-FLY-AC-06).
+        // 그 밖의 wide·medium은 사이드바가 남으므로 키보드 탐색 중인 포커스를 빼앗지 않는다.
+        if (bp === 'compact' || autoCollapsed) {
           focusComposer.current = true;
           bumpFocus();
         }

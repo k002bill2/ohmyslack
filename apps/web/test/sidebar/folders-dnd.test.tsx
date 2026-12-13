@@ -296,9 +296,20 @@ describe('사이드바 끌어서 옮기기 DND-AC', () => {
     ];
     for (const opts of cases) {
       await harness(opts);
+      // 레일(RAIL-FLY §2-3-1): 행은 폴더 묶음 플라이아웃 안에만 있다 — 열어서 그 행으로 끌기를 시도한다.
+      const folderBundle = document.querySelector<HTMLElement>('button.rail-bundle[data-bundle="folders"]');
+      if (folderBundle !== null) {
+        act(() => folderBundle.click());
+        // 플라이아웃 행은 끌기 대상이 아니다: draggable 0, 끌기 표식 0, 끌기 핸들러를 거는 .space-sections 0.
+        const rows = [...document.querySelectorAll<HTMLElement>('.rail-flyout .space-item[data-space-id]')];
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.filter((r) => r.hasAttribute('draggable') || r.draggable)).toHaveLength(0);
+        expect(document.querySelectorAll('.rail-flyout [data-dnd], .rail-flyout [draggable]')).toHaveLength(0);
+        expect(document.querySelectorAll('.space-sections')).toHaveLength(0);
+      }
       const el = document.querySelector('.space-item[data-space-id]') ?? document.querySelector('.sidebar');
       if (el !== null) {
-        stubLayout();
+        if (document.querySelector('.space-sections') !== null) stubLayout();
         down(el, 5);
         move(30);
         expect(ghost()).toBeNull();
