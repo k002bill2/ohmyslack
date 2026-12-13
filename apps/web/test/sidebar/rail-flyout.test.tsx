@@ -3,12 +3,15 @@
  * 브라우저 QA 몫(AC-01·07·08·09·11·14·15)은 여기서 다루지 않는다. 참고 출처: 일반 관념(아이콘 레일 + 호버 플라이아웃).
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Space } from '../../src/data';
+import type { MemoryDataSource, Snapshot, Space } from '../../src/data';
 import { Sidebar, type SidebarProps } from '../../src/features/sidebar';
-import { SIDEBAR_RAIL_COPY, SIDEBAR_SHELL_COPY } from '../../src/features/sidebar/copy.js';
+import { SIDEBAR_FOLDER_COPY, SIDEBAR_RAIL_COPY, SIDEBAR_SHELL_COPY } from '../../src/features/sidebar/copy.js';
+import { Dialog } from '../../src/ui/Dialog.js';
+import { COLLAPSED_LABEL_SEPARATOR, SIDEBAR_COPY } from '../../src/ui/copy.js';
 import { RAIL_FLYOUT_CLOSE_GRACE_MS, RAIL_FLYOUT_OPEN_DELAY_MS } from '../../src/features/sidebar/rail-flyout.js';
 import { mentionLabel } from '../../src/features/sidebar';
 import { tokens } from '../../src/ui/tokens.js';
@@ -368,5 +371,147 @@ describe('RAIL-FLY 접힌 레일 묶음', () => {
     render(<Sidebar spaces={SPACES} selectedId={null} collapsed={false} compact onSelect={() => {}} />);
     expect(document.querySelectorAll('.rail-bundles, .rail-bundle, .rail-flyout')).toHaveLength(0);
     expect(screen.getAllByRole('button', { name: /dev|ops|kim|lee/ })).toHaveLength(4);
+  });
+});
+
+
+/** 메모리 소스 + 스레드 원문 제거(다른 이유로 스레드가 닫히는 경로 — 원문 삭제). */
+function droppableRoot(): { readonly ds: MemoryDataSource; readonly dropRoot: (id: string) => void } {
+  const base = memory();
+  let gone: Snapshot | null = null;
+  const listeners = new Set<() => void>();
+  const ds: MemoryDataSource = {
+    ...base,
+    getSnapshot: () => gone ?? base.getSnapshot(),
+    subscribe: (l) => {
+      listeners.add(l);
+      const off = base.subscribe(l);
+      return () => {
+        listeners.delete(l);
+        off();
+      };
+    },
+  };
+  const dropRoot = (id: string) => {
+    const s = base.getSnapshot();
+    gone = { ...s, messages: s.messages.filter((m) => m.id !== id && m.rootId !== id) };
+    listeners.forEach((l) => l());
+  };
+  return { ds, dropRoot };
+}
+
+/** 앱 1100 + 「general」 스레드 열림(자동 접힘 레일). */
+async function autoCollapsedApp(ds: MemoryDataSource = memory()) {
+  installViewport(1100);
+  const user = userEvent.setup();
+  render(<App dataSource={ds} />);
+  await user.click(screen.getByRole('button', { name: 'general' }));
+  await user.click(screen.getAllByRole('button', { name: '답글' })[0] as HTMLElement);
+  expect(screen.queryByRole('complementary', { name: '스레드' })).not.toBeNull();
+  return user;
+}
+
+describe('RAIL-FLY 리뷰 r1 회귀(포커스 body 금지·위치 동기·문구)', () => {
+  it('P1-1 자동 접힘(1100 + 스레드)에서 플라이아웃으로 다른 대화 선택 → 스레드 닫힘·펼침 전환, activeElement = 작성기 textarea', async () => {
+    const user = await autoCollapsedApp();
+    bundle('channels').focus();
+    await user.keyboard('{Enter}');
+    expect((document.activeElement as HTMLElement).dataset['spaceId']).toBe('c1');
+    await user.keyboard('{ArrowDown}');
+    expect((document.activeElement as HTMLElement).dataset['spaceId']).toBe('c2');
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('complementary', { name: '스레드' })).toBeNull();
+    expect(document.querySelector('.rail-bundles')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector('[data-composer="main"] textarea'));
+  });
+
+  it('P1-1 패널에 포커스가 있는 채 스레드가 닫히면(원문 삭제) 펼친 목록의 현재 대화 행으로, ≠ body', async () => {
+    const { ds, dropRoot } = droppableRoot();
+    const user = await autoCollapsedApp(ds);
+    bundle('channels').focus();
+    await user.keyboard('{Enter}');
+    expect(panel()!.contains(document.activeElement)).toBe(true);
+    act(() => dropRoot('m1'));
+    expect(screen.queryByRole('complementary', { name: '스레드' })).toBeNull();
+    expect(document.querySelector('.rail-bundles')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector('nav .space-item[aria-current="page"]'));
+    expect((document.activeElement as HTMLElement).dataset['spaceId']).toBe('c1');
+  });
+
+  it('P1-1 트리거에 포커스가 있는 채 스레드가 닫혀도 ≠ body(펼친 목록의 현재 대화 행)', async () => {
+    const { ds, dropRoot } = droppableRoot();
+    await autoCollapsedApp(ds);
+    bundle('dms').focus();
+    act(() => dropRoot('m1'));
+    expect(document.querySelector('.rail-bundles')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('nav .space-item[aria-current="page"]'));
+  });
+
+  it('P1-2 빈 「대화」 묶음 「DM 시작」으로 연 Dialog를 Esc로 취소 → activeElement = 「대화」 트리거', async () => {
+    const user = userEvent.setup();
+    function WithDialog() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <Sidebar spaces={[space('dev', 'channel')]} selectedId={null} collapsed onSelect={() => {}} onStartDm={() => setOpen(true)} />
+          {open && (
+            <Dialog title={SIDEBAR_COPY.startDm} onClose={() => setOpen(false)}>
+              <input aria-label="상대" />
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<WithDialog />);
+    const trigger = bundle('dms');
+    await user.click(trigger);
+    const start = within(panel()!).getByRole('button', { name: SIDEBAR_COPY.startDm });
+    await user.click(start);
+    expect(screen.getByRole('dialog', { name: SIDEBAR_COPY.startDm })).not.toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(bundle('dms'));
+  });
+
+  it(`P2-1 오버로 연 패널 행에 포커스가 들어가면 고정 — 포인터가 나가고 ${RAIL_FLYOUT_CLOSE_GRACE_MS}ms가 지나도 열림·포커스 유지`, () => {
+    vi.useFakeTimers();
+    rail();
+    const trigger = bundle('channels');
+    fireEvent.pointerEnter(trigger);
+    act(() => void vi.advanceTimersByTime(RAIL_FLYOUT_OPEN_DELAY_MS));
+    const row = panel()!.querySelector<HTMLButtonElement>('.space-item[data-space-id="dev"]')!;
+    act(() => row.focus());
+    fireEvent.pointerLeave(trigger);
+    act(() => void vi.advanceTimersByTime(RAIL_FLYOUT_CLOSE_GRACE_MS * 2));
+    expect(panel()).not.toBeNull();
+    expect(document.activeElement).toBe(panel()!.querySelector('.space-item[data-space-id="dev"]'));
+    fireEvent.pointerEnter(panel()!);
+    fireEvent.pointerLeave(panel()!);
+    act(() => void vi.advanceTimersByTime(RAIL_FLYOUT_CLOSE_GRACE_MS * 2));
+    expect(panel()).not.toBeNull();
+  });
+
+  it('P3-1 열린 패널 좌표는 .rail-bundles 스크롤·window resize에 다시 계산된다(--rail-fly-y)', () => {
+    rail();
+    const trigger = bundle('channels');
+    fireEvent.click(trigger);
+    const at = (top: number) => vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({ top, bottom: top + 40, left: 0, right: 72, width: 72, height: 40, x: 0, y: top, toJSON: () => ({}) } as DOMRect);
+    at(240);
+    fireEvent.scroll(document.querySelector('.rail-bundles')!);
+    expect(panel()!.style.getPropertyValue('--rail-fly-y')).toBe('240px');
+    at(310);
+    fireEvent(window, new Event('resize'));
+    expect(panel()!.style.getPropertyValue('--rail-fly-y')).toBe('310px');
+  });
+
+  it('P3-2 묶음 안 읽음 꼬리 = 묶음 문구 「안 읽음 있음」(G-244) — 채널 전용 「안 읽은 채널 있음」 아님', () => {
+    rail({ spaces: [space('dev', 'channel', { unreadCount: 2 }), space('kim', 'dm', { unreadCount: 1 })] });
+    expect(SIDEBAR_RAIL_COPY.unread).toBe('안 읽음 있음');
+    expect(bundle('dms').getAttribute('aria-label')).toBe(`${SIDEBAR_SHELL_COPY.sectionDms}${COLLAPSED_LABEL_SEPARATOR}${SIDEBAR_RAIL_COPY.unread}`);
+    expect(bundle('channels').getAttribute('aria-label')).toBe(`${SIDEBAR_SHELL_COPY.sectionChannels}${COLLAPSED_LABEL_SEPARATOR}${SIDEBAR_RAIL_COPY.unread}`);
+    expect(bundle('dms').getAttribute('aria-label')).not.toContain(SIDEBAR_FOLDER_COPY.summaryUnread);
   });
 });

@@ -57,7 +57,7 @@ describe('FR-CLIENT-07 접근성', () => {
     // 스레드 열림 + 1120 미만 → 접힘(RAIL-FLY §2-3-1): 묶음 이름에 라벨+상태, 플라이아웃 행에 이름+상태 표시.
     const reply = screen.getAllByRole('button', { name: '답글' })[0] as HTMLElement;
     await user.click(reply);
-    const channels = within(nav).getByRole('button', { name: /^채널, 멘션 3개, 안 읽은 채널 있음/ });
+    const channels = within(nav).getByRole('button', { name: /^채널, 멘션 3개, 안 읽음 있음/ });
     await user.click(channels);
     const fly = within(nav).getByRole('region', { name: '채널 목록' });
     expect(within(fly).getByRole('img', { name: '새 답글 있는 스레드 1개' }).closest('[data-space-id]')?.textContent).toContain('dev');
