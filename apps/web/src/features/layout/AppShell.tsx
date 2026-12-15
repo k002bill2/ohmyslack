@@ -687,10 +687,10 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // R4 분할선(wide): 사용자 폭·접기. §5-2 자동 접힘이 우선.
   const split = useSplit(shell, { enabled: bp === 'wide', threadOpen, autoCollapsed, onCloseThread: () => dispatch({ type: 'close-thread' }) });
   const collapsed = autoCollapsed || split.userCollapsed;
-  // 문서 미리보기 분할(UI_STATES §2-21 A′): wide·스레드 열림이면 뷰어를 셸 안 슬롯(--thread-w 상속)에 비모달로 — 그 밖은 모달.
+  // 문서 미리보기 분할(UI_STATES §2-21 A′): wide이면서 threadRoomy(≥ 1120)·스레드 열림이면 뷰어를 셸 안 슬롯(--thread-w 상속)에 비모달로 — 그 밖(1024–1119 포함)은 모달.
   const [previewSlot, setPreviewSlot] = useState<HTMLElement | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const previewSplitSlot = bp === 'wide' && threadOpen && !members ? previewSlot : null;
+  const previewSplitSlot = bp === 'wide' && viewport.threadRoomy && threadOpen && !members ? previewSlot : null;
   const previewSplit = previewOpen && previewSplitSlot !== null;
   // 분할 뷰어가 덮는 사이드바·분할선은 inert(본문은 ConversationPane inert prop) — 스레드·연결 배너·공용 live region은 그대로.
   useLayoutEffect(() => {
