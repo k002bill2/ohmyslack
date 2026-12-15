@@ -1,8 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_HTML_MAX_BYTES, PREVIEW_HTML_MIME, isAttachmentHwpMime, type AttachmentView } from '../../../../../../packages/shared/src/index.js';
 import type { ActionFailure } from '../../../data/index.js';
-import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
+import { ATTACHMENT_COPY, DIALOG_CLOSE_LABEL, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
 import { Dialog, DialogFrame } from '../../../ui/Dialog.js';
 import { isRetryable, prefixedFailureText } from '../../spaces/index.js';
 import { formatBytes } from './composer-upload.js';
@@ -18,6 +18,7 @@ import type { PreviewContent, PreviewState } from './preview-state.js';
 import { useDocumentPreview } from './use-document-preview.js';
 import { useHtmlSnapshot, type HtmlSnapshot, type RequestSnapshot } from './use-html-snapshot.js';
 import { downloadLabel, useDocumentDownload } from './use-document-download.js';
+import { useSplitLostFocus } from './use-split-lost-focus.js';
 import './doc-preview.css';
 
 export type { PreviewContent, PreviewState, UnavailableCode } from './preview-state.js';
@@ -102,25 +103,44 @@ interface PagesHooks {
  */
 function HtmlFrame({ attachmentId, name }: { readonly attachmentId: string; readonly name: string }) {
   const hintId = useId();
+  const split = useContext(SplitViewer);
+  const frame = (
+    <iframe
+      className="doc-preview-frame"
+      src={renderUrl(attachmentId)}
+      sandbox=""
+      referrerPolicy="no-referrer"
+      loading="lazy"
+      title={DOCUMENT_PREVIEW_COPY.region(name)}
+      aria-describedby={hintId}
+    />
+  );
   return (
     <>
-      <DialogFrame>
-        <iframe
-          className="doc-preview-frame"
-          src={renderUrl(attachmentId)}
-          sandbox=""
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          title={DOCUMENT_PREVIEW_COPY.region(name)}
-          aria-describedby={hintId}
-        />
-      </DialogFrame>
+      {split ? frame : <DialogFrame>{frame}</DialogFrame>}
       <p id={hintId} hidden>
         {DOCUMENT_PREVIEW_COPY.frameKeyboardHint}
       </p>
     </>
   );
 }
+
+/**
+ * 모달 뷰어의 포커스 소실 복구(UI_STATES §2-21-3 만료 행 「포커스: 본문 영역 유지」). 「받기」·보기 전환이 사라지면 `Dialog`의 안전망은 상자(`.dialog-viewer`)로 보내므로,
+ * 본문 영역으로 보내는 분할과 같은 판정(`useSplitLostFocus`)을 모달에도 건다. `Dialog`의 자식이라 이 관찰자가 `Dialog`의 것보다 먼저 만들어져(자식 effect 먼저)
+ * 같은 변경 묶음에서 먼저 실행된다 — 본문 영역이 포커스를 받으면 `Dialog`의 판정(BODY·추적 요소일 때만)은 건드리지 않는다. `ui/` 무수정.
+ */
+function ModalLostFocus({ body }: { readonly body: RefObject<HTMLElement | null> }) {
+  const box = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    box.current = body.current?.closest<HTMLElement>('[role="dialog"]') ?? null;
+  }, [body]);
+  useSplitLostFocus(box, body);
+  return null;
+}
+
+/** 분할(비모달) 뷰어 안이면 true — 트랩이 없으니 iframe 보초(`DialogFrame`)를 두지 않는다(보초가 빈 Tab 정지점으로 남음). */
+const SplitViewer = createContext(false);
 
 function ContentView({ state, pages }: { readonly state: Extract<PreviewState, { readonly content: PreviewContent }>; readonly pages: PagesHooks }) {
   const { content } = state;
@@ -151,10 +171,16 @@ function Center({ cause, hint, children }: { readonly cause: string; readonly hi
 
 export interface DocumentPreviewViewProps {
   readonly attachment: AttachmentView;
+  /**
+   * 분할 자리(UI_STATES §2-21 A′): wide·스레드 열림이면 셸이 넘기는 셸 안 슬롯 — 뷰어를 Dialog 대신 비모달 영역으로 그 안에 그린다.
+   * 없으면(null·생략) 지금처럼 `Dialog` 모달.
+   */
+  readonly splitSlot?: HTMLElement | null;
   readonly state: PreviewState;
   readonly announce: string;
   readonly onRetry: () => void;
-  readonly onClose: () => void;
+  /** `pointer`가 true면 분할 「닫기」를 마우스·터치로 누른 것(키보드 Enter/Space·Esc는 아님) — 닫힘 포커스 복귀가 스레드 스크롤을 건드리지 않게 한다. */
+  readonly onClose: (pointer?: boolean) => void;
   /** 「받기」 HEAD 확인·공유 경로가 만료를 알게 됨. */
   readonly onGone?: () => void;
   /** 쪽 이미지 오류 — 컨테이너가 `/preview`를 1회 재확인한다(§2-21-3 페이지 404 행). */
@@ -217,7 +243,7 @@ function HtmlSizeToggle({ mode, onMode, fallbackFocus }: { readonly mode: HtmlSi
  * CMP-42 DocumentPreview 화면(UI_STATES §2-21): `Dialog size="viewer"` + 머리 [형식 타일][제목·메타][받기][닫기] + 본문 영역 하나.
  * 본문 영역(`.doc-preview-body`)은 모든 상태에서 같은 요소라 포커스가 유지되고, `role="status"`는 열 때부터 마운트한다(§2-21-7).
  */
-export function DocumentPreviewView({ attachment, state, announce, onRetry, onClose, onGone, onPageError, htmlMode, onHtmlMode, snapshot }: DocumentPreviewViewProps) {
+export function DocumentPreviewView({ attachment, splitSlot = null, state, announce, onRetry, onClose, onGone, onPageError, htmlMode, onHtmlMode, snapshot }: DocumentPreviewViewProps) {
   const body = useRef<HTMLDivElement>(null);
   const name = attachment.filename ?? ATTACHMENT_FILENAME_FALLBACK_STEM;
   const format = documentFormat(attachment.mime, attachment.filename);
@@ -237,7 +263,7 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
   }
   // 좁은 화면 보기 크기(§2-21-5): 정화 HTML iframe이 보일 때만 본문 영역 content-box 폭을 재고, 서버가 스냅샷을 지원하고(`rendered.snapshot`)
   // 기준 폭보다 좁을 때만 스냅샷을 1회 요청하고 「실제 크기 / 전체 보기」 전환을 보인다. 넓은 화면은 요청·전환 0(지금 동작 그대로).
-  const bodyWidth = useContentWidth(body, loaded?.kind === 'html');
+  const bodyWidth = useContentWidth(body, loaded?.kind === 'html', splitSlot);
   const narrow = loaded?.kind === 'html' && loaded.snapshot && snapshot !== undefined && bodyWidth !== null && bodyWidth < HTML_FIT_WIDTH;
   const requestSnapshot = snapshot?.request;
   useEffect(() => {
@@ -264,6 +290,20 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
     body.current?.focus();
     onRetry();
   };
+  // 분할 ↔ 모달 전환(구간 전환·스레드 닫힘)은 감싸개 아래를 다시 마운트한다 — 이 컴포넌트의 상태(보기 크기·현재 쪽)는 남고,
+  // 새 본문 영역의 스크롤만 직전 현재 쪽 머리로 되돌린다(자식 PreviewPages의 관찰 시작보다 먼저 — layout effect).
+  const split = splitSlot !== null;
+  const pageNow = useRef(currentPage);
+  pageNow.current = currentPage;
+  const shownSplit = useRef(split);
+  useLayoutEffect(() => {
+    if (shownSplit.current === split) return;
+    shownSplit.current = split;
+    const root = body.current;
+    const slot = root?.querySelector<HTMLElement>(`[data-page="${pageNow.current}"]`);
+    if (root === null || root === undefined || slot === null || slot === undefined) return;
+    root.scrollTop += slot.getBoundingClientRect().top - root.getBoundingClientRect().top;
+  }, [split]);
   const retryButton = (
     <button type="button" className="btn btn-secondary" onClick={retry}>
       {ATTACHMENT_COPY.retry}
@@ -318,80 +358,137 @@ export function DocumentPreviewView({ attachment, state, announce, onRetry, onCl
         return null;
     }
   })();
-  return createPortal(
-    <Dialog
-      title={name}
-      size="viewer"
-      onClose={onClose}
-      initialFocus={body}
-      headerStart={format === null ? undefined : <FileKindTile kind={format.kind} ext={format.ext} />}
-      headerActions={
-        <>
-          <span className="doc-preview-meta">
-            <span>{kind}</span>
+  const headerStart = format === null ? undefined : <FileKindTile kind={format.kind} ext={format.ext} />;
+  const headerActions = (
+    <>
+      <span className="doc-preview-meta">
+        <span>{kind}</span>
+        <span aria-hidden="true">·</span>
+        <span>{size}</span>
+        {macros && <span className="doc-macros">{ATTACHMENT_COPY.macros}</span>}
+        {pageCount !== null && (
+          <>
             <span aria-hidden="true">·</span>
-            <span>{size}</span>
-            {macros && <span className="doc-macros">{ATTACHMENT_COPY.macros}</span>}
-            {pageCount !== null && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="doc-preview-page-of" aria-live="off">
-                  {DOCUMENT_PREVIEW_COPY.pageOf(currentPage, pageCount)}
-                </span>
-              </>
-            )}
-          </span>
-          {state.name !== 'expired' && (
-            <a
-              className="doc-download doc-preview-download"
-              href={download.href}
-              download=""
-              onClick={download.onClick}
-              aria-label={downloadLabel(download.shareState, name, kind, size, macros)}
-            >
-              <DownloadIcon />
-              <span className="visually-hidden">{ATTACHMENT_COPY.download}</span>
-            </a>
-          )}
-        </>
-      }
-    >
-      <div className={previewKindOf(attachment.mime) === 'html' ? 'doc-preview doc-preview-html' : 'doc-preview'} data-state={shownState} data-code={state.name === 'unavailable' ? state.code : undefined}>
-        <p className="visually-hidden" role="status">
-          {announce}
-        </p>
-        {(toggle || note !== null || sizeToggle || sizeNote !== null) && (
-          <div className="doc-preview-bar">
-            {note !== null && <p className="doc-preview-conv-note">{note}</p>}
-            {sizeNote !== null && <p className="doc-preview-conv-note">{sizeNote}</p>}
-            {toggle && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
-            {sizeToggle && <HtmlSizeToggle mode={sizeMode} onMode={setSizeMode} fallbackFocus={body} />}
-          </div>
+            <span className="doc-preview-page-of" aria-live="off">
+              {DOCUMENT_PREVIEW_COPY.pageOf(currentPage, pageCount)}
+            </span>
+          </>
         )}
-        <div
-          ref={body}
-          className="doc-preview-body"
-          tabIndex={0}
-          role="region"
-          aria-label={DOCUMENT_PREVIEW_COPY.region(name)}
-          aria-busy={state.name === 'loading' ? true : undefined}
+      </span>
+      {state.name !== 'expired' && (
+        <a
+          className="doc-download doc-preview-download"
+          href={download.href}
+          download=""
+          onClick={download.onClick}
+          aria-label={downloadLabel(download.shareState, name, kind, size, macros)}
         >
-          {content}
+          <DownloadIcon />
+          <span className="visually-hidden">{ATTACHMENT_COPY.download}</span>
+        </a>
+      )}
+    </>
+  );
+  const main = (
+    <div className={previewKindOf(attachment.mime) === 'html' ? 'doc-preview doc-preview-html' : 'doc-preview'} data-state={shownState} data-code={state.name === 'unavailable' ? state.code : undefined}>
+      <p className="visually-hidden" role="status">
+        {announce}
+      </p>
+      {(toggle || note !== null || sizeToggle || sizeNote !== null) && (
+        <div className="doc-preview-bar">
+          {note !== null && <p className="doc-preview-conv-note">{note}</p>}
+          {sizeNote !== null && <p className="doc-preview-conv-note">{sizeNote}</p>}
+          {toggle && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
+          {sizeToggle && <HtmlSizeToggle mode={sizeMode} onMode={setSizeMode} fallbackFocus={body} />}
         </div>
+      )}
+      <div
+        ref={body}
+        className="doc-preview-body"
+        tabIndex={0}
+        role="region"
+        aria-label={DOCUMENT_PREVIEW_COPY.region(name)}
+        aria-busy={state.name === 'loading' ? true : undefined}
+      >
+        {content}
       </div>
+    </div>
+  );
+  if (splitSlot !== null) {
+    return createPortal(
+      <SplitFrame title={name} onClose={onClose} initialFocus={body} headerStart={headerStart} headerActions={headerActions}>
+        <SplitViewer.Provider value>{main}</SplitViewer.Provider>
+      </SplitFrame>,
+      splitSlot,
+    );
+  }
+  return createPortal(
+    <Dialog title={name} size="viewer" onClose={(e?: { readonly detail?: number }) => onClose((e?.detail ?? 0) > 0)} initialFocus={body} headerStart={headerStart} headerActions={headerActions}>
+      {main}
+      <ModalLostFocus body={body} />
     </Dialog>,
     document.body,
+  );
+}
+
+interface SplitFrameProps {
+  readonly title: string;
+  readonly onClose: (pointer?: boolean) => void;
+  readonly initialFocus: RefObject<HTMLElement | null>;
+  readonly headerStart: ReactNode;
+  readonly headerActions: ReactNode;
+  readonly children: ReactNode;
+}
+
+/**
+ * 분할 감싸개(UI_STATES §2-21 A′, docprev-split): 스레드 옆 비모달 영역 — 트랩·배경 inert·스크롤 잠금 없음(덮인 사이드바·본문 inert는 셸 몫).
+ * 머리는 Dialog 머리와 같은 마크업·클래스(`.dialog-viewer > .dialog-header` 규칙 공유). 열 때 본문 영역으로 포커스 —
+ * 모달에서 바뀐 경우 Dialog 정리(트리거 복귀, passive)가 끝난 뒤여야 하므로 passive effect. 영역 안 Esc(IME 조합 제외)·「닫기」 = onClose.
+ * 스레드 패널 안 키는 이 영역을 거치지 않는다(스레드 규칙 그대로). 영역은 tabIndex -1 — 포커스할 수 없는 곳을 눌러도 영역이 포커스를 받아 Esc가 닿는다.
+ * 이름은 머리 제목(aria-labelledby) — 안쪽 본문 영역 이름(「파일명 미리보기」)과 겹치지 않는다. 포커스 요소가 사라지면 본문 영역으로(useSplitLostFocus).
+ */
+function SplitFrame({ title, onClose, initialFocus, headerStart, headerActions, children }: SplitFrameProps) {
+  const frame = useRef<HTMLElement>(null);
+  const titleId = useId();
+  useSplitLostFocus(frame, initialFocus);
+  useEffect(() => {
+    initialFocus.current?.focus();
+  }, [initialFocus]);
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    e.stopPropagation();
+    onClose();
+  };
+  return (
+    <section ref={frame} className="doc-preview-split dialog-viewer" role="region" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
+      <div className="dialog-header">
+        {headerStart}
+        <h2 id={titleId} className="dialog-title">
+          {title}
+        </h2>
+        {headerActions}
+        <button type="button" className="dialog-close" onClick={(e) => onClose(e.detail > 0)}>
+          {DIALOG_CLOSE_LABEL}
+        </button>
+      </div>
+      {children}
+    </section>
   );
 }
 
 /** CMP-42 컨테이너: 상태 훅 + 낭독. 닫을 때 만료로 끝났는지 알린다(카드가 만료 자리표시자로 바뀌고 포커스는 작성기로 — §2-21-3). */
 export function DocumentPreview({
   attachment,
+  splitSlot = null,
   onClose,
   requestSnapshot,
 }: {
   readonly attachment: AttachmentView;
-  readonly onClose: (expired: boolean) => void;
+  /** 분할 자리(셸 안 슬롯) — 있으면 비모달 분할, 없으면 모달. 바뀌어도 이 컨테이너(상태·요청)는 그대로다. */
+  readonly splitSlot?: HTMLElement | null;
+  readonly onClose: (expired: boolean, pointer?: boolean) => void;
   /** 좁은 화면 HTML 스냅샷 요청(데이터 경계). 없으면 「보기 크기」 전환 0. */
   readonly requestSnapshot?: RequestSnapshot | undefined;
 }) {
@@ -408,6 +505,7 @@ export function DocumentPreview({
   return (
     <DocumentPreviewView
       attachment={attachment}
+      splitSlot={splitSlot}
       state={state}
       announce={previewAnnouncement(state, viaConverting || state.name === 'converting')}
       onRetry={retry}
@@ -415,7 +513,7 @@ export function DocumentPreview({
       onPageError={recheckPages}
       {...(html ? { htmlMode, onHtmlMode: setHtmlMode } : {})}
       {...(snapshot === undefined ? {} : { snapshot })}
-      onClose={() => onClose(state.name === 'expired')}
+      onClose={(pointer) => onClose(state.name === 'expired', pointer === true)}
     />
   );
 }

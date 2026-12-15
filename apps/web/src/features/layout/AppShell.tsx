@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer,
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
 import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
-import { PanelRightIcon, Sidebar, UsersIcon, cycleOrder } from '../sidebar';
+import { BADGE_CAP, PanelRightIcon, Sidebar, UsersIcon, cycleOrder } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { BellIcon, UserIcon } from '../../ui/icons.js';
@@ -15,7 +15,7 @@ import { SavedItems } from '../saved';
 import { createSearchSession, SearchResults } from '../search';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { Reminders } from '../reminders';
-import { StatusBoardLayer, StatusBoardScreen, summarize, useStatusBoardAnnouncer, useStatusLayerState, type StatusFocusKey } from '../status-board';
+import { StatusBoardHeaderChip, StatusBoardLayer, StatusBoardScreen, summarize, useStatusBoardAnnouncer, useStatusLayerState, type StatusFocusKey } from '../status-board';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { AccountPanel, PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -220,6 +220,8 @@ function ConversationPane(props: {
   readonly deletion?: HeaderDelete;
   /** FR-CONV-07 헤더 더보기 「폴더로 이동…」(폴더 조회 ready일 때만). 채널·참여 중일 때만 항목이 생긴다. */
   readonly folderMove?: HeaderFolderMove;
+  /** compact 대화 머리 진행 현황 칩(UI_STATES §2-24-21) — 머리 오른쪽 끝(Tab 순서 마지막). 호출자가 표시 조건을 판정한다. */
+  readonly statusChip?: ReactNode;
 }) {
   const { space, roots, breakpoint, membership, onSeen } = props;
   // 터치 우선 기기는 폭과 무관하게 길게 누르기 → 액션 시트(UI_STATES §2-15-2). 시간 위치는 폭 기준 그대로.
@@ -437,6 +439,7 @@ function ConversationPane(props: {
             <PanelRightIcon />
           </button>
         )}
+        {props.statusChip}
       </header>
       {botMenu.failure}
       {botMenu.dialog}
@@ -590,6 +593,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders' | 'search' | 'status'>('saved');
   /** 진행 현황에서 방금 연 행(STF2). 메모리만. */
   const statusOpened = useRef<StatusFocusKey | null>(null);
+  /** compact 대화 머리 칩으로 `/status`에 들어온 대화(§2-24-21) — `/status` 「뒤로」가 그 대화로 돌아간다. 다른 진입은 null. */
+  const statusChipOrigin = useRef<string | null>(null);
   /** compact 검색 머리 「뒤로」가 돌아갈 곳(search2-back) — `/search`로 새로 진입할 때만 기록. null = 「공간」. 메모리만. */
   const searchEntryOrigin = useRef<SearchOrigin | null>(null);
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
@@ -624,6 +629,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       searchSession?.clear();
       // 이전 계정의 진입 출처로 돌아가지 않게(s2-fix P3-3·S2-01).
       searchEntryOrigin.current = null;
+      statusChipOrigin.current = null;
     }
     searchAccount.current = snap.account?.id;
   }, [snap.account?.id, searchSession]);
@@ -681,6 +687,19 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // R4 분할선(wide): 사용자 폭·접기. §5-2 자동 접힘이 우선.
   const split = useSplit(shell, { enabled: bp === 'wide', threadOpen, autoCollapsed, onCloseThread: () => dispatch({ type: 'close-thread' }) });
   const collapsed = autoCollapsed || split.userCollapsed;
+  // 문서 미리보기 분할(UI_STATES §2-21 A′): wide이면서 threadRoomy(≥ 1120)·스레드 열림이면 뷰어를 셸 안 슬롯(--thread-w 상속)에 비모달로 — 그 밖(1024–1119 포함)은 모달.
+  const [previewSlot, setPreviewSlot] = useState<HTMLElement | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewSplitSlot = bp === 'wide' && viewport.threadRoomy && threadOpen && !members ? previewSlot : null;
+  const previewSplit = previewOpen && previewSplitSlot !== null;
+  // 분할 뷰어가 덮는 사이드바·분할선은 inert(본문은 ConversationPane inert prop) — 스레드·연결 배너·공용 live region은 그대로.
+  useLayoutEffect(() => {
+    const el = shell.current;
+    if (!previewSplit || el === null) return undefined;
+    const covered = [...el.querySelectorAll<HTMLElement>(':scope > .sidebar, :scope > .splitter')].filter((node) => !node.hasAttribute('inert'));
+    covered.forEach((node) => node.toggleAttribute('inert', true));
+    return () => covered.forEach((node) => node.toggleAttribute('inert', false));
+  }, [previewSplit]);
   /** 진행 현황 파생 값(사이드바 행·레이어·단일 낭독기가 같은 값). */
   const statusSummary = summarize(snap.statusBoards?.boards ?? []);
   /** 2단계 레이어(§2-24-15): 펼친 사이드바 · compact 아님 · `/status` 아님. 접힘/펼침·세션 숨김은 메모리만. */
@@ -1079,7 +1098,14 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const openStatus = () => {
     openedFromSaved.current = null;
     statusOpened.current = null;
+    statusChipOrigin.current = null;
     setSettings('status');
+  };
+  /** compact 대화 머리 칩 → `/status`(같은 경로) + 출처 대화 기억(§2-24-21 「뒤로」). */
+  const openStatusFromChip = () => {
+    const origin = state.conversationId;
+    openStatus();
+    statusChipOrigin.current = origin;
   };
   const sidebar = (
     <Sidebar
@@ -1397,6 +1423,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         restoreFocus={statusOpened.current}
         onOpen={(href, key) => {
           statusOpened.current = key;
+          statusChipOrigin.current = null;
           const url = new URL(href, 'https://app.invalid');
           const route = parseRoute(url.pathname);
           openedFromSaved.current = route.kind === 'conversation' ? route.conversationId : null;
@@ -1412,6 +1439,17 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         {...(bp === 'compact'
           ? {
               onBack: () => {
+                // §2-24-21: 대화 머리 칩으로 들어왔으면 그 대화로 replace(검색 출처 복귀와 같은 방식 — 대화 진입 포커스).
+                const origin = statusChipOrigin.current;
+                statusChipOrigin.current = null;
+                if (origin !== null && snap.spaces.some((s) => s.id === origin && s.left !== true)) {
+                  history?.replace(formatRoute({ kind: 'conversation', conversationId: origin }));
+                  setSettings(null);
+                  dispatch({ type: 'select-space', conversationId: origin });
+                  focusComposer.current = true;
+                  bumpFocus();
+                  return;
+                }
                 // §2-24-9: 「공간」으로 replace(기록 push 0) + 「진행 현황」 행 포커스.
                 sidebarFocus.current = { conversationId: null, status: true };
                 history?.replace(formatRoute({ kind: 'root' }));
@@ -1442,6 +1480,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const pane = space && (
     <ConversationPane
       space={space}
+      {...(bp === 'compact' && dataSource.refreshStatusBoards !== undefined && settings !== 'status' && (snap.statusBoards?.boards?.length ?? 0) > 0 && statusSummary.open > 0
+        ? { statusChip: <StatusBoardHeaderChip summary={statusSummary} onOpen={openStatusFromChip} cap={BADGE_CAP} /> }
+        : {})}
       notice={
         <>
           {/* 스레드 대상 안내는 스레드가 닫혀 있을 때만 대화 화면에(열려 있으면 패널이 그린다). */}
@@ -1451,7 +1492,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       }
       roots={snap.messages.filter((m) => m.conversationId === space.id && m.rootId === undefined)}
       breakpoint={bp}
-      inert={bp === 'medium' && threadOpen}
+      inert={(bp === 'medium' && threadOpen) || previewSplit}
       {...(dataSource.sidebarFolders === undefined || snap.sidebarFolders?.status !== 'ready'
         ? {}
         : { folderMove: { folders: snap.sidebarFolders.folders, api: dataSource.sidebarFolders, announce: setAnnouncement } })}
@@ -1544,7 +1585,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 문서 미리보기 열림은 구간 분기 위 소유자가 가진다 — 회전으로 메시지 패널이 다시 마운트돼도 유지(UI_STATES §2-21, docprev-rotate).
   return (
     <VoiceEngineContext.Provider value={voiceEngine}>
-    <DocumentPreviewHost requestSnapshot={requestSnapshot}>
+    <DocumentPreviewHost requestSnapshot={requestSnapshot} splitSlot={previewSplitSlot} onOpenChange={setPreviewOpen}>
     <div
       ref={shell}
       className="app-shell"
@@ -1552,6 +1593,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       data-sidebar={collapsed ? 'collapsed' : 'expanded'}
       data-thread={threadOpen && !members ? 'open' : 'closed'}
       data-split={bp === 'wide' ? 'on' : undefined}
+      data-doc-preview={previewSplit ? 'split' : undefined}
       onKeyDown={onKeyDown}
     >
       <ConnectionBanner state={snap.connection} />
@@ -1561,6 +1603,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
           {split.navSplitter}
           {searchScreen || savedScreen || unreadsScreen || remindersScreen || statusScreen || memberAdmin || pane || missing}
           {!members && thread && split.threadSplitter}
+          <div ref={setPreviewSlot} className="doc-preview-slot" />
           {!members && thread}
           {spacePanel}
           {overlay === 'shortcuts' && <ShortcutsDialog onClose={() => setOverlay(null)} />}

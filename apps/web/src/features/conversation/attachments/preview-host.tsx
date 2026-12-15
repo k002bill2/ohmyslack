@@ -61,13 +61,17 @@ function fallbackComposer(region: string | null): HTMLElement | null {
 
 /**
  * 뷰어가 닫힌 뒤 포커스(QA4 P1). Dialog 정리가 배경 `inert`를 풀기 전의 `focus()`는 실브라우저가 무시하므로 정리가 끝난 뒤(마이크로태스크)
- * 옮기고, 그때도 inert면 다음 프레임에 1번 더 본다. 그 사이 다른 곳에 포커스가 잡혔으면(`body` 아님) 건드리지 않는다.
+ * 옮기고, 그때도 inert면 다음 프레임에 1번 더 본다. `preventScroll`: 「닫기」를 포인터로 눌렀을 때만 — 스레드 스크롤 위치를 그대로 둔다(키보드 닫기는 보이는 포커스를 위해 스크롤 포함). 그 사이 다른 곳에 포커스가 잡혔으면(`body` 아님) 건드리지 않는다.
+ * `overrideFrom`(D2): WebKit은 탭한 `<button>`에 포커스를 주지 않아 `Dialog`가 열 때의 `activeElement`(포커스 가능한 조상, 예: 메시지 항목)를 트리거로 기록해 닫을 때 거기로 돌려놓는다.
+ * `Dialog` 정리(flushSync 안에서 끝남)보다 나중인 이 마이크로태스크에서, 포커스가 연 카드(`overrideFrom`)의 조상에 있으면 `target`(카드 미리보기 버튼 또는 만료·삭제 때 작성기)으로 덮어쓴다 — `Dialog` 뒤에 실행되므로 경쟁 없음.
  */
-function focusWhenReleased(target: HTMLElement) {
-  const ready = () => target.isConnected && target.closest('[inert]') === null && (document.activeElement === null || document.activeElement === document.body);
+function focusWhenReleased(target: HTMLElement, preventScroll = false, overrideFrom: HTMLElement | null = null) {
+  const options: FocusOptions | undefined = preventScroll ? { preventScroll: true } : undefined;
+  const settled = () => document.activeElement === null || document.activeElement === document.body || (overrideFrom !== null && document.activeElement !== target && document.activeElement.contains(overrideFrom));
+  const ready = () => target.isConnected && target.closest('[inert]') === null && settled();
   queueMicrotask(() => {
-    if (ready()) target.focus();
-    else requestAnimationFrame(() => ready() && target.focus());
+    if (ready()) target.focus(options);
+    else requestAnimationFrame(() => ready() && target.focus(options));
   });
 }
 
@@ -82,10 +86,28 @@ function focusWhenReleased(target: HTMLElement) {
  * - 로그아웃은 셸(이 소유자)째 내려가 닫힌다. 소유자가 없는 곳(단독 카드)에서는 카드가 자기 소유자를 둔다(`DocumentAttachment`).
  * `requestSnapshot`(셸이 데이터 경계에서 넘김): 좁은 화면 HTML 「전체 보기」 스냅샷 요청. 없으면(단독 카드) 그 기능 0.
  */
-export function DocumentPreviewHost({ children, requestSnapshot }: { readonly children: ReactNode; readonly requestSnapshot?: RequestSnapshot | undefined }) {
-  const [opened, setOpened] = useState<Opened | null>(null);
+export function DocumentPreviewHost({
+  children,
+  requestSnapshot,
+  splitSlot = null,
+  onOpenChange,
+}: {
+  readonly children: ReactNode;
+  readonly requestSnapshot?: RequestSnapshot | undefined;
+  /** 분할 자리(셸 안 슬롯, UI_STATES §2-21 A′) — 셸이 wide·스레드 열림일 때만 넘긴다. 없으면 모달. */
+  readonly splitSlot?: HTMLElement | null;
+  /** 열림 여부 — 열고 닫는 같은 커밋에 알린다(셸이 덮인 영역 inert를 뷰어와 함께 걸고 푼다). */
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
+}) {
+  const [opened, setOpenedState] = useState<Opened | null>(null);
   const openedRef = useRef<Opened | null>(null);
   openedRef.current = opened;
+  const openChange = useRef(onOpenChange);
+  openChange.current = onOpenChange;
+  const setOpened = (next: Opened | null) => {
+    setOpenedState(next);
+    openChange.current?.(next !== null);
+  };
   const cards = useRef<ReadonlySet<PreviewCard>>(new Set());
   const seq = useRef(0);
   const cardsFor = (id: string) => [...cards.current].filter((c) => c.attachmentId === id && c.element.isConnected);
@@ -111,7 +133,7 @@ export function DocumentPreviewHost({ children, requestSnapshot }: { readonly ch
               return;
             }
             const composer = nearestComposer(item);
-            if (composer !== null) focusWhenReleased(composer);
+            if (composer !== null) focusWhenReleased(composer, false, item);
             card.announce?.(ATTACHMENT_COPY.expired);
           });
         };
@@ -119,7 +141,7 @@ export function DocumentPreviewHost({ children, requestSnapshot }: { readonly ch
     }),
     [],
   );
-  const close = (expired: boolean) => {
+  const close = (expired: boolean, pointer = false) => {
     const current = openedRef.current;
     if (current === null) return;
     const list = cardsFor(current.attachment.id);
@@ -131,12 +153,12 @@ export function DocumentPreviewHost({ children, requestSnapshot }: { readonly ch
     });
     if (card === undefined) return;
     const target = gone ? nearestComposer(card.element) : (card.element.querySelector<HTMLElement>('.doc-preview-open') ?? nearestComposer(card.element));
-    if (target !== null) focusWhenReleased(target);
+    if (target !== null) focusWhenReleased(target, pointer && !gone, card.element);
   };
   return (
     <PreviewHostContext.Provider value={api}>
       {children}
-      {opened !== null && <DocumentPreview key={opened.seq} attachment={opened.attachment} onClose={close} requestSnapshot={requestSnapshot} />}
+      {opened !== null && <DocumentPreview key={opened.seq} attachment={opened.attachment} splitSlot={splitSlot} onClose={close} requestSnapshot={requestSnapshot} />}
     </PreviewHostContext.Provider>
   );
 }

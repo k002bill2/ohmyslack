@@ -1,16 +1,54 @@
 /*
  * CMP-42 DocumentPreview(UI_STATES §2-21-2·§2-21-5·§2-21-6) — 새 색·크기 토큰 0, 인라인 style 0(CSP style-src 'self').
- * 60rem·52rem은 D §6-7 레이아웃 값(토큰 아님).
+ * 문서 미리보기 창은 전 구간 메신저 창 전체(100vw × 100dvh)이고 페이지는 원래 픽셀 폭까지(레이아웃 값, 토큰 아님).
  */
 .dialog.dialog-viewer {
   display: flex;
   flex-direction: column;
-  width: min(60rem, calc(100vw - var(--space-10)));
-  height: calc(100dvh - var(--space-10));
+  width: 100vw;
+  height: 100dvh;
   min-width: 0;
   max-height: none;
-  padding: 0;
+  border: 0;
+  border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   overflow: hidden;
+}
+/*
+ * 스레드 옆 분할(UI_STATES §2-21 A′, docprev-split): wide·스레드 열림이면 뷰어는 셸 안 슬롯의 비모달 영역 — 사이드바+본문 자리만 덮고
+ * 오른쪽 끝 = 스레드 패널 왼쪽(--thread-w + 셸 오른쪽 여백 --space-3 추종). z-index 10 = 기존 오버레이 층(.dialog-backdrop, layout.css)과 같은 값 —
+ * 셸 안 메뉴·드롭다운(20·40)보다 아래. 배경·flex 열은 .dialog-viewer(.dialog 배경 --bg-app)와 같다. 슬롯은 상자 없이 상속만(grid 칸 0).
+ */
+.doc-preview-slot {
+  display: contents;
+}
+.doc-preview-split {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inset-inline-end: calc(var(--thread-w) + var(--space-3) + env(safe-area-inset-right));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  border-inline-end: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+}
+/*
+ * 연결 배너 회피(docprev-split-fix1 P2-1): 배너가 보이면 분할 위쪽 끝 = 배너 행 다음 격자 줄. 셸(분할 중에만 position: relative)을 기준 상자로 삼는
+ * absolute 격자 자식(슬롯은 display: contents라 분할이 셸의 자식처럼 배치된다) — grid-row-start 2만 정하고 행 끝·열은 auto(= 셸 패딩 상자 = 뷰포트)라
+ * 아래·좌우 변은 fixed일 때와 같다. 위 safe-area는 셸 패딩이 이미 맡는다. 배너가 숨김이면 위 fixed(top 0) 그대로. JS 측정·인라인 style 없음(CSP).
+ */
+.app-shell[data-doc-preview='split'] {
+  position: relative;
+}
+.connection-banner:not([hidden]) ~ .doc-preview-slot > .doc-preview-split {
+  position: absolute;
+  grid-row-start: 2;
+  padding-block-start: 0;
 }
 .dialog-viewer > .dialog-header {
   display: grid;
@@ -25,6 +63,10 @@
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-app);
+}
+.doc-preview-split > .dialog-header {
+  box-sizing: border-box;
+  min-block-size: calc(2 * var(--space-3) + 44px + 1px);
 }
 .dialog-viewer > .dialog-header > .file-kind-tile {
   grid-area: tile;
@@ -74,13 +116,7 @@
   padding: var(--space-6) var(--space-4);
   background: var(--bg-elevated);
 }
-/*
- * HTML 첨부(미리보기·원문 두 모드 공통, 형식 기준 — iframe 유무 아님): 1280px 이상 전제 문서가 잘리지 않게 뷰포트 폭까지 넓힌다(상한 없음 —
- * 상한을 두면 1920에서도 같은 잘림이 남는다). `:where()`로 특이도를 0으로 눌러 아래 compact(100vw) 규칙이 그대로 이긴다. 좌우 안쪽 여백은 --space-2로.
- */
-.dialog.dialog-viewer:has(:where(.doc-preview-html)) {
-  width: calc(100vw - var(--space-10));
-}
+/* HTML 첨부(미리보기·원문 두 모드 공통, 형식 기준): 창이 이미 전체 폭이라 폭 특례는 없고 본문 좌우 안쪽 여백만 --space-2로. */
 :where(.doc-preview-html) > .doc-preview-body {
   padding: var(--space-6) var(--space-2);
 }
@@ -88,9 +124,12 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
+.doc-preview-split .doc-preview-body:focus-visible {
+  outline-offset: calc(-2px - var(--space-1));
+}
 .doc-preview-skeleton {
   width: 100%;
-  max-width: 52rem;
+  max-width: 100%;
   margin-inline: auto;
   aspect-ratio: 794 / 1123;
 }
@@ -126,7 +165,7 @@
   color-scheme: light;
 }
 .doc-preview-note {
-  max-width: 52rem;
+  max-width: 100%;
   margin: var(--space-3) 0;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-subtle);
@@ -160,7 +199,7 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-/* 이미지형 페이지(§2-21-2): 폭 100%·최대 52rem, 비율은 img·svg의 width/height 속성(서버 페이지 크기). 작은 페이지는 원래 폭 상한(확대 0). */
+/* 이미지형 페이지(§2-21-2): 폭 100%(컨테이너 기준), 비율은 img·svg의 width/height 속성(서버 페이지 크기). 작은 페이지는 원래 폭 상한(확대 0). */
 .doc-preview-pages {
   display: flex;
   flex-direction: column;
@@ -171,7 +210,7 @@
   display: flex;
   justify-content: center;
   width: 100%;
-  max-width: 52rem;
+  max-width: 100%;
   border-radius: var(--radius-sm);
 }
 .doc-preview-page:focus-visible {
@@ -311,13 +350,6 @@
   }
 }
 @media (width <= 640px) {
-  .dialog.dialog-viewer {
-    width: 100vw;
-    height: 100dvh;
-    border: 0;
-    border-radius: 0;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  }
   .dialog-viewer > .dialog-header {
     grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas:

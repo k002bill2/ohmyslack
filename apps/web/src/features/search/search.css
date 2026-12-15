@@ -544,6 +544,10 @@
 [data-layout='compact'] .search-filter-field input {
   min-height: 44px;
 }
+/* 빈 상태 안내(idle·empty·filtered_empty)는 공용 .empty-state의 안쪽 가로 패딩을 쓰지 않는다 — 글자 시작선 = 검색 입력 상자 왼쪽 선(§2-23-3). 세로 패딩은 그대로. */
+.search-results .search-empty {
+  padding-inline: 0;
+}
 .search-empty-actions {
   display: flex;
   flex-wrap: wrap;

@@ -170,6 +170,10 @@
 .sidebar-account {
   padding: var(--space-2);
 }
+.sidebar[data-collapsed='true'] .sidebar-account {
+  justify-content: center;
+  padding-inline: 0;
+}
 .sidebar-preferences {
   border: 0;
   background: none;
@@ -978,4 +982,27 @@ body[data-dnd-cursor='grabbing'] * {
 body[data-dnd-cursor='no-drop'],
 body[data-dnd-cursor='no-drop'] * {
   cursor: no-drop;
+}
+
+/*
+ * 분할 문서 뷰어와 한 프레임(CMP-42 docprev-unify): 분할 중에만(셸 data-doc-preview, doc-preview.css의 배너 회피와 같은 상태) 스레드 패널의
+ * 떠 있는 카드 처리(셸 여백·반경·테두리)를 풀어 창 위·오른쪽·아래 끝까지 붙인다. 왼쪽 경계는 뷰어 쪽 1px 한 줄. 연결 배너가 보이면 뷰어가 배너 행 아래에서
+ * 시작하므로(grid-row-start 2) 위쪽 음수 margin을 0으로 되돌려 배너를 덮지 않는다. 두 머리는 같은 높이식·바탕·하단선.
+ */
+.app-shell[data-layout='wide'][data-doc-preview='split'] > .thread-wide {
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0;
+  border: 0;
+  border-radius: 0;
+}
+.app-shell[data-layout='wide'][data-doc-preview='split'] > .connection-banner:not([hidden]) ~ .thread-wide {
+  margin-top: 0;
+}
+.app-shell[data-doc-preview='split'] .thread-panel .thread-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  min-block-size: calc(2 * var(--space-3) + 44px + 1px);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-app);
 }
