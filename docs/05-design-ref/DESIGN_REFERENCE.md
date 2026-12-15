@@ -452,12 +452,12 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 | 요소 | 토큰·값 | 규칙 |
 |---|---|---|
-| 모달 크기 — HTML 첨부(미리보기·원문 공통) | 폭 `calc(100vw - var(--space-10))`(상한 없음), 본문 좌우 안쪽 `--space-2` | 레이아웃 값. 형식 기준(`.doc-preview-html`)이라 모드 전환에 폭 불변. 그 밖 형식·compact는 아래 행 그대로 |
-| HTML 좁은 화면 「전체 보기」(docprev-snap-impl, ADR-005 §7 D1-a) | 기준 폭 **1280px**(shared `PREVIEW_SNAPSHOT_PAGE_WIDTH_PX`가 정본 — 서버 스냅샷 쪽 폭과 같은 값), 페이지 이미지는 위·아래 「페이지 간격」 행 그대로(`PreviewPages` 재사용 — 최대 52rem, 1px `--border-subtle`, `--radius-sm`, 간격 `--space-4`/compact `--space-3`) | 본문 영역 폭 W < 1280에서만 「보기 크기」 = 「실제 크기」(★기본 — 정화 iframe, 변형 0, iframe 폭 = W, 문서 자체 반응형)·「전체 보기」(서버가 1280×1800 CSS px 쪽으로 인쇄한 페이지 PNG 1138×1600 — 문서 원래 색, 다크 반전 없음). W ≥ 1280은 정화 iframe 전폭·전환 0(U §2-21-5). 1280 = 데스크톱 전제 문서(고정 목차 + 본문)가 잘리지 않는 폭(docprev-wide 피드백과 같은 기준). 레이아웃 값(토큰 아님), 새 색·토큰 0. **폐기(이력 — docprev-fit):** 「화면 맞춤」 = 1280 폭 iframe을 `transform: scale(W/1280)`로 축소(TS 상수 `HTML_FIT_WIDTH`, CSS 사용자 정의 속성 `--doc-fit-width`·`--doc-scale`) — iOS에서 회전·핀치 시 메모리로 뷰어가 닫혀 2026-12-10 삭제 |
-| 모달 크기(wide·medium) | 폭 `min(60rem, calc(100vw - var(--space-10)))`, 높이 `calc(100dvh - var(--space-10))` | 레이아웃 값(토큰 아님, §6-5 「행 최대 30rem」과 같은 성격). compact는 `100vw × 100dvh`·반경 0 + `env(safe-area-inset-*)` |
+| 모달 크기 — HTML 첨부(미리보기·원문 공통) | 본문 좌우 안쪽 `--space-2`(폭은 아래 행과 같은 창 전체) | 형식 기준(`.doc-preview-html`)이라 모드 전환에 불변 |
+| HTML 좁은 화면 「전체 보기」(docprev-snap-impl, ADR-005 §7 D1-a) | 기준 폭 **1280px**(shared `PREVIEW_SNAPSHOT_PAGE_WIDTH_PX`가 정본 — 서버 스냅샷 쪽 폭과 같은 값), 페이지 이미지는 위·아래 「페이지 간격」 행 그대로(`PreviewPages` 재사용 — 폭 100%·원래 픽셀 폭 상한, 1px `--border-subtle`, `--radius-sm`, 간격 `--space-4`/compact `--space-3`) | 본문 영역 폭 W < 1280에서만 「보기 크기」 = 「실제 크기」(★기본 — 정화 iframe, 변형 0, iframe 폭 = W, 문서 자체 반응형)·「전체 보기」(서버가 1280×1800 CSS px 쪽으로 인쇄한 페이지 PNG 1138×1600 — 문서 원래 색, 다크 반전 없음). W ≥ 1280은 정화 iframe 전폭·전환 0(U §2-21-5). 1280 = 데스크톱 전제 문서(고정 목차 + 본문)가 잘리지 않는 폭(docprev-wide 피드백과 같은 기준). 레이아웃 값(토큰 아님), 새 색·토큰 0. **폐기(이력 — docprev-fit):** 「화면 맞춤」 = 1280 폭 iframe을 `transform: scale(W/1280)`로 축소(TS 상수 `HTML_FIT_WIDTH`, CSS 사용자 정의 속성 `--doc-fit-width`·`--doc-scale`) — iOS에서 회전·핀치 시 메모리로 뷰어가 닫혀 2026-12-10 삭제 |
+| 모달 크기 | 폭 `100vw`, 높이 `100dvh`(전 구간), 반경 0·테두리 0, `env(safe-area-inset-*)` padding | 레이아웃 값(토큰 아님). docprev-full 2026-12-15: 모달 크기 폐기 |
 | 머리 | 안쪽 `--space-3`(세로)·`--space-4`(가로), 요소 간 `--space-3`, 아래 1px `--border-subtle`, 바탕 `--bg-app` | compact 안쪽 `--space-2`·`--space-3`, 요소 간 `--space-2` |
 | 본문 바탕·안쪽 | `--bg-elevated`, 안쪽 `--space-6`(세로)·`--space-4`(가로) | compact `--space-3`·`--space-2` |
-| 페이지 간격 | `--space-4` (compact `--space-3`) | 페이지 최대 폭 52rem(레이아웃 값), 1px `--border-subtle`, `--radius-sm`. 페이지 바탕은 문서 원래 색(다크 반전 없음) |
+| 페이지 간격 | `--space-4` (compact `--space-3`) | 페이지 최대 폭 = 이미지 원래 픽셀 폭(레이아웃 값 아님), 1px `--border-subtle`, `--radius-sm`. 페이지 바탕은 문서 원래 색(다크 반전 없음) |
 | 끝 안내·CSV 상한 안내 | `--bg-app` + 1px `--border-subtle`, `--radius-md`, 안쪽 `--space-3`·`--space-4`, `--text-sm` | 본문 최대 폭과 같은 폭 |
 | 텍스트 뷰어 | `--font-mono` `--text-sm` `--leading-body`, `--bg-app` + 1px `--border-subtle` `--radius-md`, 안쪽 `--space-4` | `white-space: pre`, 가로 스크롤 |
 | CSV 머리글 | 바탕 `--bg-sidebar`, 아래 1px `--border`, 셀 안쪽 `--space-2`·`--space-3`, 행 구분 1px `--border-subtle` | sticky, 숫자 열 오른쪽 정렬 `tabular-nums` |
