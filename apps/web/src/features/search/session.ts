@@ -85,7 +85,7 @@ export interface SearchSession {
   readonly setSort: (sort: SearchSort) => void;
   readonly more: () => void;
   readonly retry: () => void;
-  /** 필터 변경(§2-23-17 ★D20): 검색어가 있으면 같은 q·sort 첫 페이지 재요청, 없거나 429 대기 중이면 요청 0. 같은 값이면 무시. */
+  /** 필터 변경(§2-23-17 ★D20): 검색어가 있으면 같은 q·sort 첫 페이지 재요청, 없으면 요청 0. 429 대기 중이면 요청 0·필터 불변(AC-44). 같은 값이면 무시. */
   readonly setFilters: (filters: SearchFilters, focus?: SearchFocus) => void;
   /** 최근 검색어 하나 삭제(요청 0). */
   readonly removeRecent: (q: string) => void;
@@ -236,9 +236,9 @@ export function createSearchSession({ search, announce, now = Date.now }: Search
       if (state.q !== null) firstPage(state.q, state.sort, false, { kind: 'h1' });
     },
     setFilters(filters, focus = { kind: 'none' }) {
-      if (sameSearchFilters(filters, state.filters)) return;
+      if (blocked() || sameSearchFilters(filters, state.filters)) return;
       set({ filters });
-      if (state.q === null || blocked()) return;
+      if (state.q === null) return;
       firstPage(state.q, state.sort, state.hits.length > 0, focus);
     },
     removeRecent: (q) => set({ recent: state.recent.filter((r) => r !== q) }),

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { ActionResult, Member, SearchAuthorFn, Space } from '../../data';
+import { createLatestRequests } from '../../data/latest-request.js';
 import { BotBadge } from '../../ui/BotBadge.js';
 import { AUTHOR_NAME_COPY } from '../../ui/copy.js';
 import { ChevronRightIcon, HashIcon, PlusIcon } from '../sidebar';
@@ -97,10 +98,12 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
   const pop = useRef<HTMLDivElement>(null);
   const popId = useId();
 
+  const [membersRequest] = useState(() => createLatestRequests<'members'>());
   const loadMembers = () => {
     if (listMembers === undefined) return;
+    const req = membersRequest.start('members');
     setMembers({ status: 'loading' });
-    void listMembers().then((r) => setMembers(r.ok ? { status: 'ready', members: r.value } : { status: 'failed' }));
+    void listMembers().then((r) => req.settle(() => setMembers(r.ok ? { status: 'ready', members: r.value } : { status: 'failed' })));
   };
   const focusChip = (key: FilterKey) => setFocusKey((f) => ({ key, tick: (f?.tick ?? 0) + 1 }));
   useLayoutEffect(() => {
@@ -138,6 +141,17 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
     setOpen(null);
     if (refocus && key !== null) focusChip(key);
   };
+
+  // 계정 전환(me.id 바뀜): 다시 마운트하지 않고 작성자 목록만 비운다 — 칩 노드가 남아 포커스가 BODY로 빠지지 않는다(REVIEW 3-14).
+  const meId = me?.id;
+  const accountOf = useRef(meId);
+  useEffect(() => {
+    if (accountOf.current === meId) return;
+    accountOf.current = meId;
+    membersRequest.abortAll();
+    setMembers({ status: 'idle' });
+    if (open !== null) close(pop.current?.contains(document.activeElement) ?? false);
+  });
   const commit = (key: FilterKey, next: Filters) => {
     if (blocked) return refuse();
     setOpen(null);

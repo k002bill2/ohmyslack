@@ -94,6 +94,34 @@ describe('search3-fix2 「더 보기」 429 대기 중 필터 변경 불가(리�
     expect(calls[2]!.filters).toEqual({});
     expect(session.get().filters.conversationId).toBeNull();
   });
+
+  it('SEARCH4-P3-01 첫 페이지 429(rate_limited 화면) → 칩·날짜 「적용」 aria-disabled, 클릭 → 요청 0·필터 불변·포커스 BODY 아님 → 30초 뒤 날짜 적용 → 새 필터로 첫 페이지 1회', async () => {
+    const { calls, session, answer } = setup();
+    act(() => session.run('회의'));
+    // 첫 페이지 요청 중 날짜 팝오버를 열어 둔 채 429를 받는다.
+    fireEvent.click(trigger('날짜'));
+    const dialog = screen.getByRole('dialog');
+    await answer(0, { ok: false, kind: 'rate_limited', retryAfter: 30 });
+    expect(document.querySelector('.search-results')?.getAttribute('data-state')).toBe('rate_limited');
+
+    for (const b of [trigger('대화'), trigger('작성자'), trigger('날짜')]) expect(b.getAttribute('aria-disabled')).toBe('true');
+    const apply = within(dialog).getByRole('button', { name: SEARCH_COPY.apply });
+    expect(apply.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(apply);
+    fireEvent.click(trigger('대화'));
+    expect(calls).toHaveLength(1);
+    expect(session.get().filters).toEqual({ conversationId: null, authorId: null, date: null });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(notice()?.textContent).toBe(SEARCH_COPY.rateLimited(30));
+
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: SEARCH_COPY.apply }).hasAttribute('aria-disabled')).toBe(false);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: SEARCH_COPY.apply }));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.cursor).toBeNull();
+    expect(calls[1]!.filters).toEqual({ after: '2026-12-13', before: '2026-12-13' });
+    expect(session.get().filters.date).toEqual({ preset: 'today' });
+  });
 });
 
 const CSS_PATH = 'src/features/search/search.css';
