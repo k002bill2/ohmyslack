@@ -60,10 +60,11 @@ function cardButton(region: 'main' | 'thread', messageId = 'm1'): HTMLElement {
 }
 
 /** 루트 m1(본문 첨부 doc) + 답글 r1(선택 첨부 replyDoc). 스레드는 thread=true일 때 연다. */
-async function mountShell(width: number, doc: AttachmentView, opts: { readonly thread?: boolean; readonly replyDoc?: AttachmentView } = {}) {
+async function mountShell(width: number, doc: AttachmentView, opts: { readonly thread?: boolean; readonly replyDoc?: AttachmentView; readonly connection?: Snapshot['connection'] } = {}) {
   installViewport(width);
   const base = memory();
   const snap: Snapshot = seed({
+    ...(opts.connection === undefined ? {} : { connection: opts.connection }),
     messages: [
       { id: 'm1', conversationId: 'c1', author: '홍길동', createdAt: T0, body: '보고서', replyCount: 1, attachments: [doc] },
       { id: 'r1', conversationId: 'c1', rootId: 'm1', author: '김철수', createdAt: T0, body: '답글', replyCount: 0, ...(opts.replyDoc === undefined ? {} : { attachments: [opts.replyDoc] }) },
@@ -411,5 +412,83 @@ describe('분할 ↔ 모달 전환 뒤 본문 폭 관찰(CMP-42 docprev-split)',
     resize(body as Element, 800);
     expect(request).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('group', { name: DOCUMENT_PREVIEW_COPY.sizeMode.group })).toBeTruthy();
+  });
+});
+
+describe('CMP-42 docprev-p3: 분할 닫힘 포커스 스크롤·연결 배너 회피 DOM', () => {
+  const scrolls = () => vi.spyOn(HTMLElement.prototype, 'focus');
+  const cardFocusCalls = (spy: ReturnType<typeof scrolls>) => spy.mock.calls.filter((_c, i) => spy.mock.contexts[i] === cardButton('thread'));
+
+  it('CMP-42: 분할을 「닫기」 마우스 클릭(detail 1)으로 닫으면 카드로 포커스하되 preventScroll: true — 스레드 스크롤 위치 유지', async () => {
+    await mountShell(1440, pdf());
+    open(cardButton('thread'));
+    const spy = scrolls();
+    act(() => {
+      fireEvent.click(split()?.querySelector('.dialog-close') as HTMLElement, { detail: 1 });
+    });
+    await settle();
+    expect(split()).toBeNull();
+    expect(document.activeElement).toBe(cardButton('thread'));
+    expect(cardFocusCalls(spy)).toEqual([[{ preventScroll: true }]]);
+  });
+
+  it('CMP-42: 「닫기」를 키보드(Enter·Space = click detail 0)로 닫으면 기존처럼 스크롤 포함 포커스(preventScroll 없음)', async () => {
+    await mountShell(1440, pdf());
+    open(cardButton('thread'));
+    const spy = scrolls();
+    act(() => {
+      fireEvent.click(split()?.querySelector('.dialog-close') as HTMLElement, { detail: 0 });
+    });
+    await settle();
+    expect(document.activeElement).toBe(cardButton('thread'));
+    expect(cardFocusCalls(spy)).toEqual([[undefined]]);
+  });
+
+  it('CMP-42: Esc로 닫으면 기존처럼 스크롤 포함 포커스(preventScroll 없음)', async () => {
+    await mountShell(1440, pdf());
+    open(cardButton('thread'));
+    const spy = scrolls();
+    act(() => {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+    });
+    await settle();
+    expect(split()).toBeNull();
+    expect(document.activeElement).toBe(cardButton('thread'));
+    expect(cardFocusCalls(spy)).toEqual([[undefined]]);
+  });
+
+  it('CMP-42: 모달 경로(medium)의 닫기 클릭은 preventScroll을 쓰지 않는다(Dialog 트리거 복귀 불변)', async () => {
+    await mountShell(900, pdf());
+    open(cardButton('thread'));
+    const spy = scrolls();
+    act(() => {
+      fireEvent.click(document.querySelector('.dialog-viewer .dialog-close') as HTMLElement, { detail: 1 });
+    });
+    await settle();
+    expect(viewerDialogs()).toHaveLength(0);
+    expect(spy.mock.calls.some(([o]) => o?.preventScroll === true)).toBe(false);
+  });
+
+  it('CMP-42: 연결 배너 회피 DOM — offline이면 배너(hidden 아님)가 슬롯·스레드의 앞 형제이며 셸 직계, CSS 일반 형제 선택자가 맞는다', async () => {
+    await mountShell(1440, pdf(), { connection: 'offline' });
+    open(cardButton('thread'));
+    const shell = document.querySelector('.app-shell') as HTMLElement;
+    const banner = document.querySelector('.connection-banner') as HTMLElement;
+    const slot = document.querySelector('.doc-preview-slot') as HTMLElement;
+    const thread = document.querySelector('.thread-wide') as HTMLElement;
+    expect(banner.hasAttribute('hidden')).toBe(false);
+    for (const el of [banner, slot, thread]) expect(el.parentElement).toBe(shell);
+    for (const el of [slot, thread]) expect(banner.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(slot.matches('.connection-banner:not([hidden]) ~ .doc-preview-slot')).toBe(true);
+    expect(thread.matches('.connection-banner:not([hidden]) ~ .thread-wide')).toBe(true);
+    expect(slot.querySelector(':scope > .doc-preview-split')).not.toBeNull();
+  });
+
+  it('CMP-42: online이면 연결 배너는 hidden — 회피 규칙이 걸리지 않는다', async () => {
+    await mountShell(1440, pdf());
+    open(cardButton('thread'));
+    const banner = document.querySelector('.connection-banner') as HTMLElement;
+    expect(banner.hasAttribute('hidden')).toBe(true);
+    expect((document.querySelector('.doc-preview-slot') as HTMLElement).matches('.connection-banner:not([hidden]) ~ .doc-preview-slot')).toBe(false);
   });
 });

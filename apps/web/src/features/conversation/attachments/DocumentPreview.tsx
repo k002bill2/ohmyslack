@@ -165,7 +165,8 @@ export interface DocumentPreviewViewProps {
   readonly state: PreviewState;
   readonly announce: string;
   readonly onRetry: () => void;
-  readonly onClose: () => void;
+  /** `pointer`가 true면 분할 「닫기」를 마우스·터치로 누른 것(키보드 Enter/Space·Esc는 아님) — 닫힘 포커스 복귀가 스레드 스크롤을 건드리지 않게 한다. */
+  readonly onClose: (pointer?: boolean) => void;
   /** 「받기」 HEAD 확인·공유 경로가 만료를 알게 됨. */
   readonly onGone?: () => void;
   /** 쪽 이미지 오류 — 컨테이너가 `/preview`를 1회 재확인한다(§2-21-3 페이지 404 행). */
@@ -417,7 +418,7 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
 
 interface SplitFrameProps {
   readonly title: string;
-  readonly onClose: () => void;
+  readonly onClose: (pointer?: boolean) => void;
   readonly initialFocus: RefObject<HTMLElement | null>;
   readonly headerStart: ReactNode;
   readonly headerActions: ReactNode;
@@ -453,7 +454,7 @@ function SplitFrame({ title, onClose, initialFocus, headerStart, headerActions, 
           {title}
         </h2>
         {headerActions}
-        <button type="button" className="dialog-close" onClick={onClose}>
+        <button type="button" className="dialog-close" onClick={(e) => onClose(e.detail > 0)}>
           {DIALOG_CLOSE_LABEL}
         </button>
       </div>
@@ -472,7 +473,7 @@ export function DocumentPreview({
   readonly attachment: AttachmentView;
   /** 분할 자리(셸 안 슬롯) — 있으면 비모달 분할, 없으면 모달. 바뀌어도 이 컨테이너(상태·요청)는 그대로다. */
   readonly splitSlot?: HTMLElement | null;
-  readonly onClose: (expired: boolean) => void;
+  readonly onClose: (expired: boolean, pointer?: boolean) => void;
   /** 좁은 화면 HTML 스냅샷 요청(데이터 경계). 없으면 「보기 크기」 전환 0. */
   readonly requestSnapshot?: RequestSnapshot | undefined;
 }) {
@@ -497,7 +498,7 @@ export function DocumentPreview({
       onPageError={recheckPages}
       {...(html ? { htmlMode, onHtmlMode: setHtmlMode } : {})}
       {...(snapshot === undefined ? {} : { snapshot })}
-      onClose={() => onClose(state.name === 'expired')}
+      onClose={(pointer) => onClose(state.name === 'expired', pointer === true)}
     />
   );
 }

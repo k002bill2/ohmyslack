@@ -61,13 +61,14 @@ function fallbackComposer(region: string | null): HTMLElement | null {
 
 /**
  * 뷰어가 닫힌 뒤 포커스(QA4 P1). Dialog 정리가 배경 `inert`를 풀기 전의 `focus()`는 실브라우저가 무시하므로 정리가 끝난 뒤(마이크로태스크)
- * 옮기고, 그때도 inert면 다음 프레임에 1번 더 본다. 그 사이 다른 곳에 포커스가 잡혔으면(`body` 아님) 건드리지 않는다.
+ * 옮기고, 그때도 inert면 다음 프레임에 1번 더 본다. `preventScroll`: 분할 「닫기」를 포인터로 눌렀을 때만 — 스레드 스크롤 위치를 그대로 둔다(키보드 닫기는 보이는 포커스를 위해 스크롤 포함). 그 사이 다른 곳에 포커스가 잡혔으면(`body` 아님) 건드리지 않는다.
  */
-function focusWhenReleased(target: HTMLElement) {
+function focusWhenReleased(target: HTMLElement, preventScroll = false) {
+  const options: FocusOptions | undefined = preventScroll ? { preventScroll: true } : undefined;
   const ready = () => target.isConnected && target.closest('[inert]') === null && (document.activeElement === null || document.activeElement === document.body);
   queueMicrotask(() => {
-    if (ready()) target.focus();
-    else requestAnimationFrame(() => ready() && target.focus());
+    if (ready()) target.focus(options);
+    else requestAnimationFrame(() => ready() && target.focus(options));
   });
 }
 
@@ -137,7 +138,7 @@ export function DocumentPreviewHost({
     }),
     [],
   );
-  const close = (expired: boolean) => {
+  const close = (expired: boolean, pointer = false) => {
     const current = openedRef.current;
     if (current === null) return;
     const list = cardsFor(current.attachment.id);
@@ -149,7 +150,7 @@ export function DocumentPreviewHost({
     });
     if (card === undefined) return;
     const target = gone ? nearestComposer(card.element) : (card.element.querySelector<HTMLElement>('.doc-preview-open') ?? nearestComposer(card.element));
-    if (target !== null) focusWhenReleased(target);
+    if (target !== null) focusWhenReleased(target, pointer && !gone);
   };
   return (
     <PreviewHostContext.Provider value={api}>
