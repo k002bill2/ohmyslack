@@ -169,4 +169,38 @@ describe('search3-fix2 작성자 목록 계정 전환(리뷰 확인 필요)', ()
     expect(within(dialog).queryByRole('option', { name: /옛동료/ })).toBeNull();
     expect(within(dialog).getByRole('option', { name: /새동료/ })).toBeTruthy();
   });
+
+  it.each([
+    ['대화', 0, SEARCH_COPY.pickConversation],
+    ['날짜', 2, SEARCH_COPY.pickDate],
+  ])('SEARCH4-FIX-S4-02 %s 팝오버에 입력한 채 계정 전환 → 열린 dialog 0개, 포커스는 해당 칩', async (_label, chipIndex, title) => {
+    installViewport(1280);
+    const ds = memory({ spaces: SPACES, account: { id: 'ua', displayName: '에이', role: 'owner' } });
+    const store = switchable(ds);
+    const user = userEvent.setup();
+    render(
+      <AppShell
+        history={createMemoryHistory('/')}
+        dataSource={{
+          ...ds,
+          getSnapshot: store.getSnapshot,
+          subscribe: store.subscribe,
+          search: () => new Promise<SearchResult>(() => undefined),
+          searchAuthor: () => ({ name: '', bot: false }),
+          listMembers: () => Promise.resolve({ ok: true as const, value: [] }),
+        }}
+      />,
+    );
+    await user.click(document.querySelector('nav .sidebar-search-nav') as HTMLElement);
+    const chip = () => (document.querySelector('.search-filter-slot') as HTMLElement).querySelectorAll<HTMLButtonElement>('.search-filter-trigger')[chipIndex]!;
+    await user.click(chip());
+    const dialog = screen.getByRole('dialog', { name: title });
+    const input = dialog.querySelector('input') as HTMLInputElement;
+    input.focus();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await act(async () => store.switchTo({ id: 'ub', displayName: '비', role: 'member' }));
+    expect(screen.queryAllByRole('dialog')).toHaveLength(0);
+    expect(document.activeElement).toBe(chip());
+  });
 });

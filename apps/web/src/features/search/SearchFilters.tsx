@@ -150,7 +150,7 @@ export function SearchFilters({ value, onChange, spaces, titleOf, me, listMember
     accountOf.current = meId;
     membersRequest.abortAll();
     setMembers({ status: 'idle' });
-    if (open === 'author') close(pop.current?.contains(document.activeElement) ?? false);
+    if (open !== null) close(pop.current?.contains(document.activeElement) ?? false);
   });
   const commit = (key: FilterKey, next: Filters) => {
     if (blocked) return refuse();
