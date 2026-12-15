@@ -188,6 +188,21 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** 스레드 패널 최소 DOM: 셸 직계 .thread-panel.thread-wide > .thread-header + .thread-subtitle. 배너는 mount가 이미 셸 첫 자식으로 둔다. */
+function mountThread(shell: HTMLElement) {
+  const panel = document.createElement('aside');
+  panel.className = 'thread-panel thread-wide';
+  const header = document.createElement('div');
+  header.className = 'thread-header';
+  const sub = document.createElement('p');
+  sub.className = 'thread-subtitle';
+  header.append(sub);
+  panel.append(header);
+  shell.append(panel);
+  return { panel, header, sub };
+}
+const SPACE3_NEG = 'calc(-1 * var(--space-3))';
+
 describe('스레드 옆 분할 뷰어 CSS(실제 캐스케이드, wide)', () => {
   it('CMP-42: CSS_ORDER는 src의 모든 CSS 파일을 담는다', () => {
     expect([...cssFiles(SRC)].sort()).toEqual([...CSS_ORDER].sort());
@@ -254,6 +269,58 @@ describe('스레드 옆 분할 뷰어 CSS(실제 캐스케이드, wide)', () => 
     const { shell } = mount('shown');
     delete shell.dataset.docPreview;
     expect(cascaded(shell, loadRules(), 'position')).toBeUndefined();
+  });
+
+  it('CMP-42: 분할 중 스레드 패널은 위·오른쪽·아래 셸 여백을 덮고 반경·테두리 0, 왼쪽 margin은 0', () => {
+    const { shell } = mount();
+    const { panel } = mountThread(shell);
+    const rules = loadRules();
+    expect(cascadedAmong(panel, rules, ['margin'])?.value).toBe(`${SPACE3_NEG} ${SPACE3_NEG} ${SPACE3_NEG} 0`);
+    expect(cascaded(panel, rules, 'border-radius')).toBe('0');
+    expect(cascaded(panel, rules, 'border')).toBe('0');
+  });
+
+  it('CMP-42: 분할이 아니면 스레드 패널은 떠 있는 카드 그대로(음수 margin·반경 0 규칙 미적용)', () => {
+    const { shell } = mount();
+    const { panel } = mountThread(shell);
+    delete shell.dataset.docPreview;
+    const rules = loadRules();
+    expect(cascaded(panel, rules, 'border-radius')).toBe('var(--radius-xl)');
+    expect(cascaded(panel, rules, 'border')).toBe('1px solid var(--border-subtle)');
+    expect(cascaded(panel, rules, 'margin') ?? '').not.toContain('calc(-1');
+  });
+
+  it('CMP-42: 연결 배너가 보이면 스레드 위쪽 margin은 0(배너를 덮지 않음), 숨김이면 음수', () => {
+    const shown = mount('shown');
+    const t1 = mountThread(shown.shell);
+    const rules = loadRules();
+    expect(cascaded(t1.panel, rules, 'margin-top')).toBe('0');
+    expect(cascaded(t1.panel, rules, 'margin')).toBe(`${SPACE3_NEG} ${SPACE3_NEG} ${SPACE3_NEG} 0`);
+    document.body.replaceChildren();
+    const hidden = mount('hidden');
+    const t2 = mountThread(hidden.shell);
+    expect(cascaded(t2.panel, rules, 'margin-top')).toBeUndefined();
+    expect(cascaded(t2.panel, rules, 'margin')).toBe(`${SPACE3_NEG} ${SPACE3_NEG} ${SPACE3_NEG} 0`);
+  });
+
+  it('CMP-42: 두 머리는 같은 높이식(2 × --space-3 + 44px + 1px)·하단선 --border-subtle·바탕 --bg-app, 스레드 머리는 sticky', () => {
+    const { shell, header } = mount();
+    const t = mountThread(shell);
+    const rules = loadRules();
+    const h = 'calc(2 * var(--space-3) + 44px + 1px)';
+    expect(cascaded(header, rules, 'min-block-size')).toBe(h);
+    expect(cascaded(t.header, rules, 'min-block-size')).toBe(h);
+    expect(cascaded(t.header, rules, 'border-bottom')).toBe('1px solid var(--border-subtle)');
+    expect(cascaded(header, rules, 'border-bottom')).toBe('1px solid var(--border-subtle)');
+    expect(cascaded(t.header, rules, 'background')).toBe('var(--bg-app)');
+    expect(cascaded(t.header, rules, 'position')).toBe('sticky');
+    expect(cascaded(t.sub, rules, 'font-size')).toBe('var(--text-sm)');
+  });
+
+  it('CMP-42: 분할에서만 본문 포커스 링이 4px 더 안쪽(:focus-visible은 jsdom이 매칭하지 못해 규칙 원문으로 확인)', () => {
+    const text = strip(readFileSync(join(SRC, 'features/conversation/attachments/doc-preview.css'), 'utf8'));
+    expect(/\.doc-preview-split \.doc-preview-body:focus-visible\s*\{\s*outline-offset:\s*calc\(-2px - var\(--space-1\)\);\s*\}/u.test(text)).toBe(true);
+    expect(/\n\.doc-preview-body:focus-visible\s*\{[^}]*outline-offset:\s*-2px;/u.test(text)).toBe(true);
   });
 
   it('CMP-42: .doc-preview-split 규칙 본문에 색 리터럴 0(토큰만)', () => {
