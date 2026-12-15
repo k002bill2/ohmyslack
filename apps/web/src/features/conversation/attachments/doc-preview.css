@@ -14,6 +14,29 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   overflow: hidden;
 }
+/*
+ * 스레드 옆 분할(UI_STATES §2-21 A′, docprev-split): wide·스레드 열림이면 뷰어는 셸 안 슬롯의 비모달 영역 — 사이드바+본문 자리만 덮고
+ * 오른쪽 끝 = 스레드 패널 왼쪽(--thread-w + 셸 오른쪽 여백 --space-3 추종). z-index 10 = 기존 오버레이 층(.dialog-backdrop, layout.css)과 같은 값 —
+ * 셸 안 메뉴·드롭다운(20·40)보다 아래. 배경·flex 열은 .dialog-viewer(.dialog 배경 --bg-app)와 같다. 슬롯은 상자 없이 상속만(grid 칸 0).
+ */
+.doc-preview-slot {
+  display: contents;
+}
+.doc-preview-split {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inset-inline-end: calc(var(--thread-w) + var(--space-3) + env(safe-area-inset-right));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  border-inline-end: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+}
 .dialog-viewer > .dialog-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
