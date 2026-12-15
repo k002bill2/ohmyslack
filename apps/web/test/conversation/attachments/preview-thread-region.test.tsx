@@ -1,6 +1,8 @@
 /**
  * 본문·스레드 패널에 같은 첨부 카드(같은 data-message-id)가 둘일 때 뷰어는 연 영역 기준으로 동작한다(UI_STATES §2-21-3·§2-21-5).
  * 스레드 카드에서 열면 원격 삭제·조용히 닫힘 포커스는 스레드 답글 작성기, Esc는 스레드 카드 버튼으로 돌아간다.
+ * docprev-split(★D): wide·스레드 열림이면 뷰어는 스레드 옆 분할 영역(section.doc-preview-split)이라 열린 뷰어는 그 영역으로 찾는다 —
+ * 포커스·낭독 기대값은 그대로, 스레드를 닫아 본문 카드만 남으면 모달(dialog)로 전환된다.
  * 참고 출처: docprev-rotate-review.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -47,6 +49,8 @@ function cardButton(region: 'main' | 'thread'): HTMLElement {
 }
 const threadBox = () => document.querySelector<HTMLElement>('[data-composer="thread"] textarea');
 const mainBox = () => document.querySelector<HTMLElement>('[data-composer="main"] textarea');
+/** wide·스레드 열림의 열린 뷰어(분할 영역). */
+const splitViewer = () => [...document.querySelectorAll<HTMLElement>('section.doc-preview-split')];
 const live = () => document.querySelector('div.visually-hidden[aria-live="polite"]');
 
 /** wide 1920: 본문 카드 + 열린 스레드 패널의 루트 카드, 스레드 카드에서 뷰어를 연다. */
@@ -87,7 +91,7 @@ async function openFromThread(doc: AttachmentView) {
   act(() => {
     fireEvent.click(button);
   });
-  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(splitViewer()).toHaveLength(1);
   return { update };
 }
 
@@ -98,6 +102,7 @@ describe('본문·스레드 같은 첨부 카드 — 연 영역 기준(docprev-r
     const { update } = await openFromThread(pdf());
     update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === 'm1' ? { ...m, deleted: true } : m)) }));
     await settle();
+    expect(splitViewer()).toHaveLength(0);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(threadBox()).not.toBeNull();
     expect(document.activeElement).toBe(threadBox());
@@ -107,9 +112,10 @@ describe('본문·스레드 같은 첨부 카드 — 연 영역 기준(docprev-r
   it('스레드 카드에서 열고 Esc: 스레드 카드 버튼으로 복귀', async () => {
     await openFromThread(pdf());
     act(() => {
-      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      fireEvent.keyDown(splitViewer()[0] as HTMLElement, { key: 'Escape' });
     });
     await settle();
+    expect(splitViewer()).toHaveLength(0);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(cardButton('thread'));
   });
@@ -131,6 +137,7 @@ describe('본문·스레드 같은 첨부 카드 — 연 영역 기준(docprev-r
     const { update } = await openFromThread(pdf());
     update((s) => ({ ...s, messages: s.messages.filter((m) => m.id !== 'm1' && m.rootId !== 'm1') }));
     await settle();
+    expect(splitViewer()).toHaveLength(0);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toBe(mainBox());

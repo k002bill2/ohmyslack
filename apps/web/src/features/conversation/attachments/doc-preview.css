@@ -14,6 +14,42 @@
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   overflow: hidden;
 }
+/*
+ * 스레드 옆 분할(UI_STATES §2-21 A′, docprev-split): wide·스레드 열림이면 뷰어는 셸 안 슬롯의 비모달 영역 — 사이드바+본문 자리만 덮고
+ * 오른쪽 끝 = 스레드 패널 왼쪽(--thread-w + 셸 오른쪽 여백 --space-3 추종). z-index 10 = 기존 오버레이 층(.dialog-backdrop, layout.css)과 같은 값 —
+ * 셸 안 메뉴·드롭다운(20·40)보다 아래. 배경·flex 열은 .dialog-viewer(.dialog 배경 --bg-app)와 같다. 슬롯은 상자 없이 상속만(grid 칸 0).
+ */
+.doc-preview-slot {
+  display: contents;
+}
+.doc-preview-split {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inset-inline-end: calc(var(--thread-w) + var(--space-3) + env(safe-area-inset-right));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  border-inline-end: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+}
+/*
+ * 연결 배너 회피(docprev-split-fix1 P2-1): 배너가 보이면 분할 위쪽 끝 = 배너 행 다음 격자 줄. 셸(분할 중에만 position: relative)을 기준 상자로 삼는
+ * absolute 격자 자식(슬롯은 display: contents라 분할이 셸의 자식처럼 배치된다) — grid-row-start 2만 정하고 행 끝·열은 auto(= 셸 패딩 상자 = 뷰포트)라
+ * 아래·좌우 변은 fixed일 때와 같다. 위 safe-area는 셸 패딩이 이미 맡는다. 배너가 숨김이면 위 fixed(top 0) 그대로. JS 측정·인라인 style 없음(CSP).
+ */
+.app-shell[data-doc-preview='split'] {
+  position: relative;
+}
+.connection-banner:not([hidden]) ~ .doc-preview-slot > .doc-preview-split {
+  position: absolute;
+  grid-row-start: 2;
+  padding-block-start: 0;
+}
 .dialog-viewer > .dialog-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;

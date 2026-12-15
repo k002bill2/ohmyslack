@@ -687,6 +687,19 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // R4 분할선(wide): 사용자 폭·접기. §5-2 자동 접힘이 우선.
   const split = useSplit(shell, { enabled: bp === 'wide', threadOpen, autoCollapsed, onCloseThread: () => dispatch({ type: 'close-thread' }) });
   const collapsed = autoCollapsed || split.userCollapsed;
+  // 문서 미리보기 분할(UI_STATES §2-21 A′): wide·스레드 열림이면 뷰어를 셸 안 슬롯(--thread-w 상속)에 비모달로 — 그 밖은 모달.
+  const [previewSlot, setPreviewSlot] = useState<HTMLElement | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const previewSplitSlot = bp === 'wide' && threadOpen && !members ? previewSlot : null;
+  const previewSplit = previewOpen && previewSplitSlot !== null;
+  // 분할 뷰어가 덮는 사이드바·분할선은 inert(본문은 ConversationPane inert prop) — 스레드·연결 배너·공용 live region은 그대로.
+  useLayoutEffect(() => {
+    const el = shell.current;
+    if (!previewSplit || el === null) return undefined;
+    const covered = [...el.querySelectorAll<HTMLElement>(':scope > .sidebar, :scope > .splitter')].filter((node) => !node.hasAttribute('inert'));
+    covered.forEach((node) => node.toggleAttribute('inert', true));
+    return () => covered.forEach((node) => node.toggleAttribute('inert', false));
+  }, [previewSplit]);
   /** 진행 현황 파생 값(사이드바 행·레이어·단일 낭독기가 같은 값). */
   const statusSummary = summarize(snap.statusBoards?.boards ?? []);
   /** 2단계 레이어(§2-24-15): 펼친 사이드바 · compact 아님 · `/status` 아님. 접힘/펼침·세션 숨김은 메모리만. */
@@ -1479,7 +1492,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       }
       roots={snap.messages.filter((m) => m.conversationId === space.id && m.rootId === undefined)}
       breakpoint={bp}
-      inert={bp === 'medium' && threadOpen}
+      inert={(bp === 'medium' && threadOpen) || previewSplit}
       {...(dataSource.sidebarFolders === undefined || snap.sidebarFolders?.status !== 'ready'
         ? {}
         : { folderMove: { folders: snap.sidebarFolders.folders, api: dataSource.sidebarFolders, announce: setAnnouncement } })}
@@ -1572,7 +1585,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 문서 미리보기 열림은 구간 분기 위 소유자가 가진다 — 회전으로 메시지 패널이 다시 마운트돼도 유지(UI_STATES §2-21, docprev-rotate).
   return (
     <VoiceEngineContext.Provider value={voiceEngine}>
-    <DocumentPreviewHost requestSnapshot={requestSnapshot}>
+    <DocumentPreviewHost requestSnapshot={requestSnapshot} splitSlot={previewSplitSlot} onOpenChange={setPreviewOpen}>
     <div
       ref={shell}
       className="app-shell"
@@ -1580,6 +1593,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       data-sidebar={collapsed ? 'collapsed' : 'expanded'}
       data-thread={threadOpen && !members ? 'open' : 'closed'}
       data-split={bp === 'wide' ? 'on' : undefined}
+      data-doc-preview={previewSplit ? 'split' : undefined}
       onKeyDown={onKeyDown}
     >
       <ConnectionBanner state={snap.connection} />
@@ -1589,6 +1603,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
           {split.navSplitter}
           {searchScreen || savedScreen || unreadsScreen || remindersScreen || statusScreen || memberAdmin || pane || missing}
           {!members && thread && split.threadSplitter}
+          <div ref={setPreviewSlot} className="doc-preview-slot" />
           {!members && thread}
           {spacePanel}
           {overlay === 'shortcuts' && <ShortcutsDialog onClose={() => setOverlay(null)} />}

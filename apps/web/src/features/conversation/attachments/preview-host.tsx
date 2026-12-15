@@ -82,10 +82,28 @@ function focusWhenReleased(target: HTMLElement) {
  * - 로그아웃은 셸(이 소유자)째 내려가 닫힌다. 소유자가 없는 곳(단독 카드)에서는 카드가 자기 소유자를 둔다(`DocumentAttachment`).
  * `requestSnapshot`(셸이 데이터 경계에서 넘김): 좁은 화면 HTML 「전체 보기」 스냅샷 요청. 없으면(단독 카드) 그 기능 0.
  */
-export function DocumentPreviewHost({ children, requestSnapshot }: { readonly children: ReactNode; readonly requestSnapshot?: RequestSnapshot | undefined }) {
-  const [opened, setOpened] = useState<Opened | null>(null);
+export function DocumentPreviewHost({
+  children,
+  requestSnapshot,
+  splitSlot = null,
+  onOpenChange,
+}: {
+  readonly children: ReactNode;
+  readonly requestSnapshot?: RequestSnapshot | undefined;
+  /** 분할 자리(셸 안 슬롯, UI_STATES §2-21 A′) — 셸이 wide·스레드 열림일 때만 넘긴다. 없으면 모달. */
+  readonly splitSlot?: HTMLElement | null;
+  /** 열림 여부 — 열고 닫는 같은 커밋에 알린다(셸이 덮인 영역 inert를 뷰어와 함께 걸고 푼다). */
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
+}) {
+  const [opened, setOpenedState] = useState<Opened | null>(null);
   const openedRef = useRef<Opened | null>(null);
   openedRef.current = opened;
+  const openChange = useRef(onOpenChange);
+  openChange.current = onOpenChange;
+  const setOpened = (next: Opened | null) => {
+    setOpenedState(next);
+    openChange.current?.(next !== null);
+  };
   const cards = useRef<ReadonlySet<PreviewCard>>(new Set());
   const seq = useRef(0);
   const cardsFor = (id: string) => [...cards.current].filter((c) => c.attachmentId === id && c.element.isConnected);
@@ -136,7 +154,7 @@ export function DocumentPreviewHost({ children, requestSnapshot }: { readonly ch
   return (
     <PreviewHostContext.Provider value={api}>
       {children}
-      {opened !== null && <DocumentPreview key={opened.seq} attachment={opened.attachment} onClose={close} requestSnapshot={requestSnapshot} />}
+      {opened !== null && <DocumentPreview key={opened.seq} attachment={opened.attachment} splitSlot={splitSlot} onClose={close} requestSnapshot={requestSnapshot} />}
     </PreviewHostContext.Provider>
   );
 }
