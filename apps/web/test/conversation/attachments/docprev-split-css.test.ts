@@ -160,10 +160,17 @@ const cascaded = (el: Element, rules: readonly Rule[], prop: string) => cascaded
 const loadRules = () => rulesOf(CSS_ORDER.map((f) => readFileSync(join(SRC, f), 'utf8'))).filter((r) => r.media === null);
 
 /** 최소 DOM: div.app-shell[data-layout=wide] > div.doc-preview-slot > section.doc-preview-split.dialog-viewer > div.dialog-header. */
-function mount() {
+function mount(banner: 'none' | 'hidden' | 'shown' = 'none') {
   const shell = document.createElement('div');
   shell.className = 'app-shell';
   shell.dataset.layout = 'wide';
+  shell.dataset.docPreview = 'split';
+  if (banner !== 'none') {
+    const bar = document.createElement('div');
+    bar.className = 'connection-banner';
+    bar.hidden = banner === 'hidden';
+    shell.append(bar);
+  }
   const slot = document.createElement('div');
   slot.className = 'doc-preview-slot';
   const split = document.createElement('section');
@@ -174,7 +181,7 @@ function mount() {
   slot.append(split);
   shell.append(slot);
   document.body.append(shell);
-  return { slot, split, header };
+  return { shell, slot, split, header };
 }
 
 afterEach(() => {
@@ -220,6 +227,33 @@ describe('스레드 옆 분할 뷰어 CSS(실제 캐스케이드, wide)', () => 
   it('CMP-42: 슬롯은 display: contents(셸 grid 칸을 차지하지 않음)', () => {
     const { slot } = mount();
     expect(cascaded(slot, loadRules(), 'display')).toBe('contents');
+  });
+
+  it('CMP-42: 연결 배너가 숨김이면 지금처럼 fixed·위 0(배너 회피 규칙 미적용)', () => {
+    const { split } = mount('hidden');
+    const rules = loadRules();
+    expect(cascaded(split, rules, 'position')).toBe('fixed');
+    expect(cascaded(split, rules, 'grid-row-start')).toBeUndefined();
+  });
+
+  it('CMP-42: 연결 배너가 보이면 분할 위쪽 끝은 배너 행 다음(셸 기준 absolute 격자 자식, grid-row-start 2) — 배너와 겹치지 않음(P2-1)', () => {
+    const { shell, split } = mount('shown');
+    const rules = loadRules();
+    expect(cascaded(shell, rules, 'position')).toBe('relative');
+    expect(cascaded(split, rules, 'position')).toBe('absolute');
+    expect(cascaded(split, rules, 'grid-row-start')).toBe('2');
+    // 행 끝·열은 auto = 셸 패딩 상자(= 뷰포트) — 아래·좌우 변은 배너 없을 때와 같다.
+    expect(cascaded(split, rules, 'grid-row-end')).toBeUndefined();
+    expect(cascaded(split, rules, 'grid-column')).toBeUndefined();
+    expect(cascaded(split, rules, 'inset-block')).toBe('0');
+    expect(cascaded(split, rules, 'inset-inline-end')).toBe('calc(var(--thread-w) + var(--space-3) + env(safe-area-inset-right))');
+    expect(cascaded(split, rules, 'padding-block-start')).toBe('0');
+  });
+
+  it('CMP-42: 분할 아닐 때 셸은 position 지정 없음(셸 기준 상자 변화는 분할 중에만)', () => {
+    const { shell } = mount('shown');
+    delete shell.dataset.docPreview;
+    expect(cascaded(shell, loadRules(), 'position')).toBeUndefined();
   });
 
   it('CMP-42: .doc-preview-split 규칙 본문에 색 리터럴 0(토큰만)', () => {

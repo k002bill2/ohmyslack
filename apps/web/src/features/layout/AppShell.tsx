@@ -1593,6 +1593,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       data-sidebar={collapsed ? 'collapsed' : 'expanded'}
       data-thread={threadOpen && !members ? 'open' : 'closed'}
       data-split={bp === 'wide' ? 'on' : undefined}
+      data-doc-preview={previewSplit ? 'split' : undefined}
       onKeyDown={onKeyDown}
     >
       <ConnectionBanner state={snap.connection} />

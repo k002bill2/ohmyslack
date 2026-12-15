@@ -48,6 +48,8 @@ const viewerDialogs = () => [...document.querySelectorAll('.dialog-viewer[role="
 const split = () => document.querySelector<HTMLElement>('section.doc-preview-split');
 const threadBox = () => document.querySelector<HTMLTextAreaElement>('[data-composer="thread"] textarea');
 const mainBox = () => document.querySelector<HTMLTextAreaElement>('[data-composer="main"] textarea');
+/** 분할 동안 셸이 inert로 덮는 사이드바·분할선. */
+const shellCovered = () => [...document.querySelectorAll<HTMLElement>('.app-shell > .sidebar, .app-shell > .splitter')];
 const previewCalls = () => fetchMock.mock.calls.filter(([url]) => /\/preview(\?|$)/u.test(String(url))).length;
 
 function cardButton(region: 'main' | 'thread', messageId = 'm1'): HTMLElement {
@@ -92,13 +94,18 @@ function open(button: HTMLElement) {
 const pdf = () => attachment({ mime: 'application/pdf', filename: '보고서.pdf', has_macros: false, byte_size: 3_800 });
 
 describe('wide·스레드 열림: 문서 뷰어를 스레드 옆 비모달 분할로(CMP-42 docprev-split)', () => {
-  it('CMP-42: wide 1440 스레드 열림 → role=region(이름 = 파일명 미리보기) 분할, dialog 0개, 셸 안에 그린다', async () => {
+  it('CMP-42: wide 1440 스레드 열림 → role=region 분할(이름 = 머리 제목, 안쪽 본문 영역 「파일명 미리보기」와 겹치지 않음), dialog 0개, 셸 안에 그린다', async () => {
     await mountShell(1440, pdf());
     open(cardButton('thread'));
     const region = split();
     expect(region).not.toBeNull();
     expect(region?.getAttribute('role')).toBe('region');
-    expect(region?.getAttribute('aria-label')).toBe(DOCUMENT_PREVIEW_COPY.region('보고서.pdf'));
+    expect(region?.hasAttribute('aria-label')).toBe(false);
+    const titleId = region?.getAttribute('aria-labelledby') ?? '';
+    expect(titleId).not.toBe('');
+    expect(document.getElementById(titleId)?.textContent).toBe('보고서.pdf');
+    expect(screen.getByRole('region', { name: '보고서.pdf' })).toBe(region);
+    expect(screen.getByRole('region', { name: DOCUMENT_PREVIEW_COPY.region('보고서.pdf') })).toBe(region?.querySelector('.doc-preview-body'));
     expect(region?.closest('.app-shell')).not.toBeNull();
     expect(screen.queryAllByRole('dialog')).toHaveLength(0);
     expect(region?.querySelector('.dialog-header .dialog-title')?.textContent).toBe('보고서.pdf');
@@ -130,6 +137,8 @@ describe('wide·스레드 열림: 문서 뷰어를 스레드 옆 비모달 분�
     expect(inertBlocked(document.querySelector('div.visually-hidden[aria-live="polite"]') as HTMLElement)).toBe(false);
     expect(inertBlocked(document.querySelector('.connection-banner') as HTMLElement)).toBe(false);
     expect(inertBlocked(split() as HTMLElement)).toBe(false);
+    // 연결 배너 회피 규칙의 기준 상자(doc-preview.css): 분할 중에만 셸에 data-doc-preview="split".
+    expect(shell?.dataset.docPreview).toBe('split');
     const box = threadBox();
     expect(box).not.toBeNull();
     box?.focus();
@@ -150,6 +159,7 @@ describe('wide·스레드 열림: 문서 뷰어를 스레드 옆 비모달 분�
     expect(document.activeElement).toBe(cardButton('thread'));
     expect(inertBlocked(document.querySelector('.conversation-pane') as HTMLElement)).toBe(false);
     expect(inertBlocked(document.querySelector('.app-shell > .sidebar') as HTMLElement)).toBe(false);
+    expect(document.querySelector<HTMLElement>('.app-shell')?.dataset.docPreview).toBeUndefined();
   });
 
   it('CMP-42: IME 조합 중 Esc는 뷰어를 닫지 않는다', async () => {
@@ -244,14 +254,102 @@ describe('wide·스레드 열림: 문서 뷰어를 스레드 옆 비모달 분�
     expect(viewerDialogs()).toHaveLength(1);
     expect(screen.getByRole('dialog', { name: 'page.html' })).toBeTruthy();
     expect(screen.getByRole('button', { name: DOCUMENT_PREVIEW_COPY.viewMode.source }).getAttribute('aria-pressed')).toBe('true');
+    // 분할이 끝나면 셸이 건 inert는 풀린다(모달 Dialog는 #root에 따로 건다 — 속성으로 직접 확인).
+    expect(document.activeElement).not.toBe(document.body);
+    expect(shellCovered().some((el) => el.hasAttribute('inert'))).toBe(false);
     act(() => {
       resizeTo(1440);
     });
     await settle();
     expect(split()).not.toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(split()?.contains(document.activeElement)).toBe(true);
     expect(screen.queryAllByRole('dialog')).toHaveLength(0);
     expect(screen.getByRole('button', { name: DOCUMENT_PREVIEW_COPY.viewMode.source }).getAttribute('aria-pressed')).toBe('true');
     expect(previewCalls()).toBe(before);
+  });
+
+  it('CMP-42: 대화 전환(Ctrl+Alt+↓)으로 분할이 끝나면 사이드바·분할선 inert가 풀리고 포커스는 BODY가 아니다', async () => {
+    await mountShell(1440, pdf());
+    open(cardButton('thread'));
+    expect(split()).not.toBeNull();
+    expect(shellCovered().every((el) => el.hasAttribute('inert'))).toBe(true);
+    const box = threadBox() as HTMLTextAreaElement;
+    box.focus();
+    act(() => {
+      fireEvent.keyDown(box, { key: 'ArrowDown', ctrlKey: true, altKey: true });
+    });
+    await settle();
+    expect(document.querySelector('.thread-panel')).toBeNull();
+    expect(split()).toBeNull();
+    expect(shellCovered().length).toBeGreaterThan(0);
+    expect(shellCovered().some((el) => el.hasAttribute('inert'))).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('CMP-42: 분할에서 「받기」 포커스 중 만료(HEAD 404)로 버튼이 사라지면 포커스는 본문 영역으로(BODY 아님, REVIEW 3.14)', async () => {
+    fetchMock.mockImplementation((_url: unknown, init?: RequestInit) =>
+      init?.method === 'HEAD' ? Promise.resolve(new Response(null, { status: 404 })) : new Promise<Response>(() => undefined),
+    );
+    await mountShell(1440, pdf());
+    open(cardButton('thread'));
+    const download = split()?.querySelector<HTMLElement>('.doc-preview-download') as HTMLElement;
+    download.focus();
+    expect(document.activeElement).toBe(download);
+    act(() => {
+      fireEvent.click(download);
+    });
+    await settle();
+    await settle();
+    expect(split()?.querySelector('.doc-preview-download')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(split()?.querySelector('.doc-preview-body'));
+    // 포커스가 뷰어 안이라 Esc도 그대로 닫는다.
+    act(() => {
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+    });
+    await settle();
+    expect(split()).toBeNull();
+  });
+
+  it('CMP-42: 분할 영역의 포커스할 수 없는 곳(제목)을 눌러도 영역이 포커스를 받아 Esc로 닫힌다', async () => {
+    await mountShell(1440, pdf());
+    open(cardButton('thread'));
+    const region = split() as HTMLElement;
+    expect(region.tabIndex).toBe(-1);
+    region.focus();
+    expect(document.activeElement).toBe(region);
+    act(() => {
+      fireEvent.keyDown(region, { key: 'Escape' });
+    });
+    await settle();
+    expect(split()).toBeNull();
+    expect(document.activeElement).toBe(cardButton('thread'));
+  });
+});
+
+describe('분할 뷰어 포커스 소실 복구(CMP-42 docprev-split, REVIEW 3.14)', () => {
+  it('CMP-42: HTML 「원문」 전환 버튼에 포커스가 있을 때 만료되어 전환이 사라지면 포커스는 본문 영역으로(BODY 아님)', async () => {
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const props = {
+      attachment: attachment({ mime: 'text/html', filename: 'page.html', has_macros: false, byte_size: 2_000 }),
+      announce: '',
+      onRetry: vi.fn(),
+      onClose: vi.fn(),
+      htmlMode: 'render' as const,
+      onHtmlMode: vi.fn(),
+      splitSlot: slot,
+    };
+    const { rerender } = render(<DocumentPreviewView {...props} state={{ name: 'loading' }} />);
+    const source = screen.getByRole('button', { name: DOCUMENT_PREVIEW_COPY.viewMode.source });
+    source.focus();
+    expect(document.activeElement).toBe(source);
+    rerender(<DocumentPreviewView {...props} state={{ name: 'expired' }} />);
+    await settle();
+    expect(screen.queryByRole('button', { name: DOCUMENT_PREVIEW_COPY.viewMode.source })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(slot.querySelector('.doc-preview-body'));
   });
 });
 

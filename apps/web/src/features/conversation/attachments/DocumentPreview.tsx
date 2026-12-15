@@ -18,6 +18,7 @@ import type { PreviewContent, PreviewState } from './preview-state.js';
 import { useDocumentPreview } from './use-document-preview.js';
 import { useHtmlSnapshot, type HtmlSnapshot, type RequestSnapshot } from './use-html-snapshot.js';
 import { downloadLabel, useDocumentDownload } from './use-document-download.js';
+import { useSplitLostFocus } from './use-split-lost-focus.js';
 import './doc-preview.css';
 
 export type { PreviewContent, PreviewState, UnavailableCode } from './preview-state.js';
@@ -427,9 +428,13 @@ interface SplitFrameProps {
  * 분할 감싸개(UI_STATES §2-21 A′, docprev-split): 스레드 옆 비모달 영역 — 트랩·배경 inert·스크롤 잠금 없음(덮인 사이드바·본문 inert는 셸 몫).
  * 머리는 Dialog 머리와 같은 마크업·클래스(`.dialog-viewer > .dialog-header` 규칙 공유). 열 때 본문 영역으로 포커스 —
  * 모달에서 바뀐 경우 Dialog 정리(트리거 복귀, passive)가 끝난 뒤여야 하므로 passive effect. 영역 안 Esc(IME 조합 제외)·「닫기」 = onClose.
- * 스레드 패널 안 키는 이 영역을 거치지 않는다(스레드 규칙 그대로).
+ * 스레드 패널 안 키는 이 영역을 거치지 않는다(스레드 규칙 그대로). 영역은 tabIndex -1 — 포커스할 수 없는 곳을 눌러도 영역이 포커스를 받아 Esc가 닿는다.
+ * 이름은 머리 제목(aria-labelledby) — 안쪽 본문 영역 이름(「파일명 미리보기」)과 겹치지 않는다. 포커스 요소가 사라지면 본문 영역으로(useSplitLostFocus).
  */
 function SplitFrame({ title, onClose, initialFocus, headerStart, headerActions, children }: SplitFrameProps) {
+  const frame = useRef<HTMLElement>(null);
+  const titleId = useId();
+  useSplitLostFocus(frame, initialFocus);
   useEffect(() => {
     initialFocus.current?.focus();
   }, [initialFocus]);
@@ -441,10 +446,12 @@ function SplitFrame({ title, onClose, initialFocus, headerStart, headerActions, 
     onClose();
   };
   return (
-    <section className="doc-preview-split dialog-viewer" role="region" aria-label={DOCUMENT_PREVIEW_COPY.region(title)} onKeyDown={onKeyDown}>
+    <section ref={frame} className="doc-preview-split dialog-viewer" role="region" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
       <div className="dialog-header">
         {headerStart}
-        <h2 className="dialog-title">{title}</h2>
+        <h2 id={titleId} className="dialog-title">
+          {title}
+        </h2>
         {headerActions}
         <button type="button" className="dialog-close" onClick={onClose}>
           {DIALOG_CLOSE_LABEL}

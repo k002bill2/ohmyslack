@@ -37,6 +37,19 @@
   border-inline-end: 1px solid var(--border-subtle);
   background: var(--bg-app);
 }
+/*
+ * 연결 배너 회피(docprev-split-fix1 P2-1): 배너가 보이면 분할 위쪽 끝 = 배너 행 다음 격자 줄. 셸(분할 중에만 position: relative)을 기준 상자로 삼는
+ * absolute 격자 자식(슬롯은 display: contents라 분할이 셸의 자식처럼 배치된다) — grid-row-start 2만 정하고 행 끝·열은 auto(= 셸 패딩 상자 = 뷰포트)라
+ * 아래·좌우 변은 fixed일 때와 같다. 위 safe-area는 셸 패딩이 이미 맡는다. 배너가 숨김이면 위 fixed(top 0) 그대로. JS 측정·인라인 style 없음(CSP).
+ */
+.app-shell[data-doc-preview='split'] {
+  position: relative;
+}
+.connection-banner:not([hidden]) ~ .doc-preview-slot > .doc-preview-split {
+  position: absolute;
+  grid-row-start: 2;
+  padding-block-start: 0;
+}
 .dialog-viewer > .dialog-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
