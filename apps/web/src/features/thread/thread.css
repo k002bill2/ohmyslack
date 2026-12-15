@@ -29,6 +29,9 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
+.app-shell[data-doc-preview='split'] .thread-subtitle {
+  font-size: var(--text-sm);
+}
 /* 「채널 · 답글 n」만 말줄임 — 「· 알림 꺼짐」 표지는 줄지 않고 늘 보인다(QA W-33 P2). */
 .thread-subtitle-text {
   min-width: 0;
