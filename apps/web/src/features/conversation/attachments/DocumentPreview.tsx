@@ -125,6 +125,20 @@ function HtmlFrame({ attachmentId, name }: { readonly attachmentId: string; read
   );
 }
 
+/**
+ * 모달 뷰어의 포커스 소실 복구(UI_STATES §2-21-3 만료 행 「포커스: 본문 영역 유지」). 「받기」·보기 전환이 사라지면 `Dialog`의 안전망은 상자(`.dialog-viewer`)로 보내므로,
+ * 본문 영역으로 보내는 분할과 같은 판정(`useSplitLostFocus`)을 모달에도 건다. `Dialog`의 자식이라 이 관찰자가 `Dialog`의 것보다 먼저 만들어져(자식 effect 먼저)
+ * 같은 변경 묶음에서 먼저 실행된다 — 본문 영역이 포커스를 받으면 `Dialog`의 판정(BODY·추적 요소일 때만)은 건드리지 않는다. `ui/` 무수정.
+ */
+function ModalLostFocus({ body }: { readonly body: RefObject<HTMLElement | null> }) {
+  const box = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    box.current = body.current?.closest<HTMLElement>('[role="dialog"]') ?? null;
+  }, [body]);
+  useSplitLostFocus(box, body);
+  return null;
+}
+
 /** 분할(비모달) 뷰어 안이면 true — 트랩이 없으니 iframe 보초(`DialogFrame`)를 두지 않는다(보초가 빈 Tab 정지점으로 남음). */
 const SplitViewer = createContext(false);
 
@@ -409,8 +423,9 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
     );
   }
   return createPortal(
-    <Dialog title={name} size="viewer" onClose={onClose} initialFocus={body} headerStart={headerStart} headerActions={headerActions}>
+    <Dialog title={name} size="viewer" onClose={(e?: { readonly detail?: number }) => onClose((e?.detail ?? 0) > 0)} initialFocus={body} headerStart={headerStart} headerActions={headerActions}>
       {main}
+      <ModalLostFocus body={body} />
     </Dialog>,
     document.body,
   );
