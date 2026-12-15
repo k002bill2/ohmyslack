@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentView } from '../../../../../packages/shared/src/index.js';
 import { App } from '../../../src/App.js';
+import { MessageItem } from '../../../src/features/conversation/MessageItem.js';
 import type { DataSource, Snapshot } from '../../../src/data/index.js';
 import { DOCUMENT_PREVIEW_COPY } from '../../../src/ui/copy.js';
 import { T0, memory, seed } from '../../helpers/fixtures.js';
@@ -15,12 +16,24 @@ import { attachment } from './fixtures.js';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
+/** 자신이나 조상이 inert면 브라우저처럼 focus()를 무시한다(HTML inert: 포커스 불가). */
+function inertBlocked(el: Element): boolean {
+  for (let e: Element | null = el; e !== null; e = e.parentElement) if ((e as HTMLElement).inert === true || e.hasAttribute('inert')) return true;
+  return false;
+}
+const realFocus = HTMLElement.prototype.focus;
+const shellCovered = () => [...document.querySelectorAll<HTMLElement>('.app-shell > .sidebar, .app-shell > .splitter')];
+
 beforeEach(() => {
+  HTMLElement.prototype.focus = function focus(this: HTMLElement, options?: FocusOptions) {
+    if (!inertBlocked(this)) realFocus.call(this, options);
+  };
   fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
   vi.stubGlobal('fetch', fetchMock);
 });
 
 afterEach(() => {
+  HTMLElement.prototype.focus = realFocus;
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -109,6 +122,10 @@ describe('분할 시작 폭 1120(threadRoomy) — 1024–1119는 모달', () => 
     await settle();
     expect(split()).toBeNull();
     expect(viewerDialogs()).toHaveLength(1);
+    expect(document.querySelector('.app-shell[data-doc-preview]')).toBeNull();
+    expect(shellCovered().some((el) => el.hasAttribute('inert'))).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(viewerDialogs()[0]?.contains(document.activeElement)).toBe(true);
     expect(screen.getByRole('button', { name: DOCUMENT_PREVIEW_COPY.viewMode.source }).getAttribute('aria-pressed')).toBe('true');
     act(() => {
       resizeTo(1120);
@@ -116,6 +133,8 @@ describe('분할 시작 폭 1120(threadRoomy) — 1024–1119는 모달', () => 
     await settle();
     expect(split()).not.toBeNull();
     expect(viewerDialogs()).toHaveLength(0);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(split()?.contains(document.activeElement)).toBe(true);
     expect(screen.getByRole('button', { name: DOCUMENT_PREVIEW_COPY.viewMode.source }).getAttribute('aria-pressed')).toBe('true');
     expect(previewCalls()).toBe(before);
   });
@@ -141,6 +160,100 @@ describe('모달 포커스(D1·D2)', () => {
     expect(document.activeElement).not.toBe(viewerDialogs()[0]);
   });
 
+
+  /** WebKit 흉내: 카드 버튼이 아니라 조상 .msg-item이 포커스를 가진 채 열고, 모달 안 「받기」가 HEAD 404로 만료시킨 뒤 닫는다. */
+  async function openFromAncestorThenExpire() {
+    fetchMock.mockImplementation((_url: unknown, init?: RequestInit) =>
+      init?.method === 'HEAD' ? Promise.resolve(new Response(null, { status: 404 })) : new Promise<Response>(() => undefined),
+    );
+    await mountShell(1440, pdf(), { thread: false });
+    const button = cardButton('main');
+    const item = button.closest<HTMLElement>('.msg-item') as HTMLElement;
+    item.tabIndex = -1;
+    item.focus();
+    act(() => {
+      fireEvent.click(button);
+    });
+    expect(viewerDialogs()).toHaveLength(1);
+    return item;
+  }
+  const composerBox = () => document.querySelector<HTMLElement>('.conversation-pane [data-composer] textarea') as HTMLElement;
+
+  it('CMP-42 P2-1: 조상 트리거 + 모달에서 「받기」 만료 → 「닫기」: 포커스는 작성기(.msg-item 아님)', async () => {
+    const item = await openFromAncestorThenExpire();
+    act(() => {
+      fireEvent.click(document.querySelector<HTMLElement>('.dialog-viewer .doc-preview-download') as HTMLElement);
+    });
+    await settle();
+    await settle();
+    const close = document.querySelector<HTMLElement>('.dialog-viewer .dialog-close') as HTMLElement;
+    act(() => {
+      fireEvent.click(close);
+    });
+    await settle();
+    expect(viewerDialogs()).toHaveLength(0);
+    expect(document.activeElement).not.toBe(item);
+    expect(document.activeElement).toBe(composerBox());
+  });
+
+  it('CMP-42 P2-1: 조상 트리거 + 카드가 이미 만료(다른 카드 「받기」 404) → 「닫기」: 포커스는 작성기', async () => {
+    fetchMock.mockImplementation((_url: unknown, init?: RequestInit) =>
+      init?.method === 'HEAD' ? Promise.resolve(new Response(null, { status: 404 })) : new Promise<Response>(() => undefined),
+    );
+    await mountShell(1100, pdf());
+    const button = cardButton('main');
+    const item = button.closest<HTMLElement>('.msg-item') as HTMLElement;
+    item.tabIndex = -1;
+    item.focus();
+    act(() => {
+      fireEvent.click(button);
+    });
+    const threadDownload = document.querySelector<HTMLElement>('.thread-panel [data-message-id="m1"] .doc-download');
+    expect(threadDownload).not.toBeNull();
+    act(() => {
+      fireEvent.click(threadDownload as HTMLElement);
+    });
+    await settle();
+    await settle();
+    expect(viewerDialogs()).toHaveLength(1);
+    act(() => {
+      fireEvent.click(document.querySelector<HTMLElement>('.dialog-viewer .dialog-close') as HTMLElement);
+    });
+    await settle();
+    expect(document.activeElement).not.toBe(item);
+    expect(document.activeElement).toBe(composerBox());
+  });
+
+  it('CMP-42 P2-1: 조상 트리거 + 원격 삭제(항목은 남음) → 포커스는 작성기(.msg-item 아님)', async () => {
+    const msg = { id: 'm1', author: '홍길동', authorId: 'u1', createdAt: '2026-12-09T01:00:00.000Z', body: '첨부', attachments: [pdf()] };
+    const ui = (deleted: boolean) => (
+      <div>
+        <ul>
+          <MessageItem message={{ ...msg, deleted }} announce={() => undefined} />
+        </ul>
+        <div data-composer="main">
+          <textarea aria-label="작성기" />
+        </div>
+      </div>
+    );
+    const { rerender } = render(ui(false));
+    const button = document.querySelector<HTMLElement>('.doc-preview-open') as HTMLElement;
+    const item = button.closest<HTMLElement>('.msg-item') as HTMLElement;
+    item.tabIndex = -1;
+    item.focus();
+    act(() => {
+      fireEvent.click(button);
+    });
+    expect(viewerDialogs()).toHaveLength(1);
+    act(() => {
+      rerender(ui(true));
+    });
+    await settle();
+    expect(viewerDialogs()).toHaveLength(0);
+    expect(document.activeElement).not.toBe(item);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '작성기' }));
+  });
+
   it.each([
     ['닫기 클릭(detail 0)', (close: HTMLElement) => fireEvent.click(close)],
     ['Esc', () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })],
@@ -164,7 +277,7 @@ describe('모달 포커스(D1·D2)', () => {
     expect(document.activeElement).toBe(cardButton('main'));
   });
 
-  it('CMP-42 D2: 마우스 닫기(detail > 0)는 preventScroll, 키보드 닫기는 스크롤 포함', async () => {
+  it('CMP-42 D2: WebKit 조상 트리거 — Dialog 복귀 뒤 조상 덮어쓰기 1회만 카드 버튼 focus: 마우스 닫기(detail > 0)는 preventScroll, 키보드 닫기는 스크롤 포함', async () => {
     await mountShell(1440, pdf(), { thread: false });
     const calls: (FocusOptions | undefined)[] = [];
     const realFocus = HTMLElement.prototype.focus;
@@ -186,7 +299,8 @@ describe('모달 포커스(D1·D2)', () => {
           fireEvent.click(document.querySelector<HTMLElement>('.dialog-viewer .dialog-close') as HTMLElement, { detail });
         });
         await settle();
-        expect(calls.at(-1)?.preventScroll === true).toBe(detail > 0);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.preventScroll === true).toBe(detail > 0);
       }
     } finally {
       HTMLElement.prototype.focus = realFocus;

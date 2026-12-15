@@ -62,12 +62,12 @@ function fallbackComposer(region: string | null): HTMLElement | null {
 /**
  * 뷰어가 닫힌 뒤 포커스(QA4 P1). Dialog 정리가 배경 `inert`를 풀기 전의 `focus()`는 실브라우저가 무시하므로 정리가 끝난 뒤(마이크로태스크)
  * 옮기고, 그때도 inert면 다음 프레임에 1번 더 본다. `preventScroll`: 「닫기」를 포인터로 눌렀을 때만 — 스레드 스크롤 위치를 그대로 둔다(키보드 닫기는 보이는 포커스를 위해 스크롤 포함). 그 사이 다른 곳에 포커스가 잡혔으면(`body` 아님) 건드리지 않는다.
- * `overrideAncestor`(D2): WebKit은 탭한 `<button>`에 포커스를 주지 않아 `Dialog`가 열 때의 `activeElement`(포커스 가능한 조상, 예: 메시지 항목)를 트리거로 기록해 닫을 때 거기로 돌려놓는다.
- * `Dialog` 정리(flushSync 안에서 끝남)보다 나중인 이 마이크로태스크에서, 포커스가 `target`의 조상에 있으면 `target`(카드 미리보기 버튼)으로 덮어쓴다 — `Dialog` 뒤에 실행되므로 경쟁 없음.
+ * `overrideFrom`(D2): WebKit은 탭한 `<button>`에 포커스를 주지 않아 `Dialog`가 열 때의 `activeElement`(포커스 가능한 조상, 예: 메시지 항목)를 트리거로 기록해 닫을 때 거기로 돌려놓는다.
+ * `Dialog` 정리(flushSync 안에서 끝남)보다 나중인 이 마이크로태스크에서, 포커스가 연 카드(`overrideFrom`)의 조상에 있으면 `target`(카드 미리보기 버튼 또는 만료·삭제 때 작성기)으로 덮어쓴다 — `Dialog` 뒤에 실행되므로 경쟁 없음.
  */
-function focusWhenReleased(target: HTMLElement, preventScroll = false, overrideAncestor = false) {
+function focusWhenReleased(target: HTMLElement, preventScroll = false, overrideFrom: HTMLElement | null = null) {
   const options: FocusOptions | undefined = preventScroll ? { preventScroll: true } : undefined;
-  const settled = () => document.activeElement === null || document.activeElement === document.body || (overrideAncestor && document.activeElement !== target && document.activeElement.contains(target));
+  const settled = () => document.activeElement === null || document.activeElement === document.body || (overrideFrom !== null && document.activeElement !== target && document.activeElement.contains(overrideFrom));
   const ready = () => target.isConnected && target.closest('[inert]') === null && settled();
   queueMicrotask(() => {
     if (ready()) target.focus(options);
@@ -133,7 +133,7 @@ export function DocumentPreviewHost({
               return;
             }
             const composer = nearestComposer(item);
-            if (composer !== null) focusWhenReleased(composer);
+            if (composer !== null) focusWhenReleased(composer, false, item);
             card.announce?.(ATTACHMENT_COPY.expired);
           });
         };
@@ -153,7 +153,7 @@ export function DocumentPreviewHost({
     });
     if (card === undefined) return;
     const target = gone ? nearestComposer(card.element) : (card.element.querySelector<HTMLElement>('.doc-preview-open') ?? nearestComposer(card.element));
-    if (target !== null) focusWhenReleased(target, pointer && !gone, !gone);
+    if (target !== null) focusWhenReleased(target, pointer && !gone, card.element);
   };
   return (
     <PreviewHostContext.Provider value={api}>
