@@ -152,12 +152,6 @@
     min-height: 44px;
   }
 }
-/* 터치 기기는 본문 핀치·두 번 탭(use-touch-zoom.ts)으로 확대 — −/+는 숨기고 배율·「폭 맞춤」은 둔다. 좁은 창의 정밀 포인터는 버튼 유지(docprev-pinch). */
-@media (pointer: coarse) {
-  .image-zoom-step {
-    display: none;
-  }
-}
 .attachment-expired {
   margin: 0;
   font-style: italic;

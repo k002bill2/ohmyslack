@@ -1686,21 +1686,20 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 | 입력 | 위치 | 동작 |
 |---|---|---|
-| Tab 순서 | 뷰어 | 「받기」 → 「닫기」 → 「축소」 → 「확대」 → 「폭 맞춤」 → 본문 영역 → 「받기」(트랩, 기존 `Dialog`). `pointer: coarse`는 「축소」·「확대」가 숨어(`display: none`) 「받기」 → 「닫기」 → 「폭 맞춤」 → 본문 영역 |
+| Tab 순서 | 뷰어 | 「받기」 → 「닫기」 → 「축소」 → 「확대」 → 「폭 맞춤」 → 본문 영역 → 「받기」(트랩, 기존 `Dialog`). `pointer: coarse`에서도 「축소」·「확대」는 그대로 보인다(핀치·두 번 탭은 추가 수단) |
 | 열기 초기 포커스 | — | 본문 영역(`initialFocus`, 문서 뷰어와 같음). 그래서 ↑↓ PageUp/Down Space로 바로 스크롤된다 |
 | `+`·`=` / `-` / `0` | **본문 영역에 포커스가 있을 때만**(수식키 없음) | 확대 / 축소 / 폭 맞춤. 포커스 한정 단일 키라 WCAG 2.1.4를 충족한다. IME 조합 중에는 무시 |
 | Ctrl/⌘ + `=` `-` `0` | 어디서나 | **가로채지 않는다**(브라우저 확대 유지 — WCAG 1.4.4, UI_STATES §3-1) ★ |
-| Ctrl/⌘ + 휠 / 트랙패드 핀치(Chromium·Firefox는 ctrlKey wheel) | 본문 영역 위 | `preventDefault` + 포인터 기준 연속 확대(한 눈금 = `deltaY` 100px당 ×1.1, 50–300% 안으로 자름). **React `onWheel`은 passive로 붙어 `preventDefault`가 무시되므로 `useEffect`에서 `body.addEventListener('wheel', h, { passive: false })`로 붙이고 정리한다**(빠지면 브라우저 확대와 이미지 확대가 동시에 일어난다). macOS Safari 트랙패드 핀치(gesture 이벤트)는 `gesturestart`에서 시작 배율을 저장하고 `gesturechange`의 `scale`로 배율 = 시작 × scale(50–300% 자르기, 프레임당 1회, 기준점 = `clientX/Y`, 없으면 본문 중앙), `gestureend`에서 낭독 1회. 터치 핀치·세 손가락 중에는 gesture 핸들러가 `preventDefault`만 한다(이중 적용 0) |
+| Ctrl/⌘ + 휠 / 트랙패드 핀치(Chromium·Firefox는 ctrlKey wheel) | 본문 영역 위 | `preventDefault` + 포인터 기준 연속 확대(한 눈금 = `deltaY` 100px당 ×1.1, 50–300% 안으로 자름). **React `onWheel`은 passive로 붙어 `preventDefault`가 무시되므로 `useEffect`에서 `body.addEventListener('wheel', h, { passive: false })`로 붙이고 정리한다**(빠지면 브라우저 확대와 이미지 확대가 동시에 일어난다). macOS Safari 트랙패드 핀치(gesture 이벤트)는 `gesturestart`에서 시작 배율을 저장하고 `gesturechange`의 `scale`로 배율 = 시작 × scale(50–300% 자르기, 프레임당 1회, 기준점 = `clientX/Y`, 없으면 본문 중앙), `gestureend`에서 낭독 1회. 손가락이 하나라도 닿아 있는 동안(iOS 순서: touchstart(1) → gesturestart → touchstart(2) → … → gestureend → touchend)에는 gesture 핸들러가 `preventDefault`만 한다(터치 수 0일 때만 배율 적용, 이중 적용 0) |
 | 버튼 클릭·Enter·Space | 컨트롤 | 포커스는 누른 버튼에 그대로 둔다(끝 단계에서도 aria-disabled라 유지) |
 | Esc | 뷰어 | 닫기 → 썸네일 버튼으로 복귀(기존 `Dialog`) |
-| 두 손가락 핀치 | 본문 영역 위(터치) | 배율 = 시작 배율 × (현재 두 손가락 거리 / 시작 거리), 50–300% 안으로 자름. 확대 방식은 같은 img CSS 폭(`--image-zoom-width`, `transform` 금지). 갱신은 `requestAnimationFrame` 프레임당 1회, 손을 떼면 남은 마지막 이동까지 반영. 시작 중점 아래 이미지 점을 지금 중점 아래로 유지(위 「보던 지점 유지」와 같은 기준점 계산 `zoom-anchor.ts` — 중점 이동 = 팬). 두 손가락 `touchmove`만 `preventDefault`(`passive: false`). 손가락이 1개 이하가 되면 끝 — 남은 손가락은 브라우저 기본 스크롤. 세 손가락 이상·`touchcancel`은 취소(지금 배율 유지), 모든 손가락을 뗄 때까지 다시 시작하지 않는다 |
+| 두 손가락 핀치 | 본문 영역 위(터치) | 배율 = 시작 배율 × (현재 두 손가락 거리 / 시작 거리), 50–300% 안으로 자름. 확대 방식은 같은 img CSS 폭(`--image-zoom-width`, `transform` 금지). 갱신은 `requestAnimationFrame` 프레임당 1회, 손을 떼면 남은 마지막 이동까지 반영. 시작 중점 아래 이미지 점을 지금 중점 아래로 유지(위 「보던 지점 유지」와 같은 기준점 계산 `zoom-anchor.ts` — 중점 이동 = 팬). 두 손가락 `touchmove`만 `preventDefault`(`passive: false`). 손가락이 1개 이하가 되면 끝 — 남은 손가락은 브라우저 기본 스크롤. 세 손가락 이상·`touchcancel`은 취소(지금 배율 유지), 모든 손가락을 뗄 때까지 다시 시작하지 않는다. 취소할 수 없는 `touchmove`(`cancelable` false — 브라우저가 스크롤을 이미 시작)가 오면 핀치를 포기(지금 배율 유지)하고 모든 손가락을 뗄 때까지 브라우저 스크롤에만 맡긴다 |
 | 두 번 탭 | 본문 영역 위(한 손가락) | 폭 맞춤(100%) ↔ 200%(폭 맞춤이 아니면 폭 맞춤으로), 탭 위치 기준점. 탭 = 한 탭 안 이동 ≤ 10px, 두 탭 끝 간격 ≤ 300ms·위치 차 ≤ 10px. 이동이 10px을 넘으면 스크롤이라 탭이 아니다 |
 | 한 손가락 이동 | 본문 영역 위 | 브라우저 기본 스크롤(본문 `touch-action: pan-x pan-y` — 브라우저 페이지 핀치·두 번 탭 확대는 본문에서만 끈다) |
-| iOS Safari `gesturestart`·`gesturechange` | 본문 영역 위 | `passive: false` + `preventDefault`(페이지 확대가 이미지 핀치와 동시에 일어나지 않게) |
+| iOS Safari `gesturestart`·`gesturechange`·`gestureend` | 본문 영역 위 | `passive: false` + `preventDefault`(페이지 확대가 이미지 핀치와 동시에 일어나지 않게) |
 | OS 핀치 | 본문 밖(머리·보조 줄·대화 화면) | 막지 않는다(viewport 불변, WCAG 1.4.4) — 앱 리스너는 본문에만 |
 
-- 앱 내 핀치는 이미지 뷰어 본문 영역에서만(docprev-pinch 2026-12-16, 이전 「앱 내 핀치 0」 대체 — 휴대폰에서 OS 핀치가 머리·보조 줄까지 키워 배율·폭 맞춤과 따로 놀았다). 본문 밖은 OS 핀치 그대로(viewport 불변). `@media (pointer: coarse)`에서 「축소」·「확대」 버튼은 숨기고 배율 글자·「폭 맞춤」(44px)은 둔다 — 좁은 창이라도 정밀 포인터면 버튼 유지. Ctrl/⌘ + `=` `-` `0`은 가로채지 않는다(브라우저 확대, WCAG 1.4.4·§3-1). macOS Safari 트랙패드 핀치(gesture 이벤트)는 이미지 확대를 하지 않는다(버튼·키 사용).
-
+- 앱 내 핀치는 이미지 뷰어 본문 영역에서만(docprev-pinch 2026-12-16, 이전 「앱 내 핀치 0」 대체 — 휴대폰에서 OS 핀치가 머리·보조 줄까지 키워 배율·폭 맞춤과 따로 놀았다). 본문 밖은 OS 핀치 그대로(viewport 불변). 「축소」·「확대」 버튼은 모든 포인터·폭에서 보인다(coarse·≤640은 44px) — 스크린리더·스위치 사용자는 핀치·두 번 탭을 쓸 수 없어 한 손가락 대체 수단이 필요하다(WCAG 2.5.1). Ctrl/⌘ + `=` `-` `0`은 가로채지 않는다(브라우저 확대, WCAG 1.4.4·§3-1).
 **낭독**
 - 배율이 바뀌면 뷰어 안에 미리 마운트한 `role="status"`(`aria-live="polite"`)에 G-270 「배율 {n}%」를 1번 넣는다. 「폭 맞춤」은 「배율 100%, 폭 맞춤」. Ctrl/⌘ + 휠 연속 변경은 300ms 안정 후 마지막 값만 1번. 핀치는 진행 중 0, 끝났을 때(손가락 1개 이하) 배율이 바뀌었으면 1번 — 취소(세 손가락·`touchcancel`)도 바뀐 배율이면 1번. 두 번 탭은 바꿀 때마다 1번.
 - 화면의 % 텍스트 자체는 live가 아니다(중복 낭독 방지).
@@ -1737,7 +1736,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | ZM-12 | 390 보조 줄 | 버튼 44px이라 보조 줄 61px → 본문 y = 130(머리 69 + 61), 본문 높이 714 |
 | ZM-13 | base 대비(사용자 영향) | 1170×6000 표시 폭: base 149px(1280·900·1440)·140px(390) → alt-1 1172·857·1172·374px |
 
-- 미검증: iPhone 실기 메모리(300% × 아주 긴 이미지), macOS Safari gesture 이벤트(지원 안 함으로 결정).
+- 미검증: iPhone 실기 메모리(300% × 아주 긴 이미지), macOS Safari 실제 트랙패드 gesture 이벤트·iOS 실기 gesture/touch 순서(needs_validation — 합성 이벤트로만 검증).
 
 ---
 

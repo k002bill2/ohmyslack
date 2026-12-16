@@ -72,6 +72,7 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
     if (el === null) return undefined;
     let pinch: Pinch | null = null;
     let blocked = false;
+    let touchCount = 0;
     let changed = false;
     let pending: readonly [Point, Point] | null = null;
     let frame: number | null = null;
@@ -97,7 +98,10 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
     /** flush: 손을 뗄 때는 마지막 이동까지 반영, 취소(세 손가락·touchcancel)는 지금 배율 그대로. */
     const endPinch = (flush: boolean) => {
       if (pinch === null) return;
-      if (flush && pending !== null) render();
+      if (flush && pending !== null) {
+        if (frame !== null) cancelAnimationFrame(frame);
+        render();
+      }
       stopFrame();
       pinch = null;
       if (changed) target.current.announce();
@@ -111,6 +115,7 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
     };
     const onStart = (e: TouchEvent) => {
       const n = e.touches.length;
+      touchCount = n;
       if (n >= 3) {
         endPinch(false);
         blocked = true;
@@ -129,13 +134,19 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
       const first = e.touches[0];
       if (tap !== null && (first === undefined || distance(tap, pointOf(first)) > TAP_SLOP_PX)) tap = null;
       if (pinch === null) return;
+      if (!e.cancelable) {
+        endPinch(false);
+        blocked = true;
+        return;
+      }
       const pts = twoPoints(e.touches);
       if (pts === null) return;
-      if (e.cancelable) e.preventDefault();
+      e.preventDefault();
       pending = pts;
       if (frame === null) frame = requestAnimationFrame(render);
     };
     const onEnd = (e: TouchEvent) => {
+      touchCount = e.touches.length;
       if (e.type === 'touchcancel') {
         endPinch(false);
         tap = null;
@@ -164,7 +175,7 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
       t.zoomTo(doubleTapFactor(t.factor()), captureAnchor(el, i, at));
       t.announce();
     };
-    // macOS Safari 트랙패드 핀치(gesture 이벤트): 시작 배율 × scale. 터치 핀치·세 손가락 중에는 막기만(이중 적용 0 — 터치 경로가 처리).
+    // macOS Safari 트랙패드 핀치(gesture 이벤트): 시작 배율 × scale. 손가락이 하나라도 닿아 있으면(iOS 터치 핀치) 막기만(이중 적용 0 — 터치 경로가 처리).
     let gesture: { readonly startFactor: number; readonly anchor: Anchor } | null = null;
     let gestureScale: number | null = null;
     let gestureFrame: number | null = null;
@@ -194,13 +205,13 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
     const onGestureStart = (e: Event) => {
       e.preventDefault();
       const i = img.current;
-      if (pinch !== null || blocked || !target.current.ready() || i === null) return;
+      if (touchCount > 0 || pinch !== null || blocked || !target.current.ready() || i === null) return;
       gesture = { startFactor: target.current.factor(), anchor: captureAnchor(el, i, gesturePoint(e)) };
       gestureChanged = false;
     };
     const onGestureChange = (e: Event) => {
       e.preventDefault();
-      if (gesture === null || pinch !== null || blocked) return;
+      if (gesture === null || touchCount > 0 || pinch !== null || blocked) return;
       const scale = (e as Event & { readonly scale?: number }).scale;
       if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0) return;
       gestureScale = scale;
@@ -209,7 +220,10 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
     const onGestureEnd = (e: Event) => {
       e.preventDefault();
       if (gesture === null) return;
-      if (gestureScale !== null) gestureRender();
+      if (gestureScale !== null) {
+        if (gestureFrame !== null) cancelAnimationFrame(gestureFrame);
+        gestureRender();
+      }
       const changed = gestureChanged;
       stopGesture();
       if (changed) target.current.announce();

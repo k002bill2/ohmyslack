@@ -464,7 +464,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 진행 원(변환 중) | 20px, 2px `--border-subtle` + 위쪽 `--accent-solid` | 장식(`aria-hidden`), `prefers-reduced-motion`에서 회전 0 |
 | 「받기」·「닫기」 | 정밀 포인터 32px 이상, 터치·compact 44×44 이상, 「닫기」 `white-space: nowrap` | §6-5 「받기」 규칙과 같음 |
 | 포커스 | 본문 영역 2px `--focus-ring`, `outline-offset: -2px` | 모달 가장자리에서 잘리지 않게 안쪽 |
-| 이미지 뷰어 확대(CMP-29, docprev-zoom 2026-12-16) | 컨테이너·머리 = 위 「모달 크기」·「머리」 행(머리 3열: 제목·메타 / 받기 / 닫기 — 형식 타일 없음). 보조 줄 = `.doc-preview-bar`(바탕 `--bg-app`, 아래 1px `--border-subtle`, 안쪽 `--space-2` `--space-4`). 컨트롤 간격 `--space-1`, 버튼 테두리 1px `--border` `--radius-sm`, 정밀 포인터 32×32, 터치·≤640 44×44(`pointer: coarse`는 −/+ 숨김 — 본문 핀치·두 번 탭, docprev-pinch), 배율 텍스트 `--text-sm` `tabular-nums` 최소 5ch. 이미지 1px `--border-subtle` `--radius-sm` | 배율 50–300%(100% = 폭 맞춤, 기본 업스케일 0), 확대 = img CSS 폭(사용자 정의 속성 `--image-zoom-width`, `transform` 금지 — iOS 메모리), 가운데 정렬은 `margin-inline:auto`(flex 가운데 금지 — 넘친 왼쪽 잘림). 터치: 본문 `touch-action: pan-x pan-y`, 두 손가락 핀치(50–300%)·두 번 탭(100↔200%) — 같은 img CSS 폭. 새 토큰·색·아이콘 0 |
+| 이미지 뷰어 확대(CMP-29, docprev-zoom 2026-12-16) | 컨테이너·머리 = 위 「모달 크기」·「머리」 행(머리 3열: 제목·메타 / 받기 / 닫기 — 형식 타일 없음). 보조 줄 = `.doc-preview-bar`(바탕 `--bg-app`, 아래 1px `--border-subtle`, 안쪽 `--space-2` `--space-4`). 컨트롤 간격 `--space-1`, 버튼 테두리 1px `--border` `--radius-sm`, 정밀 포인터 32×32, 터치·≤640 44×44(−/+는 coarse에서도 유지 — 본문 핀치·두 번 탭은 추가 수단, WCAG 2.5.1), 배율 텍스트 `--text-sm` `tabular-nums` 최소 5ch. 이미지 1px `--border-subtle` `--radius-sm` | 배율 50–300%(100% = 폭 맞춤, 기본 업스케일 0), 확대 = img CSS 폭(사용자 정의 속성 `--image-zoom-width`, `transform` 금지 — iOS 메모리), 가운데 정렬은 `margin-inline:auto`(flex 가운데 금지 — 넘친 왼쪽 잘림). 터치: 본문 `touch-action: pan-x pan-y`, 두 손가락 핀치(50–300%)·두 번 탭(100↔200%) — 같은 img CSS 폭. 새 토큰·색·아이콘 0 |
 
 ---
 
@@ -746,7 +746,8 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | R1 초안 v0.1 | 2026-11-07 | 최초 작성. PRD v1.1·TRD R1·개발설계서 R1 기준 정합 가정 10건 |
 | **R3 최종안 v1.0** | 2026-11-07 | Must-fix 9건 반영(거절 0), Should-fix 12건 반영, 자기 예고 수정 4건 반영. 전송 상태 6종·HTTP 결과 기준·투명도 금지, 연속 브레이크포인트·1120px 접힘 규칙, IME 우선순위 표, 초대 토큰 프래그먼트, 다크 모드 MVP 확정, S1/S3/CONV-02 화면 흐름·CMP-23~25, OFL 재확인에 따른 폰트 규칙 정정, PRD v1.2·TRD R3·개발설계서 R3 인용으로 정합 가정 A1–A10 종결 |
 | 개정 | 2026-12-13 | prefs-modal-design: §3-4 「멤버·관리자」 `users` ✅ 확정, 「환경설정 섹션 탭」 행 추가(새 토큰 0, `tokens.ts` `ICON_NAMES`에 `users`). |
-| 개정 | 2026-12-16 | docprev-pinch: §6-7 「이미지 뷰어 확대」 행에 터치 핀치·두 번 탭·`pointer: coarse` −/+ 숨김 추가(새 토큰·색·아이콘 0, 상태 UI_STATES §2-21-12). |
+| 개정 | 2026-12-16 | docprev-pinch: §6-7 「이미지 뷰어 확대」 행에 터치 핀치·두 번 탭·−/+ 숨김 추가(새 토큰·색·아이콘 0, 상태 UI_STATES §2-21-12). |
+| 개정 | 2026-12-17 | docprev-pinch-fix2: coarse −/+ 숨김 철회(WCAG 2.5.1, 버튼 유지·44px). |
 | 개정 | 2026-12-16 | docprev-zoom: §6-7 「이미지 뷰어 확대」 행·§7-3 이미지 뷰어 키 행 추가(새 토큰·색·아이콘 0). 상태 UI_STATES §2-21-12, 문구 COPY_GAPS G-267–G-274. |
 
 ---

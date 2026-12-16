@@ -11,11 +11,13 @@ const TALL = { mime: 'image/png', width: 1170, height: 6000 } as const;
 /** 본문 상자: 화면 (0, 100)에서 390×700, 내용 폭 390 → 폭 맞춤 폭 390, 높이 = 폭 × 6000/1170. */
 const BODY = { left: 0, top: 100, width: 390, height: 700 } as const;
 
-let frames: FrameRequestCallback[] = [];
+let frames: (FrameRequestCallback | null)[] = [];
 beforeEach(() => {
   frames = [];
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
-  vi.stubGlobal('cancelAnimationFrame', () => undefined);
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+    frames[id - 1] = null;
+  });
 });
 afterEach(() => {
   cleanup();
@@ -24,7 +26,7 @@ afterEach(() => {
 });
 
 function flushFrames(): number {
-  const run = frames;
+  const run = frames.filter((cb): cb is FrameRequestCallback => cb !== null);
   frames = [];
   act(() => {
     for (const cb of run) cb(0);
@@ -66,8 +68,8 @@ function openViewer() {
 }
 
 type Pt = readonly [number, number];
-function touch(el: Element, type: string, touches: readonly Pt[], changed: readonly Pt[], timeStamp = 0): Event {
-  const e = new Event(type, { bubbles: true, cancelable: true });
+function touch(el: Element, type: string, touches: readonly Pt[], changed: readonly Pt[], timeStamp = 0, cancelable = true): Event {
+  const e = new Event(type, { bubbles: true, cancelable });
   const list = (pts: readonly Pt[]) => pts.map(([clientX, clientY], identifier) => ({ identifier, clientX, clientY }));
   Object.defineProperty(e, 'touches', { value: list(touches) });
   Object.defineProperty(e, 'changedTouches', { value: list(changed) });
@@ -179,6 +181,43 @@ describe('두 손가락 핀치(본문 영역)', () => {
     touch(v.body, 'touchcancel', [], [[45, 400], [345, 400]]);
     expect(flushFrames()).toBe(0);
     expect(v.level()).toBe('150%');
+  });
+
+  it('취소할 수 없는 touchmove(브라우저가 스크롤을 이미 시작)는 핀치를 버린다: 배율·스크롤 그대로, 손을 다 뗄 때까지 다시 시작 0', () => {
+    const v = openViewer();
+    const p: [Pt, Pt] = [[95, 400], [295, 400]];
+    touch(v.body, 'touchstart', p, p);
+    const wide: [Pt, Pt] = [[-5, 400], [395, 400]];
+    const stuck = touch(v.body, 'touchmove', wide, wide, 0, false);
+    expect(stuck.defaultPrevented).toBe(false);
+    touch(v.body, 'touchmove', wide, wide);
+    expect(flushFrames()).toBe(0);
+    expect(v.level()).toBe('100%');
+    expect(v.scroll).toEqual({ left: 0, top: 0 });
+    touch(v.body, 'touchend', [[395, 400]], [[-5, 400]]);
+    touch(v.body, 'touchmove', [[395, 300]], [[395, 300]]);
+    expect(flushFrames()).toBe(0);
+    touch(v.body, 'touchend', [], [[395, 300]]);
+    pinch(v.body, [[95, 400], [295, 400]], [[-5, 400], [395, 400]]);
+    flushFrames();
+    expect(v.level()).toBe('200%');
+  });
+
+  it('손을 떼며 마지막 이동을 반영하면 예약된 프레임은 취소된다(남은 프레임 0)', () => {
+    const v = openViewer();
+    pinch(v.body, [[95, 400], [295, 400]], [[-5, 400], [395, 400]]);
+    expect(v.level()).toBe('200%');
+    expect(flushFrames()).toBe(0);
+  });
+
+  it('핀치 중 뷰어가 닫혀도(언마운트) 남은 프레임은 실행되지 않고 경고 0', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const v = openViewer();
+    touch(v.body, 'touchstart', [[95, 400], [295, 400]], [[95, 400], [295, 400]]);
+    touch(v.body, 'touchmove', [[-5, 400], [395, 400]], [[-5, 400], [395, 400]]);
+    cleanup();
+    expect(flushFrames()).toBe(0);
+    expect(err).not.toHaveBeenCalled();
   });
 
   it('손을 떼면 아직 그리지 않은 마지막 이동까지 반영한다', () => {
@@ -305,6 +344,21 @@ describe('브라우저 페이지 확대와 분리', () => {
     expect(v.level()).toBe('100%');
   });
 
+  it('iOS 순서(touchstart1 → gesturestart → touchstart2 → … → touchend → gesturechange → gestureend): 터치 핀치만 적용, gesture 이중 적용 0', () => {
+    const v = openViewer();
+    touch(v.body, 'touchstart', [[95, 400]], [[95, 400]]);
+    gesture(v.body, 'gesturestart', { clientX: 195, clientY: 400 });
+    touch(v.body, 'touchstart', [[95, 400], [295, 400]], [[295, 400]]);
+    touch(v.body, 'touchmove', [[-5, 400], [395, 400]], [[-5, 400], [395, 400]]);
+    gesture(v.body, 'gesturechange', { scale: 3, clientX: 195, clientY: 400 });
+    touch(v.body, 'touchend', [[-5, 400]], [[395, 400]]);
+    gesture(v.body, 'gesturechange', { scale: 3, clientX: 195, clientY: 400 });
+    flushFrames();
+    gesture(v.body, 'gestureend');
+    touch(v.body, 'touchend', [], [[-5, 400]]);
+    expect(v.level()).toBe('200%');
+  });
+
   it('한 손가락 이동은 기본 스크롤(preventDefault 0)', () => {
     const v = openViewer();
     touch(v.body, 'touchstart', [[195, 400]], [[195, 400]]);
@@ -319,12 +373,9 @@ describe('CSS: 터치 규칙', () => {
   it('본문 touch-action: pan-x pan-y(한 손가락 스크롤 유지, 브라우저 핀치 분리)', () => {
     expect(css).toMatch(/\.image-preview-body \{[^}]*touch-action: pan-x pan-y/);
   });
-  it('pointer: coarse에서만 −/+ 숨김(배율·폭 맞춤은 유지) — 좁은 창의 정밀 포인터는 버튼 유지', () => {
-    const coarse = [...css.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?\})\s*\}/g)].map((m) => m[1] ?? '').join('\n');
-    expect(coarse).toMatch(/\.image-zoom-step \{[^}]*display: none/);
-    expect(coarse).not.toMatch(/image-zoom-fit[^{]*\{[^}]*display: none/);
-    expect(coarse).not.toMatch(/image-zoom-level[^{]*\{[^}]*display: none/);
-    const narrow = [...css.matchAll(/@media \(width <= 640px\) \{([\s\S]*?\})\s*\}/g)].map((m) => m[1] ?? '').join('\n');
-    expect(narrow).not.toMatch(/image-zoom-step[^{]*\{[^}]*display: none/);
+  it('−/+는 어떤 포인터·폭에서도 숨기지 않는다(WCAG 2.5.1 — 핀치·두 번 탭은 추가 수단) · coarse·≤640은 44px', () => {
+    expect(css).not.toMatch(/image-zoom-(step|fit|level)[^{]*\{[^}]*display: none/);
+    const touchSized = [...css.matchAll(/@media \(pointer: coarse\), \(width <= 640px\) \{([\s\S]*?\})\s*\}/g)].map((m) => m[1] ?? '').join('\n');
+    expect(touchSized).toMatch(/\.image-zoom-step[\s\S]*min-width: 44px[\s\S]*min-height: 44px/);
   });
 });
