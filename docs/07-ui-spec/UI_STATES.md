@@ -2688,8 +2688,8 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
    - **번호 칩**(board-copy-btn 2026-12-16, 선택 필드 `copy`가 있는 행만 — TRD R3.43, 문구 COPY_GAPS G-266): 번호 자체가 눌리는 칩이라 무엇을 복사하는지 보인다(아이콘 단독 버튼은 전체 글 복사처럼 보여 기각). **모양(board-copy-btn-fill):** 테두리 없음, 배경 `--bg-elevated`(hover `--bg-hover-strong`, 복사됨 면 `--bg-app`) — 칩 박스 크기·행 높이는 테두리 시절과 같다.  **좁은 폭(board-copy-btn-wrap):** detail이 최소 폭(약 10em, 한국어 약 10자) 미만이 되면 칩은 다음 줄 왼쪽(label·detail 시작선)으로 내려간다 — `.status-row-sub` `flex-wrap`, 폭 기반 자동(레이어 전용 분기 0). 넓은 폭은 detail 줄 끝에 붙고 행 높이 변화 0.
      - 자리: detail 줄 끝(인라인). detail이 없거나 빈 항목은 label 아래 한 줄에 칩만(그 행은 한 줄 늘어난다). 실패 레인 행도 같은 규칙. detail 텍스트와 칩은 한 줄 flex — 텍스트만 `min-width: 0` + 2줄 말줄임, 칩은 `flex: none`이라 detail이 잘려도 **칩은 잘리지 않는다**. 링크 행·비링크 행 같은 구조.
      - 모양: `<button type="button" class="status-row-copy">`, 보이는 글자 = `copy` 값 그대로(예 `%cd6a`), `--text-xs` `tabular-nums`, 보이는 높이 18px, 테두리 없음, 면 `--bg-elevated`(카드 `--bg-app`·행 hover `--bg-hover`와 구분), 반경 `--radius-md`, 글자 `--text` · 복사됨 `--success-text`(면 `--bg-app`) · 실패 `--danger-text`(면 `--bg-elevated`)(모두 면 대비 ≥ 4.5:1, 라이트·다크). hover = 면 `--bg-hover-strong`(복사됨·실패 상태는 면 고정 — 대비 유지), 포커스 `--focus-ring` 2px.
-     - 크기: 투명 `::after` 히트 영역 세로 24px(정밀) · 32px(compact·`(pointer: coarse)`), 최소 폭 24px. `position: relative; z-index: 1`로 링크 `::after` 위 — 칩을 누르면 복사만(이동 0), 칩 밖은 행 이동. 칩 바깥 높이를 detail 줄 안에 맞춰(음수 margin) detail 줄 수가 그대로인 한 행 높이 증가 0(실측 1280·390 base 대비 Δ0). 칩이 detail 줄 폭을 나눠 쓰므로 좁은 폭(사이드바 레이어 240px)에서는 detail이 한 줄 더 감길 수 있다(2줄 말줄임에서 멈춤). 칩 hover 중에는 행 hover 면이 꺼진다(칩이 링크 밖 별도 대상이라는 신호).
-     - 동작: 클릭 → `copy` 값을 클립보드에 그대로 씀. `COPY_NOTE_MS`(1600ms) 동안 칩 글자 「복사됨」, 실패면 「실패」 + 낭독 `MESSAGE_MENU_COPY.copyFailed`. 세 글자를 한 칸에 겹쳐 두고 보이는 것만 바꿔 **칩 폭이 줄거나 흔들리지 않는다**(폭 = 가장 긴 글자). 결과 낭독은 늘 렌더되는 visually-hidden `role="status"`. 접근 이름·`title` = 「{copy} 복사」(고정, 보이는 글자 포함 — 2.5.3). 포커스는 칩에 남는다. 칩에 포커스가 있던 항목이 교체로 다시 그려지면 그 항목 링크로(STF3과 같은 규칙, body 0).
+     - 크기: 투명 `::after` 히트 영역 세로 24px(정밀) · 32px(compact·`(pointer: coarse)`), 최소 폭 24px. `position: relative; z-index: 1`로 링크 `::after` 위 — 칩을 누르면 복사만(이동 0), 칩 밖은 행 이동. 칩 바깥 높이를 detail 줄 안에 맞춰(음수 margin) detail 줄 수가 그대로인 한 행 높이 증가 0(실측 1280·390 base 대비 Δ0). detail이 최소 폭(약 10em) 미만이 되는 좁은 폭(사이드바 레이어 240px 등)에서는 위 「좁은 폭」 규칙대로 칩이 다음 줄로 내려간다(detail 2줄 말줄임은 그대로). 링크 행에서 칩 hover 중에도 행 hover 면 `--bg-hover`는 유지되고(`.status-row-body:has(.status-row-link:hover, .status-row-copy:hover)`), 칩 면만 `--bg-hover-strong`으로 그 위에서 구분된다(면 대비 라이트 1.16 · 다크 1.10, 계산값).
+     - 동작: 클릭 → `copy` 값을 클립보드에 그대로 씀. `COPY_NOTE_MS`(1600ms) 동안 칩 글자 「복사됨」, 실패면 「실패」 + 낭독 `MESSAGE_MENU_COPY.copyFailed`. 세 글자를 한 칸에 겹쳐 두고 보이는 것만 바꿔 **칩 폭이 줄거나 흔들리지 않는다**(폭 = 가장 긴 글자). 결과 낭독은 늘 렌더되는 visually-hidden `role="status"`. 접근 이름·`title` = 「{copy} 복사」(고정, 보이는 글자 포함 — 2.5.3). 포커스는 칩에 남는다. 칩에 포커스가 있던 항목이 교체로 다시 그려지면 그 항목 링크로, 비링크 행이면 그 항목 칩으로(STF3과 같은 규칙, body 0). 연속 클릭은 마지막 클릭 결과만 보이고(늦게 온 이전 응답 무시), `copy` 값이 바뀌면 진행 중 결과를 버리고 번호 표시로 돌아간다.
 7. 목록 끝: 「더 보기」 없음(상태판당 `STATUS_BOARD_ITEMS_MAX` 50 상한 — 한 번에 모두 그림). 50 × 상태판 수만큼 세로로 늘고 메인 영역 본문이 스크롤(머리 h1·요약 줄은 스크롤 영역 밖 고정 ★).
 
 **토큰:** 영역 글자 크기 `--text-md`(상태판 제목·label)·`--text-sm`(detail·group 소제목·요약·끊김 줄)·`--text-xs`(시각·갱신 시각) + `h1` 기존 머리 크기 = 4 이내(stboard-font 2026-12-13 개정: 저장된 항목 목록 `--text-md`/`--text-sm`/`--text-xs`와 같은 단계). 새 색·크기 토큰 0.
@@ -2705,7 +2705,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | 표시 시계 `STATUS_BOARD_TICK_MS` | 상대 시각·끊김 재계산만(요청 0) |
 | 401 | 기존 공통 처리, 상태판 메모리 폐기 |
 - 저장: 상태판 데이터는 메모리만(B7 — localStorage·IndexedDB·Cache Storage 0, `check:no-persist-cache`).
-- **교체 중 키·포커스 복원:** 행 React key = `item.id`(봇이 정한 안정 id), 상태판 key = `bot_user_id`, group key = `group` 문자열 — 같은 group 안에서는 DOM이 유지된다. 그러나 같은 `item.id`가 다른 group으로 옮겨 가면(예: 「레인」 → 「최근 종결」) 부모 목록이 달라 React가 행을 다시 만든다(Codex r1). 그래서 교체 **전에** 포커스가 행 링크·패널 안이면 `{bot_user_id, item.id}`를 기억하고, 교체 커밋 뒤(`useLayoutEffect`) `document.activeElement`가 그 요소가 아니면 새 위치의 같은 항목 링크로 `focus({ preventScroll: true })`, 없거나 비링크가 되었으면 STF3 대체 순서.
+- **교체 중 키·포커스 복원:** 행 React key = `item.id`(봇이 정한 안정 id), 상태판 key = `bot_user_id`, group key = `group` 문자열 — 같은 group 안에서는 DOM이 유지된다. 그러나 같은 `item.id`가 다른 group으로 옮겨 가면(예: 「레인」 → 「최근 종결」) 부모 목록이 달라 React가 행을 다시 만든다(Codex r1). 그래서 교체 **전에** 포커스가 행 링크·패널 안이면 `{bot_user_id, item.id}`를 기억하고, 교체 커밋 뒤(`useLayoutEffect`) `document.activeElement`가 그 요소가 아니면 새 위치의 같은 항목 링크(비링크 행이면 그 항목 번호 칩)로 `focus({ preventScroll: true })`, 없거나 포커스 대상이 없어졌으면 STF3 대체 순서.
 
 #### 2-24-5. 상태 표 (1단계 — 사이드바 행·`/status`; `.status-board[data-state]` 값 = 첫 열 영문 이름)
 
@@ -2731,7 +2731,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 |---|---|---|
 | STF1 | 사이드바 「진행 현황」으로 진입 | `h1`(`tabindex=-1`, `preventScroll`) — 형제 목록 화면과 같음 |
 | STF2 | 행 링크 → 대화 → 「뒤로」(compact 머리·브라우저 뒤로) → `/status` | 방금 연 행(같은 `item.id`·같은 `bot_user_id`) 링크(`restoreFocusId` — 새 글·저장 목록과 같은 경로). 그 행이 없어졌으면 그 group의 다음 행 → 이전 행 → group `h3`가 없으면 상태판 `h2` → `h1` |
-| STF3 | 실시간 교체 중 포커스가 행 링크에 있음 | 같은 `{bot_user_id, item.id}`가 남으면 그 링크(같은 group이면 DOM 유지, 다른 group으로 옮겼으면 §2-24-4 복원 — `body` 금지). 사라지면 같은 상태판의 **다음 링크 행 → 이전 링크 행 → 상태판 `h2`**(비링크 행은 포커스를 받지 않으므로 건너뜀). 상태판이 사라지면 다음 상태판 `h2` → 이전 → `h1`. 상태판 0개 → no_boards 제목 `h2`. 링크 행이 비링크로 바뀌면(대화에서 나감 등) 같은 규칙으로 다음 링크 |
+| STF3 | 실시간 교체 중 포커스가 행 링크·번호 칩에 있음 | 같은 `{bot_user_id, item.id}`가 남으면 그 링크, 링크가 없으면 그 번호 칩(같은 group이면 DOM 유지, 다른 group으로 옮겼으면 §2-24-4 복원 — `body` 금지). 사라지면 같은 상태판의 **다음 포커스 가능 행 → 이전 포커스 가능 행 → 상태판 `h2`**(포커스 가능 행 = 링크 행 또는 번호 칩이 있는 행, 대상은 링크 → 칩 순. 칩 없는 비링크 행은 건너뜀). 상태판이 사라지면 다음 상태판 `h2` → 이전 → `h1`. 상태판 0개 → no_boards 제목 `h2`. 링크 행이 비링크로 바뀌면(대화에서 나감 등) 그 행 번호 칩, 칩이 없으면 같은 규칙으로 다음 포커스 가능 행 |
 | STF4 | 「다시 시도」 | `h1`(버튼이 사라지므로) |
 | STF5 | 사이드바 행이 사라짐(상태판 0개)인데 포커스가 그 행 | 사이드바 「새 글」 행(없으면 「검색」 내비) |
 | STF6 | compact 「뒤로」 | §2-24-9 |
@@ -2865,7 +2865,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | **hidden_none** | 로딩·실패·상태판 0개·`open = 0` | 렌더 0 | — | — | `open ≥ 1` |
 | **collapsed** | `open ≥ 1`, 조건 충족 | 접힘 버튼 G-264 | `aria-expanded="false"` | 펼치기 | 펼침·숨김·조건 깨짐 |
 | **expanded** | 접힘 버튼 활성화 | 패널(미완료 행) + 버튼 | `aria-expanded="true"`, 포커스 = 패널 첫 컨트롤(「전체 보기」) | 행 열기·전체 보기·접기·숨기기 | 접기·Esc·바깥·이동 |
-| **live_update** | 프레임·GET | 수·행 갱신(키 = `item.id`, 포커스 규칙 STF3을 패널에 적용 — 다음 링크 행 → 이전 → 「전체 보기」) | 펼침일 때만 단일 낭독 | — | — |
+| **live_update** | 프레임·GET | 수·행 갱신(키 = `item.id`, 포커스 규칙 STF3을 패널에 적용 — 같은 항목(링크 → 칩) → 다음 포커스 가능 행 → 이전 → 「전체 보기」) | 펼침일 때만 단일 낭독 | — | — |
 | **all_done** | 보는 중 `open`이 0이 됨 | 레이어 제거. 포커스가 안에 있었으면 → 상태판이 남아 있으면 사이드바 「진행 현황」 행, 상태판 0개(마지막 `null` 프레임 — 행도 함께 사라짐)면 「새 글」 행(없으면 「검색」 내비, STF5와 같음) | 펼침이었으면 「미완료 작업 없음」 1회 | — | `open ≥ 1` → collapsed |
 | **stale** | 상태판 하나라도 끊김 | 접힘 버튼 끝 경고 글리프 + 숨김 텍스트, 패널에 §2-24-3 끊김 줄 | — | 「봇 대화 열기」 | 갱신 |
 | **refresh_failed** | 재동기화 실패 | 마지막 값 유지(레이어에는 오류 줄 없음 ★ — `/status`가 원인 표시) | — | 전체 보기 | 2xx |
