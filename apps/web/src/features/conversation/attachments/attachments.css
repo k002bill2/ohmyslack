@@ -78,6 +78,10 @@
   min-height: 0;
 }
 /* 폭 맞춤 = min(본문 내용 폭, 원본 폭 + 테두리) — 업스케일 0. 가운데 정렬은 auto 여백(넘치면 0이 되어 왼쪽이 잘리지 않는다 — flex 가운데 정렬 금지). */
+/* 한 손가락 스크롤은 브라우저 기본, 두 손가락 핀치는 앱이 이미지 배율로(브라우저 페이지 확대와 분리, docprev-pinch). */
+.image-preview-body {
+  touch-action: pan-x pan-y;
+}
 .attachment-full {
   display: block;
   flex: none;
@@ -146,6 +150,12 @@
   .image-zoom-fit {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+/* 터치 기기는 본문 핀치·두 번 탭(use-touch-zoom.ts)으로 확대 — −/+는 숨기고 배율·「폭 맞춤」은 둔다. 좁은 창의 정밀 포인터는 버튼 유지(docprev-pinch). */
+@media (pointer: coarse) {
+  .image-zoom-step {
+    display: none;
   }
 }
 .attachment-expired {
