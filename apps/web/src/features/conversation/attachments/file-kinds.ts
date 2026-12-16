@@ -71,6 +71,15 @@ export function imageExtensionFor(mime: string): string | null {
   return Object.hasOwn(IMAGE_EXTENSIONS, mime) ? (IMAGE_EXTENSIONS[mime as ComposerImageMime][0] ?? null) : null;
 }
 
+/** 이미지 「받기」 저장·공유 파일 이름 줄기(이미지는 서버 filename이 항상 NULL — UI_STATES §2-21-12 「받기」). */
+export const IMAGE_DOWNLOAD_STEM = 'image';
+
+/** 이미지 「받기」 파일 이름: `image.<대표 확장자>`(허용 밖 MIME이면 줄기만). */
+export function imageDownloadName(mime: string): string {
+  const ext = imageExtensionFor(mime);
+  return ext === null ? IMAGE_DOWNLOAD_STEM : `${IMAGE_DOWNLOAD_STEM}.${ext}`;
+}
+
 export type ComposerFileKind = 'image' | 'document';
 
 /** 선택한 파일의 계열(확장자 기준, G-55 「형식은 확장자로 클라이언트가 고른다」). 허용 밖이면 null. */

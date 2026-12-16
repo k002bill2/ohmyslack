@@ -112,8 +112,11 @@ export function useImageZoom(body: RefObject<HTMLElement | null>, img: RefObject
     if (naturalWidth === null || b === null || i === null) return;
     const measure = () => setFit(measureFit(b, i, naturalWidth));
     measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    // 본문 영역 크기 변화마다 다시 잰다 — 창 크기·회전뿐 아니라 세로 스크롤바 생김/사라짐(내용 폭 변화)도 잡는다(QA 관찰 1).
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(b);
+    return () => observer.disconnect();
   }, [body, img, naturalWidth]);
 
   useLayoutEffect(() => {

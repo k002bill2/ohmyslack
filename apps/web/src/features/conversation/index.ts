@@ -44,3 +44,4 @@ export { saveFailureNote } from './use-save.js';
 export { createAttachmentDraftStore, type AttachmentDraftStore, type UploadFn } from './attachments/composer-upload.js';
 export { useFileDropGuard } from './attachments/drop-guard.js';
 export { DocumentPreviewHost } from './attachments/preview-host.js';
+export { ImagePreviewHost } from './attachments/image-host.js';
