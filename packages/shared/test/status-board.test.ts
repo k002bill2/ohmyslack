@@ -76,4 +76,19 @@ describe('봇 상태판 계약', () => {
     expect(one({ label: '완료 🎉', detail: '👍🏽 확인', group: '🚀', id: 'run-🧪' })).toBe(true);
     expect(statusBoardPutRequestSchema.safeParse({ ...request, title: '🎉 진행' }).success).toBe(true);
   });
+
+  it('SB-COPY-1 FR-BOT-12 항목 copy(선택): 1–16자 통과, 0자·17자·NUL·짝 없는 서로게이트 거부, 필드 없음 통과', () => {
+    const one = (patch: Record<string, unknown>) => statusBoardPutRequestSchema.safeParse({ ...request, items: [{ ...item, ...patch }] }).success;
+    expect(one({ copy: '%' })).toBe(true);
+    expect(one({ copy: '%cd6a' })).toBe(true);
+    expect(one({ copy: 'c'.repeat(16) })).toBe(true);
+    expect(one({ copy: '' })).toBe(false);
+    expect(one({ copy: 'c'.repeat(17) })).toBe(false);
+    expect(one({ copy: `#95${String.fromCodePoint(0)}d2` })).toBe(false);
+    expect(one({ copy: `#95${String.fromCharCode(0xd800)}` })).toBe(false);
+    expect(one({ copy: 1234 })).toBe(false);
+    expect(one({})).toBe(true);
+    const withCopy = { ...board, items: [{ ...item, copy: '#95d2' }] };
+    expect(statusBoardListResponseSchema.parse({ boards: [withCopy] }).boards[0]?.items[0]?.copy).toBe('#95d2');
+  });
 });

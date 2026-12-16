@@ -39,7 +39,10 @@ const storableText = (min: number, max: number) =>
     .refine((s) => !s.includes(String.fromCodePoint(0)) && !/\p{Cs}/u.test(s));
 export type StatusBoardItemState = z.infer<typeof statusBoardItemStateSchema>;
 
-/** 항목 1개. group 표시 순서 = 첫 등장 순서. link.message_id는 형식만 검증한다(존재 확인 0 — 웹이 접근 가능할 때만 이동). */
+/**
+ * 항목 1개. group 표시 순서 = 첫 등장 순서. link.message_id는 형식만 검증한다(존재 확인 0 — 웹이 접근 가능할 때만 이동).
+ * copy = 사람이 복사해 쓰는 짧은 식별 문자열(예 `%cd6a`, `#95d2`, TRD R3.43). 평문, 해석 0 — 웹 행의 복사 버튼이 그대로 클립보드에 쓴다.
+ */
 export const statusBoardItemSchema = z
   .object({
     id: storableText(1, 64),
@@ -50,6 +53,7 @@ export const statusBoardItemSchema = z
     started_at: z.iso.datetime().optional(),
     ended_at: z.iso.datetime().optional(),
     link: z.object({ conversation_id: z.uuid(), message_id: z.uuid().optional() }).strict().optional(),
+    copy: storableText(1, 16).optional(),
   })
   .strict();
 
