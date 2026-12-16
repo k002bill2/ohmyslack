@@ -1663,7 +1663,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 **구조**
 - 컨테이너: CMP-18 `Dialog` `size="viewer"`(창 전체 100vw×100dvh, §2-21-2 컨테이너·머리와 같음, 분할 없이 모달), `initialFocus` = 본문 영역, 제목 「첨부 이미지」(`ATTACHMENT_COPY.imageDialogTitle`). `ui/Dialog.tsx`는 무수정 — 본문 루트 `<div class="image-preview">`(상자의 직계 자식)를 두고 `.dialog-viewer:has(> .image-preview) > .dialog-header`로 머리 3열 템플릿 ★.
 - 머리: [제목 h2 / 메타 G-273 「PNG · 1,170 × 6,000」(형식·원본 치수, `tabular-nums`, `--text-sm` `--text-muted`)] [「받기」 아이콘 링크] [「닫기」]. 형식 타일 없음.
-- **「받기」(포함 — Jarvis 결정):** 머리 다운로드 아이콘 링크(기존 `DownloadIcon`), 접근 이름 G-274 「첨부 이미지 받기」(받는 중·실패·준비됨은 G-176·G-178·G-177 문구를 쉼표 뒤에 붙임). 문서 뷰어와 같은 `useDocumentDownload` HEAD 만료 확인을 재사용하고, 만료면 뷰어를 닫는다(아래 상태 표 「로드 실패」와 같은 포커스 규칙). **파일 이름**(docprev-zoom-fix1): 이미지는 서버 filename이 항상 NULL이라 `image.<대표 확장자>`(`image.png`·`image.jpg`·`image.webp` — `file-kinds.ts` `imageDownloadName`)를 앵커 `download` 속성과 홈 화면 앱 공유 File 이름에 같이 쓴다(문서 카드의 값 없는 `download`는 그대로). HEAD 404가 뷰어를 닫은 뒤 늦게 오면 카드만 자리표시자로 바꾸고, 포커스는 BODY·없음·사라진 뷰어·그 첨부 썸네일·자리표시자에 있을 때만 작성기로 옮긴다(사용자가 다른 곳으로 옮긴 포커스는 유지).
+- **「받기」(포함 — Jarvis 결정):** 머리 다운로드 아이콘 링크(기존 `DownloadIcon`), 접근 이름 G-274 「첨부 이미지 받기」(받는 중·실패·준비됨은 G-176·G-178·G-177 문구를 쉼표 뒤에 붙임). 문서 뷰어와 같은 `useDocumentDownload` HEAD 만료 확인을 재사용하고, 만료면 뷰어를 닫는다(아래 상태 표 「로드 실패」와 같은 포커스 규칙). **파일 이름**(docprev-zoom-fix1): 이미지는 서버 filename이 항상 NULL이라 `image.<대표 확장자>`(`image.png`·`image.jpg`·`image.webp` — `file-kinds.ts` `imageDownloadName`)를 앵커 `download` 속성과 홈 화면 앱 공유 File 이름에 같이 쓴다(문서 카드의 값 없는 `download`는 그대로). HEAD 404가 뷰어를 닫은 뒤 늦게 오면 카드만 자리표시자로 바꾸고, 포커스는 BODY·없음·사라진 뷰어·그 첨부 썸네일·자리표시자에 있을 때만 작성기로 옮긴다(사용자가 다른 곳으로 옮긴 포커스는 유지). 이때 작성기는 포커스를 가진 카드의 영역 기준(본문·스레드에 같은 첨부가 둘이면 스레드에서 닫은 경우 스레드 답글 작성기 — docprev-zoom-p3).
 - 보조 줄: `.doc-preview-bar` 재사용, 오른쪽 정렬 `role="group"` G-271 「이미지 확대/축소」 = [− 축소 G-268] [배율 `NNN%`] [+ 확대 G-267] | [폭 맞춤 G-269(`aria-pressed`)]. −/+는 글자 기호(새 아이콘 0).
 - 본문: `<div class="doc-preview-body image-preview-body" tabindex="0" role="region" aria-label="첨부 이미지 미리보기">`(G-272) 안에 `<img class="attachment-full">`, `display:block`, 1px `--border-subtle` `--radius-sm`. 폭 맞춤 = `width:auto; max-width:100%; height:auto; margin-inline:auto`, 확대 = `max-width:none; width:var(--image-zoom-width)`. flex 가운데 정렬 금지(넘친 왼쪽 잘림).
 - **확대 방식:** img CSS 폭만 바꾼다 — 사용자 정의 속성 `--image-zoom-width`(CSSOM으로 설정, 인라인 style은 이 속성만). `transform` 금지(iOS 메모리 — §2-21-5 「화면 맞춤」 폐기와 같은 사유).
@@ -1674,7 +1674,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - 하한 50%·상한 300%. 끝 단계에서는 그 버튼에 `aria-disabled="true"`(`disabled` 금지 — 포커스가 상자로 떨어짐), 눌러도 변화 0·낭독 0.
 - 작은 원본(300×200): 폭 맞춤 = 300px. +를 눌렀을 때만 업스케일(최대 900px — 흐림을 감수하는 명시적 선택).
 - 「폭 맞춤」 = 100% 복귀, `aria-pressed="true"`(다른 배율이면 `"false"`).
-- 창 크기·회전이 바뀌면 배율 %를 유지하고 F를 다시 계산(폭 맞춤 상태면 계속 맞춤). 재측정은 본문 영역 `ResizeObserver`(세로 스크롤바 생김/사라짐으로 내용 폭이 바뀌어도 다시 잼, 닫으면 해제 — docprev-zoom-fix1). 뷰어 열림 상태는 셸 구간 분기 위 소유자(`ImagePreviewHost`, `DocumentPreviewHost`와 같은 패턴)가 가지므로 레이아웃 구간 전환(390↔844 회전, 1920→390)에도 뷰어·배율이 유지된다(§2-21-5 「레이아웃 구간 전환」과 같음, 스크롤 위치는 범위 밖).
+- 창 크기·회전이 바뀌면 배율 %를 유지하고 F를 다시 계산(폭 맞춤 상태면 계속 맞춤). 재측정은 본문 영역 `ResizeObserver`(세로 스크롤바 생김/사라짐으로 내용 폭이 바뀌어도 다시 잼, 닫으면 해제 — docprev-zoom-fix1). 배율 경계 스크롤바 왕복 방지는 본문 상자 폭·높이·배율이 같을 때만 — 창 높이가 바뀌어 스크롤바가 생기고 없어지면 F가 따라간다(docprev-zoom-p3). 뷰어 열림 상태는 셸 구간 분기 위 소유자(`ImagePreviewHost`, `DocumentPreviewHost`와 같은 패턴)가 가지므로 레이아웃 구간 전환(390↔844 회전, 1920→390)에도 뷰어·배율이 유지된다(§2-21-5 「레이아웃 구간 전환」과 같음, 스크롤 위치는 범위 밖).
 
 **보던 지점 유지**
 - 기준점 (ax, ay): 버튼·키 = 본문 영역 가운데, Ctrl+휠 = 포인터 위치.
