@@ -16,6 +16,13 @@ afterEach(() => {
 
 const TALL = { mime: 'image/png', width: 1170, height: 6000 } as const;
 
+/** 소유자는 Dialog 정리(배경 inert 해제)가 끝난 뒤(마이크로태스크) 포커스를 옮긴다 — 그 뒤를 본다. */
+async function afterRelease() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 /** 썸네일 버튼에 포커스를 두고 열어 뷰어 요소를 돌려준다. loaded면 원본 로드까지. */
 function openViewer(opts: { readonly loaded?: boolean; readonly bodyWidth?: number } = {}) {
   const thumb = screen.getByRole('button', { name: ATTACHMENT_COPY.imageAlt });
@@ -196,7 +203,7 @@ describe('닫힘·실패 포커스', () => {
     expect(document.activeElement).toBe(v.thumb);
   });
 
-  it('원본 로드 실패 → 뷰어 닫힘 + 만료 자리표시자, 포커스는 같은 영역 작성기(BODY 아님)', () => {
+  it('원본 로드 실패 → 뷰어 닫힘 + 만료 자리표시자, 포커스는 같은 영역 작성기(BODY 아님)', async () => {
     render(
       <div>
         <ImageAttachment attachment={attachment(TALL)} />
@@ -207,15 +214,17 @@ describe('닫힘·실패 포커스', () => {
     );
     const v = openViewer({ loaded: false });
     fireEvent.error(v.img);
+    await afterRelease();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText(ATTACHMENT_COPY.expired)).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '작성기' }));
   });
 
-  it('작성기가 없으면 자리표시자로(BODY 아님)', () => {
+  it('작성기가 없으면 자리표시자로(BODY 아님)', async () => {
     render(<ImageAttachment attachment={attachment(TALL)} />);
     const v = openViewer();
     fireEvent.error(v.img);
+    await afterRelease();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.textContent).toBe(ATTACHMENT_COPY.expired);
