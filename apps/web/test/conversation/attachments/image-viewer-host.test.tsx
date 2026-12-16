@@ -9,9 +9,11 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentView } from '../../../../../packages/shared/src/index.js';
 import { App } from '../../../src/App.js';
+import { createMemoryHistory } from '../../../src/app/route.js';
 import type { DataSource, Snapshot } from '../../../src/data/index.js';
 import { AttachmentList } from '../../../src/features/conversation/attachments/index.js';
 import { ImagePreviewHost } from '../../../src/features/conversation/attachments/image-host.js';
+import { AppShell } from '../../../src/features/layout/index.js';
 import { MessageItem, type MessageItemData } from '../../../src/features/conversation/MessageItem.js';
 import { ATTACHMENT_COPY, DIALOG_CLOSE_LABEL } from '../../../src/ui/copy.js';
 import { T0, memory, seed } from '../../helpers/fixtures.js';
@@ -472,6 +474,100 @@ describe('스레드 열림 + 본문 카드로 연 뷰어: compact 전환으로 �
   });
 });
 
+/** 화면 공용 live region에 G-61이 몇 번 들어갔는지 센다 — 셸은 낭독마다 `<span key={seq}>`를 새로 넣으므로 추가된 노드 수 = announce 호출 수. */
+function countAnnouncements(text: string): () => number {
+  const region = document.querySelector('div.visually-hidden[aria-live="polite"]');
+  if (region === null) throw new Error('live region 없음');
+  let n = 0;
+  const count = (records: readonly MutationRecord[]) =>
+    records.forEach((r) =>
+      r.addedNodes.forEach((node) => {
+        if (node.textContent === text) n += 1;
+      }),
+    );
+  const observer = new MutationObserver(count);
+  observer.observe(region, { childList: true, subtree: true });
+  return () => {
+    count(observer.takeRecords());
+    observer.disconnect();
+    return n;
+  };
+}
+
+const RC1 = '11111111-1111-4111-8111-111111111111';
+const RC2 = '22222222-2222-4222-8222-222222222222';
+const RM1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const RR1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const RM2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+/** 주소 동기화가 있는 셸(1280, 스레드 RM1 열림 + 본문 RM2 이미지) — 뒤로가기 등으로 `state.conversationId`만 바뀌는 경로용. */
+async function openRoutedMainWithThread(img: AttachmentView) {
+  installViewport(1280);
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+  const snap: Snapshot = seed({
+    spaces: [
+      { id: RC1, kind: 'channel', name: 'general', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 },
+      { id: RC2, kind: 'channel', name: 'dev', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 },
+    ],
+    messages: [
+      { id: RM1, conversationId: RC1, author: '홍길동', createdAt: T0, body: '스레드 원문', replyCount: 1 },
+      { id: RR1, conversationId: RC1, rootId: RM1, author: '김철수', createdAt: T0, body: '답글', replyCount: 0 },
+      { id: RM2, conversationId: RC1, author: '김철수', createdAt: T0, body: '사진', replyCount: 0, attachments: [img] },
+    ],
+  });
+  const history = createMemoryHistory(`/c/${RC1}`);
+  render(<AppShell dataSource={memory(snap)} history={history} />);
+  const reply = document.querySelector<HTMLElement>(`[data-reply-for="${RM1}"]`);
+  if (reply === null) throw new Error('답글 버튼 없음');
+  act(() => {
+    fireEvent.click(reply);
+  });
+  expect(document.querySelector('.thread-panel')).not.toBeNull();
+  const button = document.querySelector<HTMLElement>(`.conversation-pane [data-message-id="${RM2}"] .attachment-image-open`);
+  if (button === null) throw new Error('본문 썸네일 없음');
+  button.focus();
+  act(() => {
+    fireEvent.click(button);
+  });
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  return { history };
+}
+
+describe('카드 재마운트 뒤 원격 삭제·대화 전환의 낭독 횟수(docprev-zoom-p3b 리뷰 P3)', () => {
+  it('1280 → 390 → 1280 → 원격 삭제: dialog 0 + 본문 작성기 포커스 + G-61 낭독 정확히 1회', async () => {
+    const { update } = mountThreadShell(tall());
+    await openMainWithThread();
+    rotate(390);
+    await settle();
+    rotate(1280);
+    await settle();
+    expect(mainThumb()).not.toBeNull();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    const announced = countAnnouncements(ATTACHMENT_COPY.expired);
+    update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === 'm2' ? { ...m, deleted: true } : m)) }));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-composer="main"] textarea'));
+    expect(announced()).toBe(1);
+  });
+
+  it('390(카드 없음)에서 대화 전환(뒤로가기 등 state.conversationId만 바뀜): 조용히 닫힘 — 낭독 0, 포커스 BODY 아님', async () => {
+    const { history } = await openRoutedMainWithThread(tall());
+    rotate(390);
+    await settle();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    const announced = countAnnouncements(ATTACHMENT_COPY.expired);
+    act(() => {
+      history.navigate!(`/c/${RC2}`);
+    });
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(announced()).toBe(0);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector('[data-composer] textarea'));
+  });
+});
+
 describe('자리표시자에 포커스가 있을 때 늦은 404(리뷰 P3-A)', () => {
   it('닫힌 뒤 썸네일 로드 실패로 자리표시자 → 사용자가 자리표시자를 누름 → 늦은 404: 작성기로', async () => {
     const head = deferredHead();
@@ -490,6 +586,33 @@ describe('자리표시자에 포커스가 있을 때 늦은 404(리뷰 P3-A)', (
     head.respond(404);
     await settle();
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '작성기' }));
+  });
+});
+
+describe('썸네일 로드 실패(onError) 포커스(docprev-zoom-p3b QA P3)', () => {
+  it('썸네일 버튼에 포커스가 있을 때 로드 실패 → 자리표시자로 포커스(BODY·작성기 아님)', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    render(<Conversation img={tall()} />);
+    const thumb = screen.getByRole('button', { name: ATTACHMENT_COPY.imageAlt });
+    thumb.focus();
+    act(() => {
+      fireEvent.error(screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt }));
+    });
+    const placeholder = screen.getByText(ATTACHMENT_COPY.expired);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(placeholder);
+  });
+
+  it('포커스가 다른 곳(사이드바)이면 로드 실패에도 그대로', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    render(<Conversation img={tall()} />);
+    const sidebar = screen.getByRole('button', { name: '사이드바' });
+    sidebar.focus();
+    act(() => {
+      fireEvent.error(screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt }));
+    });
+    expect(screen.getByText(ATTACHMENT_COPY.expired)).toBeTruthy();
+    expect(document.activeElement).toBe(sidebar);
   });
 });
 

@@ -29,6 +29,8 @@ function ImageCard({ attachment, announce }: { readonly attachment: AttachmentVi
   // 자리 확보는 로드 전까지만 — 로드 뒤에는 실제 원본 크기(EXIF 회전 반영)로 상자를 정한다(서버 치수는 회전 전 값일 수 있다).
   const [loaded, setLoaded] = useState(false);
   const root = useRef<HTMLElement | null>(null);
+  /** 썸네일 로드 실패 때 포커스가 이 카드 안에 있었는가 — 교체 뒤 자리표시자로 옮겨 보던 위치를 지킨다(UI_STATES §2-21-12). */
+  const focusPlaceholder = useRef(false);
   const gone = attachment.expired || broken;
   const id = attachment.id;
   // 썸네일↔자리표시자로 루트가 바뀌면(gone) 새 요소로 다시 등록 — 같은 커밋 안이라 소유자는 카드가 사라졌다고 보지 않는다.
@@ -37,6 +39,11 @@ function ImageCard({ attachment, announce }: { readonly attachment: AttachmentVi
     if (el === null) return undefined;
     return host.register({ attachmentId: id, element: el, markGone: () => setBroken(true), announce });
   }, [host, id, announce, gone]);
+  useLayoutEffect(() => {
+    if (!gone || !focusPlaceholder.current) return;
+    focusPlaceholder.current = false;
+    root.current?.focus();
+  }, [gone]);
   if (gone)
     return (
       <p ref={(el) => { root.current = el; }} className="attachment-expired" tabIndex={-1}>
@@ -52,7 +59,10 @@ function ImageCard({ attachment, announce }: { readonly attachment: AttachmentVi
   return (
     <div ref={(el) => { root.current = el; }} className="attachment attachment-image">
       <button type="button" className="attachment-image-open" onClick={(e) => host.open(attachment, e.currentTarget)}>
-        <img className={reserve === null ? 'attachment-thumb' : 'attachment-thumb attachment-thumb-sized'} src={src} alt={ATTACHMENT_COPY.imageAlt} loading="lazy" {...size} {...(reserve === null ? {} : { style: reserve })} onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />
+        <img className={reserve === null ? 'attachment-thumb' : 'attachment-thumb attachment-thumb-sized'} src={src} alt={ATTACHMENT_COPY.imageAlt} loading="lazy" {...size} {...(reserve === null ? {} : { style: reserve })} onLoad={() => setLoaded(true)} onError={() => {
+            focusPlaceholder.current = root.current?.contains(document.activeElement) === true;
+            setBroken(true);
+          }} />
       </button>
     </div>
   );
