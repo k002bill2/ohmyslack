@@ -184,11 +184,13 @@ describe('CSS 계약(cascade 마지막 선언 기준)', () => {
     expect(refreshCss).not.toMatch(/\.status-row/);
   });
 
-  it('SB-COPY-12 히트 영역 ::after 높이 ≥ 24(정밀)·compact·coarse ≥ 32, 칩 최소 폭 24', () => {
+  it('SB-COPY-12 히트 영역 ::after(padding box 16px 기준) 세로 24(정밀)·32(compact·coarse), 칩 최소 폭 24, 음수 margin으로 detail 줄 높이 유지', () => {
+    expect(ruleBody('.status-row-copy')).toMatch(/min-block-size: 18px/);
+    expect(ruleBody('.status-row-copy')).toMatch(/margin: -1.5px 0/);
     expect(ruleBody('.status-row-copy')).toMatch(/min-inline-size: 24px/);
-    expect(ruleBody('.status-row-copy::after')).toMatch(/inset: -3px 0/);
-    expect(ruleBody("[data-layout='compact'] .status-row-copy::after")).toMatch(/inset: -7px 0/);
-    expect(css).toMatch(/@media \(pointer: coarse\) \{[^@]*\.status-row-copy::after \{[^}]*inset: -7px 0/);
+    expect(ruleBody('.status-row-copy::after')).toMatch(/inset: -4px -1px/);
+    expect(ruleBody("[data-layout='compact'] .status-row-copy::after")).toMatch(/inset: -8px -1px/);
+    expect(css).toMatch(/@media \(pointer: coarse\) \{[^@]*\.status-row-copy::after \{[^}]*inset: -8px -1px/);
   });
 
   it('SB-COPY-13 대비: 칩 면 --bg-app 고정(hover에도), 테두리 --border, 글자 평상 --text · 복사됨 --success-text · 실패 --danger-text', () => {
