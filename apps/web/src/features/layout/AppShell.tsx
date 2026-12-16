@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
-import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, ImagePreviewHost, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
+import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, ImagePreviewHost, attachmentPresence, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
 import { BADGE_CAP, PanelRightIcon, Sidebar, UsersIcon, cycleOrder } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
@@ -643,6 +643,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** 최신 메시지·열린 스레드(삭제 알림 시점 판정용 — 그 대화의 스레드 초안 키 = root id). */
   const messagesRef = useRef(snap.messages);
   messagesRef.current = snap.messages;
+  // 이미지 뷰어: 카드가 화면에 없어도(compact 스레드) 데이터에 남은 첨부면 뷰어 유지(QA P3).
+  const imagePresence = useCallback((messageId: string, attachmentId: string) => attachmentPresence(snap.messages, state.conversationId, messageId, attachmentId), [snap.messages, state.conversationId]);
   const threadRef = useRef({ conversationId: state.conversationId, rootId: state.threadRootId });
   threadRef.current = { conversationId: state.conversationId, rootId: state.threadRootId };
   useEffect(() => {
@@ -1586,7 +1588,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   return (
     <VoiceEngineContext.Provider value={voiceEngine}>
     <DocumentPreviewHost requestSnapshot={requestSnapshot} splitSlot={previewSplitSlot} onOpenChange={setPreviewOpen}>
-    <ImagePreviewHost>
+    <ImagePreviewHost presenceOf={imagePresence}>
     <div
       ref={shell}
       className="app-shell"
