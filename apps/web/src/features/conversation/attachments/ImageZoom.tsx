@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { ATTACHMENT_COPY } from '../../../ui/copy.js';
+import { captureAnchor, restoreAnchor, type Anchor } from './zoom-anchor.js';
+import { useTouchZoom, type TouchZoomTarget } from './use-touch-zoom.js';
 
 /**
  * 이미지 뷰어 확대(CMP-29, UI_STATES §2-21-12, docprev-zoom). 배율 1 = 폭 맞춤 폭 F = min(본문 내용 폭, 원본 폭 + 테두리).
@@ -8,21 +10,13 @@ import { ATTACHMENT_COPY } from '../../../ui/copy.js';
 export const ZOOM_STEPS: readonly number[] = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2, 3]);
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3;
-/** Ctrl+휠: 한 눈금(100px)당 ×1.1, 줄 단위 휠은 3줄 = 한 눈금. */
+/** Ctrl/⌘+휠: 한 눈금(100px)당 ×1.1, 줄 단위 휠은 3줄 = 한 눈금. */
 const WHEEL_NOTCH_PX = 100;
 const WHEEL_LINE_PX = WHEEL_NOTCH_PX / 3;
 const WHEEL_RATIO = 1.1;
 /** 연속 휠 낭독은 마지막 값만 — 이 시간 동안 변화가 없을 때 1회. */
 export const ZOOM_ANNOUNCE_SETTLE_MS = 300;
 const EPSILON = 1e-6;
-
-/** 확대 기준점: 본문 클라이언트 상자 기준 좌표(ax, ay)와 그 점이 가리키던 이미지 안 비율(fx, fy). */
-interface Anchor {
-  readonly ax: number;
-  readonly ay: number;
-  readonly fx: number;
-  readonly fy: number;
-}
 
 export function nextZoomStep(factor: number, direction: 1 | -1): number | null {
   if (direction > 0) return ZOOM_STEPS.find((s) => s > factor + EPSILON) ?? null;
@@ -45,26 +39,6 @@ function measureFit(body: HTMLElement, img: HTMLImageElement, naturalWidth: numb
   const i = getComputedStyle(img);
   const content = body.clientWidth - px(b.paddingLeft) - px(b.paddingRight);
   return Math.max(0, Math.min(content, naturalWidth + px(i.borderLeftWidth) + px(i.borderRightWidth)));
-}
-
-function captureAnchor(body: HTMLElement, img: HTMLImageElement, point?: { readonly x: number; readonly y: number }): Anchor {
-  const b = body.getBoundingClientRect();
-  const r = img.getBoundingClientRect();
-  const ax = point === undefined ? body.clientWidth / 2 : point.x - b.left - body.clientLeft;
-  const ay = point === undefined ? body.clientHeight / 2 : point.y - b.top - body.clientTop;
-  const vx = b.left + body.clientLeft + ax;
-  const vy = b.top + body.clientTop + ay;
-  return { ax, ay, fx: r.width > 0 ? (vx - r.left) / r.width : 0, fy: r.height > 0 ? (vy - r.top) / r.height : 0 };
-}
-
-/** 새 크기에서 기준점이 같은 이미지 지점을 가리키도록 스크롤(가운데 정렬로 바뀐 이미지 위치도 반영). */
-function restoreAnchor(body: HTMLElement, img: HTMLImageElement, a: Anchor): void {
-  const b = body.getBoundingClientRect();
-  const r = img.getBoundingClientRect();
-  const left = r.left - b.left - body.clientLeft + body.scrollLeft;
-  const top = r.top - b.top - body.clientTop + body.scrollTop;
-  body.scrollLeft = left + a.fx * r.width - a.ax;
-  body.scrollTop = top + a.fy * r.height - a.ay;
 }
 
 function wheelPixels(e: WheelEvent, body: HTMLElement): number {
@@ -93,7 +67,7 @@ export interface ImageZoom {
 }
 
 /**
- * 배율 상태 + 기준점 스크롤 유지 + 본문 포커스 한정 키(+ = - 0) + Ctrl+휠. naturalWidth가 null이면 로드 전(모든 동작 무반응).
+ * 배율 상태 + 기준점 스크롤 유지 + 본문 포커스 한정 키(+ = - 0) + Ctrl/⌘+휠. naturalWidth가 null이면 로드 전(모든 동작 무반응).
  * Ctrl+휠은 React onWheel(passive)로는 preventDefault가 무시되므로 addEventListener(passive: false)로 붙인다 — 없으면 브라우저 확대가 함께 일어난다.
  */
 export function useImageZoom(body: RefObject<HTMLElement | null>, img: RefObject<HTMLImageElement | null>, naturalWidth: number | null): ImageZoom {
@@ -160,6 +134,32 @@ export function useImageZoom(body: RefObject<HTMLElement | null>, img: RefObject
   );
 
   useWheelZoom(body, apply, latest, settle, setAnnounce);
+  // 터치 확대(docprev-pinch): 배율은 자르고, 같은 배율이면 기준점 스크롤만(핀치 중 팬). 아직 그려지지 않은 기준점이 있으면 그것을 바꾼다.
+  const touch = useRef<TouchZoomTarget>({ factor: () => 1, ready: () => false, zoomTo: () => undefined, announce: () => undefined });
+  touch.current = {
+    factor: () => latest.current.factor,
+    ready: () => latest.current.ready,
+    zoomTo: (next, anchor) => {
+      const b = body.current;
+      const i = img.current;
+      if (!latest.current.ready || b === null || i === null) return;
+      const f = clampFactor(next);
+      if (f === latest.current.factor) {
+        if (pending.current !== null) pending.current = anchor;
+        else restoreAnchor(b, i, anchor);
+        return;
+      }
+      pending.current = anchor;
+      latest.current = { ...latest.current, factor: f };
+      setFactor(f);
+    },
+    announce: () => {
+      if (settle.current !== null) clearTimeout(settle.current);
+      settle.current = null;
+      setAnnounce(zoomAnnouncement(latest.current.factor));
+    },
+  };
+  useTouchZoom(body, img, touch);
   useEffect(() => () => {
     if (settle.current !== null) clearTimeout(settle.current);
   }, []);
@@ -190,7 +190,7 @@ export function useImageZoom(body: RefObject<HTMLElement | null>, img: RefObject
   };
 }
 
-/** 본문 위 Ctrl+휠(트랙패드 핀치 포함): 항상 기본 동작(브라우저 확대)을 막고, 로드 뒤에만 포인터 기준 연속 확대. 낭독은 멈춘 뒤 마지막 값 1회. */
+/** 본문 위 Ctrl/⌘+휠(트랙패드 핀치 포함): 항상 기본 동작(브라우저 확대)을 막고, 로드 뒤에만 포인터 기준 연속 확대. 낭독은 멈춘 뒤 마지막 값 1회. */
 function useWheelZoom(
   body: RefObject<HTMLElement | null>,
   apply: (next: number, point?: { readonly x: number; readonly y: number }) => boolean,
@@ -202,7 +202,7 @@ function useWheelZoom(
     const el = body.current;
     if (el === null) return;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const notches = Math.max(-1, Math.min(1, -wheelPixels(e, el) / WHEEL_NOTCH_PX));
       const next = clampFactor(latest.current.factor * WHEEL_RATIO ** notches);

@@ -614,6 +614,48 @@ describe('썸네일 로드 실패(onError) 포커스(docprev-zoom-p3b QA P3)', (
     expect(screen.getByText(ATTACHMENT_COPY.expired)).toBeTruthy();
     expect(document.activeElement).toBe(sidebar);
   });
+
+  it('onError와 커밋 사이에 사용자가 포커스를 옮기면(error는 비-Discrete라 커밋이 밀림) 자리표시자가 빼앗지 않는다(백로그 P3-1)', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    render(<Conversation img={tall()} />);
+    const thumb = screen.getByRole('button', { name: ATTACHMENT_COPY.imageAlt });
+    thumb.focus();
+    const sidebar = screen.getByRole('button', { name: '사이드바' });
+    // act 밖에서 보내 커밋을 미룬다 — 그 사이 포커스 이동.
+    screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt }).dispatchEvent(new Event('error'));
+    sidebar.focus();
+    await settle();
+    expect(screen.getByText(ATTACHMENT_COPY.expired)).toBeTruthy();
+    expect(document.activeElement).toBe(sidebar);
+  });
+
+  it('뷰어가 열린 채 썸네일 로드 실패 → 뷰어·포커스(본문)는 그대로, 닫으면 BODY가 아닌 곳으로(백로그 P3-2)', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    render(<Conversation img={tall()} />);
+    const thumb = screen.getByRole('button', { name: ATTACHMENT_COPY.imageAlt });
+    thumb.focus();
+    act(() => {
+      fireEvent.click(thumb);
+    });
+    const dialog = viewer();
+    const body = within(dialog).getByRole('region', { name: ATTACHMENT_COPY.imageRegion });
+    expect(document.activeElement).toBe(body);
+    const thumbImg = thumb.querySelector('img');
+    expect(thumbImg).not.toBeNull();
+    act(() => {
+      if (thumbImg !== null) fireEvent.error(thumbImg);
+    });
+    expect(screen.getByText(ATTACHMENT_COPY.expired)).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: ATTACHMENT_COPY.imageDialogTitle })).toBe(dialog);
+    expect(document.activeElement).toBe(body);
+    act(() => {
+      fireEvent.keyDown(body, { key: 'Escape' });
+    });
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).not.toBe(thumb);
+  });
 });
 
 describe('「받기」 파일 이름(P2-2)', () => {

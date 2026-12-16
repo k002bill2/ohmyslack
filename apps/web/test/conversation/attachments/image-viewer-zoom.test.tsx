@@ -170,6 +170,15 @@ describe('Ctrl+휠(본문 위)', () => {
     expect(fireEvent.wheel(v.body, { deltaY: -100 })).toBe(true);
   });
 
+  it('⌘(metaKey) 휠도 포인터 기준 ×1.1 확대, 일반 휠은 배율 0·preventDefault 0', () => {
+    render(<ImageAttachment attachment={attachment(TALL)} />);
+    const v = openViewer();
+    expect(fireEvent.wheel(v.body, { metaKey: true, deltaY: -100 })).toBe(false);
+    expect(v.level()).toBe('110%');
+    expect(fireEvent.wheel(v.body, { deltaY: -100 })).toBe(true);
+    expect(v.level()).toBe('110%');
+  });
+
   it('연속 휠: 한 눈금당 ×1.1, 낭독은 멈춘 뒤 마지막 값 1회', () => {
     vi.useFakeTimers();
     render(<ImageAttachment attachment={attachment(TALL)} />);
