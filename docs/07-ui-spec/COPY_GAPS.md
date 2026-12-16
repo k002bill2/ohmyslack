@@ -2119,15 +2119,15 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 
 ## 30. 이미지 뷰어 확대 (CMP-29 `ImageAttachment`, U §2-21-12, docprev-zoom 2026-12-16)
 
-- 상수: 기존 `ATTACHMENT_COPY`(`apps/web/src/ui/copy.ts`)에 키를 더한다. 함수형 키는 `(인자) => string`. 숫자(배율·가로·세로)는 실제 값에서 `toLocaleString('ko-KR')`로 넣는다(천 단위 쉼표) — 문구에 수치 하드코딩 금지.
+- 상수: 기존 `ATTACHMENT_COPY`(`apps/web/src/ui/copy.ts`)에 키를 더한다. 함수형 키는 `(인자) => string`. 가로·세로는 실제 값에서 `toLocaleString('en-US')`로 넣고(천 단위 쉼표 — 코드 `imageMeta`와 같음), 배율은 정수 %를 그대로 넣는다 — 문구에 수치 하드코딩 금지.
 - 새 상수: `IMAGE_FORMAT_COPY`(형식 표기 PNG·JPEG·WebP — G-54와 같은 표기, 아직 코드에 없음).
 - 재사용(새 문자열 0): 「받기」 상태 꼬리 = G-176(받는 중)·G-178(실패)·G-177(준비됨), 제목 「첨부 이미지」 = `ATTACHMENT_COPY.imageDialogTitle`, 「닫기」 = `DIALOG_CLOSE_LABEL`.
 - 상태: G-267–G-274 전부 Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16.
 
 | G | 키 | 확정안(★ 제안) | 위치 |
 |---|---|---|---|
-| G-267 | `ATTACHMENT_COPY.zoomIn` | 「확대」 | 보조 줄 [+] 버튼 접근 이름·`title`. Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
-| G-268 | `ATTACHMENT_COPY.zoomOut` | 「축소」 | 보조 줄 [−] 버튼 접근 이름·`title`. Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
+| G-267 | `ATTACHMENT_COPY.zoomIn` | 「확대」 | 보조 줄 [+] 버튼 접근 이름(`aria-label`). Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
+| G-268 | `ATTACHMENT_COPY.zoomOut` | 「축소」 | 보조 줄 [−] 버튼 접근 이름(`aria-label`). Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
 | G-269 | `ATTACHMENT_COPY.zoomFit` | 「폭 맞춤」 | 보조 줄 토글 버튼(보이는 글자 = 접근 이름, `aria-pressed`). Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
 | G-270 | `ATTACHMENT_COPY.zoomLevel(n)` · `ATTACHMENT_COPY.zoomLevelFit` | 「배율 {n}%」 · 「배율 100%, 폭 맞춤」 | 뷰어 안 `role="status"` 낭독(배율 변경마다 1번, Ctrl+휠은 300ms 안정 후 마지막 값). 폭 맞춤이면 `zoomLevelFit`. Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
 | G-271 | `ATTACHMENT_COPY.zoomGroup` | 「이미지 확대/축소」 | 보조 줄 컨트롤 `role="group"` `aria-label`. Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |

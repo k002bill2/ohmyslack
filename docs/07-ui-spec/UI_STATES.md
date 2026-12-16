@@ -1465,6 +1465,7 @@
 
 ### 2-21. CMP-42 `DocumentPreview` — 문서 미리보기 뷰어 (docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2, 문구 COPY_GAPS G-179–G-204)
 
+- 개정 2026-12-16(docprev-zoom-fix1): §2-21-12 — 이미지 뷰어 열림 상태를 셸 위 소유자(`ImagePreviewHost`)로 올려 구간 전환에도 뷰어·배율 유지, 원격 삭제는 §2-21-3 규칙(작성기 + G-61), 「받기」 파일 이름 `image.<확장자>`, 늦은 HEAD 404 포커스 조건, F 재측정을 본문 `ResizeObserver`로. 새 문구·토큰 0.
 - 개정 2026-12-11(docprev-sharp): §2-21-5 「전체 보기」 페이지 PNG 해상도 1138×1600 → 1920×2700(DPR 1.5 — 390 폭 확대 가독성). 표시 크기·레이아웃·문구·토큰 변경 0.
 - 개정 2026-12-10(docprev-snap-impl, ADR-005 §7 D1-a): §2-21-2 보조 줄·확대·§2-21-3 스냅샷 분리·§2-21-4 Tab·Enter·§2-21-5 좁은 화면 보기 크기(상태표)·구간 전환·§2-21-7 낭독·§2-21-8 문구 키·§2-21-10·§2-21-11 UI-PV-22 — 「화면 맞춤」(1280 iframe + `transform`) **폐기**, 「보기 크기」 = 「실제 크기」(기본, 정화 iframe)·「전체 보기」(서버 페이지 PNG, `PreviewPages` 재사용 — G-201–G-204 승인 필요). 데스크톱(W ≥ 1280) 변화 0. 새 토큰 0.
 - 개정 2026-12-10(docprev-snap-fix1): §2-21-2 보조 줄 G-195·G-203·G-204 어절 단위 줄바꿈(QA P3-3), §2-21-5 페이지 보기는 본문 폭이 바뀌면(회전·창 크기) 직전 현재 쪽 머리로 되돌림(QA P3-1 — PDF·Office·HWP 공통), G-204 넓은 표 잘림 안내(QA P3-2, 승인 필요), §2-21-8 문구 키를 실제 키로 정정(리뷰 P3). 새 토큰 0.
@@ -1608,6 +1609,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `…/attachments/doc-preview.css` (신규) | §2-21-5·§2-21-6 값(토큰만, CSP `style-src 'self'` — 인라인 style 금지) |
 | `…/attachments/DocumentAttachment.tsx` | 미리보기 버튼(형제 구조, §2-21-1)·소유자에 열기 요청·카드 등록·만료 전환 |
 | `…/attachments/preview-host.tsx` (docprev-rotate) | 뷰어 소유자 `DocumentPreviewHost` — 셸(`AppShell`) 구간 분기 위에 두고 뷰어를 그린다. 닫기 포커스·만료·원격 삭제 판정. 셸 밖 단독 카드는 카드가 자기 소유자를 둔다 |
+| `…/attachments/image-host.tsx`·`ImageViewer.tsx` (docprev-zoom-fix1) | 이미지 뷰어 소유자 `ImagePreviewHost`(§2-21-12) — 같은 자리(`DocumentPreviewHost` 안)에서 `ImageViewer`를 body 직속 portal로 그린다. 분할·`onOpenChange` 없음(모달만). 포커스 헬퍼는 `preview-host.tsx`에서 가져온다 |
 | `apps/web/src/ui/copy.ts` | `DOCUMENT_PREVIEW_COPY`(G-180–G-193), `ATTACHMENT_COPY.preview`, 함수 `documentPreviewName`(G-179). (S4) `DOCUMENT_PREVIEW_COPY.conversionNote`(G-195 — 형식별: Office·HWP·HTML), 보기 전환 G-196 `DOCUMENT_PREVIEW_COPY.viewMode`(`group`·`render`·`source`). (docprev-fit → 단계 S6) 보기 크기 전환 G-200·G-201 `DOCUMENT_PREVIEW_COPY.sizeMode`(`group`·`actual`·`pages` — 옛 `fitMode`·`fit` 폐기), G-202–G-204 `DOCUMENT_PREVIEW_COPY.snapshot`(`converting`·`convertingHint` = G-202 제목·보조, `failed` = G-203, `note` = G-204). G-189 `htmlNotice`는 사용처 0(S5도 쓰지 않음 — G-195 HTML 변형이 대신). (S5) `DOCUMENT_PREVIEW_COPY.unavailable.too_large`(G-197 — 승인 필요), `conversionNote.html` = 정화 안내(G-195 HTML 변형 — 승인 필요) |
 | `apps/web/src/data/` + `packages/shared` | 미리보기 API 응답 스키마·호출(ADR-005 채택·TRD §6-1-2 확정 2026-12-09, B5) |
 | 실패 문구 | `prefixedFailureText`·`isRetryable`은 `features/spaces` `index.ts`에서만 import(B8) |
@@ -1661,7 +1663,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 **구조**
 - 컨테이너: CMP-18 `Dialog` `size="viewer"`(창 전체 100vw×100dvh, §2-21-2 컨테이너·머리와 같음, 분할 없이 모달), `initialFocus` = 본문 영역, 제목 「첨부 이미지」(`ATTACHMENT_COPY.imageDialogTitle`). `ui/Dialog.tsx`는 무수정 — 본문 루트 `<div class="image-preview">`(상자의 직계 자식)를 두고 `.dialog-viewer:has(> .image-preview) > .dialog-header`로 머리 3열 템플릿 ★.
 - 머리: [제목 h2 / 메타 G-273 「PNG · 1,170 × 6,000」(형식·원본 치수, `tabular-nums`, `--text-sm` `--text-muted`)] [「받기」 아이콘 링크] [「닫기」]. 형식 타일 없음.
-- **「받기」(포함 — Jarvis 결정):** 머리 다운로드 아이콘 링크(기존 `DownloadIcon`), 접근 이름 G-274 「첨부 이미지 받기」(받는 중·실패·준비됨은 G-176·G-178·G-177 문구를 쉼표 뒤에 붙임). 문서 뷰어와 같은 `useDocumentDownload` HEAD 만료 확인을 재사용하고, 만료면 뷰어를 닫는다(아래 상태 표 「로드 실패」와 같은 포커스 규칙).
+- **「받기」(포함 — Jarvis 결정):** 머리 다운로드 아이콘 링크(기존 `DownloadIcon`), 접근 이름 G-274 「첨부 이미지 받기」(받는 중·실패·준비됨은 G-176·G-178·G-177 문구를 쉼표 뒤에 붙임). 문서 뷰어와 같은 `useDocumentDownload` HEAD 만료 확인을 재사용하고, 만료면 뷰어를 닫는다(아래 상태 표 「로드 실패」와 같은 포커스 규칙). **파일 이름**(docprev-zoom-fix1): 이미지는 서버 filename이 항상 NULL이라 `image.<대표 확장자>`(`image.png`·`image.jpg`·`image.webp` — `file-kinds.ts` `imageDownloadName`)를 앵커 `download` 속성과 홈 화면 앱 공유 File 이름에 같이 쓴다(문서 카드의 값 없는 `download`는 그대로). HEAD 404가 뷰어를 닫은 뒤 늦게 오면 카드만 자리표시자로 바꾸고, 포커스는 BODY·없음·사라진 뷰어·그 첨부 썸네일·자리표시자에 있을 때만 작성기로 옮긴다(사용자가 다른 곳으로 옮긴 포커스는 유지).
 - 보조 줄: `.doc-preview-bar` 재사용, 오른쪽 정렬 `role="group"` G-271 「이미지 확대/축소」 = [− 축소 G-268] [배율 `NNN%`] [+ 확대 G-267] | [폭 맞춤 G-269(`aria-pressed`)]. −/+는 글자 기호(새 아이콘 0).
 - 본문: `<div class="doc-preview-body image-preview-body" tabindex="0" role="region" aria-label="첨부 이미지 미리보기">`(G-272) 안에 `<img class="attachment-full">`, `display:block`, 1px `--border-subtle` `--radius-sm`. 폭 맞춤 = `width:auto; max-width:100%; height:auto; margin-inline:auto`, 확대 = `max-width:none; width:var(--image-zoom-width)`. flex 가운데 정렬 금지(넘친 왼쪽 잘림).
 - **확대 방식:** img CSS 폭만 바꾼다 — 사용자 정의 속성 `--image-zoom-width`(CSSOM으로 설정, 인라인 style은 이 속성만). `transform` 금지(iOS 메모리 — §2-21-5 「화면 맞춤」 폐기와 같은 사유).
@@ -1672,7 +1674,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - 하한 50%·상한 300%. 끝 단계에서는 그 버튼에 `aria-disabled="true"`(`disabled` 금지 — 포커스가 상자로 떨어짐), 눌러도 변화 0·낭독 0.
 - 작은 원본(300×200): 폭 맞춤 = 300px. +를 눌렀을 때만 업스케일(최대 900px — 흐림을 감수하는 명시적 선택).
 - 「폭 맞춤」 = 100% 복귀, `aria-pressed="true"`(다른 배율이면 `"false"`).
-- 창 크기·회전이 바뀌면 배율 %를 유지하고 F를 다시 계산(폭 맞춤 상태면 계속 맞춤).
+- 창 크기·회전이 바뀌면 배율 %를 유지하고 F를 다시 계산(폭 맞춤 상태면 계속 맞춤). 재측정은 본문 영역 `ResizeObserver`(세로 스크롤바 생김/사라짐으로 내용 폭이 바뀌어도 다시 잼, 닫으면 해제 — docprev-zoom-fix1). 뷰어 열림 상태는 셸 구간 분기 위 소유자(`ImagePreviewHost`, `DocumentPreviewHost`와 같은 패턴)가 가지므로 레이아웃 구간 전환(390↔844 회전, 1920→390)에도 뷰어·배율이 유지된다(§2-21-5 「레이아웃 구간 전환」과 같음, 스크롤 위치는 범위 밖).
 
 **보던 지점 유지**
 - 기준점 (ax, ay): 버튼·키 = 본문 영역 가운데, Ctrl+휠 = 포인터 위치.
@@ -1703,12 +1705,12 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 |---|---|---|
 | 로딩(원본 로드 전) | 본문에 썸네일과 같은 비율 자리 확보(`reservedBox` 재사용 — 폭 맞춤 폭 × 비율), 컨트롤은 `aria-disabled`, 본문 `aria-busy` | 로드 뒤 활성 |
 | 준비 | 폭 맞춤 100% | — |
-| 로드 실패(404·만료) | 기존처럼 뷰어를 닫고 썸네일을 만료 자리표시자로(`onError → setOpen(false)`), 포커스는 그 대화의 작성기, 작성기가 없으면 만료 자리표시자(BODY 금지, §2-21-3 만료 행과 같은 규칙) | 현재 코드 동작 유지 + 포커스 규칙 추가 |
+| 로드 실패(404·만료) | 뷰어를 닫고 같은 첨부 썸네일을 모두 만료 자리표시자로(소유자 `gone`), 포커스는 그 대화의 작성기, 작성기가 없으면 만료 자리표시자(BODY 금지, §2-21-3 만료 행과 같은 규칙) | 포커스가 사용자가 옮긴 다른 곳이면 그대로(늦은 HEAD 404) |
 | 아주 긴 이미지(1170×20000 등) | 같은 규칙. 300%면 약 3510×60000px — 상한 300%가 메모리 안전장치 | iOS 실기 미검증 |
 | 아주 작은 이미지 | 원본 폭 그대로, 가운데 | 업스케일은 + 눌렀을 때만 |
 | 가로로 긴 이미지(4000×500) | 폭 맞춤이면 낮은 띠. 확대하면 가로 스크롤 | — |
 | 연결 끊김 | 이미 받은 이미지는 그대로 | 표시 없음(문서 뷰어와 같음) |
-| 권한 없음·원격 삭제 | 문서 뷰어 §2-21-3 원격 삭제 규칙 준용(카드가 사라지면 뷰어도 닫힘) | 현재 이미지 확대는 카드 안 소유라 카드와 함께 언마운트된다 — 포커스 복귀만 확인 |
+| 권한 없음·원격 삭제 | 문서 뷰어 §2-21-3 원격 삭제 규칙과 같음 — 열린 첨부의 마지막 카드가 사라지면 같은 커밋의 재마운트를 기다린 뒤, 다시 등록되면 유지(구간 전환), 연 영역에 메시지 항목이 남았으면 닫고 작성기 + G-61 1번, 항목째 없으면 낭독 없이 닫고 연 영역 작성기 → 보이는 작성기(BODY 금지) | 소유자 `ImagePreviewHost`(docprev-zoom-fix1) |
 
 **수치 수용 기준** (±1px, 설계 레인 주입 렌더 실측값)
 
