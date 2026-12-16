@@ -110,7 +110,17 @@ export function useImageZoom(body: RefObject<HTMLElement | null>, img: RefObject
     const b = body.current;
     const i = img.current;
     if (naturalWidth === null || b === null || i === null) return;
-    const measure = () => setFit(measureFit(b, i, naturalWidth));
+    // 같은 본문 상자 폭·같은 배율에서 F가 A→B→A로 돌아오면(배율 경계에서 세로 스크롤바가 생겼다 사라지기를 반복) 지금 값을 유지한다.
+    let history: { readonly box: number; readonly factor: number; readonly fits: readonly number[] } = { box: -1, factor: -1, fits: [] };
+    const measure = () => {
+      const next = measureFit(b, i, naturalWidth);
+      const box = b.getBoundingClientRect().width;
+      const { factor } = latest.current;
+      const fits = history.box === box && history.factor === factor ? history.fits : [];
+      if (fits.length >= 2 && next === fits[fits.length - 2] && next !== fits[fits.length - 1]) return;
+      history = { box, factor, fits: [...fits.slice(-1), next] };
+      setFit(next);
+    };
     measure();
     // 본문 영역 크기 변화마다 다시 잰다 — 창 크기·회전뿐 아니라 세로 스크롤바 생김/사라짐(내용 폭 변화)도 잡는다(QA 관찰 1).
     if (typeof ResizeObserver === 'undefined') return undefined;

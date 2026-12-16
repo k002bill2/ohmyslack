@@ -157,6 +157,27 @@ describe('본문 크기 변화 → F 재계산(ResizeObserver, 배율 % 유지)'
     expect(v.width()).toBe('936px');
   });
 
+  it('세로 스크롤바가 배율 경계에서 생겼다 사라지기를 반복해도(클래식 스크롤바 11px) F가 왕복하지 않고 멈춘다', () => {
+    const SCROLLBAR = 11;
+    const natural = { width: 1600, height: 1372 };
+    const v = open(natural, 1280 - SCROLLBAR);
+    // 본문 상자(border-box)는 1280 고정, clientWidth = 1280 − (이미지 높이 + 위아래 안쪽이 본문 높이를 넘으면 스크롤바).
+    v.body.getBoundingClientRect = () => new DOMRect(0, BODY_TOP, 1280, BODY_HEIGHT);
+    const clientFor = () => {
+      const zoomed = Number.parseFloat(v.width());
+      const height = (zoomed * natural.height) / natural.width;
+      return 1280 - (height + 2 * PAD > BODY_HEIGHT ? SCROLLBAR : 0);
+    };
+    fireEvent.click(screen.getByRole('button', { name: ATTACHMENT_COPY.zoomOut }));
+    const widths = [v.width()];
+    for (let i = 0; i < 10; i += 1) {
+      v.box.resize(clientFor());
+      widths.push(v.width());
+    }
+    expect(widths.at(-1)).toBe(widths.at(-2));
+    expect(widths.at(-1)).toBe(widths.at(-3));
+  });
+
   it('본문 영역을 관찰하고, 닫으면 관찰을 끊는다(window resize 리스너는 쓰지 않는다)', () => {
     const add = vi.spyOn(window, 'addEventListener');
     const v = open({ width: 1170, height: 6000 }, 1269);
