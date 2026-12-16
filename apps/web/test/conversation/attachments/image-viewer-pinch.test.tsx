@@ -241,7 +241,7 @@ describe('브라우저 페이지 확대와 분리', () => {
   it('본문에만 touch·gesture 리스너(passive:false), iOS gesturestart/gesturechange는 기본 동작을 막는다 — 머리·보조 줄엔 리스너 0', () => {
     const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
     const v = openViewer();
-    const types = ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'gesturestart', 'gesturechange'];
+    const types = ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'gesturestart', 'gesturechange', 'gestureend'];
     const all = add.mock.calls.map((call, i) => ({ type: call[0], target: add.mock.contexts[i], opts: call[2] })).filter((c) => types.includes(c.type));
     // 페이지 확대를 막을 수 있는(passive 아닌) touchmove·gesture 리스너는 본문에만 — 본문 밖은 React 루트의 passive 리스너뿐.
     const outside = all.filter((c) => c.target !== v.body && (c.type === 'touchmove' || c.type.startsWith('gesture')));
@@ -249,7 +249,7 @@ describe('브라우저 페이지 확대와 분리', () => {
     const calls = all.filter((c) => c.target === v.body);
     expect(new Set(calls.map((c) => c.type))).toEqual(new Set(types));
     for (const c of calls.filter((x) => x.type === 'touchmove' || x.type.startsWith('gesture'))) expect(c.opts).toEqual({ passive: false });
-    for (const type of ['gesturestart', 'gesturechange']) {
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
       const e = new Event(type, { bubbles: true, cancelable: true });
       v.body.dispatchEvent(e);
       expect(e.defaultPrevented).toBe(true);
@@ -259,6 +259,50 @@ describe('브라우저 페이지 확대와 분리', () => {
     const onHeader = new Event('gesturestart', { bubbles: true, cancelable: true });
     header?.dispatchEvent(onHeader);
     expect(onHeader.defaultPrevented).toBe(false);
+  });
+
+  function gesture(el: Element, type: string, extra: Record<string, number> = {}): Event {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    for (const [k, v] of Object.entries(extra)) Object.defineProperty(e, k, { value: v });
+    act(() => {
+      el.dispatchEvent(e);
+    });
+    return e;
+  }
+
+  it('데스크톱 Safari 트랙패드 핀치: gesturechange scale 2 → 200%, 앵커 유지, 끝에서 낭독 1회', () => {
+    const v = openViewer();
+    gesture(v.body, 'gesturestart', { clientX: 195, clientY: 400 });
+    expect(gesture(v.body, 'gesturechange', { scale: 2, clientX: 195, clientY: 400 }).defaultPrevented).toBe(true);
+    expect(flushFrames()).toBe(1);
+    expect(v.level()).toBe('200%');
+    expect(v.img.style.getPropertyValue('--image-zoom-width')).toBe('780px');
+    expect(v.status.textContent).toBe('');
+    gesture(v.body, 'gestureend');
+    expect(v.status.textContent).toBe(ATTACHMENT_COPY.zoomLevel(200));
+  });
+
+  it('gesturechange scale 은 50–300% 로 자른다', () => {
+    const v = openViewer();
+    gesture(v.body, 'gesturestart');
+    gesture(v.body, 'gesturechange', { scale: 10 });
+    flushFrames();
+    expect(v.level()).toBe('300%');
+    gesture(v.body, 'gesturechange', { scale: 0.01 });
+    flushFrames();
+    expect(v.level()).toBe('50%');
+  });
+
+  it('터치 핀치 중 gesturechange 는 배율 이중 적용 0(preventDefault만)', () => {
+    const v = openViewer();
+    touch(v.body, 'touchstart', [[100, 400], [200, 400]], [[100, 400], [200, 400]]);
+    gesture(v.body, 'gesturestart');
+    expect(gesture(v.body, 'gesturechange', { scale: 3 }).defaultPrevented).toBe(true);
+    flushFrames();
+    expect(v.level()).toBe('100%');
+    gesture(v.body, 'gestureend');
+    touch(v.body, 'touchend', [], [[100, 400], [200, 400]]);
+    expect(v.level()).toBe('100%');
   });
 
   it('한 손가락 이동은 기본 스크롤(preventDefault 0)', () => {

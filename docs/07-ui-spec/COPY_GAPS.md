@@ -2129,7 +2129,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-267 | `ATTACHMENT_COPY.zoomIn` | 「확대」 | 보조 줄 [+] 버튼 접근 이름(`aria-label`). Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
 | G-268 | `ATTACHMENT_COPY.zoomOut` | 「축소」 | 보조 줄 [−] 버튼 접근 이름(`aria-label`). Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
 | G-269 | `ATTACHMENT_COPY.zoomFit` | 「폭 맞춤」 | 보조 줄 토글 버튼(보이는 글자 = 접근 이름, `aria-pressed`). Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
-| G-270 | `ATTACHMENT_COPY.zoomLevel(n)` · `ATTACHMENT_COPY.zoomLevelFit` | 「배율 {n}%」 · 「배율 100%, 폭 맞춤」 | 뷰어 안 `role="status"` 낭독(배율 변경마다 1번, Ctrl+휠은 300ms 안정 후 마지막 값). 폭 맞춤이면 `zoomLevelFit`. Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
+| G-270 | `ATTACHMENT_COPY.zoomLevel(n)` · `ATTACHMENT_COPY.zoomLevelFit` | 「배율 {n}%」 · 「배율 100%, 폭 맞춤」 | 뷰어 안 `role="status"` 낭독(배율 변경마다 1번, Ctrl/⌘ + 휠은 300ms 안정 후 마지막 값). 폭 맞춤이면 `zoomLevelFit`. Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
 | G-271 | `ATTACHMENT_COPY.zoomGroup` | 「이미지 확대/축소」 | 보조 줄 컨트롤 `role="group"` `aria-label`. Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
 | G-272 | `ATTACHMENT_COPY.imageRegion` | 「첨부 이미지 미리보기」 | 본문 스크롤 영역 `role="region"` `aria-label`. Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |
 | G-273 | `ATTACHMENT_COPY.imageMeta(fmt, w, h)` | 「{형식} · {가로} × {세로}」 | 머리 메타 줄(천 단위 쉼표, 예: 「PNG · 1,170 × 6,000」). 형식 = `IMAGE_FORMAT_COPY`(PNG·JPEG·WebP, G-54와 같은 표기). Jarvis ★ 임시 결정(2026-12-16), 영환님 확인 대기. 참고 출처: 영환님 요청 2026-12-16 |

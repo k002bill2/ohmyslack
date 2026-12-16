@@ -64,7 +64,7 @@ function twoPoints(list: TouchList): readonly [Point, Point] | null {
 /**
  * 본문 영역 위 터치 확대(docprev-pinch): 두 손가락 핀치(중점 아래 이미지 점 유지 + 중점 이동 = 팬, 프레임당 1회) · 한 손가락 두 번 탭.
  * 세 손가락 이상·touchcancel은 핀치 취소(배율 유지), 모든 손가락을 뗄 때까지 다시 시작하지 않는다. 한 손가락 이동은 기본 스크롤 그대로.
- * iOS Safari 페이지 확대(gesture 이벤트)는 본문에서만 막는다 — 본문 밖 OS 핀치는 그대로(viewport 불변, WCAG 1.4.4).
+ * Safari gesture 이벤트는 본문에서 막고, 터치 핀치 중이 아니면(데스크톱 트랙패드) scale로 배율을 적용한다 — 본문에서만 막는다 — 본문 밖 OS 핀치는 그대로(viewport 불변, WCAG 1.4.4).
  */
 export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject<HTMLImageElement | null>, target: RefObject<TouchZoomTarget>): void {
   useEffect(() => {
@@ -164,22 +164,74 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
       t.zoomTo(doubleTapFactor(t.factor()), captureAnchor(el, i, at));
       t.announce();
     };
-    const onGesture = (e: Event) => e.preventDefault();
+    // macOS Safari 트랙패드 핀치(gesture 이벤트): 시작 배율 × scale. 터치 핀치·세 손가락 중에는 막기만(이중 적용 0 — 터치 경로가 처리).
+    let gesture: { readonly startFactor: number; readonly anchor: Anchor } | null = null;
+    let gestureScale: number | null = null;
+    let gestureFrame: number | null = null;
+    let gestureChanged = false;
+    const gestureRender = () => {
+      gestureFrame = null;
+      const g = gesture;
+      const scale = gestureScale;
+      gestureScale = null;
+      if (g === null || scale === null) return;
+      const t = target.current;
+      const before = t.factor();
+      t.zoomTo(g.startFactor * scale, g.anchor);
+      if (t.factor() !== before) gestureChanged = true;
+    };
+    const stopGesture = () => {
+      if (gestureFrame !== null) cancelAnimationFrame(gestureFrame);
+      gestureFrame = null;
+      gestureScale = null;
+      gesture = null;
+      gestureChanged = false;
+    };
+    const gesturePoint = (e: Event): Point | undefined => {
+      const { clientX, clientY } = e as Event & { readonly clientX?: number; readonly clientY?: number };
+      return typeof clientX === 'number' && typeof clientY === 'number' ? { x: clientX, y: clientY } : undefined;
+    };
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      const i = img.current;
+      if (pinch !== null || blocked || !target.current.ready() || i === null) return;
+      gesture = { startFactor: target.current.factor(), anchor: captureAnchor(el, i, gesturePoint(e)) };
+      gestureChanged = false;
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      if (gesture === null || pinch !== null || blocked) return;
+      const scale = (e as Event & { readonly scale?: number }).scale;
+      if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0) return;
+      gestureScale = scale;
+      if (gestureFrame === null) gestureFrame = requestAnimationFrame(gestureRender);
+    };
+    const onGestureEnd = (e: Event) => {
+      e.preventDefault();
+      if (gesture === null) return;
+      if (gestureScale !== null) gestureRender();
+      const changed = gestureChanged;
+      stopGesture();
+      if (changed) target.current.announce();
+    };
     const active = { passive: false } as const;
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, active);
     el.addEventListener('touchend', onEnd, active);
     el.addEventListener('touchcancel', onEnd, { passive: true });
-    el.addEventListener('gesturestart', onGesture, active);
-    el.addEventListener('gesturechange', onGesture, active);
+    el.addEventListener('gesturestart', onGestureStart, active);
+    el.addEventListener('gesturechange', onGestureChange, active);
+    el.addEventListener('gestureend', onGestureEnd, active);
     return () => {
       stopFrame();
+      stopGesture();
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
       el.removeEventListener('touchcancel', onEnd);
-      el.removeEventListener('gesturestart', onGesture);
-      el.removeEventListener('gesturechange', onGesture);
+      el.removeEventListener('gesturestart', onGestureStart);
+      el.removeEventListener('gesturechange', onGestureChange);
+      el.removeEventListener('gestureend', onGestureEnd);
     };
   }, [body, img, target]);
 }

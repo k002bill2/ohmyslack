@@ -10,7 +10,7 @@ import { useTouchZoom, type TouchZoomTarget } from './use-touch-zoom.js';
 export const ZOOM_STEPS: readonly number[] = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2, 3]);
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3;
-/** Ctrl+휠: 한 눈금(100px)당 ×1.1, 줄 단위 휠은 3줄 = 한 눈금. */
+/** Ctrl/⌘+휠: 한 눈금(100px)당 ×1.1, 줄 단위 휠은 3줄 = 한 눈금. */
 const WHEEL_NOTCH_PX = 100;
 const WHEEL_LINE_PX = WHEEL_NOTCH_PX / 3;
 const WHEEL_RATIO = 1.1;
@@ -67,7 +67,7 @@ export interface ImageZoom {
 }
 
 /**
- * 배율 상태 + 기준점 스크롤 유지 + 본문 포커스 한정 키(+ = - 0) + Ctrl+휠. naturalWidth가 null이면 로드 전(모든 동작 무반응).
+ * 배율 상태 + 기준점 스크롤 유지 + 본문 포커스 한정 키(+ = - 0) + Ctrl/⌘+휠. naturalWidth가 null이면 로드 전(모든 동작 무반응).
  * Ctrl+휠은 React onWheel(passive)로는 preventDefault가 무시되므로 addEventListener(passive: false)로 붙인다 — 없으면 브라우저 확대가 함께 일어난다.
  */
 export function useImageZoom(body: RefObject<HTMLElement | null>, img: RefObject<HTMLImageElement | null>, naturalWidth: number | null): ImageZoom {
@@ -190,7 +190,7 @@ export function useImageZoom(body: RefObject<HTMLElement | null>, img: RefObject
   };
 }
 
-/** 본문 위 Ctrl+휠(트랙패드 핀치 포함): 항상 기본 동작(브라우저 확대)을 막고, 로드 뒤에만 포인터 기준 연속 확대. 낭독은 멈춘 뒤 마지막 값 1회. */
+/** 본문 위 Ctrl/⌘+휠(트랙패드 핀치 포함): 항상 기본 동작(브라우저 확대)을 막고, 로드 뒤에만 포인터 기준 연속 확대. 낭독은 멈춘 뒤 마지막 값 1회. */
 function useWheelZoom(
   body: RefObject<HTMLElement | null>,
   apply: (next: number, point?: { readonly x: number; readonly y: number }) => boolean,
@@ -202,7 +202,7 @@ function useWheelZoom(
     const el = body.current;
     if (el === null) return;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const notches = Math.max(-1, Math.min(1, -wheelPixels(e, el) / WHEEL_NOTCH_PX));
       const next = clampFactor(latest.current.factor * WHEEL_RATIO ** notches);
