@@ -265,11 +265,16 @@ describe('CSS 계약(앱 CSS 전체 캐스케이드 승자 — css-cascade.ts)',
     expect(cascaded(copy, rules, 'flex', fine)).toBe('none');
     expect(cascaded(detail, rules, 'min-width', fine)).toBe('0');
     expect(cascaded(sub, rules, 'overflow', fine)).toBeUndefined();
+    const refresh = readFileSync(resolve(__dirname, '../../src/features/layout/refresh.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const redeclared = [...refresh.matchAll(/([^{}]+)\{/g)].filter((m) => (m[1] ?? '').split(',').some((s) => s.trim() === '.status-row'));
+    expect(redeclared).toHaveLength(0);
   });
 
   it('SB-COPY-17 좁은 행: .status-row-sub flex-wrap: wrap, detail flex-basis 0 아님(최소 폭 미만이면 칩이 다음 줄)', () => {
     const { detail, sub, copy } = mountRow();
     expect(cascaded(sub, rules, 'flex-wrap', fine)).toBe('wrap');
+    expect(cascaded(sub, rules, 'white-space', fine)).not.toBe('nowrap');
+    expect(['normal', undefined]).toContain(cascaded(sub, rules, 'white-space', fine));
     expect(cascaded(detail, rules, 'flex', fine)).toBe('1 1 10em');
     expect(cascaded(detail, rules, 'max-inline-size', fine)).toBe('fit-content');
     expect(cascaded(detail, rules, 'min-width', fine)).toBe('0');
@@ -303,6 +308,27 @@ describe('CSS 계약(앱 CSS 전체 캐스케이드 승자 — css-cascade.ts)',
     copy.setAttribute('data-state', 'failed');
     expect(at('background', true)).toEqual(['var(--bg-elevated)', 'var(--bg-elevated)']);
     expect(at('color', true)).toEqual(['var(--danger-text)', 'var(--danger-text)']);
+  });
+
+  it('SB-COPY-25 칩 세로 중심 = detail 첫 줄 중심: detail line-height 고정 15px(레이어 14px, 이모지가 첫 줄을 키우지 못함), .status-row-sub align-items flex-start, 칩 margin-block 음수 대칭 — 캐스케이드 승자', () => {
+    const { detail, sub, copy } = mountRow();
+    for (const m of [fine, coarse]) {
+      expect(cascaded(detail, rules, 'line-height', m)).toBe('15px');
+      expect(cascaded(sub, rules, 'align-items', m)).toBe('flex-start');
+      expect(cascaded(copy, rules, 'margin', m)).toBe('-1.5px 0');
+    }
+    cleanup();
+    render(
+      <section className="status-layer">
+        <ul className="status-list">
+          <StatusBoardRow botUserId={BOT_A} item={ITEM} now={NOW.getTime()} href={HREF} onOpen={vi.fn()} />
+        </ul>
+      </section>,
+    );
+    const layerDetail = document.querySelector('.status-row-detail')!;
+    const layerCopy = document.querySelector('.status-row-copy')!;
+    expect(cascaded(layerDetail, rules, 'line-height', fine)).toBe('14px');
+    expect(cascaded(layerCopy, rules, 'margin-block', fine)).toBe('-2px');
   });
 
   it('SB-COPY-24 칩 hover 중에도 행 hover 면 --bg-hover 유지(칩 면은 칩 hover 토큰), 아무것도 hover 아니면 행 면 없음', () => {

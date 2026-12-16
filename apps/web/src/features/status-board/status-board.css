@@ -218,12 +218,14 @@
   flex: 1 1 10em;
   max-inline-size: fit-content;
   font-size: var(--text-sm);
+  line-height: 15px;
   color: var(--text-muted);
 }
 /*
  * 번호 칩(§2-24-3 구성 6): detail 줄 끝(없으면 label 아래 한 줄). 링크 ::after 위(z-index 1)라 칩만 복사, 나머지는 행 이동.
  * 테두리 없음, 면 --bg-elevated(카드 --bg-app·행 hover --bg-hover와 구분), hover --bg-hover-strong, 글자 --text.
  * 복사됨은 면을 --bg-app으로(--success-text 대비 4.60:1 — elevated 위는 4.15 미달), 실패는 --bg-elevated 고정(--danger-text 4.58:1, hover-strong 위는 4.27 미달).
+ * 세로 정렬: detail 줄 높이를 고정(15px, 레이어 14px)해 이모지 글리프가 첫 줄 높이를 키우지 못하게 하고, 칩은 flex-start + 같은 줄 높이 중심 → 칩 중심 = detail 첫 줄 중심.
  * 보이는 높이 18px, 위아래 음수 margin으로 바깥 높이를 detail 줄(15px) 안에 맞춰 행 높이를 키우지 않는다(레이어 detail 14px은 -2px).
  * 투명 ::after는 padding box(=칩 18px) 기준: 세로 -3px → 24px(정밀) · -7px → 32px(compact·coarse), 가로 0 → 칩 폭.
  * 세 글자를 한 칸에 겹쳐 폭 고정.
@@ -414,6 +416,9 @@
 .status-layer .status-row-detail,
 .status-layer .status-group-title {
   font-size: var(--text-xs);
+}
+.status-layer .status-row-detail {
+  line-height: 14px;
 }
 .status-layer .status-row-copy {
   margin-block: -2px;
