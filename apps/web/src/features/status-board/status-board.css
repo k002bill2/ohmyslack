@@ -221,9 +221,10 @@
 }
 /*
  * 번호 칩(§2-24-3 구성 6): detail 줄 끝(없으면 label 아래 한 줄). 링크 ::after 위(z-index 1)라 칩만 복사, 나머지는 행 이동.
- * 면 --bg-app 고정(행·칩 hover에도 바꾸지 않음 — 복사됨 --success-text 대비 4.60:1 유지), 경계 --border(≥ 3:1), 글자 --text.
+ * 테두리 없음, 면 --bg-elevated(카드 --bg-app·행 hover --bg-hover와 구분), hover --bg-hover-strong, 글자 --text.
+ * 복사됨은 면을 --bg-app으로(--success-text 대비 4.60:1 — elevated 위는 4.15 미달), 실패는 --bg-elevated 고정(--danger-text 4.58:1, hover-strong 위는 4.27 미달).
  * 보이는 높이 18px, 위아래 음수 margin으로 바깥 높이를 detail 줄(15px) 안에 맞춰 행 높이를 키우지 않는다(레이어 detail 14px은 -2px).
- * 투명 ::after는 padding box(테두리 1px 안쪽, 16px) 기준이라 테두리를 보정해 세로 -4px → 24px(정밀) · -8px → 32px(compact·coarse), 가로 -1px → 칩 폭.
+ * 투명 ::after는 padding box(=칩 18px) 기준: 세로 -3px → 24px(정밀) · -7px → 32px(compact·coarse), 가로 0 → 칩 폭.
  * 세 글자를 한 칸에 겹쳐 폭 고정.
  */
 .status-row-copy {
@@ -237,10 +238,10 @@
   min-inline-size: 24px;
   min-block-size: 18px;
   margin: -1.5px 0;
-  padding: 0 var(--space-1);
-  border: 1px solid var(--border);
+  padding: 0 calc(var(--space-1) + 1px);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--bg-app);
+  background: var(--bg-elevated);
   color: var(--text);
   font: inherit;
   font-size: var(--text-xs);
@@ -252,27 +253,29 @@
 .status-row-copy::after {
   content: '';
   position: absolute;
-  inset: -4px -1px;
+  inset: -3px 0;
 }
 [data-layout='compact'] .status-row-copy::after {
-  inset: -8px -1px;
+  inset: -7px 0;
 }
 @media (pointer: coarse) {
   .status-row-copy::after {
-    inset: -8px -1px;
+    inset: -7px 0;
   }
 }
 .status-row-copy:hover {
-  border-color: var(--text-muted);
+  background: var(--bg-hover-strong);
 }
 .status-row-copy:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 .status-row-copy[data-state='copied'] {
+  background: var(--bg-app);
   color: var(--success-text);
 }
 .status-row-copy[data-state='failed'] {
+  background: var(--bg-elevated);
   color: var(--danger-text);
 }
 .status-row-copy-face {

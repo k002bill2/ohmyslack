@@ -198,18 +198,22 @@ describe('CSS 계약(cascade 마지막 선언 기준)', () => {
     expect(ruleBody('.status-row-copy')).toMatch(/min-block-size: 18px/);
     expect(ruleBody('.status-row-copy')).toMatch(/margin: -1.5px 0/);
     expect(ruleBody('.status-row-copy')).toMatch(/min-inline-size: 24px/);
-    expect(ruleBody('.status-row-copy::after')).toMatch(/inset: -4px -1px/);
-    expect(ruleBody("[data-layout='compact'] .status-row-copy::after")).toMatch(/inset: -8px -1px/);
-    expect(css).toMatch(/@media \(pointer: coarse\) \{[^@]*\.status-row-copy::after \{[^}]*inset: -8px -1px/);
+    expect(ruleBody('.status-row-copy::after')).toMatch(/inset: -3px 0/);
+    expect(ruleBody("[data-layout='compact'] .status-row-copy::after")).toMatch(/inset: -7px 0/);
+    expect(css).toMatch(/@media \(pointer: coarse\) \{[^@]*\.status-row-copy::after \{[^}]*inset: -7px 0/);
   });
 
-  it('SB-COPY-13 대비: 칩 면 --bg-app 고정(hover에도), 테두리 --border, 글자 평상 --text · 복사됨 --success-text · 실패 --danger-text', () => {
+  it('SB-COPY-13 대비: 테두리 없음·면 --bg-elevated, hover --bg-hover-strong, 복사됨 면 --bg-app + --success-text, 실패 면 --bg-elevated + --danger-text', () => {
     const c = ruleBody('.status-row-copy');
-    expect(c).toMatch(/background: var\(--bg-app\)/);
-    expect(c).toMatch(/border: 1px solid var\(--border\)/);
+    expect(c).toMatch(/background: var\(--bg-elevated\)/);
+    expect(c).toMatch(/border: 0;/);
+    expect(c).not.toMatch(/border-color|border: 1px/);
     expect(c).toMatch(/color: var\(--text\)/);
-    expect(ruleBody('.status-row-copy:hover')).not.toMatch(/background/);
+    expect(ruleBody('.status-row-copy:hover')).toMatch(/background: var\(--bg-hover-strong\)/);
+    expect(ruleBody('.status-row-copy:hover')).not.toMatch(/border/);
+    expect(ruleBody(".status-row-copy[data-state='copied']")).toMatch(/background: var\(--bg-app\)/);
     expect(ruleBody(".status-row-copy[data-state='copied']")).toMatch(/color: var\(--success-text\)/);
+    expect(ruleBody(".status-row-copy[data-state='failed']")).toMatch(/background: var\(--bg-elevated\)/);
     expect(ruleBody(".status-row-copy[data-state='failed']")).toMatch(/color: var\(--danger-text\)/);
   });
 });
