@@ -159,7 +159,8 @@
   position: absolute;
   inset: 0;
 }
-.status-row-body:has(.status-row-link:hover, .status-row-copy:hover) {
+.status-row-body:has(.status-row-link:hover),
+.status-row-body:has(.status-row-link):has(.status-row-copy:hover) {
   background: var(--bg-hover);
 }
 .status-row-body:has(.status-row-link:focus-visible) {

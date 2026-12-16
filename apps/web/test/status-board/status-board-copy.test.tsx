@@ -239,11 +239,11 @@ describe('링크 접근 이름·구조', () => {
 
 describe('CSS 계약(앱 CSS 전체 캐스케이드 승자 — css-cascade.ts)', () => {
   /** 실제 행 DOM(링크 행, 칩 있음) — compact면 [data-layout='compact'] 조상 아래. */
-  const mountRow = (compact = false) => {
+  const mountRow = (compact = false, href: string | null = HREF) => {
     render(
       <div {...(compact ? { 'data-layout': 'compact' } : {})}>
         <ul className="status-list">
-          <StatusBoardRow botUserId={BOT_A} item={ITEM} now={NOW.getTime()} href={HREF} onOpen={vi.fn()} />
+          <StatusBoardRow botUserId={BOT_A} item={ITEM} now={NOW.getTime()} href={href} onOpen={vi.fn()} />
         </ul>
       </div>,
     );
@@ -268,13 +268,12 @@ describe('CSS 계약(앱 CSS 전체 캐스케이드 승자 — css-cascade.ts)',
   });
 
   it('SB-COPY-17 좁은 행: .status-row-sub flex-wrap: wrap, detail flex-basis 0 아님(최소 폭 미만이면 칩이 다음 줄)', () => {
-    expect(ruleBody('.status-row-sub')).toMatch(/flex-wrap: wrap/);
-    const d = ruleBody('.status-row-detail');
-    expect(d).toMatch(/flex: 1 1 10em/);
-    expect(d).not.toMatch(/flex: [^;]* 0(px|%)?;/);
-    expect(d).toMatch(/max-inline-size: fit-content/);
-    expect(ruleBody('.status-row-copy')).toMatch(/flex: none/);
-    expect(ruleBody('.status-row-sub')).not.toMatch(/nowrap/);
+    const { detail, sub, copy } = mountRow();
+    expect(cascaded(sub, rules, 'flex-wrap', fine)).toBe('wrap');
+    expect(cascaded(detail, rules, 'flex', fine)).toBe('1 1 10em');
+    expect(cascaded(detail, rules, 'max-inline-size', fine)).toBe('fit-content');
+    expect(cascaded(detail, rules, 'min-width', fine)).toBe('0');
+    expect(cascaded(copy, rules, 'flex', fine)).toBe('none');
   });
 
   it('SB-COPY-12 히트 영역 ::after(padding box 18px 기준) 세로 24(정밀)·32(compact·coarse), 칩 최소 폭 24, 음수 margin으로 detail 줄 높이 유지 — 캐스케이드 승자', () => {
@@ -311,6 +310,13 @@ describe('CSS 계약(앱 CSS 전체 캐스케이드 승자 — css-cascade.ts)',
     expect(cascaded(body, rules, 'background', fine)).toBeUndefined();
     expect(cascaded(body, rules, 'background', { ...fine, hover: [link] })).toBe('var(--bg-hover)');
     expect(cascaded(body, rules, 'background', { ...fine, hover: [copy] })).toBe('var(--bg-hover)');
+    expect(cascaded(copy, rules, 'background', { ...fine, hover: [copy] })).toBe('var(--bg-hover-strong)');
+  });
+
+  it('SB-COPY-24b 비링크 행(href null)은 칩 hover에도 행 body 배경 없음(UI_STATES §2-24-3 「hover 없음」)', () => {
+    const { body, copy } = mountRow(false, null);
+    expect(cascaded(body, rules, 'background', fine)).toBeUndefined();
+    expect(cascaded(body, rules, 'background', { ...fine, hover: [copy] })).toBeUndefined();
     expect(cascaded(copy, rules, 'background', { ...fine, hover: [copy] })).toBe('var(--bg-hover-strong)');
   });
 
