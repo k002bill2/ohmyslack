@@ -1,0 +1,227 @@
+/** 진행 현황 행 「번호 칩」(UI_STATES §2-24-3 구성 6 번호 칩, TRD R3.43 `copy`). 참고 출처: 일반 관념(목록 행 식별자 복사 칩). */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StatusBoardRow, StatusBoardScreen, type StatusBoardScreenProps } from '../../src/features/status-board/index.js';
+import { toStatusBoardView, type StatusBoardItemView } from '../../src/data/status-boards.js';
+import type { Space } from '../../src/data/index.js';
+import { COPY_NOTE_MS } from '../../src/features/conversation/index.js';
+import { MESSAGE_MENU_COPY, STATUS_BOARD_COPY } from '../../src/ui/copy.js';
+import { CONV } from '../sync/fake-server.js';
+import { BOT_A, NOW, board, minutesAgo } from './fixtures.js';
+
+const css = readFileSync(resolve(__dirname, '../../src/features/status-board/status-board.css'), 'utf8');
+const refreshCss = readFileSync(resolve(__dirname, '../../src/features/layout/refresh.css'), 'utf8');
+/** 선택자 목록에 selector가 든 모든 규칙 본문(@media 안 포함). */
+function ruleBody(selector: string, source: string = css): string {
+  const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '');
+  const bodies = [...stripped.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter((m) => (m[1] ?? '').split(',').some((s) => s.trim() === selector))
+    .map((m) => m[2] ?? '');
+  if (bodies.length === 0) throw new Error(`rule not found: ${selector}`);
+  return bodies.join('\n');
+}
+
+const HREF = `/c/${CONV}`;
+const ITEM: StatusBoardItemView = Object.freeze({ id: 'r1', state: 'running', group: '레인', label: 'stboard-spec 명세 작성', detail: 'Designer · tier M', startedAt: minutesAgo(12), copy: '%cd6a' });
+
+let writeText: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  writeText = vi.fn(async () => undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+function renderRow(item: StatusBoardItemView = ITEM, href: string | null = HREF) {
+  const onOpen = vi.fn();
+  render(
+    <ul>
+      <StatusBoardRow botUserId={BOT_A} item={item} now={NOW.getTime()} href={href} onOpen={onOpen} />
+    </ul>,
+  );
+  return { onOpen };
+}
+const chip = () => screen.getByRole('button', { name: STATUS_BOARD_COPY.copyLabel('%cd6a') });
+const face = () => chip().querySelector('[data-face][data-active]')!;
+const note = () => document.querySelector('.status-row [role="status"]')!;
+const flushAsync = async () => {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+};
+
+describe('번호 칩 표시', () => {
+  it('SB-COPY-1 copy 있음 → 칩(보이는 글자 %cd6a, 접근 이름·title 「%cd6a 복사」, type=button), detail 줄 안·<a> 밖', () => {
+    renderRow();
+    const c = chip();
+    expect(face().textContent).toBe('%cd6a');
+    expect(c.getAttribute('title')).toBe('%cd6a 복사');
+    expect(c.getAttribute('type')).toBe('button');
+    expect(c.closest('a')).toBeNull();
+    expect(c.closest('.status-row-sub')).not.toBeNull();
+    expect(c.closest('.status-row-detail')).toBeNull();
+  });
+
+  it('SB-COPY-2 copy 없음 → 칩 0·낭독 영역 0', () => {
+    renderRow({ id: ITEM.id, state: ITEM.state, group: ITEM.group, label: ITEM.label, detail: ITEM.detail ?? '' });
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(document.querySelector('.status-row-copy')).toBeNull();
+  });
+
+  it('SB-COPY-3 detail 없는 항목·실패 행·비링크 행도 label 아래 한 줄에 칩만', () => {
+    renderRow({ id: ITEM.id, state: 'failed', group: ITEM.group, label: ITEM.label, copy: '%cd6a' }, null);
+    const c = chip();
+    expect(c.closest('.status-row-sub')).not.toBeNull();
+    expect(document.querySelector('.status-row-detail')).toBeNull();
+    expect(document.querySelector('a')).toBeNull();
+  });
+});
+
+describe('번호 칩 동작', () => {
+  it('SB-COPY-4 칩 클릭 → writeClipboard(%cd6a) · onOpen 미호출, label 링크 클릭 → onOpen', async () => {
+    const { onOpen } = renderRow();
+    fireEvent.click(chip());
+    await flushAsync();
+    expect(writeText).toHaveBeenCalledWith('%cd6a');
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('link'));
+    expect(onOpen).toHaveBeenCalledWith(HREF, { botUserId: BOT_A, itemId: 'r1' });
+  });
+
+  it('SB-COPY-5 성공 → 칩 「복사됨」·role=status 「복사됨」, 접근 이름 고정·포커스 칩 유지, COPY_NOTE_MS 뒤 원복', async () => {
+    renderRow();
+    expect(note().textContent).toBe('');
+    chip().focus();
+    fireEvent.click(chip());
+    await flushAsync();
+    expect(face().textContent).toBe(STATUS_BOARD_COPY.copied);
+    expect(note().textContent).toBe(STATUS_BOARD_COPY.copied);
+    expect(chip().getAttribute('aria-label')).toBe('%cd6a 복사');
+    expect(document.activeElement).toBe(chip());
+    act(() => void vi.advanceTimersByTime(COPY_NOTE_MS - 1));
+    expect(face().textContent).toBe(STATUS_BOARD_COPY.copied);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(face().textContent).toBe('%cd6a');
+    expect(note().textContent).toBe('');
+  });
+
+  it('SB-COPY-6 거부 → 칩 「실패」·낭독 MESSAGE_MENU_COPY.copyFailed', async () => {
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    renderRow();
+    fireEvent.click(chip());
+    await flushAsync();
+    expect(face().textContent).toBe(STATUS_BOARD_COPY.copyFailedShort);
+    expect(note().textContent).toBe(MESSAGE_MENU_COPY.copyFailed);
+    expect(chip().getAttribute('data-state')).toBe('failed');
+  });
+
+  it('SB-COPY-7 칩 폭 유지: 세 글자(번호·복사됨·실패)를 늘 같은 칸에 겹쳐 두고 보이는 것만 바꾼다(폭 = 가장 긴 글자)', async () => {
+    renderRow();
+    const faces = () => [...chip().querySelectorAll('[data-face]')].map((f) => [f.getAttribute('data-face'), f.textContent, f.hasAttribute('data-active')]);
+    expect(faces()).toEqual([['idle', '%cd6a', true], ['copied', STATUS_BOARD_COPY.copied, false], ['failed', STATUS_BOARD_COPY.copyFailedShort, false]]);
+    fireEvent.click(chip());
+    await flushAsync();
+    expect(faces()).toEqual([['idle', '%cd6a', false], ['copied', STATUS_BOARD_COPY.copied, true], ['failed', STATUS_BOARD_COPY.copyFailedShort, false]]);
+    expect(ruleBody('.status-row-copy')).toMatch(/display: inline-grid/);
+    expect(ruleBody('.status-row-copy-face')).toMatch(/grid-area: 1 \/ 1/);
+    expect(ruleBody('.status-row-copy-face')).toMatch(/visibility: hidden/);
+    expect(ruleBody('.status-row-copy-face[data-active]')).toMatch(/visibility: visible/);
+  });
+
+  it('SB-COPY-8 언마운트 시 타이머 정리(남은 타이머 0)', async () => {
+    const view = render(
+      <ul>
+        <StatusBoardRow botUserId={BOT_A} item={ITEM} now={NOW.getTime()} href={HREF} onOpen={vi.fn()} />
+      </ul>,
+    );
+    fireEvent.click(chip());
+    await flushAsync();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('링크 접근 이름·구조', () => {
+  it('SB-COPY-9 링크 이름 = 상태 이름 + label(칩 글자 0), aria-describedby = detail·시각(칩 0)', async () => {
+    renderRow();
+    const link = screen.getByRole('link');
+    expect(link.textContent).toBe(`${STATUS_BOARD_COPY.state.running}${STATUS_BOARD_COPY.stateSeparator}${ITEM.label}`);
+    expect(link.textContent).not.toContain('%cd6a');
+    const ids = link.getAttribute('aria-describedby')!.split(' ');
+    expect(ids.map((id) => document.getElementById(id)!.textContent)).toEqual([ITEM.detail, '12분 경과']);
+    ids.forEach((id) => expect(document.getElementById(id)!.contains(chip())).toBe(false));
+    // jsdom 이름 계산은 인라인 자식 끝 공백을 다듬는다(브라우저는 「진행 중: 」 공백 유지) — 공백 유무만 허용하고 나머지는 정확히.
+    const sep = STATUS_BOARD_COPY.stateSeparator.trim();
+    expect(screen.getByRole('link', { name: (n) => n.replace(`${sep} `, sep) === `${STATUS_BOARD_COPY.state.running}${sep}${ITEM.label}` })).toBe(link);
+  });
+
+  it('SB-COPY-10 detail·시각 없는 링크 행 → aria-describedby 없음', () => {
+    renderRow({ id: 'x', state: 'queued', group: 'g', label: 'x' });
+    expect(screen.getByRole('link').hasAttribute('aria-describedby')).toBe(false);
+  });
+});
+
+describe('CSS 계약(cascade 마지막 선언 기준)', () => {
+  it('SB-COPY-11 a::after inset 0 행 덮기, 칩 relative + z-index 1(::after 위), 칩 flex:none·detail만 min-width 0 말줄임', () => {
+    expect(ruleBody('.status-row')).toMatch(/position: relative/);
+    const after = ruleBody('.status-row-link::after');
+    expect(after).toMatch(/position: absolute/);
+    expect(after).toMatch(/inset: 0/);
+    const c = ruleBody('.status-row-copy');
+    expect(c).toMatch(/position: relative/);
+    expect(c).toMatch(/z-index: 1/);
+    expect(c).toMatch(/flex: none/);
+    expect(ruleBody('.status-row-detail')).toMatch(/min-width: 0/);
+    expect(ruleBody('.status-row-sub')).not.toMatch(/overflow/);
+    expect(refreshCss).not.toMatch(/\.status-row/);
+  });
+
+  it('SB-COPY-12 히트 영역 ::after 높이 ≥ 24(정밀)·compact·coarse ≥ 32, 칩 최소 폭 24', () => {
+    expect(ruleBody('.status-row-copy')).toMatch(/min-inline-size: 24px/);
+    expect(ruleBody('.status-row-copy::after')).toMatch(/inset: -3px 0/);
+    expect(ruleBody("[data-layout='compact'] .status-row-copy::after")).toMatch(/inset: -7px 0/);
+    expect(css).toMatch(/@media \(pointer: coarse\) \{[^@]*\.status-row-copy::after \{[^}]*inset: -7px 0/);
+  });
+
+  it('SB-COPY-13 대비: 칩 면 --bg-app 고정(hover에도), 테두리 --border, 글자 평상 --text · 복사됨 --success-text · 실패 --danger-text', () => {
+    const c = ruleBody('.status-row-copy');
+    expect(c).toMatch(/background: var\(--bg-app\)/);
+    expect(c).toMatch(/border: 1px solid var\(--border\)/);
+    expect(c).toMatch(/color: var\(--text\)/);
+    expect(ruleBody('.status-row-copy:hover')).not.toMatch(/background/);
+    expect(ruleBody(".status-row-copy[data-state='copied']")).toMatch(/color: var\(--success-text\)/);
+    expect(ruleBody(".status-row-copy[data-state='failed']")).toMatch(/color: var\(--danger-text\)/);
+  });
+});
+
+describe('데이터 매핑', () => {
+  it('SB-COPY-15 toStatusBoardView: wire copy → 화면 copy, 없으면 키 없음', () => {
+    const v = toStatusBoardView(board({ items: [{ id: 'a', state: 'running', group: 'g', label: 'a', copy: '%cd6a' }, { id: 'b', state: 'running', group: 'g', label: 'b' }] }));
+    expect(v.items[0]!.copy).toBe('%cd6a');
+    expect('copy' in v.items[1]!).toBe(false);
+  });
+});
+
+describe('포커스 복원', () => {
+  it('SB-COPY-14 칩에 포커스 중 항목이 다른 group으로 옮겨 행이 다시 만들어져도 포커스가 body로 빠지지 않고 그 항목 링크로', () => {
+    const SPACES: readonly Space[] = [{ id: CONV, kind: 'channel', name: '일반', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 }];
+    const item = { id: 'm', state: 'running' as const, group: '레인', label: '항목 m', copy: '#95d2', link: { conversation_id: CONV } };
+    const props: StatusBoardScreenProps = { view: { boards: [toStatusBoardView(board({ items: [item] }))], error: null }, refresh: vi.fn(async () => undefined), spaces: SPACES, onOpen: vi.fn() };
+    const view = render(<StatusBoardScreen {...props} />);
+    const c = screen.getByRole('button', { name: STATUS_BOARD_COPY.copyLabel('#95d2') });
+    act(() => c.focus());
+    expect(document.activeElement).toBe(c);
+    const moved = toStatusBoardView(board({ revision: 2, items: [{ ...item, state: 'done', group: '최근 종결' }] }));
+    view.rerender(<StatusBoardScreen {...props} view={{ boards: [moved], error: null }} />);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector('[data-status-item="m"] .status-row-link'));
+  });
+});

@@ -850,4 +850,8 @@ export const STATUS_BOARD_COPY = Object.freeze({
   viewAll: '전체 보기',
   collapse: '접기',
   hideSession: '이 세션에서 숨기기',
+  /** G-266 행 번호 칩(`copy` 필드): 접근 이름·툴팁(보이는 번호 포함, 상태와 무관하게 고정) · 칩 글자(성공·실패). 실패 낭독은 MESSAGE_MENU_COPY.copyFailed. */
+  copyLabel: (code: string) => `${code} 복사`,
+  copied: '복사됨',
+  copyFailedShort: '실패',
 });

@@ -199,7 +199,7 @@
 }
 .status-row-sub {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   gap: var(--space-2);
   min-width: 0;
   margin-top: var(--space-1);
@@ -213,6 +213,67 @@
   min-width: 0;
   font-size: var(--text-sm);
   color: var(--text-muted);
+}
+/*
+ * 번호 칩(§2-24-3 구성 6): detail 줄 끝(없으면 label 아래 한 줄). 링크 ::after 위(z-index 1)라 칩만 복사, 나머지는 행 이동.
+ * 면 --bg-app 고정(행·칩 hover에도 바꾸지 않음 — 복사됨 --success-text 대비 4.60:1 유지), 경계 --border(≥ 3:1), 글자 --text.
+ * 보이는 높이 18px, 투명 ::after 히트 영역 세로 24px(정밀) · 32px(compact·coarse). 세 글자를 한 칸에 겹쳐 폭 고정.
+ */
+.status-row-copy {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  box-sizing: border-box;
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+  min-inline-size: 24px;
+  min-block-size: 18px;
+  margin: 0;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.status-row-copy::after {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
+}
+[data-layout='compact'] .status-row-copy::after {
+  inset: -7px 0;
+}
+@media (pointer: coarse) {
+  .status-row-copy::after {
+    inset: -7px 0;
+  }
+}
+.status-row-copy:hover {
+  border-color: var(--text-muted);
+}
+.status-row-copy:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.status-row-copy[data-state='copied'] {
+  color: var(--success-text);
+}
+.status-row-copy[data-state='failed'] {
+  color: var(--danger-text);
+}
+.status-row-copy-face {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.status-row-copy-face[data-active] {
+  visibility: visible;
 }
 .status-row-time {
   font-size: var(--text-xs);

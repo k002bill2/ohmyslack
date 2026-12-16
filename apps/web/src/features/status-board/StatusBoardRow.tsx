@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { StatusBoardItemView } from '../../data';
 import { STATUS_BOARD_COPY } from '../../ui/copy.js';
 import { StateGlyph } from './icons.js';
+import { StatusRowCopyChip } from './StatusRowCopyChip.js';
 import { fullTime, itemTime } from './summarize.js';
 
 export interface StatusBoardRowProps {
@@ -31,6 +32,7 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen }: StatusBoa
   const time = itemTime(item, now);
   const baseId = useId();
   const hasDetail = item.detail !== undefined && item.detail !== '';
+  const hasCopy = item.copy !== undefined && item.copy !== '';
   const detailId = `${baseId}-detail`;
   const timeId = `${baseId}-time`;
   const describedBy = [hasDetail ? detailId : null, time !== null ? timeId : null].filter((v) => v !== null).join(' ');
@@ -65,11 +67,14 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen }: StatusBoa
               {title}
             </a>
           )}
-          {hasDetail && (
+          {(hasDetail || hasCopy) && (
             <span className="status-row-sub">
-              <span className="status-row-detail" id={detailId} title={item.detail}>
-                {item.detail}
-              </span>
+              {hasDetail && (
+                <span className="status-row-detail" id={detailId} title={item.detail}>
+                  {item.detail}
+                </span>
+              )}
+              {hasCopy && <StatusRowCopyChip code={item.copy ?? ''} />}
             </span>
           )}
         </span>

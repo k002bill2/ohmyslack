@@ -1,4 +1,6 @@
 /** CMP-45 2단계 진행 현황 레이어(UI_STATES §2-24-14–§2-24-20, STBOARD-AC-21–24·26–28·30). 참고 출처: 일반 관념(플로팅 진행 표시). */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StatusBoard, StatusBoardItem } from '../../../../packages/shared/src/status-board.js';
@@ -309,5 +311,23 @@ describe('STBOARD-AC-30 끊김 표시', () => {
     await expand();
     expect([...document.querySelectorAll('.status-layer-board-title')].map((h) => h.textContent)).toEqual(['가람 봇', 'Jarvis 진행 현황']);
     expect(document.querySelector('.status-layer-panel .status-stale[role="status"]')).not.toBeNull();
+  });
+});
+
+describe('번호 칩 — 사이드바 레이어', () => {
+  it('SB-COPY-16 레이어 폭에서도 같은 행 칩: 긴 detail이어도 칩은 detail 밖 flex 형제(flex:none)라 말줄임에 잘리지 않는다', async () => {
+    const long = '긴 상세 '.repeat(40).slice(0, 200);
+    await boot('/', 1280, [fresh([item('r1', 'running', { detail: long, copy: '%cd6a' })])]);
+    fireEvent.click(toggle());
+    await settle();
+    const panel = document.querySelector('.status-layer-panel')!;
+    const chip = [...panel.querySelectorAll<HTMLButtonElement>('.status-row-copy')].find((b) => b.getAttribute('aria-label') === STATUS_BOARD_COPY.copyLabel('%cd6a'))!;
+    expect(chip).toBeTruthy();
+    expect(chip.closest('.status-row-detail')).toBeNull();
+    expect(chip.previousElementSibling?.classList.contains('status-row-detail')).toBe(true);
+    expect(chip.closest('a')).toBeNull();
+    const css = readFileSync(resolve(__dirname, '../../src/features/status-board/status-board.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const layerRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => (m[1] ?? '').includes('.status-layer') && /status-row-(copy|sub)/.test(m[1] ?? ''));
+    layerRules.forEach((m) => expect(m[2]).not.toMatch(/flex|overflow|display/));
   });
 });

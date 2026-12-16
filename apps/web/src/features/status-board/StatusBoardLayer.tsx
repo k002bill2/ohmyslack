@@ -195,7 +195,7 @@ function LayerBody(props: LayerBodyProps) {
       {...(anyStale ? { 'data-stale': 'true' } : {})}
       onFocus={(ev) => {
         const t = ev.target instanceof HTMLElement ? ev.target : null;
-        const host = t?.classList.contains('status-row-link') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
+        const host = t?.matches('.status-row-link, .status-row-copy') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
         lastFocus.current = host === null || host === undefined ? null : { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' };
       }}
       onKeyDown={(e) => {
