@@ -124,6 +124,8 @@ export function ImagePreviewHost({ children, presenceOf }: { readonly children: 
       },
       register: (card) => {
         cards.current = new Set([...cards.current, card]);
+        // 열린 첨부의 카드가 다시 보이면 카드 없는 동안의 재판정(hidden)은 끝 — 이후 판정은 이 카드의 언마운트 하나로만.
+        if (openedRef.current?.attachment.id === card.attachmentId) hidden.current = null;
         return () => {
           cards.current = new Set([...cards.current].filter((c) => c !== card));
           const current = openedRef.current;
