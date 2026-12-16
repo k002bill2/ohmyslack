@@ -110,15 +110,16 @@ export function useImageZoom(body: RefObject<HTMLElement | null>, img: RefObject
     const b = body.current;
     const i = img.current;
     if (naturalWidth === null || b === null || i === null) return;
-    // 같은 본문 상자 폭·같은 배율에서 F가 A→B→A로 돌아오면(배율 경계에서 세로 스크롤바가 생겼다 사라지기를 반복) 지금 값을 유지한다.
-    let history: { readonly box: number; readonly factor: number; readonly fits: readonly number[] } = { box: -1, factor: -1, fits: [] };
+    // 같은 본문 상자(border-box 폭·높이)·같은 배율에서 F가 A→B→A로 돌아오면(배율 경계에서 세로 스크롤바가 생겼다 사라지기를 반복) 지금 값을 유지한다.
+    // 높이도 기준에 넣는다 — 창 높이 변경으로 스크롤바가 생기고 없어지는 것은 정당한 변화라 F가 따라가야 한다(2차 리뷰 P3-1).
+    let history: { readonly width: number; readonly height: number; readonly factor: number; readonly fits: readonly number[] } = { width: -1, height: -1, factor: -1, fits: [] };
     const measure = () => {
       const next = measureFit(b, i, naturalWidth);
-      const box = b.getBoundingClientRect().width;
+      const { width, height } = b.getBoundingClientRect();
       const { factor } = latest.current;
-      const fits = history.box === box && history.factor === factor ? history.fits : [];
+      const fits = history.width === width && history.height === height && history.factor === factor ? history.fits : [];
       if (fits.length >= 2 && next === fits[fits.length - 2] && next !== fits[fits.length - 1]) return;
-      history = { box, factor, fits: [...fits.slice(-1), next] };
+      history = { width, height, factor, fits: [...fits.slice(-1), next] };
       setFit(next);
     };
     measure();

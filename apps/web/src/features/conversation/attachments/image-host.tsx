@@ -100,9 +100,12 @@ export function ImagePreviewHost({ children }: { readonly children: ReactNode })
         const current = openedRef.current;
         const viewerOpen = current?.attachment.id === id;
         const list = cardsFor(id);
-        const card = (viewerOpen ? list.find((c) => regionOf(c.element) === current.region) : undefined) ?? list[0];
+        // 열려 있으면 연 영역의 카드, 닫힌 뒤면 포커스를 가진 카드(본문·스레드에 같은 첨부가 둘일 때 — 2차 리뷰 P3-2), 없으면 첫 카드.
+        const active = document.activeElement;
+        const card = (viewerOpen ? list.find((c) => regionOf(c.element) === current.region) : list.find((c) => active !== null && c.element.contains(active))) ?? list[0];
         const owned = ownsFocus(list, viewerOpen);
-        // 자리표시자로 바뀌면 카드 루트가 떨어져 나가므로 포커스 자리는 먼저 잡는다.
+        // 자리표시자로 바뀌면 카드 루트가 떨어져 나가므로 포커스 자리는 먼저 잡는다. WebKit 덮어쓰기 기준(overrideFrom)도 남는 부모(holder)로 —
+        // 떨어진 썸네일 div는 트리거(메시지 항목)의 자손이 아니게 되어 포커스가 메시지 항목에 남는다(2차 리뷰 별건 메모).
         const composer = card === undefined ? null : nearestComposer(card.element);
         const holder = card?.element.parentElement ?? null;
         flushSync(() => {
@@ -111,7 +114,7 @@ export function ImagePreviewHost({ children }: { readonly children: ReactNode })
         });
         if (!owned) return;
         const target = composer ?? holder?.querySelector<HTMLElement>('.attachment-expired') ?? (current === null ? null : fallbackComposer(current.region));
-        if (target !== null) focusWhenReleased(target, false, card?.element ?? null);
+        if (target !== null) focusWhenReleased(target, false, holder ?? card?.element ?? null);
       },
     };
   }, []);

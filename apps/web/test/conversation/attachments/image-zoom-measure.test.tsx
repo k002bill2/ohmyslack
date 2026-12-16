@@ -178,6 +178,23 @@ describe('본문 크기 변화 → F 재계산(ResizeObserver, 배율 % 유지)'
     expect(widths.at(-1)).toBe(widths.at(-3));
   });
 
+  it('창 높이가 바뀌는 사이 세로 스크롤바가 생겼다 사라지기를 반복하면(1280, 클래식 11px) F가 매번 따라간다 — 75% 폭 928↔936(2차 리뷰 P3-1)', () => {
+    const SCROLLBAR = 11;
+    const v = open({ width: 1600, height: 1000 }, 1280);
+    // 본문 상자(border-box) 폭 1280 고정, 높이는 창 높이에 따라 바뀐다. 낮은 창에서만 75% 이미지가 넘쳐 스크롤바가 생긴다.
+    let height = 891;
+    v.body.getBoundingClientRect = () => new DOMRect(0, BODY_TOP, 1280, height);
+    fireEvent.click(screen.getByRole('button', { name: ATTACHMENT_COPY.zoomOut }));
+    expect(v.width()).toBe('936px');
+    const steps: string[] = [];
+    for (const [h, client] of [[831, 1280 - SCROLLBAR], [891, 1280], [831, 1280 - SCROLLBAR], [891, 1280]] as const) {
+      height = h;
+      v.box.resize(client);
+      steps.push(v.width());
+    }
+    expect(steps).toEqual(['928px', '936px', '928px', '936px']);
+  });
+
   it('본문 영역을 관찰하고, 닫으면 관찰을 끊는다(window resize 리스너는 쓰지 않는다)', () => {
     const add = vi.spyOn(window, 'addEventListener');
     const v = open({ width: 1170, height: 6000 }, 1269);
