@@ -343,6 +343,156 @@ describe('WebKit: 트리거가 메시지 항목일 때 만료 포커스(2차 리
   });
 });
 
+/** 1280: 메시지 m1의 스레드를 열고, 다른 메시지 m2의 본문 썸네일로 뷰어를 연다(QA P3 재현 구조). */
+function mountThreadShell(img: AttachmentView) {
+  installViewport(1280);
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+  const base = memory();
+  let snap: Snapshot = seed({
+    messages: [
+      { id: 'm1', conversationId: 'c1', author: '홍길동', createdAt: T0, body: '스레드 원문', replyCount: 1 },
+      { id: 'r1', conversationId: 'c1', rootId: 'm1', author: '김철수', createdAt: T0, body: '답글', replyCount: 0 },
+      { id: 'm2', conversationId: 'c1', author: '김철수', createdAt: T0, body: '사진', replyCount: 0, attachments: [img] },
+    ],
+  });
+  const listeners = new Set<() => void>();
+  const ds: DataSource = {
+    ...base,
+    getSnapshot: () => snap,
+    subscribe(l) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+  render(<App dataSource={ds} />);
+  const update = (next: (s: Snapshot) => Snapshot) =>
+    act(() => {
+      snap = next(snap);
+      listeners.forEach((l) => l());
+    });
+  return { update };
+}
+
+const mainThumb = () => document.querySelector<HTMLElement>('.conversation-pane [data-message-id="m2"] .attachment-image-open');
+const liveText = () => document.querySelector('div.visually-hidden[aria-live="polite"]')?.textContent;
+
+async function openMainWithThread() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'general' }));
+  });
+  const reply = document.querySelector<HTMLElement>('[data-reply-for="m1"]');
+  if (reply === null) throw new Error('답글 버튼 없음');
+  act(() => {
+    fireEvent.click(reply);
+  });
+  expect(document.querySelector('.thread-panel')).not.toBeNull();
+  const button = mainThumb();
+  if (button === null) throw new Error('본문 썸네일 없음');
+  button.focus();
+  act(() => {
+    fireEvent.click(button);
+  });
+  const dialog = viewer();
+  fireEvent.load(within(dialog).getByRole('img', { name: ATTACHMENT_COPY.imageAlt }));
+  const zoomIn = within(dialog).getByRole('button', { name: ATTACHMENT_COPY.zoomIn });
+  for (let i = 0; i < 3; i += 1) fireEvent.click(zoomIn);
+  expect(level()).toBe('200%');
+}
+
+describe('스레드 열림 + 본문 카드로 연 뷰어: compact 전환으로 카드가 잠시 없어져도 유지(QA P3)', () => {
+  it('1280 → 390: 본문 카드 0장이어도 dialog·200% 유지 → 1280 복귀 유지 → Esc면 본문 썸네일', async () => {
+    mountThreadShell(tall());
+    await openMainWithThread();
+    rotate(390);
+    expect(layout()).toBe('compact');
+    expect(mainThumb()).toBeNull();
+    await settle();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(level()).toBe('200%');
+    rotate(1280);
+    await settle();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(level()).toBe('200%');
+    act(() => {
+      fireEvent.keyDown(viewer(), { key: 'Escape' });
+    });
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(mainThumb());
+  });
+
+  it('390에서 Esc(원래 카드 없음): 포커스는 BODY가 아니라 보이는 작성기', async () => {
+    mountThreadShell(tall());
+    await openMainWithThread();
+    rotate(390);
+    await settle();
+    act(() => {
+      fireEvent.keyDown(viewer(), { key: 'Escape' });
+    });
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(document.querySelector('[data-composer] textarea'));
+  });
+
+  it('390에서 원격 삭제: 닫힘 + 작성기 포커스 + G-61 1회', async () => {
+    const { update } = mountThreadShell(tall());
+    await openMainWithThread();
+    rotate(390);
+    await settle();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === 'm2' ? { ...m, deleted: true } : m)) }));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-composer] textarea'));
+    expect(liveText()).toBe(ATTACHMENT_COPY.expired);
+  });
+
+  it('390에서 첨부 만료(데이터): 닫힘 + 작성기 포커스', async () => {
+    const { update } = mountThreadShell(tall());
+    await openMainWithThread();
+    rotate(390);
+    await settle();
+    update((s) => ({ ...s, messages: s.messages.map((m) => (m.id === 'm2' ? { ...m, attachments: (m.attachments ?? []).map((a) => ({ ...a, expired: true })) } : m)) }));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-composer] textarea'));
+  });
+
+  it('390에서 메시지가 데이터에서 빠지면(목록 재구성) 조용히 닫힘 — 낭독 0', async () => {
+    const { update } = mountThreadShell(tall());
+    await openMainWithThread();
+    rotate(390);
+    await settle();
+    update((s) => ({ ...s, messages: s.messages.filter((m) => m.id !== 'm2') }));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(liveText()).not.toBe(ATTACHMENT_COPY.expired);
+    expect(document.activeElement).toBe(document.querySelector('[data-composer] textarea'));
+  });
+});
+
+describe('자리표시자에 포커스가 있을 때 늦은 404(리뷰 P3-A)', () => {
+  it('닫힌 뒤 썸네일 로드 실패로 자리표시자 → 사용자가 자리표시자를 누름 → 늦은 404: 작성기로', async () => {
+    const head = deferredHead();
+    const { dialog } = openStandalone(tall());
+    fireEvent.click(within(dialog).getByRole('link', { name: ATTACHMENT_COPY.imageDownload }));
+    act(() => {
+      fireEvent.keyDown(viewer(), { key: 'Escape' });
+    });
+    await settle();
+    act(() => {
+      fireEvent.error(screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt }));
+    });
+    const placeholder = screen.getByText(ATTACHMENT_COPY.expired);
+    placeholder.focus();
+    expect(document.activeElement).toBe(placeholder);
+    head.respond(404);
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '작성기' }));
+  });
+});
+
 describe('「받기」 파일 이름(P2-2)', () => {
   it.each([
     ['image/png', 'image.png'],
