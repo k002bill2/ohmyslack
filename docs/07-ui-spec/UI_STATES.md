@@ -336,7 +336,7 @@
 |---|---|---|---|---|---|
 | 오디오 준비 | mime `audio/mpeg`, 만료 전 | 재생 버튼·길이(`duration_ms`)·진행 막대 | 버튼 이름(재생·일시정지) — (정본 없음 → §8 Q-H3), 길이는 텍스트 | 재생·일시정지·탐색 | 재생 실패 |
 | 오디오 재생 실패 | `<audio>` error 또는 401·404 | 경고 아이콘 + 실패 문구 — (정본 없음 → §8 Q-H3) | `role="status"` | 「다시 시도」 | 재시도 성공 → 오디오 준비 |
-| 이미지 | mime `image/png`·`image/jpeg`·`image/webp` | 썸네일(가로 넘침 0, 최대 폭은 D §5 정본). 서버 판정 가로·세로가 있으면 로드 전에 같은 비율·크기 상자를 확보(늦은 이미지가 위쪽 내용을 밀지 않게) | `alt` — (정본 없음 → §8 Q-H3) | 탭 → CMP-18 Dialog 확대 | — |
+| 이미지 | mime `image/png`·`image/jpeg`·`image/webp` | 썸네일(가로 넘침 0, 최대 폭은 D §5 정본). 서버 판정 가로·세로가 있으면 로드 전에 같은 비율·크기 상자를 확보(늦은 이미지가 위쪽 내용을 밀지 않게) | `alt` — (정본 없음 → §8 Q-H3) | 탭 → 이미지 뷰어(CMP-18 `Dialog size="viewer"`, 창 전체 100vw×100dvh — §2-21-2 컨테이너·머리와 같음, 분할 없이 모달). 기본 「폭 맞춤」(폭 = min(본문 내용 폭, 원본 폭), 세로 스크롤), 보조 줄 [축소][배율][확대][폭 맞춤] — 배율 50·75·100·125·150·200·300%(100% = 폭 맞춤), 본문 영역 포커스 중 `+` `-` `0`, 본문 위 Ctrl+휠. 상세는 §2-21-12(신설) 「이미지 뷰어」. (docprev-zoom 2026-12-16, 영환님 요청 「세로로 긴 이미지 … 너비는 파일보기처럼 full로 해서 줌인아웃」) | — |
 | 만료 자리표시자 | 첨부 projection `expired = true`(바이트 삭제 또는 `expires_at` 경과, T §4) | muted 자리표시자 문구 — (정본 없음 → §8 Q-H3) | 텍스트 | 없음 | 없음(최종 상태) |
 
 지정 테스트(보조): `apps/web/test/conversation/attachments/audio-attachment.test.tsx`(DD 6-2 FR-OPS-05). 실기: `QA-FR-OPS-05`(iPhone PWA, 잠금 화면 재생 여부 기록).
@@ -424,7 +424,7 @@
 | 채널 삭제 확인(FR-CONV-06) | 진입: 헤더 더보기 「채널 삭제…」 — 채널이고 `account.role === 'owner'`일 때만(나간 채널 포함, DM·멤버는 항목 없음). 기본: 제목·본문(COPY_GAPS G-23b)·「취소」/「삭제」(danger). 진행: 두 버튼 비활성·Dialog 닫기 잠금·중복 요청 0. 성공: Dialog 닫힘 → 목록에서 즉시 제거·초안 폐기 → 사이드바 다음 채널(없으면 이전, 없으면 빈 상태)로 이동, 포커스는 대화 제목(작성기 아님, 터치 포함). 다른 기기·멤버: WS `conversation.deleted` → 목록 제거, 보던 대화면 「없는 대화」 안내 | 실패(403·404·네트워크) → Dialog 유지 + `ErrorState`, 목록 불변. 취소·Escape → 요청 0, 포커스 「대화 더보기」 복귀 |
 | 멤버 비활성화 확인 | 「이 멤버의 모든 기기가 5초 안에 로그아웃되며 다시 로그인할 수 없습니다」 | 오류 → `ErrorState` |
 | 메시지 삭제 확인 | 확인 본문 문구 → §8 Q-1 | 403·404 → 재시도 불가 안내 |
-| 단축키 안내 | `Ctrl/⌘+/`로 열림. 내용 = D §7-3 키맵 | — |
+| 단축키 안내 | `Ctrl/⌘+/`로 열림. 내용 = D §7-3 키맵(docprev-zoom 2026-12-16: 「이미지 뷰어」 행 추가 — copy.ts `SHORTCUT_ROWS`, §2-21-12) | — |
 | 기기 로그아웃 확인(ADR-002 1c) | COPY_GAPS G-69 | 요청 중 busy(닫기 차단)·오류·404 → §2-14 |
 
 ### 2-9. CMP-19 `LoginForm` / `InviteAccept` (D §6-2, §4-2; 제한 수치 T §5)
@@ -1465,6 +1465,7 @@
 
 ### 2-21. CMP-42 `DocumentPreview` — 문서 미리보기 뷰어 (docprev-design 2026-12-09, 서버 계약 ADR-005(채택)·TRD §6-1-2, 문구 COPY_GAPS G-179–G-204)
 
+- 개정 2026-12-16(docprev-zoom-fix1): §2-21-12 — 이미지 뷰어 열림 상태를 셸 위 소유자(`ImagePreviewHost`)로 올려 구간 전환에도 뷰어·배율 유지, 원격 삭제는 §2-21-3 규칙(작성기 + G-61), 「받기」 파일 이름 `image.<확장자>`, 늦은 HEAD 404 포커스 조건, F 재측정을 본문 `ResizeObserver`로. 새 문구·토큰 0.
 - 개정 2026-12-11(docprev-sharp): §2-21-5 「전체 보기」 페이지 PNG 해상도 1138×1600 → 1920×2700(DPR 1.5 — 390 폭 확대 가독성). 표시 크기·레이아웃·문구·토큰 변경 0.
 - 개정 2026-12-10(docprev-snap-impl, ADR-005 §7 D1-a): §2-21-2 보조 줄·확대·§2-21-3 스냅샷 분리·§2-21-4 Tab·Enter·§2-21-5 좁은 화면 보기 크기(상태표)·구간 전환·§2-21-7 낭독·§2-21-8 문구 키·§2-21-10·§2-21-11 UI-PV-22 — 「화면 맞춤」(1280 iframe + `transform`) **폐기**, 「보기 크기」 = 「실제 크기」(기본, 정화 iframe)·「전체 보기」(서버 페이지 PNG, `PreviewPages` 재사용 — G-201–G-204 승인 필요). 데스크톱(W ≥ 1280) 변화 0. 새 토큰 0.
 - 개정 2026-12-10(docprev-snap-fix1): §2-21-2 보조 줄 G-195·G-203·G-204 어절 단위 줄바꿈(QA P3-3), §2-21-5 페이지 보기는 본문 폭이 바뀌면(회전·창 크기) 직전 현재 쪽 머리로 되돌림(QA P3-1 — PDF·Office·HWP 공통), G-204 넓은 표 잘림 안내(QA P3-2, 승인 필요), §2-21-8 문구 키를 실제 키로 정정(리뷰 P3). 새 토큰 0.
@@ -1507,7 +1508,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - 접근 이름: G-179 「{전체 파일명} 미리보기, {형식}, {크기}」(+「, 매크로 포함」). `title`(정밀 포인터) = 전체 파일명(기존 `FileName` 규칙).
 - 표시 조건: `expired = false`이고 문서·텍스트 mime(`isAttachmentFileMime`)이고 미리보기 대상 형식일 때 — 버튼 노출은 **웹 대상 형식 상수**(텍스트·CSV·HTML + 페이지형 `PREVIEW_PAGE_MIMES` — S2 PDF, S3부터 Word·Excel·PowerPoint(docx·docm·doc·xlsx·xlsm·xls·pptx·pptm·ppt), S4부터 한글 HWP·HWPX(`application/x-hwp`·`application/hwp+zip`))로 정하고, 최종 판정은 **서버 응답**(`unsupported` 등 → 뷰어 안 `unavailable`)이 한다. 만료 카드에는 버튼이 없다(탭 정류장 0, §2-13 만료 행 그대로). HTML 카드(S4)도 같은 미리보기 버튼 하나 — 뷰어는 「미리보기」 보기로 열린다(§2-21-2 HTML 뷰어 행. S5: `byte_size` > 8 MiB면 「원문」 보기로 열린다).
 - 시각: 버튼은 배경·테두리 없이 카드와 같은 모양, hover = 파일명 밑줄 + 커서 pointer, 포커스 = 2px `--focus-ring` 2px 오프셋(카드 안쪽 반경 `--radius-md`). 카드 크기·배치(D §6-5) 불변.
-- 사람·봇 문서 같은 동작(UI-D9 유지). 이미지 첨부(CMP-29)·오디오(CMP-28)는 범위 밖(기존 확대·플레이어 유지).
+- 사람·봇 문서 같은 동작(UI-D9 유지). 이미지 첨부(CMP-29)는 같은 창 전체 뷰어 틀을 쓰되 확대 컨트롤이 있는 이미지 뷰어(§2-5·§2-21-12). 오디오(CMP-28)는 범위 밖.
 
 #### 2-21-2. 구조 (위에서 아래)
 
@@ -1525,7 +1526,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 
 - **페이지 지연 로드:** 처음엔 1쪽만 요청, 이후 본문 영역 기준 `IntersectionObserver`(`rootMargin` = 위아래 화면 1장)에 들어온 페이지만 요청. 화면 밖 페이지는 A4 비율 `.skeleton` 자리(장식, `aria-hidden`). 한 페이지 이미지 실패 → 그 자리만 G-191 + 「다시 시도」(그 페이지만 재요청). 동시 요청 상한은 서버 계약 값 → §2-21-10 확인 필요 2.
 - **페이지 n / N:** 본문 영역에서 보이는 면적이 가장 큰 페이지가 n. 스크롤 중 갱신, 낭독 없음. N = `page_count`(`truncated`면 표시 페이지 수가 아니라 `page_count` 그대로 쓰고 끝 안내가 차이를 말한다).
-- **확대:** 뷰어 안 확대 버튼·단축키 없음 ★ — 예외: 좁은 화면 HTML 「미리보기」의 「실제 크기 / 전체 보기」 전환(G-200·G-201, §2-21-5 좁은 화면 보기 크기 — 「화면 맞춤」은 폐기). compact는 OS 핀치 확대, 더 크게 보려면 원본 받기. 브라우저 확대(200%)는 구간이 내려가는 것이 정상(§3-1).
+- **확대:** (docprev-zoom 2026-12-16 개정 — 이전 「뷰어 안 확대 버튼·단축키 없음 ★」을 이미지 첨부에 한해 바꾼다) 이미지 첨부 뷰어(CMP-29)는 보조 줄 확대 컨트롤 + 본문 포커스 한정 키(`+` `-` `0`)·Ctrl+휠(§2-21-12). 문서 페이지형(PDF·Office·HWP·HTML 「전체 보기」)은 아직 확대 버튼 없음 — 2차 후보(페이지 PNG 긴 변 1600이라 상한 = 원본 픽셀, `useKeepPageOnResize`와 조정 필요. 세로형 페이지는 폭 맞춤이 이미 원본 픽셀이라 확대 여지가 거의 없음). HTML 「실제 크기」 iframe·텍스트·CSV는 확대 대상 아님. 좁은 화면 HTML 「실제 크기 / 전체 보기」 예외 유지. compact는 OS 핀치(앱 내 핀치 없음), Ctrl/⌘ +·−·0은 가로채지 않는다(브라우저 확대, §3-1).
 
 #### 2-21-3. 상태 표 (`.doc-preview[data-state]` 값 = 첫 열의 영문 이름)
 
@@ -1548,7 +1549,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - **HTML 보기 전환(S4):** 「미리보기」↔「원문」 전환은 진행 중인 다른 보기의 요청·재조회 타이머를 끊고, 늦게 도착한 그 응답은 버린다(같은 `createLatestRequests`). 전환 자체는 낭독하지 않는다(버튼의 `aria-pressed` 변화로 전달) — 전환 뒤 비동기로 도착한 종료 상태만 위 `role="status"` 규칙대로 1번.
 - **긴 값·극단값:** 파일명 200자 → 이름부 말줄임 + 확장자 고정(전체는 제목 텍스트·`title`·「받기」 이름). 1,000쪽 → 「페이지 1 / 1000」(`tabular-nums`, 메타 줄 줄바꿈 허용). 가로형 페이지(가로 > 세로) → 같은 폭에 비율대로 낮아짐. 아주 작은 페이지(명함 등) → 원래 픽셀 폭까지만(`max-width:100%`가 아니라 이미지 속성 폭 이하, 확대 0). CSV 한 칸 1만 자 → 말줄임 없이 가로 스크롤(브리프 기본값). 텍스트 한 줄 1 MiB → 가로 스크롤.
 
-#### 2-21-4. 포커스·키보드 (새 전역 단축키 0, §4-2 키맵 개정 없음)
+#### 2-21-4. 포커스·키보드 (새 전역 단축키 0 — 이미지 뷰어 본문 포커스 한정 `+` `-` `0`만 추가, §4-2 키맵·단축키 안내 Dialog에 「이미지 뷰어」 행 추가)
 
 | 키 | 위치 | 동작 |
 |---|---|---|
@@ -1608,6 +1609,7 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | `…/attachments/doc-preview.css` (신규) | §2-21-5·§2-21-6 값(토큰만, CSP `style-src 'self'` — 인라인 style 금지) |
 | `…/attachments/DocumentAttachment.tsx` | 미리보기 버튼(형제 구조, §2-21-1)·소유자에 열기 요청·카드 등록·만료 전환 |
 | `…/attachments/preview-host.tsx` (docprev-rotate) | 뷰어 소유자 `DocumentPreviewHost` — 셸(`AppShell`) 구간 분기 위에 두고 뷰어를 그린다. 닫기 포커스·만료·원격 삭제 판정. 셸 밖 단독 카드는 카드가 자기 소유자를 둔다 |
+| `…/attachments/image-host.tsx`·`ImageViewer.tsx` (docprev-zoom-fix1) | 이미지 뷰어 소유자 `ImagePreviewHost`(§2-21-12) — 같은 자리(`DocumentPreviewHost` 안)에서 `ImageViewer`를 body 직속 portal로 그린다. 분할·`onOpenChange` 없음(모달만). 포커스 헬퍼는 `preview-host.tsx`에서 가져온다 |
 | `apps/web/src/ui/copy.ts` | `DOCUMENT_PREVIEW_COPY`(G-180–G-193), `ATTACHMENT_COPY.preview`, 함수 `documentPreviewName`(G-179). (S4) `DOCUMENT_PREVIEW_COPY.conversionNote`(G-195 — 형식별: Office·HWP·HTML), 보기 전환 G-196 `DOCUMENT_PREVIEW_COPY.viewMode`(`group`·`render`·`source`). (docprev-fit → 단계 S6) 보기 크기 전환 G-200·G-201 `DOCUMENT_PREVIEW_COPY.sizeMode`(`group`·`actual`·`pages` — 옛 `fitMode`·`fit` 폐기), G-202–G-204 `DOCUMENT_PREVIEW_COPY.snapshot`(`converting`·`convertingHint` = G-202 제목·보조, `failed` = G-203, `note` = G-204). G-189 `htmlNotice`는 사용처 0(S5도 쓰지 않음 — G-195 HTML 변형이 대신). (S5) `DOCUMENT_PREVIEW_COPY.unavailable.too_large`(G-197 — 승인 필요), `conversionNote.html` = 정화 안내(G-195 HTML 변형 — 승인 필요) |
 | `apps/web/src/data/` + `packages/shared` | 미리보기 API 응답 스키마·호출(ADR-005 채택·TRD §6-1-2 확정 2026-12-09, B5) |
 | 실패 문구 | `prefixedFailureText`·`isRetryable`은 `features/spaces` `index.ts`에서만 import(B8) |
@@ -1653,6 +1655,83 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 | UI-PV-20 | `prefers-reduced-motion: reduce` → 진행 원 `animation-name: none`(계산값) | ego-browser 미디어 에뮬레이션 |
 | UI-PV-21 | (S4·S5) G-195 `conversionNote`: Office·HWP `ready`·`partial` → 보조 줄 `.doc-preview-bar` 왼쪽에 1개(형식별 문장), HTML은 「미리보기」(정화 iframe) `ready`일 때만 정화 안내(「원문」이면 0). PDF·텍스트·CSV 0, `loading`·`converting`·`unavailable`·`busy`·`failed`·`expired` 0. 그 요소와 조상에 `role=status`·`aria-live` 0(낭독 0) | 컴포넌트 |
 | UI-PV-22 | (단계 S6 — docprev-fit 기준을 교체) HTML 「미리보기」 본문 영역 W < 1280 + `snapshot` 필드 있음: 「보기 크기」 전환 2개 `aria-pressed`(「실제 크기」 기본 `"true"`·「전체 보기」 `"false"`), `rendered` 뒤 `POST …/preview/snapshot` 정확히 1회(회전·재측정·모드 전환 뒤에도 +0, W ≥ 1280으로 열면 0 — 좁아지면 그때 1회, `snapshot` 필드 없으면 POST 0·전환 0). 「실제 크기」 = transform 0·고정 폭 0·iframe 폭 = W(문단 글자 원래 크기 16px 계산값)·페이지 가로 스크롤 0. 「전체 보기」 = `pending`이면 G-202, `ready`면 페이지 `img`(지연 로드, alt G-182)·G-204·iframe 0. 스냅샷 `unavailable`·POST 실패 → 전환 0·G-203·iframe 1·뷰어 `data-state` 불변. W ≥ 1280·「원문」 = 전환 0. 전환이 사라져도 `activeElement` = 대화상자 안(≠ `body`). 「화면 맞춤」 0(`transform`·`--doc-scale` 0). Tab 순환 대화상자 밖 0 | 컴포넌트(구현 레인 — 기존 `html-fit.test.tsx` 개정) + ego-browser DOM 측정(390·1024·1280) |
+
+#### 2-21-12. 이미지 뷰어 (CMP-29, docprev-zoom 2026-12-16)
+
+영환님 요청(2026-12-16) 「세로로 긴 이미지 … 너비는 파일보기처럼 full로 해서 줌인아웃」. 결정 근거·캡처·실측 = 설계 레인 보고서(docprev-zoom-design, 커밋 대상 아님). 문구 COPY_GAPS G-267–G-274(모두 Jarvis ★ 임시 결정, 영환님 확인 대기).
+
+**구조**
+- 컨테이너: CMP-18 `Dialog` `size="viewer"`(창 전체 100vw×100dvh, §2-21-2 컨테이너·머리와 같음, 분할 없이 모달), `initialFocus` = 본문 영역, 제목 「첨부 이미지」(`ATTACHMENT_COPY.imageDialogTitle`). `ui/Dialog.tsx`는 무수정 — 본문 루트 `<div class="image-preview">`(상자의 직계 자식)를 두고 `.dialog-viewer:has(> .image-preview) > .dialog-header`로 머리 3열 템플릿 ★.
+- 머리: [제목 h2 / 메타 G-273 「PNG · 1,170 × 6,000」(형식·원본 치수, `tabular-nums`, `--text-sm` `--text-muted`)] [「받기」 아이콘 링크] [「닫기」]. 형식 타일 없음.
+- **「받기」(포함 — Jarvis 결정):** 머리 다운로드 아이콘 링크(기존 `DownloadIcon`), 접근 이름 G-274 「첨부 이미지 받기」(받는 중·실패·준비됨은 G-176·G-178·G-177 문구를 쉼표 뒤에 붙임). 문서 뷰어와 같은 `useDocumentDownload` HEAD 만료 확인을 재사용하고, 만료면 뷰어를 닫는다(아래 상태 표 「로드 실패」와 같은 포커스 규칙). **파일 이름**(docprev-zoom-fix1): 이미지는 서버 filename이 항상 NULL이라 `image.<대표 확장자>`(`image.png`·`image.jpg`·`image.webp` — `file-kinds.ts` `imageDownloadName`)를 앵커 `download` 속성과 홈 화면 앱 공유 File 이름에 같이 쓴다(문서 카드의 값 없는 `download`는 그대로). HEAD 404가 뷰어를 닫은 뒤 늦게 오면 카드만 자리표시자로 바꾸고, 포커스는 BODY·없음·사라진 뷰어·그 첨부 썸네일·자리표시자에 있을 때만 작성기로 옮긴다(사용자가 다른 곳으로 옮긴 포커스는 유지).
+- 보조 줄: `.doc-preview-bar` 재사용, 오른쪽 정렬 `role="group"` G-271 「이미지 확대/축소」 = [− 축소 G-268] [배율 `NNN%`] [+ 확대 G-267] | [폭 맞춤 G-269(`aria-pressed`)]. −/+는 글자 기호(새 아이콘 0).
+- 본문: `<div class="doc-preview-body image-preview-body" tabindex="0" role="region" aria-label="첨부 이미지 미리보기">`(G-272) 안에 `<img class="attachment-full">`, `display:block`, 1px `--border-subtle` `--radius-sm`. 폭 맞춤 = `width:auto; max-width:100%; height:auto; margin-inline:auto`, 확대 = `max-width:none; width:var(--image-zoom-width)`. flex 가운데 정렬 금지(넘친 왼쪽 잘림).
+- **확대 방식:** img CSS 폭만 바꾼다 — 사용자 정의 속성 `--image-zoom-width`(CSSOM으로 설정, 인라인 style은 이 속성만). `transform` 금지(iOS 메모리 — §2-21-5 「화면 맞춤」 폐기와 같은 사유).
+
+**배율**
+- 100% = **폭 맞춤 폭** F = min(본문 내용 폭, 원본 폭). 기본 상태는 업스케일 0(문서 페이지 「원래 픽셀 폭까지」 규칙과 같음).
+- 단계 **50 · 75 · 100 · 125 · 150 · 200 · 300%** ★. [+]·[−]·키는 다음 단계로 이동. 본문 위 Ctrl+휠은 연속 — 한 눈금(`deltaY` 100px)당 ×1.1, 표시는 정수 %로 반올림.
+- 하한 50%·상한 300%. 끝 단계에서는 그 버튼에 `aria-disabled="true"`(`disabled` 금지 — 포커스가 상자로 떨어짐), 눌러도 변화 0·낭독 0.
+- 작은 원본(300×200): 폭 맞춤 = 300px. +를 눌렀을 때만 업스케일(최대 900px — 흐림을 감수하는 명시적 선택).
+- 「폭 맞춤」 = 100% 복귀, `aria-pressed="true"`(다른 배율이면 `"false"`).
+- 창 크기·회전이 바뀌면 배율 %를 유지하고 F를 다시 계산(폭 맞춤 상태면 계속 맞춤). 재측정은 본문 영역 `ResizeObserver`(세로 스크롤바 생김/사라짐으로 내용 폭이 바뀌어도 다시 잼, 닫으면 해제 — docprev-zoom-fix1). 뷰어 열림 상태는 셸 구간 분기 위 소유자(`ImagePreviewHost`, `DocumentPreviewHost`와 같은 패턴)가 가지므로 레이아웃 구간 전환(390↔844 회전, 1920→390)에도 뷰어·배율이 유지된다(§2-21-5 「레이아웃 구간 전환」과 같음, 스크롤 위치는 범위 밖).
+
+**보던 지점 유지**
+- 기준점 (ax, ay): 버튼·키 = 본문 영역 가운데, Ctrl+휠 = 포인터 위치.
+- 새 `scrollLeft = (scrollLeft + ax − imgOffsetX) × r + imgOffsetX − ax`(세로도 같음), r = 새 폭 / 이전 폭. 폭 맞춤으로 돌아오면 가로 0, 세로는 같은 식으로 보정.
+
+**키보드·포인터** (새 전역 단축키 0 — 뷰어 본문 포커스 한정 키, §2-21-4·§4-2)
+
+| 입력 | 위치 | 동작 |
+|---|---|---|
+| Tab 순서 | 뷰어 | 「받기」 → 「닫기」 → 「축소」 → 「확대」 → 「폭 맞춤」 → 본문 영역 → 「받기」(트랩, 기존 `Dialog`) |
+| 열기 초기 포커스 | — | 본문 영역(`initialFocus`, 문서 뷰어와 같음). 그래서 ↑↓ PageUp/Down Space로 바로 스크롤된다 |
+| `+`·`=` / `-` / `0` | **본문 영역에 포커스가 있을 때만**(수식키 없음) | 확대 / 축소 / 폭 맞춤. 포커스 한정 단일 키라 WCAG 2.1.4를 충족한다. IME 조합 중에는 무시 |
+| Ctrl/⌘ + `=` `-` `0` | 어디서나 | **가로채지 않는다**(브라우저 확대 유지 — WCAG 1.4.4, UI_STATES §3-1) ★ |
+| Ctrl+휠 / 트랙패드 핀치(Chromium·Firefox는 ctrlKey wheel) | 본문 영역 위 | `preventDefault` + 포인터 기준 연속 확대(한 눈금 = `deltaY` 100px당 ×1.1, 50–300% 안으로 자름). **React `onWheel`은 passive로 붙어 `preventDefault`가 무시되므로 `useEffect`에서 `body.addEventListener('wheel', h, { passive: false })`로 붙이고 정리한다**(빠지면 브라우저 확대와 이미지 확대가 동시에 일어난다). macOS Safari 트랙패드 핀치(gesture 이벤트)는 지원하지 않는다(버튼·키 사용) |
+| 버튼 클릭·Enter·Space | 컨트롤 | 포커스는 누른 버튼에 그대로 둔다(끝 단계에서도 aria-disabled라 유지) |
+| Esc | 뷰어 | 닫기 → 썸네일 버튼으로 복귀(기존 `Dialog`) |
+| 터치 | 휴대폰 | 앱 내 핀치 0. OS 핀치는 그대로(viewport 허용) |
+
+- 앱 내 핀치 0 — 휴대폰은 OS 핀치 그대로(viewport 허용). Ctrl/⌘ + `=` `-` `0`은 가로채지 않는다(브라우저 확대, WCAG 1.4.4·§3-1). macOS Safari 트랙패드 핀치(gesture 이벤트)는 지원하지 않는다(버튼·키 사용).
+
+**낭독**
+- 배율이 바뀌면 뷰어 안에 미리 마운트한 `role="status"`(`aria-live="polite"`)에 G-270 「배율 {n}%」를 1번 넣는다. 「폭 맞춤」은 「배율 100%, 폭 맞춤」. Ctrl+휠 연속 변경은 300ms 안정 후 마지막 값만 1번.
+- 화면의 % 텍스트 자체는 live가 아니다(중복 낭독 방지).
+
+**상태**
+
+| 상태 | 표시 | 비고 |
+|---|---|---|
+| 로딩(원본 로드 전) | 본문에 썸네일과 같은 비율 자리 확보(`reservedBox` 재사용 — 폭 맞춤 폭 × 비율), 컨트롤은 `aria-disabled`, 본문 `aria-busy` | 로드 뒤 활성 |
+| 준비 | 폭 맞춤 100% | — |
+| 로드 실패(404·만료) | 뷰어를 닫고 같은 첨부 썸네일을 모두 만료 자리표시자로(소유자 `gone`), 포커스는 그 대화의 작성기, 작성기가 없으면 만료 자리표시자(BODY 금지, §2-21-3 만료 행과 같은 규칙) | 포커스가 사용자가 옮긴 다른 곳이면 그대로(늦은 HEAD 404) |
+| 아주 긴 이미지(1170×20000 등) | 같은 규칙. 300%면 약 3510×60000px — 상한 300%가 메모리 안전장치 | iOS 실기 미검증 |
+| 아주 작은 이미지 | 원본 폭 그대로, 가운데 | 업스케일은 + 눌렀을 때만 |
+| 가로로 긴 이미지(4000×500) | 폭 맞춤이면 낮은 띠. 확대하면 가로 스크롤 | — |
+| 연결 끊김 | 이미 받은 이미지는 그대로 | 표시 없음(문서 뷰어와 같음) |
+| 권한 없음·원격 삭제 | 문서 뷰어 §2-21-3 원격 삭제 규칙과 같음 — 열린 첨부의 마지막 카드가 사라지면 같은 커밋의 재마운트를 기다린 뒤, 다시 등록되면 유지(구간 전환), 연 영역에 메시지 항목이 남았으면 닫고 작성기 + G-61 1번, 항목째 없으면 낭독 없이 닫고 연 영역 작성기 → 보이는 작성기(BODY 금지) | 소유자 `ImagePreviewHost`(docprev-zoom-fix1) |
+
+**수치 수용 기준** (±1px, 설계 레인 주입 렌더 실측값)
+
+| ID | 조건 | 기준 |
+|---|---|---|
+| ZM-01 | 1280×900 light, 모든 이미지 | 상자 = 1280×900. 문서 `scrollWidth` = `clientWidth` = 1280 |
+| (공통식) | 폭 맞춤 | `img.width = min(body.clientWidth − 2 × 본문 가로 안쪽, 원본 폭 + 2)`(안쪽 >640 16px·≤640 8px, +2 = 테두리), `img.x = body.x + (body.clientWidth − img.width) / 2`. 아래 실측값은 클래식 스크롤바(11px) 환경의 예시다 — 오버레이 스크롤바(macOS 기본)면 clientWidth가 달라지므로 공통식으로 판정한다 |
+| ZM-02 | 1280, 1170×6000 폭 맞춤 | img 표시 폭 1172(원본 1170 + 테두리 2), x = 48.5, 배율 「100%」 |
+| ZM-03 | 1280, 1600×1000 폭 맞춤 | img 폭 1237 = 본문 clientWidth 1269 − 2×16(스크롤바가 있을 때). 스크롤바가 없으면 1248 |
+| ZM-04 | 1280, 300×200 폭 맞춤 | img 폭 302(업스케일 0), 가운데(x = 489) |
+| ZM-05 | 1280, 1170×6000 200% | img 폭 2344 = 2 × 1172. 본문 `scrollWidth` 2376. scrollLeft 0일 때 img 왼쪽 ≥ 본문 왼쪽 + 16 |
+| ZM-06 | 390×844 compact | 상자 390×844, tall 폭 맞춤 img 폭 374(= 390 − 2×8), 200%면 748, 문서 가로 넘침 0 |
+| ZM-07 | 컨트롤 크기 | 정밀 포인터 > 640: 축소·확대 32×32, 폭 맞춤 높이 32. `(pointer:coarse)`·≤640: 44×44(폭 맞춤 높이 44) |
+| ZM-08 | 컨트롤 위치 안정 | 배율 텍스트 `min-width:5ch` + `tabular-nums` — 100%→200%에서 「확대」 x 변화 ≤ 0.5px(실측 0.2) |
+| ZM-09 | 보조 줄 높이 | 1280: 본문 위 = 머리 69 + 보조 줄 49 → 본문 y = 118. 본문 높이 782(900 − 118) |
+| ZM-10 | 다크 | 바탕 `--bg-elevated`·보조 줄 `--bg-app`. 이미지는 반전 없음. 버튼 테두리 `--border`(기존 `.doc-preview-view`와 같은 토큰) |
+| ZM-11 | 900 medium / 1440 | 900: tall 폭 맞춤 857(=889−32, 원본의 73%), 200% 1714. 1440: tall 1172(원본 상한), normal 1397(=1429−32), 200% 2794. 모두 문서 가로 넘침 0 |
+| ZM-12 | 390 보조 줄 | 버튼 44px이라 보조 줄 61px → 본문 y = 130(머리 69 + 61), 본문 높이 714 |
+| ZM-13 | base 대비(사용자 영향) | 1170×6000 표시 폭: base 149px(1280·900·1440)·140px(390) → alt-1 1172·857·1172·374px |
+
+- 미검증: iPhone 실기 메모리(300% × 아주 긴 이미지), macOS Safari gesture 이벤트(지원 안 함으로 결정).
 
 ---
 
@@ -3026,6 +3105,7 @@ DOM 순서 = 시각 순서: **Sidebar → ConversationHeader → MessageList →
 | `Tab` / `Shift+Tab` | 영역 간 이동 | — |
 | 메시지에서 `R` / `E` / `Delete` | 답글 / 수정(내 것) / 삭제(내 것, 확인 Dialog) | 스레드 작성기 / 편집기 / Dialog |
 | 메시지에서 `Shift+F10`·`ContextMenu`·우클릭 → 「반응 추가…」 (§2-15-8) | 반응 선택기 열기(새 단축키 없음) | 선택기 첫 칸 → 닫으면 연 요소(더보기 버튼 또는 메시지 항목) |
+| `+`/`=` · `-` · `0` — 이미지 뷰어 본문 영역 포커스(수식키 없음, 전역 아님) | 확대 · 축소 · 폭 맞춤(IME 조합 중 무시, Ctrl/⌘ 조합은 브라우저 확대로 통과, 본문 위 Ctrl+휠도 확대/축소 — CMP-29 이미지 뷰어 §2-5·§2-21-12) | 본문 영역 유지 |
 | `Ctrl/⌘+/` | 단축키 안내 Dialog | Dialog |
 
 - (2026-12-12 sidebar-folders-design) `Ctrl+Alt+↑/↓`·`Ctrl+Alt+Shift+↑/↓`의 「이전/다음」은 사이드바 **표시 순서**(폴더 → 「채널」 → 「대화」)를 따른다. 접힌 폴더 안 채널은 앞의 것만 건너뛰고 뒤의 것(읽지 않은 공간만)은 포함한다 — §2-22-9.

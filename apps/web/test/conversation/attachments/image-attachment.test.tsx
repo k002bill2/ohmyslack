@@ -184,10 +184,13 @@ describe('반응형: 390 폭 가로 넘침 0(CSS 단언)', () => {
     expect(decl('.attachment-thumb', 'width')).toBe('auto');
     expect(decl('.attachment-thumb', 'height')).toBe('auto');
   });
-  it('W-22b: 확대 이미지는 화면 안(최대 90vw·85vh) contain, Dialog도 90vw', () => {
-    expect(decl('.attachment-full', 'max-height')).toBe('85vh');
-    expect(decl('.attachment-full', 'max-width')).toBe('min(100%, 90vw)');
-    expect(decl('.attachment-full', 'object-fit')).toBe('contain');
-    expect(decl('.dialog:has(.attachment-full)', 'max-width')).toBe('90vw');
+  it('docprev-zoom: 뷰어 이미지는 높이 상한 없이 폭 맞춤(max-width 100%·width auto·가운데 auto 여백), 확대는 사용자 정의 속성 폭', () => {
+    expect(decl('.attachment-full', 'max-height')).toBe('');
+    expect(decl('.attachment-full', 'max-width')).toBe('100%');
+    expect(decl('.attachment-full', 'width')).toBe('auto');
+    expect(decl('.attachment-full', 'margin-inline')).toBe('auto');
+    expect(decl('.attachment-full-zoomed', 'max-width')).toBe('none');
+    expect(rule('.attachment-full-zoomed')).toMatch(/(?:^|[;\s])width:\s*var\(--image-zoom-width\);/);
+    expect(css).not.toMatch(/\.dialog:has\(\.attachment-full\)/);
   });
 });

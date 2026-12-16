@@ -44,17 +44,17 @@ export function useRequiredPreviewHost(): PreviewHostApi {
   return host;
 }
 
-function regionOf(el: HTMLElement): string | null {
+export function regionOf(el: HTMLElement): string | null {
   return nearestComposer(el)?.closest('[data-composer]')?.getAttribute('data-composer') ?? null;
 }
 
 /** 연 영역(`region`) 안의 메시지 항목만 찾는다 — 본문·스레드 패널에 같은 `data-message-id`가 둘이어도 연 쪽 기준. */
-function findItem(messageId: string, region: string | null): HTMLElement | null {
+export function findItem(messageId: string, region: string | null): HTMLElement | null {
   return [...document.querySelectorAll<HTMLElement>('[data-message-id]')].find((el) => el.dataset.messageId === messageId && regionOf(el) === region) ?? null;
 }
 
 /** 항목째 없을 때의 포커스 자리: 연 영역의 지금 작성기 → 없으면 보이는(inert 아닌) 아무 작성기. */
-function fallbackComposer(region: string | null): HTMLElement | null {
+export function fallbackComposer(region: string | null): HTMLElement | null {
   const boxes = [...document.querySelectorAll<HTMLElement>('[data-composer] textarea')].filter((el) => el.closest('[inert]') === null);
   return boxes.find((el) => el.closest('[data-composer]')?.getAttribute('data-composer') === region) ?? boxes[0] ?? null;
 }
@@ -65,7 +65,7 @@ function fallbackComposer(region: string | null): HTMLElement | null {
  * `overrideFrom`(D2): WebKit은 탭한 `<button>`에 포커스를 주지 않아 `Dialog`가 열 때의 `activeElement`(포커스 가능한 조상, 예: 메시지 항목)를 트리거로 기록해 닫을 때 거기로 돌려놓는다.
  * `Dialog` 정리(flushSync 안에서 끝남)보다 나중인 이 마이크로태스크에서, 포커스가 연 카드(`overrideFrom`)의 조상에 있으면 `target`(카드 미리보기 버튼 또는 만료·삭제 때 작성기)으로 덮어쓴다 — `Dialog` 뒤에 실행되므로 경쟁 없음.
  */
-function focusWhenReleased(target: HTMLElement, preventScroll = false, overrideFrom: HTMLElement | null = null) {
+export function focusWhenReleased(target: HTMLElement, preventScroll = false, overrideFrom: HTMLElement | null = null) {
   const options: FocusOptions | undefined = preventScroll ? { preventScroll: true } : undefined;
   const settled = () => document.activeElement === null || document.activeElement === document.body || (overrideFrom !== null && document.activeElement !== target && document.activeElement.contains(overrideFrom));
   const ready = () => target.isConnected && target.closest('[inert]') === null && settled();

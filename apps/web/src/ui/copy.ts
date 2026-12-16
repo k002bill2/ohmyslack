@@ -235,6 +235,8 @@ export const SHORTCUT_ROWS: readonly { readonly keys: string; readonly action: s
   { keys: 'Tab / Shift+Tab', action: '영역 간 이동. 메시지 목록 안에서는 메시지 단위(roving tabindex)' },
   { keys: '메시지에서 R / E / Delete', action: '답글 / 수정(내 것) / 삭제(내 것, 확인 다이얼로그)' },
   { keys: 'Ctrl/⌘+/', action: '키보드 단축키 안내 다이얼로그' },
+  /** docprev-zoom: 이미지 뷰어 본문 영역 포커스 한정(전역 아님, D §7-3). */
+  { keys: '+ / = · - · 0 — 이미지 뷰어(본문 포커스)', action: '확대 · 축소 · 폭 맞춤 — 본문 위 Ctrl+휠도 확대/축소' },
 ]);
 
 /** CMP-18 Dialog 닫기 버튼(D §6 아이콘 표 「닫기 / 뒤로」 `x`, UI_STATES §2-8 「Esc·닫기(`x`)」). 아이콘 없이 텍스트로. */
@@ -556,6 +558,19 @@ export const ATTACHMENT_COPY = {
   imageAlt: '첨부 이미지',
   /** 확대 Dialog 제목(CMP-18). */
   imageDialogTitle: '첨부 이미지',
+  /** 이미지 뷰어 확대 컨트롤(G-267–G-272, docprev-zoom — Jarvis ★ 임시 결정 2026-12-16, 영환님 확인 대기). */
+  zoomIn: '확대',
+  zoomOut: '축소',
+  zoomFit: '폭 맞춤',
+  zoomGroup: '이미지 확대/축소',
+  imageRegion: '첨부 이미지 미리보기',
+  /** 배율 낭독(G-270, role=status). 폭 맞춤이면 zoomLevelFit. */
+  zoomLevel: (n: number) => `배율 ${n}%`,
+  zoomLevelFit: '배율 100%, 폭 맞춤',
+  /** 뷰어 머리 메타(G-273): 「{형식} · {가로} × {세로}」, 천 단위 쉼표. */
+  imageMeta: (format: string, width: number, height: number) => `${format} · ${width.toLocaleString('en-US')} × ${height.toLocaleString('en-US')}`,
+  /** 뷰어 머리 「받기」 아이콘 링크 이름(G-274) — 이미지엔 파일명 표시가 없어 고정 문구. */
+  imageDownload: '첨부 이미지 받기',
   /** 파일 선택 버튼 접근 이름(G-53 — 이미지·문서를 한 버튼으로). */
   attach: '파일 첨부',
   remove: '첨부 제거',
@@ -590,6 +605,9 @@ export const ATTACHMENT_COPY = {
   /** 카드 미리보기 버튼 동사(G-179). 접근 이름은 `documentPreviewName`. */
   preview: '미리보기',
 } as const;
+
+/** 이미지 형식 표기(G-273 메타 — G-54 허용 형식 안내와 같은 표기). 키 = 서버 판정 mime. */
+export const IMAGE_FORMAT_COPY: Readonly<Record<string, string>> = Object.freeze({ 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/webp': 'WebP' });
 
 /** 문서 형식 표지 텍스트(G-59). 키는 `file-kinds.ts`가 서버 판정 mime으로 고른다. */
 export const DOCUMENT_KIND_COPY = {

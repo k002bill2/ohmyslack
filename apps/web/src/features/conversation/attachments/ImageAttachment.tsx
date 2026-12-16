@@ -1,21 +1,48 @@
-import { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { AttachmentView } from '../../../../../../packages/shared/src/index.js';
-import { Dialog } from '../../../ui/Dialog.js';
 import { ATTACHMENT_COPY } from '../../../ui/copy.js';
 import { attachmentUrl } from './attachment-url.js';
+import { ImagePreviewHost, useImageHost, useRequiredImageHost } from './image-host.js';
 import { reservedBox } from './thumb-box.js';
 
 /**
- * CMP-29 ImageAttachment — 썸네일 `<img loading="lazy">`(가로 넘침 0), 탭하면 CMP-18 Dialog로 확대. Jarvis ★ 임시 결정(Q-H2).
+ * CMP-29 ImageAttachment — 썸네일 `<img loading="lazy">`(가로 넘침 0), 탭하면 이미지 뷰어(창 전체 + 폭 맞춤·확대/축소, docprev-zoom).
  * 만료면 src 없이 자리표시자. 불러오기 실패(404 등)도 깨진 이미지 대신 자리표시자로 바꾸고 다시 요청하지 않는다.
+ * 뷰어 열림 상태는 셸 위 소유자(`ImagePreviewHost`)가 가진다 — 카드는 등록과 열기 요청만 한다(구간 전환 유지, docprev-zoom-fix1).
+ * 위에 소유자가 없으면(단독 카드) 카드가 자기 소유자를 둔다(`DocumentAttachment`와 같은 규칙).
  */
-export function ImageAttachment({ attachment }: { readonly attachment: AttachmentView }) {
-  const [open, setOpen] = useState(false);
+export function ImageAttachment(props: { readonly attachment: AttachmentView; readonly announce?: ((text: string) => void) | undefined }) {
+  const host = useImageHost();
+  if (host === null) {
+    return (
+      <ImagePreviewHost>
+        <ImageCard {...props} />
+      </ImagePreviewHost>
+    );
+  }
+  return <ImageCard {...props} />;
+}
+
+function ImageCard({ attachment, announce }: { readonly attachment: AttachmentView; readonly announce?: ((text: string) => void) | undefined }) {
+  const host = useRequiredImageHost();
   const [broken, setBroken] = useState(false);
   // 자리 확보는 로드 전까지만 — 로드 뒤에는 실제 원본 크기(EXIF 회전 반영)로 상자를 정한다(서버 치수는 회전 전 값일 수 있다).
   const [loaded, setLoaded] = useState(false);
-  if (attachment.expired || broken) return <p className="attachment-expired">{ATTACHMENT_COPY.expired}</p>;
+  const root = useRef<HTMLElement | null>(null);
+  const gone = attachment.expired || broken;
+  const id = attachment.id;
+  // 썸네일↔자리표시자로 루트가 바뀌면(gone) 새 요소로 다시 등록 — 같은 커밋 안이라 소유자는 카드가 사라졌다고 보지 않는다.
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (el === null) return undefined;
+    return host.register({ attachmentId: id, element: el, markGone: () => setBroken(true), announce });
+  }, [host, id, announce, gone]);
+  if (gone)
+    return (
+      <p ref={(el) => { root.current = el; }} className="attachment-expired" tabIndex={-1}>
+        {ATTACHMENT_COPY.expired}
+      </p>
+    );
   const src = attachmentUrl(attachment.id);
   const size = {
     ...(typeof attachment.width === 'number' ? { width: attachment.width } : {}),
@@ -23,18 +50,10 @@ export function ImageAttachment({ attachment }: { readonly attachment: Attachmen
   };
   const reserve = loaded ? null : reservedBox(attachment.width, attachment.height);
   return (
-    <div className="attachment attachment-image">
-      <button type="button" className="attachment-image-open" onClick={() => setOpen(true)}>
+    <div ref={(el) => { root.current = el; }} className="attachment attachment-image">
+      <button type="button" className="attachment-image-open" onClick={(e) => host.open(attachment, e.currentTarget)}>
         <img className={reserve === null ? 'attachment-thumb' : 'attachment-thumb attachment-thumb-sized'} src={src} alt={ATTACHMENT_COPY.imageAlt} loading="lazy" {...size} {...(reserve === null ? {} : { style: reserve })} onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />
       </button>
-      {/* body 직속 portal — Dialog가 backdrop 형제(앱 전체)를 inert로 만든다(Codex r1 P2, DeleteMessageDialog와 같은 구조). */}
-      {open &&
-        createPortal(
-          <Dialog title={ATTACHMENT_COPY.imageDialogTitle} onClose={() => setOpen(false)}>
-            <img className="attachment-full" src={src} alt={ATTACHMENT_COPY.imageAlt} onError={() => setOpen(false)} />
-          </Dialog>,
-          document.body,
-        )}
     </div>
   );
 }

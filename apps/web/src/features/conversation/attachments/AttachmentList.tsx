@@ -7,7 +7,7 @@ import './attachments.css';
 
 /**
  * CMP-27 AttachmentList(문서·텍스트는 CMP-32) — 메시지 본문 아래, 서버 순서 그대로 최대 `ATTACHMENTS_PER_MESSAGE_MAX`개. 사람·봇 메시지 공통.
- * `announce`는 화면 공용 live region — 열린 미리보기 카드가 원격 삭제로 사라질 때 G-61 낭독에 쓴다(§2-21-3).
+ * `announce`는 화면 공용 live region — 열린 미리보기·이미지 뷰어 카드가 원격 삭제로 사라질 때 G-61 낭독에 쓴다(§2-21-3·§2-21-12).
  */
 export function AttachmentList({ attachments, announce }: { readonly attachments: readonly AttachmentView[]; readonly announce?: ((text: string) => void) | undefined }) {
   if (attachments.length === 0) return null;
@@ -20,7 +20,7 @@ export function AttachmentList({ attachments, announce }: { readonly attachments
           ) : isAudio(a) ? (
             <AudioAttachment attachment={a} />
           ) : (
-            <ImageAttachment attachment={a} />
+            <ImageAttachment attachment={a} {...(announce === undefined ? {} : { announce })} />
           )}
         </li>
       ))}

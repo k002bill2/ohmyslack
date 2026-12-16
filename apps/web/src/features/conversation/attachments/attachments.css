@@ -39,15 +39,12 @@
   cursor: zoom-in;
 }
 /*
- * 썸네일·확대 크기 상한(W-22b, CMP-29) — 수치는 이 블록 한 곳. 세로로 긴 이미지도 원본 높이로 늘지 않고 비율을 지킨 채 상자 안에 든다.
- * 확대 이미지는 body portal(Dialog) 안이라 조상 변수가 닿지 않으므로 요소 자신에 선언한다.
+ * 썸네일 크기 상한(W-22b, CMP-29) — 수치는 이 블록 한 곳. 세로로 긴 이미지도 원본 높이로 늘지 않고 비율을 지킨 채 상자 안에 든다.
+ * 뷰어 이미지(.attachment-full)는 상한 없이 폭 맞춤·확대(아래 이미지 뷰어 블록).
  */
-.attachment-thumb,
-.attachment-full {
+.attachment-thumb {
   --attachment-thumb-max-height: 320px;
   --attachment-thumb-max-width: 480px;
-  --attachment-full-max-width: 90vw;
-  --attachment-full-max-height: 85vh;
   display: block;
   max-width: 100%;
   height: auto;
@@ -64,16 +61,92 @@
   width: min(var(--attachment-thumb-natural-width), var(--attachment-thumb-max-width), calc(var(--attachment-thumb-max-height) * var(--attachment-thumb-ratio)));
   aspect-ratio: var(--attachment-thumb-ratio);
 }
-.attachment-full {
-  width: auto;
-  max-width: min(100%, var(--attachment-full-max-width));
-  max-height: var(--attachment-full-max-height);
-  margin-inline: auto;
-  object-fit: contain;
+/*
+ * 이미지 뷰어(CMP-29, UI_STATES §2-21-12, docprev-zoom): 문서 뷰어 틀(.dialog-viewer·.doc-preview-bar·.doc-preview-body) 재사용, 새 토큰 0.
+ * 머리는 형식 타일이 없어 3열(제목·메타 / 받기 / 닫기 — ≤640 문서 뷰어와 같은 템플릿). Dialog에 className이 없어 본문 루트로 고른다.
+ */
+.dialog-viewer:has(> .image-preview) > .dialog-header {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'title download close'
+    'meta download close';
 }
-/* 확대 Dialog 자체도 화면 안(90vw): 큰 원본이 Dialog 폭을 밀어 가로 넘침을 만들지 않게. */
-.dialog:has(.attachment-full) {
-  max-width: 90vw;
+.image-preview {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+/* 폭 맞춤 = min(본문 내용 폭, 원본 폭 + 테두리) — 업스케일 0. 가운데 정렬은 auto 여백(넘치면 0이 되어 왼쪽이 잘리지 않는다 — flex 가운데 정렬 금지). */
+.attachment-full {
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+/* 로드 전 자리 확보(썸네일과 같은 변수, thumb-box.ts): 폭 맞춤 폭 × 비율. 로드되면 클래스를 뗀다. */
+.attachment-full-sized {
+  width: min(calc(var(--attachment-thumb-natural-width) + 2px), 100%);
+  aspect-ratio: var(--attachment-thumb-ratio);
+}
+/* 확대·축소: 폭 = 폭 맞춤 폭 × 배율(ImageZoom.tsx가 사용자 정의 속성으로). transform 금지 — 스크롤 범위가 늘지 않고 iOS 메모리 위험. */
+.attachment-full-zoomed {
+  max-width: none;
+  width: var(--image-zoom-width);
+}
+.image-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+.image-zoom-step,
+.image-zoom-fit {
+  box-sizing: border-box;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.image-zoom-fit {
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+}
+.image-zoom-fit[aria-pressed='true'] {
+  background: var(--bg-elevated);
+  font-weight: 600;
+}
+.image-zoom-step[aria-disabled='true'],
+.image-zoom-fit[aria-disabled='true'] {
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+  cursor: default;
+}
+/* 배율 글자: 폭 고정(5ch·tabular-nums)이라 100%→200%에도 「확대」 위치가 움직이지 않는다. 낭독은 role=status 몫(이 글자는 live 아님). */
+.image-zoom-level {
+  min-width: 5ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+@media (pointer: coarse), (width <= 640px) {
+  .image-zoom-step,
+  .image-zoom-fit {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .attachment-expired {
   margin: 0;
