@@ -493,6 +493,33 @@ describe('자리표시자에 포커스가 있을 때 늦은 404(리뷰 P3-A)', (
   });
 });
 
+describe('썸네일 로드 실패(onError) 포커스(docprev-zoom-p3b QA P3)', () => {
+  it('썸네일 버튼에 포커스가 있을 때 로드 실패 → 자리표시자로 포커스(BODY·작성기 아님)', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    render(<Conversation img={tall()} />);
+    const thumb = screen.getByRole('button', { name: ATTACHMENT_COPY.imageAlt });
+    thumb.focus();
+    act(() => {
+      fireEvent.error(screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt }));
+    });
+    const placeholder = screen.getByText(ATTACHMENT_COPY.expired);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(placeholder);
+  });
+
+  it('포커스가 다른 곳(사이드바)이면 로드 실패에도 그대로', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    render(<Conversation img={tall()} />);
+    const sidebar = screen.getByRole('button', { name: '사이드바' });
+    sidebar.focus();
+    act(() => {
+      fireEvent.error(screen.getByRole('img', { name: ATTACHMENT_COPY.imageAlt }));
+    });
+    expect(screen.getByText(ATTACHMENT_COPY.expired)).toBeTruthy();
+    expect(document.activeElement).toBe(sidebar);
+  });
+});
+
 describe('「받기」 파일 이름(P2-2)', () => {
   it.each([
     ['image/png', 'image.png'],
