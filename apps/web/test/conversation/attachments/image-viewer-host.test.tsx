@@ -11,6 +11,8 @@ import type { AttachmentView } from '../../../../../packages/shared/src/index.js
 import { App } from '../../../src/App.js';
 import type { DataSource, Snapshot } from '../../../src/data/index.js';
 import { AttachmentList } from '../../../src/features/conversation/attachments/index.js';
+import { ImagePreviewHost } from '../../../src/features/conversation/attachments/image-host.js';
+import { MessageItem, type MessageItemData } from '../../../src/features/conversation/MessageItem.js';
 import { ATTACHMENT_COPY, DIALOG_CLOSE_LABEL } from '../../../src/ui/copy.js';
 import { T0, memory, seed } from '../../helpers/fixtures.js';
 import { installViewport, resizeTo } from '../../helpers/viewport.js';
@@ -225,6 +227,118 @@ describe('늦게 온 「받기」 HEAD 404(P3-1)', () => {
     head.respond(404);
     await settle();
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '작성기' }));
+  });
+});
+
+/** 본문+스레드 패널에 같은 메시지(같은 첨부 카드 2장)를 한 소유자 아래 그린다 — 셸과 같은 구조(스레드 패널도 루트 메시지를 MessageItem으로). */
+function TwoRegions({ items, announce }: { readonly items: readonly MessageItemData[]; readonly announce: (text: string) => void }) {
+  return (
+    <ImagePreviewHost>
+      <section className="conversation-pane">
+        <ul>
+          {items.map((m) => (
+            <MessageItem key={m.id} message={m} announce={announce} />
+          ))}
+        </ul>
+        <div data-composer="main">
+          <textarea aria-label="작성기" />
+        </div>
+      </section>
+      <aside className="thread-panel">
+        <ul>
+          {items.map((m) => (
+            <MessageItem key={m.id} message={m} announce={announce} />
+          ))}
+        </ul>
+        <div data-composer="thread">
+          <textarea aria-label="답글 작성기" />
+        </div>
+      </aside>
+    </ImagePreviewHost>
+  );
+}
+
+const rootMessage = (img: AttachmentView): MessageItemData => ({ id: 'm1', author: '홍길동', authorId: 'u1', createdAt: '2026-12-09T01:00:00.000Z', body: '사진', attachments: [img] });
+
+function threadThumb(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('.thread-panel .attachment-image-open');
+  if (el === null) throw new Error('스레드 썸네일 없음');
+  return el;
+}
+
+function openFromThread(img: AttachmentView, announce: (text: string) => void) {
+  const utils = render(<TwoRegions items={[rootMessage(img)]} announce={announce} />);
+  expect(document.querySelectorAll('.attachment-image-open')).toHaveLength(2);
+  const thumb = threadThumb();
+  thumb.focus();
+  act(() => {
+    fireEvent.click(thumb);
+  });
+  return { ...utils, thumb, dialog: viewer() };
+}
+
+describe('같은 첨부 카드 2장(본문+스레드)에서 연 영역 기준(2차 리뷰 P3-2)', () => {
+  it('스레드에서 열기 → 받기 → Esc → 늦은 404: 포커스는 본문이 아니라 스레드 답글 작성기', async () => {
+    const head = deferredHead();
+    const { dialog, thumb } = openFromThread(tall(), vi.fn());
+    fireEvent.click(within(dialog).getByRole('link', { name: ATTACHMENT_COPY.imageDownload }));
+    act(() => {
+      fireEvent.keyDown(viewer(), { key: 'Escape' });
+    });
+    await settle();
+    expect(document.activeElement).toBe(thumb);
+    head.respond(404);
+    await settle();
+    expect(document.querySelectorAll('.attachment-expired')).toHaveLength(2);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '답글 작성기' }));
+  });
+
+  it('스레드에서 연 채 메시지 항목째 사라지면(대화 전환) G-61 낭독 0, 포커스는 연 영역(스레드) 작성기', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+    const announce = vi.fn();
+    const { rerender } = openFromThread(tall(), announce);
+    act(() => {
+      rerender(<TwoRegions items={[]} announce={announce} />);
+    });
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(announce).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '답글 작성기' }));
+  });
+});
+
+/** WebKit 흉내: 탭한 썸네일 버튼은 포커스를 받지 않아 열 때 activeElement = 포커스 가능한 메시지 항목(li tabIndex) — Dialog가 이것을 트리거로 기록한다. */
+function WebKitConversation({ img }: { readonly img: AttachmentView }) {
+  return (
+    <div>
+      <ul>
+        <li data-message-id="m1" tabIndex={-1} aria-label="메시지 항목">
+          <AttachmentList attachments={[img]} />
+        </li>
+      </ul>
+      <div data-composer="main">
+        <textarea aria-label="작성기" />
+      </div>
+    </div>
+  );
+}
+
+describe('WebKit: 트리거가 메시지 항목일 때 만료 포커스(2차 리뷰 별건 메모)', () => {
+  it('뷰어가 열린 채 「받기」 404 → 썸네일 div가 자리표시자로 교체돼도 포커스는 메시지 항목이 아니라 작성기', async () => {
+    const head = deferredHead();
+    render(<WebKitConversation img={tall()} />);
+    const item = screen.getByRole('listitem', { name: '메시지 항목' });
+    item.focus();
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: ATTACHMENT_COPY.imageAlt }));
+    });
+    const dialog = viewer();
+    fireEvent.click(within(dialog).getByRole('link', { name: ATTACHMENT_COPY.imageDownload }));
+    head.respond(404);
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(ATTACHMENT_COPY.expired)).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '작성기' }));
   });
 });
