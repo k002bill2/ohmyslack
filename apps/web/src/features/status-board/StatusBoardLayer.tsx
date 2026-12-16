@@ -3,7 +3,7 @@ import type { Space, StatusBoardsSnapshot, StatusBoardView } from '../../data';
 import { COLLAPSED_LABEL_SEPARATOR, STATUS_BOARD_COPY } from '../../ui/copy.js';
 import { CirclePlayIcon, CircleXIcon, TriangleAlertIcon } from './icons.js';
 import type { StatusFocusKey } from './StatusBoardScreen.js';
-import { StatusBoardRow, itemHref } from './StatusBoardRow.js';
+import { StatusBoardRow, isFocusableItem, itemHref, rowFocusTarget } from './StatusBoardRow.js';
 import { groupItems, isOpenItem, sortBoards, staleMinutes, summarize, type StatusSummary } from './summarize.js';
 import { useStatusLiveness } from './use-status-liveness.js';
 import './status-board.css';
@@ -30,7 +30,6 @@ function sidebarTarget(nav: Element | null | undefined): HTMLElement | null {
 }
 
 const plainClick = (e: MouseEvent) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
-const linkSelector = (k: StatusFocusKey) => `[data-status-bot="${CSS.escape(k.botUserId)}"][data-status-item="${CSS.escape(k.itemId)}"] .status-row-link`;
 const sameKey = (a: StatusFocusKey, b: StatusFocusKey) => a.botUserId === b.botUserId && a.itemId === b.itemId;
 
 /**
@@ -81,7 +80,7 @@ function LayerBody(props: LayerBodyProps) {
     .map((board) => ({ board, items: board.items.filter(isOpenItem) }))
     .filter((b) => b.items.length > 0);
   const links: readonly StatusFocusKey[] = openBoards.flatMap(({ board, items }) =>
-    items.filter((i) => itemHref(i, reachable) !== null).map((i) => ({ botUserId: board.botUserId, itemId: i.id })),
+    items.filter((i) => isFocusableItem(i, reachable)).map((i) => ({ botUserId: board.botUserId, itemId: i.id })),
   );
   const anyStale = props.boards.some((b) => stale.has(b.botUserId));
 
@@ -107,7 +106,7 @@ function LayerBody(props: LayerBodyProps) {
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [expanded, onExpandedChange, section]);
 
-  // STF3(패널): 포커스 행이 빠진 프레임 → 다음 링크 행 → 이전 → 「전체 보기」.
+  // STF3(패널): 포커스 행이 빠진 프레임 → 같은 항목(링크 → 칩) → 다음 포커스 가능 행(링크 또는 번호 칩) → 이전 → 「전체 보기」.
   const lastFocus = useRef<StatusFocusKey | null>(null);
   const prevLinks = useRef<readonly StatusFocusKey[]>([]);
   useLayoutEffect(() => {
@@ -119,7 +118,7 @@ function LayerBody(props: LayerBodyProps) {
       const after = at < 0 ? [] : prevLinks.current.slice(at + 1);
       const before = at < 0 ? [] : prevLinks.current.slice(0, at).reverse();
       const next = [want, ...after, ...before].find((k) => links.some((l) => sameKey(l, k)));
-      const target = (next === undefined ? null : el.querySelector<HTMLElement>(linkSelector(next))) ?? el.querySelector<HTMLElement>('.status-layer-viewall');
+      const target = (next === undefined ? null : rowFocusTarget(el, next)) ?? el.querySelector<HTMLElement>('.status-layer-viewall');
       target?.focus({ preventScroll: true });
       lastFocus.current = next ?? null;
     }

@@ -315,6 +315,30 @@ describe('STBOARD-AC-30 끊김 표시', () => {
 });
 
 describe('번호 칩 — 사이드바 레이어', () => {
+  const chipOf = (id: string) => document.querySelector<HTMLElement>(`.status-layer-panel [data-status-item="${id}"] .status-row-copy`);
+  const linkOf = (id: string) => document.querySelector<HTMLElement>(`.status-layer-panel [data-status-item="${id}"] .status-row-link`);
+
+  it('SB-COPY-22 링크 행 칩에 포커스 중 그 항목이 다른 group으로 옮겨 재마운트 → 그 항목 링크(body 0)', async () => {
+    const { push } = await boot('/', 1280, [fresh([item('r1', 'running', { copy: '#r1' }), item('r2', 'running')])]);
+    await expand();
+    chipOf('r1')!.focus();
+    await push(fresh([item('r1', 'running', { copy: '#r1', group: '대기' }), item('r2', 'running')]));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(linkOf('r1'));
+  });
+
+  it('SB-COPY-23 비링크 행 칩 포커스 → group 이동 재마운트 → 같은 칩, 삭제 → 다음 포커스 가능 행', async () => {
+    const plainItem = (id: string, extra: Partial<StatusBoardItem> = {}) => item(id, 'running', { link: undefined, copy: `#${id}`, ...extra });
+    const { push } = await boot('/', 1280, [fresh([item('r1', 'running'), plainItem('r2'), plainItem('r3'), item('r4', 'running')])]);
+    await expand();
+    chipOf('r2')!.focus();
+    await push(fresh([item('r1', 'running'), plainItem('r2', { group: '대기' }), plainItem('r3'), item('r4', 'running')]));
+    expect(document.activeElement).toBe(chipOf('r2'));
+    await push(fresh([item('r1', 'running'), plainItem('r3'), item('r4', 'running')]));
+    expect(document.activeElement).toBe(chipOf('r3'));
+  });
+
+
   it('SB-COPY-16 레이어 폭에서도 같은 행 칩: 긴 detail이어도 칩은 detail 밖 flex 형제(flex:none)라 말줄임에 잘리지 않는다', async () => {
     const long = '긴 상세 '.repeat(40).slice(0, 200);
     await boot('/', 1280, [fresh([item('r1', 'running', { detail: long, copy: '%cd6a' })])]);

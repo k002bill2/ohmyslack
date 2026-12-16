@@ -149,6 +149,67 @@ describe('번호 칩 동작', () => {
   });
 });
 
+describe('번호 칩 응답 경합(REVIEW 3.13)', () => {
+  const deferred = () => {
+    let reject: (e: Error) => void = () => undefined;
+    let resolve: () => void = () => undefined;
+    const promise = new Promise<undefined>((res, rej) => {
+      resolve = () => res(undefined);
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it('SB-COPY-18 앞 쓰기가 늦게 실패·뒤 쓰기가 먼저 성공 → 「복사됨」 유지(늦은 실패가 덮지 않음)', async () => {
+    const first = deferred();
+    writeText.mockImplementationOnce(() => first.promise).mockImplementationOnce(async () => undefined);
+    renderRow();
+    fireEvent.click(chip());
+    fireEvent.click(chip());
+    await flushAsync();
+    expect(face().textContent).toBe(STATUS_BOARD_COPY.copied);
+    first.reject(new Error('denied'));
+    await flushAsync();
+    expect(face().textContent).toBe(STATUS_BOARD_COPY.copied);
+    expect(note().textContent).toBe(STATUS_BOARD_COPY.copied);
+    expect(chip().getAttribute('data-state')).toBe('copied');
+  });
+
+  it('SB-COPY-19 code 변경 → 「복사됨」 잔상 원복, 변경 전 진행 중 응답은 무시', async () => {
+    const view = render(
+      <ul>
+        <StatusBoardRow botUserId={BOT_A} item={ITEM} now={NOW.getTime()} href={HREF} onOpen={vi.fn()} />
+      </ul>,
+    );
+    fireEvent.click(chip());
+    await flushAsync();
+    expect(face().textContent).toBe(STATUS_BOARD_COPY.copied);
+    const next = { ...ITEM, copy: '%ef12' };
+    view.rerender(
+      <ul>
+        <StatusBoardRow botUserId={BOT_A} item={next} now={NOW.getTime()} href={HREF} onOpen={vi.fn()} />
+      </ul>,
+    );
+    const chip2 = () => screen.getByRole('button', { name: STATUS_BOARD_COPY.copyLabel('%ef12') });
+    const face2 = () => chip2().querySelector('[data-face][data-active]')!;
+    expect(face2().textContent).toBe('%ef12');
+    expect(note().textContent).toBe('');
+    const pending = deferred();
+    writeText.mockImplementationOnce(() => pending.promise);
+    fireEvent.click(chip2());
+    view.rerender(
+      <ul>
+        <StatusBoardRow botUserId={BOT_A} item={ITEM} now={NOW.getTime()} href={HREF} onOpen={vi.fn()} />
+      </ul>,
+    );
+    pending.resolve();
+    await flushAsync();
+    expect(face().textContent).toBe('%cd6a');
+    expect(note().textContent).toBe('');
+    expect(chip().getAttribute('data-state')).toBe('idle');
+  });
+});
+
 describe('링크 접근 이름·구조', () => {
   it('SB-COPY-9 링크 이름 = 상태 이름 + label(칩 글자 0), aria-describedby = detail·시각(칩 0)', async () => {
     renderRow();
@@ -239,5 +300,42 @@ describe('포커스 복원', () => {
     view.rerender(<StatusBoardScreen {...props} view={{ boards: [moved], error: null }} />);
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement).toBe(document.querySelector('[data-status-item="m"] .status-row-link'));
+  });
+
+  const SPACES2: readonly Space[] = [{ id: CONV, kind: 'channel', name: '일반', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 }];
+  const linked = (id: string, extra: object = {}) => ({ id, state: 'running' as const, group: '레인', label: `항목 ${id}`, link: { conversation_id: CONV }, ...extra });
+  const plain = (id: string, extra: object = {}) => ({ id, state: 'running' as const, group: '레인', label: `항목 ${id}`, copy: `#${id}`, ...extra });
+  const screenWith = (items: readonly object[]) => {
+    const props: StatusBoardScreenProps = { view: { boards: [toStatusBoardView(board({ items: items as never }))], error: null }, refresh: vi.fn(async () => undefined), spaces: SPACES2, onOpen: vi.fn() };
+    const view = render(<StatusBoardScreen {...props} />);
+    let revision = 1;
+    const push = (next: readonly object[]) => {
+      revision += 1;
+      view.rerender(<StatusBoardScreen {...props} view={{ boards: [toStatusBoardView(board({ revision, items: next as never }))], error: null }} />);
+    };
+    return { push };
+  };
+  const copyChip = (id: string) => document.querySelector<HTMLElement>(`[data-status-item="${id}"] .status-row-copy`);
+  const rowLink = (id: string) => document.querySelector<HTMLElement>(`[data-status-item="${id}"] .status-row-link`);
+
+  it('SB-COPY-20 비링크 행 칩에 포커스 중 그 항목이 다른 group으로 옮겨 재마운트 → 같은 항목 칩(STF3)', () => {
+    const { push } = screenWith([linked('r1'), plain('r2'), linked('r3')]);
+    act(() => copyChip('r2')!.focus());
+    expect(document.activeElement).toBe(copyChip('r2'));
+    push([linked('r1'), plain('r2', { group: '대기' }), linked('r3')]);
+    expect(document.activeElement).toBe(copyChip('r2'));
+  });
+
+  it('SB-COPY-21 비링크 칩 행 삭제 → 다음 포커스 가능 행(비링크 칩 행 포함) → 이전 → h2', () => {
+    const { push } = screenWith([linked('r1'), plain('r2'), plain('r3'), linked('r4')]);
+    act(() => copyChip('r2')!.focus());
+    push([linked('r1'), plain('r3'), linked('r4')]);
+    expect(document.activeElement).toBe(copyChip('r3'));
+    push([linked('r1'), linked('r4')]);
+    expect(document.activeElement).toBe(rowLink('r4'));
+    push([linked('r1')]);
+    expect(document.activeElement).toBe(rowLink('r1'));
+    push([plain('x', { copy: undefined })]);
+    expect(document.activeElement).toBe(document.querySelector('[data-status-board] h2'));
   });
 });

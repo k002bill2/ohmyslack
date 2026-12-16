@@ -22,6 +22,19 @@ export function itemHref(item: StatusBoardItemView, reachable: (conversationId: 
   return link.messageId === undefined ? path : `${path}#message-${link.messageId}`;
 }
 
+/** 번호 칩이 있는 항목(UI_STATES §2-24-3 구성 6 — 비링크 행도 칩이 탭 정류장). */
+export const hasCopy = (item: StatusBoardItemView): boolean => item.copy !== undefined && item.copy !== '';
+
+/** STF3 대체 순서 대상: 링크 행 또는 번호 칩이 있는 행. */
+export const isFocusableItem = (item: StatusBoardItemView, reachable: (conversationId: string) => boolean): boolean =>
+  itemHref(item, reachable) !== null || hasCopy(item);
+
+/** STF3 포커스 대상(현재 DOM): 그 항목 링크 → 없으면 그 항목 번호 칩. */
+export function rowFocusTarget(root: ParentNode, key: { readonly botUserId: string; readonly itemId: string }): HTMLElement | null {
+  const row = `[data-status-bot="${CSS.escape(key.botUserId)}"][data-status-item="${CSS.escape(key.itemId)}"]`;
+  return root.querySelector<HTMLElement>(`${row} .status-row-link`) ?? root.querySelector<HTMLElement>(`${row} .status-row-copy`);
+}
+
 /**
  * 진행 현황 행 1개(UI_STATES §2-24-3 구성 6) — `/status`와 (2단계) 레이어가 같이 쓴다.
  * 모든 문자열은 텍스트 노드로만(마크다운·링크 자동 인식·HTML 0). 그리드 = 글리프 · label(+detail) · 시각.
@@ -32,7 +45,7 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen }: StatusBoa
   const time = itemTime(item, now);
   const baseId = useId();
   const hasDetail = item.detail !== undefined && item.detail !== '';
-  const hasCopy = item.copy !== undefined && item.copy !== '';
+  const withCopy = hasCopy(item);
   const detailId = `${baseId}-detail`;
   const timeId = `${baseId}-time`;
   const describedBy = [hasDetail ? detailId : null, time !== null ? timeId : null].filter((v) => v !== null).join(' ');
@@ -67,14 +80,14 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen }: StatusBoa
               {title}
             </a>
           )}
-          {(hasDetail || hasCopy) && (
+          {(hasDetail || withCopy) && (
             <span className="status-row-sub">
               {hasDetail && (
                 <span className="status-row-detail" id={detailId} title={item.detail}>
                   {item.detail}
                 </span>
               )}
-              {hasCopy && <StatusRowCopyChip code={item.copy ?? ''} />}
+              {withCopy && <StatusRowCopyChip code={item.copy ?? ''} />}
             </span>
           )}
         </span>
