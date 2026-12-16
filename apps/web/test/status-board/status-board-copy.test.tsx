@@ -170,7 +170,7 @@ describe('링크 접근 이름·구조', () => {
 });
 
 describe('CSS 계약(cascade 마지막 선언 기준)', () => {
-  it('SB-COPY-11 a::after inset 0 행 덮기, 칩 relative + z-index 1(::after 위), 칩 flex:none·detail만 min-width 0 말줄임', () => {
+  it('SB-COPY-11 a::after inset 0 행 덮기, 칩 relative + z-index 1(::after 위), 칩 flex:none·detail min-width 0 말줄임(최소 폭 flex-basis는 SB-COPY-17)', () => {
     expect(ruleBody('.status-row')).toMatch(/position: relative/);
     const after = ruleBody('.status-row-link::after');
     expect(after).toMatch(/position: absolute/);
@@ -182,6 +182,16 @@ describe('CSS 계약(cascade 마지막 선언 기준)', () => {
     expect(ruleBody('.status-row-detail')).toMatch(/min-width: 0/);
     expect(ruleBody('.status-row-sub')).not.toMatch(/overflow/);
     expect(refreshCss).not.toMatch(/\.status-row/);
+  });
+
+  it('SB-COPY-17 좁은 행: .status-row-sub flex-wrap: wrap, detail flex-basis 0 아님(최소 폭 미만이면 칩이 다음 줄)', () => {
+    expect(ruleBody('.status-row-sub')).toMatch(/flex-wrap: wrap/);
+    const d = ruleBody('.status-row-detail');
+    expect(d).toMatch(/flex: 1 1 10em/);
+    expect(d).not.toMatch(/flex: [^;]* 0(px|%)?;/);
+    expect(d).toMatch(/max-inline-size: fit-content/);
+    expect(ruleBody('.status-row-copy')).toMatch(/flex: none/);
+    expect(ruleBody('.status-row-sub')).not.toMatch(/nowrap/);
   });
 
   it('SB-COPY-12 히트 영역 ::after(padding box 16px 기준) 세로 24(정밀)·32(compact·coarse), 칩 최소 폭 24, 음수 margin으로 detail 줄 높이 유지', () => {
