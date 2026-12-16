@@ -145,7 +145,7 @@
   }
 }
 /* stretched link(§2-24-3 링크 행): <a>는 상태 이름 + label만 감싸고 ::after가 행(.status-row) 전체를 덮어 행 어디를 눌러도 이동한다.
-   hover 면·포커스 링은 행 전체(.status-row-body)에 그린다 — :has()는 Baseline widely available(.mwgrc), 선례 conversation.css .composer:has(). */
+   hover 면·포커스 링은 행 전체(.status-row-body)에 그린다(칩 hover 중에도 행 면 유지 — 칩 면은 --bg-hover-strong으로 그 위에서 구분) — :has()는 Baseline widely available(.mwgrc), 선례 conversation.css .composer:has(). */
 .status-row-link {
   display: flex;
   flex-direction: column;
@@ -159,7 +159,7 @@
   position: absolute;
   inset: 0;
 }
-.status-row-body:has(.status-row-link:hover) {
+.status-row-body:has(.status-row-link:hover, .status-row-copy:hover) {
   background: var(--bg-hover);
 }
 .status-row-body:has(.status-row-link:focus-visible) {

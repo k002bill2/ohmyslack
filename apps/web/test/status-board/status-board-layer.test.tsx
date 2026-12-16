@@ -339,9 +339,9 @@ describe('번호 칩 — 사이드바 레이어', () => {
   });
 
 
-  it('SB-COPY-16 레이어 폭에서도 같은 행 칩: 긴 detail이어도 칩은 detail 밖 flex 형제(flex:none)라 말줄임에 잘리지 않는다', async () => {
+  it('SB-COPY-16 레이어 폭에서도 같은 행 칩: 긴 detail이어도 칩은 detail 밖 flex 형제(flex:none)라 말줄임에 잘리지 않는다, 칩 클릭 → 복사만·레이어 열림 유지·이동 0', async () => {
     const long = '긴 상세 '.repeat(40).slice(0, 200);
-    await boot('/', 1280, [fresh([item('r1', 'running', { detail: long, copy: '%cd6a' })])]);
+    const { history } = await boot('/', 1280, [fresh([item('r1', 'running', { detail: long, copy: '%cd6a' })])]);
     fireEvent.click(toggle());
     await settle();
     const panel = document.querySelector('.status-layer-panel')!;
@@ -350,6 +350,16 @@ describe('번호 칩 — 사이드바 레이어', () => {
     expect(chip.closest('.status-row-detail')).toBeNull();
     expect(chip.previousElementSibling?.classList.contains('status-row-detail')).toBe(true);
     expect(chip.closest('a')).toBeNull();
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const before = history.pathname();
+    fireEvent.pointerDown(chip);
+    fireEvent.click(chip);
+    await settle();
+    expect(writeText).toHaveBeenCalledWith('%cd6a');
+    expect(history.pathname()).toBe(before);
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('.status-layer-panel')).not.toBeNull();
     const css = readFileSync(resolve(__dirname, '../../src/features/status-board/status-board.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const layerRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => (m[1] ?? '').includes('.status-layer') && /status-row-(copy|sub)/.test(m[1] ?? ''));
     layerRules.forEach((m) => expect(m[2]).not.toMatch(/flex|overflow|display/));

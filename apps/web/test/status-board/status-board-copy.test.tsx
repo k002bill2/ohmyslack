@@ -9,10 +9,10 @@ import type { Space } from '../../src/data/index.js';
 import { COPY_NOTE_MS } from '../../src/features/conversation/index.js';
 import { MESSAGE_MENU_COPY, STATUS_BOARD_COPY } from '../../src/ui/copy.js';
 import { CONV } from '../sync/fake-server.js';
+import { loadRules, cascaded, rulesOf } from './css-cascade.js';
 import { BOT_A, NOW, board, minutesAgo } from './fixtures.js';
 
 const css = readFileSync(resolve(__dirname, '../../src/features/status-board/status-board.css'), 'utf8');
-const refreshCss = readFileSync(resolve(__dirname, '../../src/features/layout/refresh.css'), 'utf8');
 /** 선택자 목록에 selector가 든 모든 규칙 본문(@media 안 포함). */
 function ruleBody(selector: string, source: string = css): string {
   const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -73,6 +73,7 @@ describe('번호 칩 표시', () => {
     renderRow({ id: ITEM.id, state: ITEM.state, group: ITEM.group, label: ITEM.label, detail: ITEM.detail ?? '' });
     expect(screen.queryByRole('button')).toBeNull();
     expect(document.querySelector('.status-row-copy')).toBeNull();
+    expect(document.querySelector('[role="status"]')).toBeNull();
   });
 
   it('SB-COPY-3 detail 없는 항목·실패 행·비링크 행도 label 아래 한 줄에 칩만', () => {
@@ -85,13 +86,19 @@ describe('번호 칩 표시', () => {
 });
 
 describe('번호 칩 동작', () => {
-  it('SB-COPY-4 칩 클릭 → writeClipboard(%cd6a) · onOpen 미호출, label 링크 클릭 → onOpen', async () => {
+  it('SB-COPY-4 칩 클릭 → writeClipboard(%cd6a) · onOpen 미호출, 수정키·가운데 클릭 → onOpen 0·기본 이동 유지, 일반 클릭 → onOpen', async () => {
     const { onOpen } = renderRow();
     fireEvent.click(chip());
     await flushAsync();
     expect(writeText).toHaveBeenCalledWith('%cd6a');
     expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('link'));
+    const link = screen.getByRole('link');
+    for (const init of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+      expect(fireEvent.click(link, init)).toBe(true); // 기본 이동(새 탭 등) 유지 — preventDefault 0
+      expect(onOpen).not.toHaveBeenCalled();
+    }
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith(HREF, { botUserId: BOT_A, itemId: 'r1' });
   });
 
@@ -230,19 +237,34 @@ describe('링크 접근 이름·구조', () => {
   });
 });
 
-describe('CSS 계약(cascade 마지막 선언 기준)', () => {
-  it('SB-COPY-11 a::after inset 0 행 덮기, 칩 relative + z-index 1(::after 위), 칩 flex:none·detail min-width 0 말줄임(최소 폭 flex-basis는 SB-COPY-17)', () => {
-    expect(ruleBody('.status-row')).toMatch(/position: relative/);
-    const after = ruleBody('.status-row-link::after');
-    expect(after).toMatch(/position: absolute/);
-    expect(after).toMatch(/inset: 0/);
-    const c = ruleBody('.status-row-copy');
-    expect(c).toMatch(/position: relative/);
-    expect(c).toMatch(/z-index: 1/);
-    expect(c).toMatch(/flex: none/);
-    expect(ruleBody('.status-row-detail')).toMatch(/min-width: 0/);
-    expect(ruleBody('.status-row-sub')).not.toMatch(/overflow/);
-    expect(refreshCss).not.toMatch(/\.status-row/);
+describe('CSS 계약(앱 CSS 전체 캐스케이드 승자 — css-cascade.ts)', () => {
+  /** 실제 행 DOM(링크 행, 칩 있음) — compact면 [data-layout='compact'] 조상 아래. */
+  const mountRow = (compact = false) => {
+    render(
+      <div {...(compact ? { 'data-layout': 'compact' } : {})}>
+        <ul className="status-list">
+          <StatusBoardRow botUserId={BOT_A} item={ITEM} now={NOW.getTime()} href={HREF} onOpen={vi.fn()} />
+        </ul>
+      </div>,
+    );
+    const q = (sel: string) => document.querySelector(sel)!;
+    return { row: q('.status-row'), body: q('.status-row-body'), link: q('.status-row-link'), detail: q('.status-row-detail'), sub: q('.status-row-sub'), copy: q('.status-row-copy') };
+  };
+  const rules = loadRules();
+  const fine = { media: (m: string) => !/pointer: coarse/u.test(m) };
+  const coarse = { media: (m: string) => /pointer: coarse/u.test(m) || !/pointer: fine/u.test(m) };
+
+  it('SB-COPY-11 a::after inset 0 행 덮기, 칩 relative + z-index 1(::after 위), 칩 flex:none·detail min-width 0 말줄임(최소 폭 flex-basis는 SB-COPY-17) — 캐스케이드 승자', () => {
+    const { row, link, copy, detail, sub } = mountRow();
+    expect(cascaded(row, rules, 'position', fine)).toBe('relative');
+    expect(cascaded(link, rules, 'position', { ...fine, pseudo: '::after' })).toBe('absolute');
+    expect(cascaded(link, rules, 'inset', { ...fine, pseudo: '::after' })).toBe('0');
+    expect(cascaded(copy, rules, 'position', fine)).toBe('relative');
+    expect(cascaded(copy, rules, 'z-index', fine)).toBe('1');
+    expect(cascaded(copy, rules, 'z-index', coarse)).toBe('1');
+    expect(cascaded(copy, rules, 'flex', fine)).toBe('none');
+    expect(cascaded(detail, rules, 'min-width', fine)).toBe('0');
+    expect(cascaded(sub, rules, 'overflow', fine)).toBeUndefined();
   });
 
   it('SB-COPY-17 좁은 행: .status-row-sub flex-wrap: wrap, detail flex-basis 0 아님(최소 폭 미만이면 칩이 다음 줄)', () => {
@@ -255,27 +277,53 @@ describe('CSS 계약(cascade 마지막 선언 기준)', () => {
     expect(ruleBody('.status-row-sub')).not.toMatch(/nowrap/);
   });
 
-  it('SB-COPY-12 히트 영역 ::after(padding box 16px 기준) 세로 24(정밀)·32(compact·coarse), 칩 최소 폭 24, 음수 margin으로 detail 줄 높이 유지', () => {
-    expect(ruleBody('.status-row-copy')).toMatch(/min-block-size: 18px/);
-    expect(ruleBody('.status-row-copy')).toMatch(/margin: -1.5px 0/);
-    expect(ruleBody('.status-row-copy')).toMatch(/min-inline-size: 24px/);
-    expect(ruleBody('.status-row-copy::after')).toMatch(/inset: -3px 0/);
-    expect(ruleBody("[data-layout='compact'] .status-row-copy::after")).toMatch(/inset: -7px 0/);
-    expect(css).toMatch(/@media \(pointer: coarse\) \{[^@]*\.status-row-copy::after \{[^}]*inset: -7px 0/);
+  it('SB-COPY-12 히트 영역 ::after(padding box 18px 기준) 세로 24(정밀)·32(compact·coarse), 칩 최소 폭 24, 음수 margin으로 detail 줄 높이 유지 — 캐스케이드 승자', () => {
+    const { copy } = mountRow();
+    expect(cascaded(copy, rules, 'min-block-size', fine)).toBe('18px');
+    expect(cascaded(copy, rules, 'margin', fine)).toBe('-1.5px 0');
+    expect(cascaded(copy, rules, 'min-inline-size', fine)).toBe('24px');
+    expect(cascaded(copy, rules, 'inset', { ...fine, pseudo: '::after' })).toBe('-3px 0');
+    expect(cascaded(copy, rules, 'inset', { ...coarse, pseudo: '::after' })).toBe('-7px 0');
+    cleanup();
+    const compact = mountRow(true);
+    expect(cascaded(compact.copy, rules, 'inset', { ...fine, pseudo: '::after' })).toBe('-7px 0');
   });
 
-  it('SB-COPY-13 대비: 테두리 없음·면 --bg-elevated, hover --bg-hover-strong, 복사됨 면 --bg-app + --success-text, 실패 면 --bg-elevated + --danger-text', () => {
-    const c = ruleBody('.status-row-copy');
-    expect(c).toMatch(/background: var\(--bg-elevated\)/);
-    expect(c).toMatch(/border: 0;/);
-    expect(c).not.toMatch(/border-color|border: 1px/);
-    expect(c).toMatch(/color: var\(--text\)/);
-    expect(ruleBody('.status-row-copy:hover')).toMatch(/background: var\(--bg-hover-strong\)/);
-    expect(ruleBody('.status-row-copy:hover')).not.toMatch(/border/);
-    expect(ruleBody(".status-row-copy[data-state='copied']")).toMatch(/background: var\(--bg-app\)/);
-    expect(ruleBody(".status-row-copy[data-state='copied']")).toMatch(/color: var\(--success-text\)/);
-    expect(ruleBody(".status-row-copy[data-state='failed']")).toMatch(/background: var\(--bg-elevated\)/);
-    expect(ruleBody(".status-row-copy[data-state='failed']")).toMatch(/color: var\(--danger-text\)/);
+  it('SB-COPY-13 대비: 테두리 없음·면 --bg-elevated, hover --bg-hover-strong, 복사됨 면 --bg-app + --success-text, 실패 면 --bg-elevated + --danger-text(hover 중에도) — 캐스케이드 승자', () => {
+    const { copy } = mountRow();
+    const at = (prop: string, hovered = false) => [fine, coarse].map((m) => cascaded(copy, rules, prop, { ...m, hover: hovered ? [copy] : [] }));
+    expect(at('background')).toEqual(['var(--bg-elevated)', 'var(--bg-elevated)']);
+    expect(at('border')).toEqual(['0', '0']);
+    expect(at('border-color', true)).toEqual([undefined, undefined]);
+    expect(at('border', true)).toEqual(['0', '0']);
+    expect(at('color')).toEqual(['var(--text)', 'var(--text)']);
+    expect(at('background', true)).toEqual(['var(--bg-hover-strong)', 'var(--bg-hover-strong)']);
+    copy.setAttribute('data-state', 'copied');
+    expect(at('background', true)).toEqual(['var(--bg-app)', 'var(--bg-app)']);
+    expect(at('color', true)).toEqual(['var(--success-text)', 'var(--success-text)']);
+    copy.setAttribute('data-state', 'failed');
+    expect(at('background', true)).toEqual(['var(--bg-elevated)', 'var(--bg-elevated)']);
+    expect(at('color', true)).toEqual(['var(--danger-text)', 'var(--danger-text)']);
+  });
+
+  it('SB-COPY-24 칩 hover 중에도 행 hover 면 --bg-hover 유지(칩 면은 칩 hover 토큰), 아무것도 hover 아니면 행 면 없음', () => {
+    const { body, link, copy } = mountRow();
+    expect(cascaded(body, rules, 'background', fine)).toBeUndefined();
+    expect(cascaded(body, rules, 'background', { ...fine, hover: [link] })).toBe('var(--bg-hover)');
+    expect(cascaded(body, rules, 'background', { ...fine, hover: [copy] })).toBe('var(--bg-hover)');
+    expect(cascaded(copy, rules, 'background', { ...fine, hover: [copy] })).toBe('var(--bg-hover-strong)');
+  });
+
+  it('계산기 자체 점검: @media 조건·의사 요소·hover 표식', () => {
+    const { copy } = mountRow();
+    const r = rulesOf(['.status-row-copy::after { inset: 1px; } @media (pointer: coarse) { .status-row-copy::after { inset: 2px; } } .status-row-copy:hover { color: red; }']);
+    expect(cascaded(copy, r, 'inset', { ...fine, pseudo: '::after' })).toBe('1px');
+    expect(cascaded(copy, r, 'inset', { ...coarse, pseudo: '::after' })).toBe('2px');
+    expect(cascaded(copy, r, 'inset')).toBeUndefined();
+    expect(cascaded(copy, r, 'color')).toBeUndefined();
+    expect(cascaded(copy, r, 'color', { hover: [copy] })).toBe('red');
+    expect(copy.hasAttribute('data-cascade-hover')).toBe(false);
+    expect(rulesOf(['.a:has(.b:hover, .c:hover), .d { color: red; }'])[0]?.selectors).toEqual(['.a:has(.b:hover, .c:hover)', '.d']);
   });
 });
 
