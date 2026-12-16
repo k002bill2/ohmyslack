@@ -42,7 +42,8 @@ function ImageCard({ attachment, announce }: { readonly attachment: AttachmentVi
   useLayoutEffect(() => {
     if (!gone || !focusPlaceholder.current) return;
     focusPlaceholder.current = false;
-    root.current?.focus();
+    // onError(비-Discrete)와 커밋 사이에 사용자가 옮긴 포커스는 그대로 둔다 — 썸네일 버튼이 사라져 BODY로 떨어졌을 때만(preview-host focusWhenReleased와 같은 판정).
+    if (document.activeElement === null || document.activeElement === document.body) root.current?.focus();
   }, [gone]);
   if (gone)
     return (
