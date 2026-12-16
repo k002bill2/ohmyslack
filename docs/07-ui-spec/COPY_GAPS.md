@@ -2080,6 +2080,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-263 | `announce(n)` · `announceAlert(n, m)` · `announceNone` | 「미완료 작업 {n}개」 · 「미완료 작업 {n}개, 실패·확인 필요 {m}개」 · 「미완료 작업 없음」 | AppShell live 영역(단일 낭독기, 15초 묶음 — U §2-24-7) |
 | G-264 | `pill(n)` · `pillAlert(n, m)` | 「진행 {n}」 · 「진행 {n} · 실패 {m}」 | 2단계 레이어 접힘 버튼(보이는 텍스트 = 접근 이름, `m` = `failed` + `attention`) |
 | G-265 | `regionLabel` · `viewAll` · `collapse` · `hideSession` | 「진행 현황 요약」 · 「전체 보기」 · 「접기」 · 「이 세션에서 숨기기」 | 레이어 `section` `aria-label` · 패널 머리 링크(→ `/status`) · 버튼 · 버튼 |
+| G-266 | `copyLabel(code)` · `copied` · `copyFailedShort` | 「{code} 복사」 · 「복사됨」 · 「실패」 | 행 번호 칩(U §2-24-3 구성 6, board-copy-btn 2026-12-16) 접근 이름·`title`(고정) · 성공 칩 글자·낭독 · 실패 칩 글자(실패 낭독은 기존 `MESSAGE_MENU_COPY.copyFailed`). 승인 필요(★ 제안), 참고 출처: 일반 관념(목록 행 식별자 복사 칩) |
 
 - 3단계 compact 대화 머리 칩(U §2-24-21, stboard-mchip): **새 문자열 0 — 새 G 번호 없음.** 접근 이름 = G-253 `title` + 구분자 + G-254 `badgeLabel(n)`/`badgeLabelAlert(n, m)`(사이드바 행과 같은 문장), 강조 접두 = G-254 `alertMark`. 참고 출처: 일반 관념(헤더 상태 칩).
 

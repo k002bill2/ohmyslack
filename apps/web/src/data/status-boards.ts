@@ -18,6 +18,8 @@ export interface StatusBoardItemView {
   readonly startedAt?: string;
   readonly endedAt?: string;
   readonly link?: { readonly conversationId: string; readonly messageId?: string };
+  /** 사람이 복사해 쓰는 짧은 식별 문자열(TRD R3.43). 없으면 번호 칩 없음. */
+  readonly copy?: string;
 }
 
 export interface StatusBoardView {
@@ -62,6 +64,7 @@ function toItem(item: WireItem): StatusBoardItemView {
     ...(item.link === undefined
       ? {}
       : { link: Object.freeze({ conversationId: item.link.conversation_id, ...(item.link.message_id === undefined ? {} : { messageId: item.link.message_id }) }) }),
+    ...(item.copy === undefined ? {} : { copy: item.copy }),
   });
 }
 

@@ -6,7 +6,7 @@ import { RETRY_LABEL } from '../../ui/copy.js';
 import { Skeleton } from '../../ui/Skeleton.js';
 import { loadFailureCause } from '../saved';
 import { TriangleAlertIcon } from './icons.js';
-import { StatusBoardRow, itemHref } from './StatusBoardRow.js';
+import { StatusBoardRow, isFocusableItem, itemHref, rowFocusTarget } from './StatusBoardRow.js';
 import { fullTime, groupItems, sortBoards, staleMinutes, summarize, updatedText } from './summarize.js';
 import { useStatusLiveness } from './use-status-liveness.js';
 import './status-board.css';
@@ -62,9 +62,9 @@ function restoreTarget(el: HTMLElement, key: StatusFocusKey): HTMLElement | null
   return sibling ?? el.querySelector<HTMLElement>(boardHeading(key.botUserId));
 }
 
-/** 상태판별 링크 행 순서(포커스 대체 순서 계산용). */
-function linkOrder(boards: readonly StatusBoardView[], reachable: (id: string) => boolean): ReadonlyMap<string, readonly string[]> {
-  return new Map(boards.map((b) => [b.botUserId, b.items.filter((i) => itemHref(i, reachable) !== null).map((i) => i.id)]));
+/** 상태판별 포커스 가능한 행(링크 또는 번호 칩) 순서(STF3 대체 순서 계산용). */
+function focusableOrder(boards: readonly StatusBoardView[], reachable: (id: string) => boolean): ReadonlyMap<string, readonly string[]> {
+  return new Map(boards.map((b) => [b.botUserId, b.items.filter((i) => isFocusableItem(i, reachable)).map((i) => i.id)]));
 }
 
 /**
@@ -103,14 +103,14 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
   // STF1·STF2: 열 때 h1, 뒤로 돌아온 행이 있으면 그 링크(목록이 생긴 뒤 1회).
   const restorePending = useRef(props.restoreFocus ?? null);
   const mounted = useRef(false);
-  /** 포커스가 있던 행 링크(STF3). */
+  /** 포커스가 있던 행(링크 또는 번호 칩, STF3). */
   const lastFocus = useRef<StatusFocusKey | null>(null);
   const prevLinks = useRef<ReadonlyMap<string, readonly string[]>>(new Map());
   const prevBoards = useRef<readonly string[]>([]);
   useLayoutEffect(() => {
     const el = root.current;
     if (el === null) return;
-    const links = linkOrder(boards ?? [], reachable);
+    const links = focusableOrder(boards ?? [], reachable);
     const order = (boards ?? []).map((b) => b.botUserId);
     const pending = restorePending.current;
     if (pending !== null && boards !== undefined) {
@@ -128,7 +128,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
     const want = lastFocus.current;
     const active = document.activeElement;
     if (want !== null && (active === null || active === document.body)) {
-      const same = el.querySelector<HTMLElement>(linkSelector(want));
+      const same = rowFocusTarget(el, want);
       let target: HTMLElement | null = same;
       if (target === null) {
         const before = prevLinks.current.get(want.botUserId) ?? [];
@@ -137,7 +137,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
         const after = at < 0 ? [] : before.slice(at + 1);
         const prior = at < 0 ? [] : before.slice(0, at).reverse();
         const nextId = [...after, ...prior].find((id) => now.includes(id));
-        if (nextId !== undefined) target = el.querySelector<HTMLElement>(linkSelector({ botUserId: want.botUserId, itemId: nextId }));
+        if (nextId !== undefined) target = rowFocusTarget(el, { botUserId: want.botUserId, itemId: nextId });
         target ??= el.querySelector<HTMLElement>(boardHeading(want.botUserId));
         if (target === null) {
           const pos = prevBoards.current.indexOf(want.botUserId);
@@ -150,7 +150,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
       target?.focus({ preventScroll: true });
       const host = target?.closest<HTMLElement>('[data-status-item]');
       lastFocus.current =
-        host !== null && host !== undefined && target?.classList.contains('status-row-link') === true
+        host !== null && host !== undefined && target?.matches('.status-row-link, .status-row-copy') === true
           ? { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' }
           : null;
     }
@@ -230,7 +230,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
       data-state={state}
       onFocus={(ev) => {
         const t = ev.target instanceof HTMLElement ? ev.target : null;
-        const host = t?.classList.contains('status-row-link') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
+        const host = t?.matches('.status-row-link, .status-row-copy') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
         lastFocus.current = host === null || host === undefined ? null : { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' };
       }}
     >
