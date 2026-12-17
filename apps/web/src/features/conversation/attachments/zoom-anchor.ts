@@ -1,6 +1,6 @@
 /** 확대 기준점 계산(docprev-zoom Ctrl+휠·docprev-pinch 핀치·두 번 탭이 함께 쓴다). */
 
-/** 확대 기준점: 본문 클라이언트 상자 기준 좌표(ax, ay)와 그 점이 가리키던 이미지 안 비율(fx, fy). */
+/** 확대 기준점: 본문 클라이언트 상자 기준 좌표(ax, ay)와 그 점이 가리키던 기준 요소(이미지·문서 쪽 슬롯) 안 비율(fx, fy). */
 export interface Anchor {
   readonly ax: number;
   readonly ay: number;
@@ -20,7 +20,7 @@ function bodyPoint(body: HTMLElement, point?: Point): { readonly ax: number; rea
   return { ax: point.x - b.left - body.clientLeft, ay: point.y - b.top - body.clientTop };
 }
 
-export function captureAnchor(body: HTMLElement, img: HTMLImageElement, point?: Point): Anchor {
+export function captureAnchor(body: HTMLElement, img: HTMLElement, point?: Point): Anchor {
   const b = body.getBoundingClientRect();
   const r = img.getBoundingClientRect();
   const { ax, ay } = bodyPoint(body, point);
@@ -35,7 +35,7 @@ export function moveAnchor(body: HTMLElement, a: Anchor, point: Point): Anchor {
 }
 
 /** 새 크기에서 기준점이 같은 이미지 지점을 가리키도록 스크롤(가운데 정렬로 바뀐 이미지 위치도 반영). */
-export function restoreAnchor(body: HTMLElement, img: HTMLImageElement, a: Anchor): void {
+export function restoreAnchor(body: HTMLElement, img: HTMLElement, a: Anchor): void {
   const b = body.getBoundingClientRect();
   const r = img.getBoundingClientRect();
   const left = r.left - b.left - body.clientLeft + body.scrollLeft;
