@@ -235,6 +235,8 @@ export const SHORTCUT_ROWS: readonly { readonly keys: string; readonly action: s
   { keys: 'Tab / Shift+Tab', action: '영역 간 이동. 메시지 목록 안에서는 메시지 단위(roving tabindex)' },
   { keys: '메시지에서 R / E / Delete', action: '답글 / 수정(내 것) / 삭제(내 것, 확인 다이얼로그)' },
   { keys: 'Ctrl/⌘+/', action: '키보드 단축키 안내 다이얼로그' },
+  /** docprev-pages: 문서 미리보기 페이지 보기 본문 영역 포커스 한정(전역 아님, D §7-3·UI_STATES §2-21-13). */
+  { keys: '+ / = · - · 0 — 문서 미리보기 페이지 보기(본문 포커스)', action: '확대 · 축소 · 폭 맞춤 — 본문 위 Ctrl/⌘ + 휠도' },
   /** docprev-zoom: 이미지 뷰어 본문 영역 포커스 한정(전역 아님, D §7-3). */
   { keys: '+ / = · - · 0 — 이미지 뷰어(본문 포커스)', action: '확대 · 축소 · 폭 맞춤 — 본문 위 Ctrl/⌘ + 휠도 확대/축소' },
 ]);
