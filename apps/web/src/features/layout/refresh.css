@@ -43,6 +43,7 @@
 }
 .app-shell:not([data-layout='compact']) .composer {
   background: var(--bg-app);
+  padding: var(--space-3) var(--space-3) var(--space-2);
 }
 /*
  * 스레드 작성기는 불투명 도크(layout.css [data-composer='thread'], sticky bottom 0) 안 카드 — 바닥 여백 space-3은 도크 면 안의 margin이라
@@ -236,6 +237,7 @@
     width: 36px;
     min-width: 36px;
     height: 36px;
+    min-height: 36px;
     border-radius: var(--radius-lg);
   }
 }

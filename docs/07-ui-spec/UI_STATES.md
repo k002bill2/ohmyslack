@@ -357,6 +357,7 @@
 
 - **작성기 도움말(§9 결정 3, COPY_GAPS G-39):** 「Enter 전송 · Shift+Enter 줄바꿈 · 한글 조합 중 Enter는 무시」. wide·medium에서 표시하고 compact(터치)에서는 숨긴다(Jarvis 결정). 작성기 입력에 `aria-describedby`로 연결한다.
 - **`/` 입력(P FR-BOT-06):** `/`로 시작하는 입력을 명령으로 해석하지 않는다. 작성기는 가로채지 않고 일반 텍스트로 원문 그대로 전송한다. 지정 테스트 `apps/web/test/conversation/slash-text.test.tsx`(DD 6-2 FR-BOT-06).
+- **작성기 카드 모양(2026-12-17 composer-polish, 영환님 결정 alt-A):** 테두리 1px `--border-subtle`(장식선 — DESIGN_REFERENCE §2-3 4항 A1 예외). 그림자는 현행 유지: 본문 작성기 `--shadow-float`, 그 밖(스레드·편집 등) `--shadow-popover`. 면 `--bg-app`, 반경 현행. 안쪽 여백 wide·medium `--space-3`/`--space-3`/`--space-2`/`--space-3`(입력 글자·칩·도구 시작선 일치), 요소 간 `--space-2`. compact는 `--space-1` 그대로. placeholder 색 `--text-muted`(4.5:1 이상, 스레드 작성기 포함 — 연한 테두리의 쉬는 상태 식별 단서). 도구 버튼은 정밀 포인터 32×32·터치 44×44. 전송 버튼은 정밀 포인터 36×36 정사각(`--radius-lg`)·터치 44×44. 포커스: 테두리 `--accent-solid` + 2px `--focus-ring` 링(offset 2px). 끌어다 놓기: 테두리 accent + `--accent-bg` 면. 회귀 테스트 `apps/web/test/conversation/composer-polish-css.test.ts`.
 
 **Composer 첨부** (CMP-11 확장, P FR-OPS-05; 형식·상한 T §6-1)
 
