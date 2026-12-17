@@ -157,6 +157,32 @@ describe('엔트리 데이터 밖 서명 — 거부 유지', () => {
   });
 });
 
+describe('후보 영역 검증 실패 사유 — 후보 종류에 맞춤', () => {
+  it('ZIP64 후보만 있고 로컬 헤더 서명이 위조면 zip64', () => {
+    const zip = pptxWith([{ name: 'ppt/media/a.bin', data: Buffer.concat([pad(4), ZIP64_EOCD, pad(4)]), method: 0, localSignature: 0x04034b51 }]);
+    expect(countInWindow(zip, EOCD)).toBe(1);
+    expect(thrown(() => listZip(zip, budget))).toMatchObject(unsupported('zip64'));
+  });
+
+  it('ZIP64 후보만 있고 두 엔트리 데이터 영역이 겹치면 zip64', () => {
+    const data = Buffer.concat([pad(4), ZIP64_LOCATOR, pad(4)]);
+    const zip = pptxWith([
+      { name: 'ppt/media/a.bin', data, method: 0 },
+      { name: 'ppt/media/b.bin', data, method: 0, localHeaderOffset: 0 },
+    ]);
+    expect(countInWindow(zip, EOCD)).toBe(1);
+    expect(thrown(() => listZip(zip, budget))).toMatchObject(unsupported('zip64'));
+  });
+
+  it('EOCD 후보와 ZIP64 후보가 섞이고 로컬 헤더 서명이 위조면 zip_eocd_multi', () => {
+    const zip = pptxWith([
+      { name: 'ppt/media/a.bin', data: Buffer.concat([pad(4), ZIP64_EOCD, pad(4)]), method: 0, localSignature: 0x04034b51 },
+      { name: 'ppt/media/b.bin', data: Buffer.concat([pad(4), EOCD, pad(4)]), method: 0 },
+    ]);
+    expect(thrown(() => listZip(zip, budget))).toMatchObject(unsupported('zip_eocd_multi'));
+  });
+});
+
 describe('(j) 성능 — 후보 검증은 O((n + h) log n)', () => {
   const real = (): SniffBudget => {
     const start = performance.now();

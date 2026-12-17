@@ -188,18 +188,18 @@ interface DataRange {
 
 /**
  * 엔트리 데이터 영역을 로컬 헤더 오프셋 순으로 만든다. 로컬 헤더 서명·범위가 틀리거나, 데이터가 다음 로컬 헤더(마지막은 CD)를
- * 넘으면(영역 겹침) zip_eocd_multi. 결과 영역은 서로 겹치지 않고 start 오름차순이다.
+ * 넘으면(영역 겹침) failReason. 결과 영역은 서로 겹치지 않고 start 오름차순이다.
  */
-function dataRanges(b: Buffer, e: Eocd, entries: readonly ZipEntry[], budget: SniffBudget): DataRange[] {
+function dataRanges(b: Buffer, e: Eocd, entries: readonly ZipEntry[], budget: SniffBudget, failReason: Candidate['reason']): DataRange[] {
   const sorted = [...entries].sort((x, y) => x.localHeaderOffset - y.localHeaderOffset);
   const ranges: DataRange[] = [];
   sorted.forEach((entry, i) => {
     if (i % DEADLINE_EVERY === 0) checkDeadline(budget);
     const lh = entry.localHeaderOffset;
-    if (lh + LOCAL_FIXED_LEN > e.cdOffset || b.readUInt32LE(lh) !== SIG_LOCAL) throw reject('zip_eocd_multi');
+    if (lh + LOCAL_FIXED_LEN > e.cdOffset || b.readUInt32LE(lh) !== SIG_LOCAL) throw reject(failReason);
     const start = lh + LOCAL_FIXED_LEN + b.readUInt16LE(lh + 26) + b.readUInt16LE(lh + 28);
     const end = start + entry.compressedSize;
-    if (end > (sorted[i + 1]?.localHeaderOffset ?? e.cdOffset)) throw reject('zip_eocd_multi');
+    if (end > (sorted[i + 1]?.localHeaderOffset ?? e.cdOffset)) throw reject(failReason);
     ranges.push({ start, end });
   });
   return ranges;
@@ -225,12 +225,14 @@ function rangeAtOrBefore(ranges: readonly DataRange[], at: number): DataRange | 
 
 /**
  * 진짜 EOCD 앞 서명 후보(EOCD·ZIP64)는 서명 4바이트 전체가 어떤 엔트리의 데이터 영역 안일 때만 허용한다(내장 무압축 ZIP 등).
- * CD 영역·로컬 헤더·엔트리 사이 틈·경계에 걸치면 후보의 reason으로 415. O((n + h) log n).
+ * CD 영역·로컬 헤더·엔트리 사이 틈·경계에 걸치면 후보의 reason으로 415. 영역 계산 실패는 EOCD 후보가 하나라도 있으면
+ * zip_eocd_multi, ZIP64 후보만 있으면 zip64. O((n + h) log n).
  */
 function verifyCandidates(b: Buffer, e: Eocd, entries: readonly ZipEntry[], candidates: readonly Candidate[], budget: SniffBudget): void {
   const inCd = candidates.find((c) => c.at + SIG_LEN > e.cdOffset);
   if (inCd !== undefined) throw reject(inCd.reason);
-  const ranges = dataRanges(b, e, entries, budget);
+  const failReason = candidates.some((c) => c.reason === 'zip_eocd_multi') ? 'zip_eocd_multi' : 'zip64';
+  const ranges = dataRanges(b, e, entries, budget, failReason);
   candidates.forEach((c, i) => {
     if (i % DEADLINE_EVERY === 0) checkDeadline(budget);
     const r = rangeAtOrBefore(ranges, c.at);
