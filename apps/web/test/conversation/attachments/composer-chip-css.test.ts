@@ -121,4 +121,7 @@ describe('작성기 칩 이미지 썸네일 CSS(D §6-5)', () => {
     expect(body).toMatch(/flex: none/);
     expect(body).not.toMatch(/px;?\s*(height|width)/);
   });
+  it('border-box: 테두리를 포함해 바깥 크기가 정사각 2.5rem(칩 높이 50px 통일)', () => {
+    expect(rule('.composer-chip-thumb')).toMatch(/box-sizing: border-box/);
+  });
 });

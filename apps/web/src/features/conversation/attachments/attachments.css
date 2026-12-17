@@ -293,6 +293,7 @@
 }
 /* 이미지 칩 미리보기(D §6-5): 정사각 2.5rem, 투명 PNG도 보이게 바탕 깔기. 칩 높이는 내용으로 결정된다. */
 .composer-chip-thumb {
+  box-sizing: border-box;
   flex: none;
   width: 2.5rem;
   height: 2.5rem;
