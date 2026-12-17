@@ -255,6 +255,39 @@
   width: 100%;
   box-sizing: border-box;
 }
+/*
+ * 문서 확대(docprev-pages, UI_STATES §2-21-2): 쪽 폭 = min(본문 내용 폭, 원본 폭) × 배율 — CSS 폭만(transform 0, 이미지 뷰어 §2-21-12와 같은 사유).
+ * 넘치면 왼쪽부터 시작(가운데 정렬이 넘친 왼쪽을 자르지 않게 목록 폭 = max-content). 폭 맞춤(100%)은 위 규칙 그대로.
+ */
+.doc-preview-body-pages {
+  touch-action: pan-x pan-y;
+}
+.doc-preview-pages-zoomed {
+  width: max-content;
+  min-width: 100%;
+  margin-inline: auto;
+}
+.doc-preview-pages-zoomed > .doc-preview-page {
+  width: auto;
+  max-width: none;
+}
+.doc-preview-pages-zoomed .doc-preview-page-img,
+.doc-preview-pages-zoomed .doc-preview-page-shape,
+.doc-preview-pages-zoomed .doc-preview-page-failed > .doc-preview-page-shape {
+  max-width: none;
+  width: calc(min(var(--doc-body-w), var(--doc-page-w)) * var(--doc-zoom));
+}
+.doc-preview-pages-zoomed .doc-preview-page-failed {
+  width: auto;
+}
+/* 20쪽 끝 안내(G-183): 확대 중엔 본문 내용 폭으로 왼쪽에 붙여 가로 스크롤해도 전체 문장이 보이게. */
+.doc-preview-pages-zoomed > .doc-preview-note {
+  position: sticky;
+  inset-inline-start: 0;
+  align-self: flex-start;
+  width: var(--doc-body-w);
+  box-sizing: border-box;
+}
 .doc-preview-center {
   display: flex;
   flex-direction: column;

@@ -4,13 +4,15 @@ import { captureAnchor, moveAnchor, type Anchor, type Point } from './zoom-ancho
 /** 두 번 탭: 두 탭의 끝 간격·위치 차이와 한 탭 안 이동 허용치(UI_STATES §2-21-12, docprev-pinch). */
 export const DOUBLE_TAP_MS = 300;
 export const TAP_SLOP_PX = 10;
-/** 두 번 탭 확대 배율(폭 맞춤이 아니면 폭 맞춤으로). */
+/** 두 번 탭 확대 배율(폭 맞춤이 아니면 폭 맞춤으로) — 상한이 더 낮으면 상한. */
 const DOUBLE_TAP_FACTOR = 2;
+const DEFAULT_MAX = 3;
 
 interface Pinch {
   readonly startFactor: number;
   readonly startDistance: number;
   readonly anchor: Anchor;
+  readonly el: HTMLElement;
 }
 
 interface Tap {
@@ -21,9 +23,12 @@ interface Tap {
 
 export interface TouchZoomTarget {
   readonly factor: () => number;
+  readonly maxFactor: () => number;
   readonly ready: () => boolean;
-  /** 배율(자르기는 받는 쪽) + 기준점. 배율이 같으면 기준점으로 스크롤만(팬). */
-  readonly zoomTo: (next: number, anchor: Anchor) => void;
+  /** 화면 점 아래 기준 요소(이미지 img · 문서 쪽 슬롯). */
+  readonly anchorAt: (point?: Point) => HTMLElement | null;
+  /** 배율(자르기는 받는 쪽) + 기준점(el 안 비율). 배율이 같으면 기준점으로 스크롤만(팬). */
+  readonly zoomTo: (next: number, anchor: Anchor, el: HTMLElement) => void;
   /** 제스처가 끝났을 때 현재 배율 1회 낭독. */
   readonly announce: () => void;
 }
@@ -50,9 +55,9 @@ export function pinchFactor(startFactor: number, startDistance: number, currentD
   return startDistance > 0 ? (startFactor * currentDistance) / startDistance : startFactor;
 }
 
-/** 두 번 탭: 폭 맞춤 ↔ 200%. */
-export function doubleTapFactor(factor: number): number {
-  return factor === 1 ? DOUBLE_TAP_FACTOR : 1;
+/** 두 번 탭: 폭 맞춤 ↔ min(200%, 상한). */
+export function doubleTapFactor(factor: number, max: number = DEFAULT_MAX): number {
+  return factor === 1 ? Math.min(DOUBLE_TAP_FACTOR, max) : 1;
 }
 
 function twoPoints(list: TouchList): readonly [Point, Point] | null {
@@ -66,10 +71,10 @@ function twoPoints(list: TouchList): readonly [Point, Point] | null {
  * 세 손가락 이상·touchcancel은 핀치 취소(배율 유지), 모든 손가락을 뗄 때까지 다시 시작하지 않는다. 한 손가락 이동은 기본 스크롤 그대로.
  * Safari gesture 이벤트는 본문에서 막고, 터치 핀치 중이 아니면(데스크톱 트랙패드) scale로 배율을 적용한다 — 본문에서만 막는다 — 본문 밖 OS 핀치는 그대로(viewport 불변, WCAG 1.4.4).
  */
-export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject<HTMLImageElement | null>, target: RefObject<TouchZoomTarget>): void {
+export function useTouchZoom(body: RefObject<HTMLElement | null>, target: RefObject<TouchZoomTarget>, enabled = true, bodyKey?: unknown): void {
   useEffect(() => {
     const el = body.current;
-    if (el === null) return undefined;
+    if (el === null || !enabled) return undefined;
     let pinch: Pinch | null = null;
     let blocked = false;
     let touchCount = 0;
@@ -92,7 +97,7 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
       const t = target.current;
       const next = pinchFactor(pinch.startFactor, pinch.startDistance, distance(pts[0], pts[1]));
       const before = t.factor();
-      t.zoomTo(next, moveAnchor(el, pinch.anchor, midpoint(pts[0], pts[1])));
+      t.zoomTo(next, moveAnchor(el, pinch.anchor, midpoint(pts[0], pts[1])), pinch.el);
       if (t.factor() !== before) changed = true;
     };
     /** flush: 손을 뗄 때는 마지막 이동까지 반영, 취소(세 손가락·touchcancel)는 지금 배율 그대로. */
@@ -108,9 +113,10 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
       changed = false;
     };
     const startPinch = (pts: readonly [Point, Point]) => {
-      const i = img.current;
+      const mid = midpoint(pts[0], pts[1]);
+      const i = target.current.anchorAt(mid);
       if (!target.current.ready() || i === null) return;
-      pinch = { startFactor: target.current.factor(), startDistance: distance(pts[0], pts[1]), anchor: captureAnchor(el, i, midpoint(pts[0], pts[1])) };
+      pinch = { startFactor: target.current.factor(), startDistance: distance(pts[0], pts[1]), anchor: captureAnchor(el, i, mid), el: i };
       changed = false;
     };
     const onStart = (e: TouchEvent) => {
@@ -168,15 +174,15 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
       lastTap = end;
     };
     const toggle = (at: Point, e: TouchEvent) => {
-      const i = img.current;
       const t = target.current;
+      const i = t.anchorAt(at);
       if (!t.ready() || i === null) return;
       if (e.cancelable) e.preventDefault();
-      t.zoomTo(doubleTapFactor(t.factor()), captureAnchor(el, i, at));
+      t.zoomTo(doubleTapFactor(t.factor(), t.maxFactor()), captureAnchor(el, i, at), i);
       t.announce();
     };
     // macOS Safari 트랙패드 핀치(gesture 이벤트): 시작 배율 × scale. 손가락이 하나라도 닿아 있으면(iOS 터치 핀치) 막기만(이중 적용 0 — 터치 경로가 처리).
-    let gesture: { readonly startFactor: number; readonly anchor: Anchor } | null = null;
+    let gesture: { readonly startFactor: number; readonly anchor: Anchor; readonly el: HTMLElement } | null = null;
     let gestureScale: number | null = null;
     let gestureFrame: number | null = null;
     let gestureChanged = false;
@@ -188,7 +194,7 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
       if (g === null || scale === null) return;
       const t = target.current;
       const before = t.factor();
-      t.zoomTo(g.startFactor * scale, g.anchor);
+      t.zoomTo(g.startFactor * scale, g.anchor, g.el);
       if (t.factor() !== before) gestureChanged = true;
     };
     const stopGesture = () => {
@@ -204,9 +210,10 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
     };
     const onGestureStart = (e: Event) => {
       e.preventDefault();
-      const i = img.current;
+      const at = gesturePoint(e);
+      const i = target.current.anchorAt(at);
       if (touchCount > 0 || pinch !== null || blocked || !target.current.ready() || i === null) return;
-      gesture = { startFactor: target.current.factor(), anchor: captureAnchor(el, i, gesturePoint(e)) };
+      gesture = { startFactor: target.current.factor(), anchor: captureAnchor(el, i, at), el: i };
       gestureChanged = false;
     };
     const onGestureChange = (e: Event) => {
@@ -247,5 +254,5 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, img: RefObject
       el.removeEventListener('gesturechange', onGestureChange);
       el.removeEventListener('gestureend', onGestureEnd);
     };
-  }, [body, img, target]);
+  }, [body, target, enabled, bodyKey]);
 }

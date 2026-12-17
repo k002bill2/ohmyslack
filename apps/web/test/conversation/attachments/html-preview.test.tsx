@@ -288,7 +288,10 @@ describe('FR-OPS-10 HTML 미리보기(정화 HTML sandbox iframe + 원문 전환
     previewReplies = [() => readyJson(1)];
     await open(attachment({ mime: 'application/pdf', filename: 'a.pdf', has_macros: false, byte_size: 100 }));
     await waitFor(() => expect(state()).toBe('ready'));
-    expect(within(dialog()).queryByRole('group')).toBeNull();
+    // PDF 보조 줄에는 문서 확대 그룹(docprev-pages)만 — 보기 방식·보기 크기 전환은 0.
+    expect(within(dialog()).queryByRole('group', { name: DOCUMENT_PREVIEW_COPY.viewMode.group })).toBeNull();
+    expect(within(dialog()).queryByRole('group', { name: DOCUMENT_PREVIEW_COPY.sizeMode.group })).toBeNull();
+    expect(within(dialog()).getByRole('group', { name: DOCUMENT_PREVIEW_COPY.zoomGroup })).toBeTruthy();
   });
 });
 
