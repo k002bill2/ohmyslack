@@ -19,8 +19,8 @@ describe('FR-CLIENT-07 음성 상태 줄 시각 순서', () => {
     for (const body of base) expect(body).not.toMatch(/(^|;|\s)order\s*:\s*(?!0\s*;)/u);
   });
 
-  it('compact 본문 작성기(도구·입력·전송 한 줄)에서는 그 한 줄 아래로 — 전송이 다음 줄로 밀리지 않게', () => {
+  it('compact 본문 작성기도 2줄 배치(입력 위 줄 · 도구 아래 줄)라 order 규칙이 없다 — DOM 순서대로 입력란 아래·도구 줄 위', () => {
     const compact = rules(".app-shell[data-layout='compact'] [data-composer='main'] > .composer .composer-voice-line");
-    expect(compact.at(-1)).toContain('order: 1');
+    for (const body of compact) expect(body).not.toMatch(/(^|;|\s)order\s*:\s*(?!0\s*;)/u);
   });
 });
