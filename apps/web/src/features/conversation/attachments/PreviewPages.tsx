@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY } from '../../../ui/copy.js';
 import { previewPageUrl } from './attachment-url.js';
 import type { PreviewPage } from './preview-state.js';
 import { largestVisiblePage } from './preview-status.js';
+import { pageSlotAt, pagesListStyle, type PagesZoomLayout } from './use-pages-zoom.js';
+import { captureAnchor, restoreAnchor, type Anchor } from './zoom-anchor.js';
 
 /** 보이는 면적 갱신 단계(IntersectionObserver threshold) — 0, 0.1 … 1. */
 const VISIBLE_STEPS = Object.freeze(Array.from({ length: 11 }, (_, i) => i / 10));
@@ -64,27 +66,49 @@ function useObservedPages(root: RefObject<HTMLElement | null>, pages: readonly P
   return { near, slots };
 }
 
+/** 확대 중 보던 자리(쪽 번호 + 본문 가운데가 가리키던 쪽 안 비율) — 폭 변경·분할 전환 뒤 그 자리로 되돌린다. */
+export interface PageSpot {
+  readonly page: number;
+  readonly anchor: Anchor;
+}
+
 /**
  * 본문 영역 폭이 바뀌면(회전·창 크기, QA P3-1) 직전 현재 쪽의 머리로 되돌린다 — 쪽 이미지는 폭에 비례해 커지는데 scrollTop은 그대로라 다른 쪽이 보였다.
- * 첫 알림(관찰 시작)과 같은 폭은 건드리지 않는다. `scrollIntoView`는 대화상자·창까지 굴릴 수 있어 본문 영역 scrollTop만 고친다. ResizeObserver가 없으면 아무것도 안 한다.
+ * 확대 중이면 쪽 머리 대신 마지막 스크롤 때 잡아 둔 자리(쪽 + 쪽 안 비율)로 — 배율 %는 그대로라 쪽 머리로 튀지 않게(docprev-pages).
+ * 첫 알림(관찰 시작)과 같은 폭은 건드리지 않는다. `scrollIntoView`는 대화상자·창까지 굴릴 수 있어 본문 영역 scroll만 고친다. ResizeObserver가 없으면 아무것도 안 한다.
  */
-function useKeepPageOnResize(root: RefObject<HTMLElement | null>, slots: RefObject<Map<number, HTMLElement>>, current: RefObject<number>): void {
+function useKeepPageOnResize(root: RefObject<HTMLElement | null>, slots: RefObject<Map<number, HTMLElement>>, current: RefObject<number>, spot: RefObject<PageSpot | null>, zoomed: RefObject<boolean>): void {
   useEffect(() => {
     const el = root.current;
-    if (el === null || typeof ResizeObserver === 'undefined') return undefined;
+    if (el === null) return undefined;
+    const remember = () => {
+      const slot = zoomed.current ? pageSlotAt(el) : null;
+      spot.current = slot === null ? null : { page: pageNoOf(slot), anchor: captureAnchor(el, slot) };
+    };
+    el.addEventListener('scroll', remember, { passive: true });
+    if (typeof ResizeObserver === 'undefined') return () => el.removeEventListener('scroll', remember);
     let width: number | null = null;
     const observer = new ResizeObserver((entries) => {
       const next = entries[entries.length - 1]?.contentRect.width;
       if (next === undefined || next === width) return;
       const first = width === null;
       width = next;
+      const kept = spot.current;
+      const keptSlot = kept === null ? undefined : slots.current.get(kept.page);
+      if (!first && zoomed.current && kept !== null && keptSlot !== undefined) {
+        restoreAnchor(el, keptSlot, kept.anchor);
+        return;
+      }
       const slot = slots.current.get(current.current);
       if (first || slot === undefined) return;
       el.scrollTop += slot.getBoundingClientRect().top - el.getBoundingClientRect().top;
     });
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [root, slots, current]);
+    return () => {
+      el.removeEventListener('scroll', remember);
+      observer.disconnect();
+    };
+  }, [root, slots, current, spot, zoomed]);
 }
 
 /** 자리 확보용 빈 그림 — 속성 width·height·viewBox만으로 서버 페이지 비율을 갖는다(인라인 style 0, CSP style-src 'self'). */
@@ -105,6 +129,10 @@ export interface PreviewPagesProps {
   readonly onFailures: (count: number) => void;
   /** 쪽 이미지 오류(상태 코드 모름) — 뷰어가 만료인지 `/preview`로 재확인한다. */
   readonly onPageError: () => void;
+  /** 확대 중일 때만(docprev-pages) — 없으면 폭 맞춤(지금 CSS 그대로, 사용자 정의 속성 0). */
+  readonly zoom?: PagesZoomLayout | null;
+  /** 확대 중 보던 자리 — 뷰어가 분할 ↔ 모달 전환 뒤 되돌리는 데 쓴다. */
+  readonly spot?: RefObject<PageSpot | null>;
 }
 
 /**
@@ -112,7 +140,7 @@ export interface PreviewPagesProps {
  * width·height = 서버 페이지 크기(자리 비율 → 레이아웃 이동 0). 한 쪽 실패 → 그 자리만 G-191 + 「다시 시도」(그 쪽만 다시 요청).
  * `truncated`면 마지막 쪽 뒤 G-183 안내. 참고 출처: 일반 관념(이미지 지연 로드).
  */
-export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, root, onCurrent, onFailures, onPageError }: PreviewPagesProps) {
+export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, root, onCurrent, onFailures, onPageError, zoom = null, spot }: PreviewPagesProps) {
   const current = useRef(1);
   const track = useCallback(
     (n: number) => {
@@ -122,7 +150,11 @@ export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, 
     [onCurrent],
   );
   const { near, slots } = useObservedPages(root, pages, track);
-  useKeepPageOnResize(root, slots, current);
+  const ownSpot = useRef<PageSpot | null>(null);
+  const keptSpot = spot ?? ownSpot;
+  const zoomed = useRef(zoom !== null);
+  zoomed.current = zoom !== null;
+  useKeepPageOnResize(root, slots, current, keptSpot, zoomed);
   const [failed, setFailed] = useState<ReadonlySet<number>>(() => new Set());
   const [attempts, setAttempts] = useState<ReadonlyMap<number, number>>(() => new Map());
   useEffect(() => onFailures(failed.size), [failed, onFailures]);
@@ -132,7 +164,7 @@ export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, 
     setAttempts((prev) => new Map(prev).set(n, (prev.get(n) ?? 0) + 1));
   };
   return (
-    <div className="doc-preview-pages">
+    <div className={zoom === null ? 'doc-preview-pages' : 'doc-preview-pages doc-preview-pages-zoomed'} {...(zoom === null ? {} : { style: pagesListStyle(zoom) })}>
       {pages.map((page) => {
         const n = page.pageNo;
         return (
@@ -141,6 +173,7 @@ export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, 
             className="doc-preview-page"
             data-page={n}
             tabIndex={-1}
+            {...(zoom === null ? {} : { style: { '--doc-page-w': `${page.width}px` } as CSSProperties })}
             ref={(el) => {
               if (el === null) slots.current.delete(n);
               else slots.current.set(n, el);

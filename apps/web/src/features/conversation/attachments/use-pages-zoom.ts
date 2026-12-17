@@ -1,0 +1,94 @@
+import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
+import type { PreviewPage } from './preview-state.js';
+import type { Point } from './zoom-anchor.js';
+import { useZoom, ZOOM_MAX, type Zoom } from './use-zoom.js';
+
+/**
+ * 문서 페이지형 뷰어 확대(CMP-42 — PDF·Office·HWP·HTML 「전체 보기」, UI_STATES §2-21-2, SPEC docprev-pages-design 2026-12-17).
+ * 쪽 i 표시 폭 = min(본문 내용 폭, 쪽 i 원본 폭) × 배율 — 100%는 지금 CSS와 같고, 확대하면 어떤 쪽도 작아지지 않는다.
+ * 확대는 CSS 폭(사용자 정의 속성 --doc-zoom·--doc-body-w·--doc-page-w, React style = CSSOM) — transform 0.
+ */
+/** 선명 기준: 원본 1px이 최대 1.5 CSS px. */
+export const PAGE_SHARP_RATIO = 1.5;
+
+/** 동적 상한 = min(300%, 모든 쪽 중 가장 작은 1.5 × 원본 폭 / min(본문, 원본 폭)), 정수 % 내림. 본문 폭을 아직 모르면(0) 폭 맞춤 = 원본으로 본다. */
+export function pagesMaxFactor(bodyWidth: number, widths: readonly number[]): number {
+  const caps = widths.filter((w) => w > 0).map((w) => (PAGE_SHARP_RATIO * w) / (bodyWidth > 0 ? Math.min(bodyWidth, w) : w));
+  const raw = Math.min(ZOOM_MAX, ...caps, caps.length === 0 ? PAGE_SHARP_RATIO : ZOOM_MAX);
+  return Math.floor(raw * 100 + 1e-6) / 100;
+}
+
+export function pageZoomWidth(bodyWidth: number, pageWidth: number, factor: number): number {
+  return Math.min(bodyWidth, pageWidth) * factor;
+}
+
+function px(value: string): number {
+  return Number.parseFloat(value) || 0;
+}
+
+function contentWidth(body: HTMLElement): number {
+  const s = getComputedStyle(body);
+  return Math.max(0, body.clientWidth - px(s.paddingLeft) - px(s.paddingRight));
+}
+
+/** 화면 점(없으면 본문 가운데) 아래 쪽 슬롯 — 쪽 사이 간격이면 세로로 가장 가까운 쪽. */
+export function pageSlotAt(body: HTMLElement, point?: Point): HTMLElement | null {
+  const b = body.getBoundingClientRect();
+  const y = point?.y ?? b.top + body.clientTop + body.clientHeight / 2;
+  let best: HTMLElement | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const slot of body.querySelectorAll<HTMLElement>('.doc-preview-page')) {
+    const r = slot.getBoundingClientRect();
+    const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    if (d < bestDistance) {
+      best = slot;
+      bestDistance = d;
+    }
+    if (d === 0) break;
+  }
+  return best;
+}
+
+export interface PagesZoom extends Zoom {
+  /** 페이지 보기가 그려지는 중(ready·partial) — false면 컨트롤·리스너 0. */
+  readonly enabled: boolean;
+  /** 확대 중일 때만 — PreviewPages가 목록·쪽 슬롯에 사용자 정의 속성으로 건다. */
+  readonly layout: PagesZoomLayout | null;
+}
+
+export interface PagesZoomLayout {
+  readonly factor: number;
+  readonly bodyWidth: number;
+}
+
+/** 목록 style(확대 중일 때만). */
+export function pagesListStyle(layout: PagesZoomLayout): CSSProperties {
+  return { '--doc-zoom': String(layout.factor), '--doc-body-w': `${layout.bodyWidth}px` } as CSSProperties;
+}
+
+/** pages가 null이면(페이지 보기 아님·준비 전) 꺼짐. pages 배열이 바뀌면(다른 본문) 100%로. */
+export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonly PreviewPage[] | null): PagesZoom {
+  const enabled = pages !== null && pages.length > 0;
+  const [bodyWidth, setBodyWidth] = useState(0);
+  useLayoutEffect(() => {
+    const b = body.current;
+    if (!enabled || b === null) return undefined;
+    const measure = () => setBodyWidth(contentWidth(b));
+    measure();
+    // 창 크기·회전·분할 전환으로 본문 폭이 바뀌면 다시 잰다 — 배율 %는 유지, 폭 맞춤 폭·상한만 다시 계산.
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(b);
+    return () => observer.disconnect();
+  }, [body, enabled]);
+  const maxFactor = enabled ? pagesMaxFactor(bodyWidth, pages.map((p) => p.width)) : ZOOM_MAX;
+  const zoom = useZoom({
+    body,
+    anchorAt: (point) => (body.current === null ? null : pageSlotAt(body.current, point)),
+    maxFactor,
+    ready: enabled,
+    enabled,
+    resetKey: pages,
+  });
+  return { ...zoom, enabled, layout: enabled && zoom.factor !== 1 ? { factor: zoom.factor, bodyWidth } : null };
+}

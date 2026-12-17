@@ -13,9 +13,12 @@ import { documentFormat, documentKindLabel } from './file-kinds.js';
 import { FileKindTile } from './FileKindTile.js';
 import { HTML_FIT_WIDTH, useContentWidth, type HtmlSizeMode } from './html-fit.js';
 import { previewKindOf, type HtmlViewMode } from './preview-load.js';
-import { PreviewPages } from './PreviewPages.js';
+import { ImageZoomControls } from './ImageZoom.js';
+import { PreviewPages, type PageSpot } from './PreviewPages.js';
 import type { PreviewContent, PreviewState } from './preview-state.js';
 import { useDocumentPreview } from './use-document-preview.js';
+import { usePagesZoom, type PagesZoomLayout } from './use-pages-zoom.js';
+import { restoreAnchor } from './zoom-anchor.js';
 import { useHtmlSnapshot, type HtmlSnapshot, type RequestSnapshot } from './use-html-snapshot.js';
 import { downloadLabel, useDocumentDownload } from './use-document-download.js';
 import { useSplitLostFocus } from './use-split-lost-focus.js';
@@ -92,6 +95,8 @@ interface PagesHooks {
   readonly onCurrent: (n: number) => void;
   readonly onFailures: (count: number) => void;
   readonly onPageError: () => void;
+  readonly zoom: PagesZoomLayout | null;
+  readonly spot: RefObject<PageSpot | null>;
 }
 
 /**
@@ -277,6 +282,13 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
   const showPages = sizeToggle && sizeMode === 'pages';
   const snapPages = showPages && snap !== null && 'content' in snap && snap.content.kind === 'pages' ? snap.content : null;
   const pageCount = 'content' in state && state.content.kind === 'pages' ? state.content.pageCount : (snapPages?.pageCount ?? null);
+  // 문서 확대(docprev-pages): 페이지 보기(PDF·Office·HWP·HTML 「전체 보기」)가 그려질 때만. 다른 본문(다시 시도·보기 크기 전환)이면 100%로.
+  const viewing = state.name === 'ready' || state.name === 'partial';
+  const zoomPages = !viewing ? null : showPages ? (snapPages?.pages ?? null) : loaded?.kind === 'pages' ? loaded.pages : null;
+  const zoom = usePagesZoom(body, zoomPages);
+  const spot = useRef<PageSpot | null>(null);
+  const zoomedNow = useRef(false);
+  zoomedNow.current = zoom.layout !== null;
   // G-195: 페이지 보기·정화 HTML 보기가 보일 때만(변환 중·실패·HTML 원문에는 없음).
   const note = loaded !== null && (loaded.kind === 'pages' || loaded.kind === 'html') ? conversionNoteOf(attachment.mime) : null;
   // G-196: 만료면 원문도 받을 수 없어 전환을 숨긴다(UI_STATES §2-21-2 보조 줄).
@@ -285,7 +297,7 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
   const sizeNote = showPages ? DOCUMENT_PREVIEW_COPY.snapshot.note : snapFailed ? DOCUMENT_PREVIEW_COPY.snapshot.failed : null;
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
-  const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined) };
+  const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined), zoom: zoom.layout, spot };
   const retry = () => {
     body.current?.focus();
     onRetry();
@@ -300,9 +312,12 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
     if (shownSplit.current === split) return;
     shownSplit.current = split;
     const root = body.current;
-    const slot = root?.querySelector<HTMLElement>(`[data-page="${pageNow.current}"]`);
+    // 확대 중이면 쪽 머리 대신 보던 자리(쪽 + 쪽 안 비율)로(docprev-pages).
+    const kept = zoomedNow.current ? spot.current : null;
+    const slot = root?.querySelector<HTMLElement>(`[data-page="${kept?.page ?? pageNow.current}"]`);
     if (root === null || root === undefined || slot === null || slot === undefined) return;
-    root.scrollTop += slot.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    if (kept !== null) restoreAnchor(root, slot, kept.anchor);
+    else root.scrollTop += slot.getBoundingClientRect().top - root.getBoundingClientRect().top;
   }, [split]);
   const retryButton = (
     <button type="button" className="btn btn-secondary" onClick={retry}>
@@ -394,21 +409,28 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
       <p className="visually-hidden" role="status">
         {announce}
       </p>
-      {(toggle || note !== null || sizeToggle || sizeNote !== null) && (
+      {zoom.enabled && (
+        <p className="visually-hidden doc-preview-zoom-status" role="status">
+          {zoom.announce}
+        </p>
+      )}
+      {(toggle || note !== null || sizeToggle || sizeNote !== null || zoom.enabled) && (
         <div className="doc-preview-bar">
           {note !== null && <p className="doc-preview-conv-note">{note}</p>}
           {sizeNote !== null && <p className="doc-preview-conv-note">{sizeNote}</p>}
           {toggle && <HtmlViewToggle mode={htmlMode} onMode={onHtmlMode ?? (() => undefined)} />}
           {sizeToggle && <HtmlSizeToggle mode={sizeMode} onMode={setSizeMode} fallbackFocus={body} />}
+          {zoom.enabled && <ImageZoomControls zoom={zoom} label={DOCUMENT_PREVIEW_COPY.zoomGroup} fallbackFocus={body} />}
         </div>
       )}
       <div
         ref={body}
-        className="doc-preview-body"
+        className={zoom.enabled ? 'doc-preview-body doc-preview-body-pages' : 'doc-preview-body'}
         tabIndex={0}
         role="region"
         aria-label={DOCUMENT_PREVIEW_COPY.region(name)}
         aria-busy={state.name === 'loading' ? true : undefined}
+        onKeyDown={zoom.enabled ? zoom.onBodyKeyDown : undefined}
       >
         {content}
       </div>

@@ -649,6 +649,8 @@ export const DOCUMENT_PREVIEW_COPY = {
   convertingHint: '문서 크기에 따라 시간이 걸릴 수 있습니다. 기다리는 동안 원본을 받을 수 있습니다.',
   pageOf: (n: number, total: number) => `페이지 ${n} / ${total}`,
   pageAlt: (name: string, n: number) => `${name} ${n}쪽`,
+  /** 문서 페이지형 뷰어 확대 컨트롤 role=group 이름(G-275, docprev-pages — Jarvis ★ 임시, 영환님 확인 대기). 버튼·배율 낭독은 ATTACHMENT_COPY G-267–G-270 재사용. */
+  zoomGroup: '문서 확대/축소',
   truncatedPages: (n: number) => `처음 ${n}쪽만 표시합니다 — 전체는 원본을 받아 확인해 주세요`,
   truncatedText: '처음 1MB만 표시합니다 — 전체는 원본을 받아 확인해 주세요',
   unavailable: {
