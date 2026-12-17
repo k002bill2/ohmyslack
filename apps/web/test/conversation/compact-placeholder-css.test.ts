@@ -205,3 +205,33 @@ describe('compact 본문 작성기 한 줄 placeholder CSS(실제 캐스케이�
     expect(cascaded(input, loadRules(), 'white-space')).not.toBe('nowrap');
   });
 });
+
+describe('compact 본문 작성기 2줄 배치(compact-composer 2026-12-17): 위 줄 입력 전체 폭, 아래 줄 [도구 … 전송]', () => {
+  const mountRow = (layout: string, composer: 'main' | 'thread') => {
+    const { box, input } = mount(layout, composer);
+    const tool = document.createElement('button');
+    tool.className = 'composer-tool';
+    const send = document.createElement('button');
+    send.className = 'composer-send';
+    box.append(tool, send);
+    return { input, tool, send };
+  };
+
+  it('입력란은 위 줄 전체 폭 — 이긴 flex는 1 0 100%, padding-inline은 var(--space-3)', () => {
+    const { input } = mountRow('compact', 'main');
+    const rules = loadRules();
+    expect(cascaded(input, rules, 'flex')).toBe('1 0 100%');
+    expect(cascaded(input, rules, 'padding-inline')).toBe('var(--space-3)');
+  });
+
+  it('도구·입력·전송에는 order가 없다(DOM 순서 = 시각 순서)', () => {
+    const { input, tool, send } = mountRow('compact', 'main');
+    const rules = loadRules();
+    for (const el of [input, tool, send]) expect(cascaded(el, rules, 'order') ?? '0').toBe('0');
+  });
+
+  it('전송은 아래 줄 오른쪽 끝 — 이긴 margin-inline-start는 auto', () => {
+    const { send } = mountRow('compact', 'main');
+    expect(cascaded(send, loadRules(), 'margin-inline-start')).toBe('auto');
+  });
+});
