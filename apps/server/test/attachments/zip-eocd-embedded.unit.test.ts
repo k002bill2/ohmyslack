@@ -183,6 +183,55 @@ describe('후보 영역 검증 실패 사유 — 후보 종류에 맞춤', () =>
   });
 });
 
+describe('영역 경계·로컬 헤더 위조·후보 없는 겹침 정책', () => {
+  /** CD 레코드의 compressed_size만 덮어쓴다(로컬 헤더·배치는 그대로). 이름은 CD 시작 뒤에서 찾는다. */
+  function withCdCompressedSize(zip: Buffer, name: string, size: number): Buffer {
+    const out = Buffer.from(zip);
+    const cdOffset = out.readUInt32LE(out.length - 6);
+    const record = out.indexOf(Buffer.from(name), cdOffset) - 46;
+    out.writeUInt32LE(size, record + 20);
+    return out;
+  }
+
+  const touching = (): Buffer =>
+    pptxWith([
+      { name: 'ppt/media/a.bin', data: pad(8), method: 0 },
+      { name: 'ppt/media/b.bin', data: Buffer.concat([pad(4), EOCD, pad(4)]), method: 0 },
+    ]);
+
+  it('다른 로컬 헤더의 엔트리: compressed_size가 다음 로컬 헤더에 정확히 맞닿으면 허용', () => {
+    const zip = withCdCompressedSize(touching(), 'ppt/media/a.bin', 8);
+    expect(countInWindow(zip, EOCD)).toBe(2);
+    expect(listed(zip)).toEqual(expect.arrayContaining(['ppt/media/a.bin', 'ppt/media/b.bin']));
+  });
+
+  it('다른 로컬 헤더의 엔트리: compressed_size가 다음 로컬 헤더를 1바이트 넘으면 zip_eocd_multi', () => {
+    const zip = withCdCompressedSize(touching(), 'ppt/media/a.bin', 9);
+    expect(thrown(() => listZip(zip, budget))).toMatchObject(unsupported('zip_eocd_multi'));
+  });
+
+  it('서명 없는 앞 엔트리의 로컬 헤더 2번째 바이트 위조도 판별한다(위조 전 허용 → 위조 후 zip_eocd_multi)', () => {
+    const build = (localSignature?: number): Buffer =>
+      pptxWith([
+        { name: 'ppt/media/a.bin', data: pad(8), method: 0, ...(localSignature === undefined ? {} : { localSignature }) },
+        { name: 'ppt/media/b.bin', data: Buffer.concat([pad(4), EOCD, pad(4)]), method: 0 },
+      ]);
+    expect(listed(build())).toContain('ppt/media/a.bin');
+    expect(thrown(() => listZip(build(0x04034a50), budget))).toMatchObject(unsupported('zip_eocd_multi'));
+  });
+
+  it('현재 정책: 후보 없으면 겹침 미검사 — 창 안 서명 후보 없는 겹친 엔트리 ZIP은 통과', () => {
+    const data = pad(16);
+    const zip = pptxWith([
+      { name: 'ppt/media/a.bin', data, method: 0 },
+      { name: 'ppt/media/b.bin', data, method: 0, localHeaderOffset: 0 },
+    ]);
+    expect(countInWindow(zip, EOCD)).toBe(1);
+    expect(countInWindow(zip, ZIP64_EOCD) + countInWindow(zip, ZIP64_LOCATOR)).toBe(0);
+    expect(listed(zip)).toEqual(expect.arrayContaining(['ppt/media/a.bin', 'ppt/media/b.bin']));
+  });
+});
+
 describe('(j) 성능 — 후보 검증은 O((n + h) log n)', () => {
   const real = (): SniffBudget => {
     const start = performance.now();
