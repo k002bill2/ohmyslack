@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { PreviewPage } from './preview-state.js';
 import type { Point } from './zoom-anchor.js';
 import { useZoom, ZOOM_MAX, type Zoom } from './use-zoom.js';
@@ -26,18 +26,19 @@ function px(value: string): number {
   return Number.parseFloat(value) || 0;
 }
 
-function contentWidth(body: HTMLElement): number {
+/** 본문 내용 폭(가로 안쪽 제외) — 확대 폭 맞춤 폭·커밋 대기 판정 기준. */
+export function contentWidth(body: HTMLElement): number {
   const s = getComputedStyle(body);
   return Math.max(0, body.clientWidth - px(s.paddingLeft) - px(s.paddingRight));
 }
 
-/** 화면 점(없으면 본문 가운데) 아래 쪽 슬롯 — 쪽 사이 간격이면 세로로 가장 가까운 쪽. */
-export function pageSlotAt(body: HTMLElement, point?: Point): HTMLElement | null {
+/** 화면 점(없으면 본문 가운데) 아래 쪽 슬롯 — 쪽 사이 간격이면 세로로 가장 가까운 쪽. slots를 주면 DOM 질의 대신 그것만 본다(쪽 순서). */
+export function pageSlotAt(body: HTMLElement, point?: Point, slots?: Iterable<HTMLElement>): HTMLElement | null {
   const b = body.getBoundingClientRect();
   const y = point?.y ?? b.top + body.clientTop + body.clientHeight / 2;
   let best: HTMLElement | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const slot of body.querySelectorAll<HTMLElement>('.doc-preview-page')) {
+  for (const slot of slots ?? body.querySelectorAll<HTMLElement>('.doc-preview-page')) {
     const r = slot.getBoundingClientRect();
     const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
     if (d < bestDistance) {
@@ -54,6 +55,8 @@ export interface PagesZoom extends Zoom {
   readonly enabled: boolean;
   /** 확대 중일 때만 — PreviewPages가 목록·쪽 슬롯에 사용자 정의 속성으로 건다. */
   readonly layout: PagesZoomLayout | null;
+  /** 지금 본문 폭의 동적 상한 — 배율이 이보다 크면 하향 커밋 대기. */
+  readonly maxFactor: number;
 }
 
 export interface PagesZoomLayout {
@@ -73,10 +76,21 @@ export function pagesListStyle(layout: PagesZoomLayout): CSSProperties {
 export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonly PreviewPage[] | null, bodyKey?: unknown): PagesZoom {
   const enabled = pages !== null && pages.length > 0;
   const [bodyWidth, setBodyWidth] = useState(0);
+  const latestFactor = useRef(1);
   useLayoutEffect(() => {
     const b = body.current;
     if (!enabled || b === null) return undefined;
-    const measure = () => setBodyWidth(contentWidth(b));
+    // 같은 본문 상자(border-box 폭·높이)·같은 배율에서 폭이 A→B→A로 돌아오면(확대 높이가 경계에 걸려 세로 스크롤바가 생겼다 사라지기를 반복) 지금 값을 유지 — useImageZoom과 같은 규칙.
+    let history: { readonly width: number; readonly height: number; readonly factor: number; readonly seen: readonly number[] } = { width: -1, height: -1, factor: -1, seen: [] };
+    const measure = () => {
+      const next = contentWidth(b);
+      const { width, height } = b.getBoundingClientRect();
+      const factor = latestFactor.current;
+      const seen = history.width === width && history.height === height && history.factor === factor ? history.seen : [];
+      if (seen.length >= 2 && next === seen[seen.length - 2] && next !== seen[seen.length - 1]) return;
+      history = { width, height, factor, seen: [...seen.slice(-1), next] };
+      setBodyWidth(next);
+    };
     measure();
     // 창 크기·회전·분할 전환으로 본문 폭이 바뀌면 다시 잰다 — 배율 %는 유지, 폭 맞춤 폭·상한만 다시 계산.
     if (typeof ResizeObserver === 'undefined') return undefined;
@@ -94,5 +108,6 @@ export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonl
     resetKey: pages,
     bodyKey,
   });
-  return { ...zoom, enabled, layout: enabled && zoom.factor !== 1 ? { factor: zoom.factor, bodyWidth } : null };
+  latestFactor.current = zoom.factor;
+  return { ...zoom, enabled, maxFactor, layout: enabled && zoom.factor !== 1 ? { factor: zoom.factor, bodyWidth } : null };
 }

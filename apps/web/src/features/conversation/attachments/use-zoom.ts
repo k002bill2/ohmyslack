@@ -108,7 +108,8 @@ export function useZoom({ body, anchorAt, maxFactor, ready, enabled = true, rese
   useLayoutEffect(() => {
     const p = pending.current;
     pending.current = null;
-    if (p !== null && body.current !== null) restoreAnchor(body.current, p.el, p.anchor);
+    // 다른 본문으로 바뀌어(다시 시도·보기 전환) 떨어져 나간 옛 기준 요소는 버린다.
+    if (p !== null && p.el.isConnected && body.current !== null) restoreAnchor(body.current, p.el, p.anchor);
   }, [factor, body]);
 
   const clearSettle = useCallback(() => {
@@ -171,7 +172,8 @@ export function useZoom({ body, anchorAt, maxFactor, ready, enabled = true, rese
     },
   };
   useTouchZoom(body, touch, enabled, bodyKey);
-  useEffect(() => clearSettle, [clearSettle]);
+  // 다른 본문(resetKey)·언마운트면 옛 본문의 휠 낭독 타이머를 끊는다 — 새 본문 낭독을 덮지 않게(REVIEW 3.13).
+  useEffect(() => clearSettle, [resetKey, clearSettle]);
 
   const zoomIn = () => step(nextZoomStep(factor, 1, maxFactor));
   const zoomOut = () => step(nextZoomStep(factor, -1, maxFactor));
@@ -225,6 +227,10 @@ function useWheelZoom(
       }, ZOOM_ANNOUNCE_SETTLE_MS);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      if (settle.current !== null) clearTimeout(settle.current);
+      settle.current = null;
+    };
   }, [body, enabled, bodyKey, apply, latest, settle, setAnnounce]);
 }
