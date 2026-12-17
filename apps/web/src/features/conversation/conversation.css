@@ -463,7 +463,7 @@
   margin: var(--space-2) var(--space-4) var(--space-3);
   padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
   padding-bottom: var(--space-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);
 }
@@ -489,6 +489,10 @@
 }
 .composer .composer-input:focus-visible {
   outline: none;
+}
+/* composer-polish A1 예외: 카드 테두리가 장식선이라 쉬는 상태 식별은 placeholder 대비(UA 기본 #757575 대신 4.5:1 이상)가 맡는다. */
+.composer .composer-input::placeholder {
+  color: var(--text-muted);
 }
 .composer:focus-within {
   border-color: var(--accent-solid);
