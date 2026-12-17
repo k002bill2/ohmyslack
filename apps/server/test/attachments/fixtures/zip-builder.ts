@@ -7,6 +7,14 @@ export interface ZipBuildEntry {
   data?: Buffer;
   method?: number;
   flags?: number;
+  /** 로컬 헤더에만 넣는 extra 필드(CD 레코드는 extra 0 그대로). */
+  localExtra?: Buffer;
+  /** 로컬 헤더 서명 위조(기본 PK\x03\x04). */
+  localSignature?: number;
+  /** CD 레코드의 로컬 헤더 오프셋만 덮어쓴다(실제 배치는 그대로). */
+  localHeaderOffset?: number;
+  /** 이 엔트리 데이터 뒤(다음 로컬 헤더 또는 CD 앞)에 끼우는 바이트. 뒤 오프셋은 이 길이만큼 밀린다. */
+  gapAfter?: Buffer;
 }
 
 export interface ZipBuildOptions {
@@ -32,17 +40,17 @@ const EOCD_SIG = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
 
 const nameBytes = (name: string | Buffer): Buffer => (typeof name === 'string' ? Buffer.from(name, 'utf8') : name);
 
-function localHeader(name: Buffer, data: Buffer, method: number, flags: number): Buffer {
+function localHeader(name: Buffer, data: Buffer, method: number, flags: number, extra: Buffer, signature: number): Buffer {
   const h = Buffer.alloc(30);
-  h.writeUInt32LE(0x04034b50, 0);
+  h.writeUInt32LE(signature, 0);
   h.writeUInt16LE(20, 4);
   h.writeUInt16LE(flags, 6);
   h.writeUInt16LE(method, 8);
   h.writeUInt32LE(data.length, 18);
   h.writeUInt32LE(data.length, 22);
   h.writeUInt16LE(name.length, 26);
-  h.writeUInt16LE(0, 28);
-  return Buffer.concat([h, name, data]);
+  h.writeUInt16LE(extra.length, 28);
+  return Buffer.concat([h, name, extra, data]);
 }
 
 function cdRecord(name: Buffer, data: Buffer, method: number, flags: number, offset: number): Buffer {
@@ -89,8 +97,11 @@ export function buildZip(entries: readonly ZipBuildEntry[], options: ZipBuildOpt
     const data = e.data ?? Buffer.alloc(0);
     const method = e.method ?? 8;
     const flags = e.flags ?? 0;
-    const local = localHeader(name, data, method, flags);
-    records.push(cdRecord(name, data, method, flags, offset));
+    const local = Buffer.concat([
+      localHeader(name, data, method, flags, e.localExtra ?? Buffer.alloc(0), e.localSignature ?? 0x04034b50),
+      e.gapAfter ?? Buffer.alloc(0),
+    ]);
+    records.push(cdRecord(name, data, method, flags, e.localHeaderOffset ?? offset));
     locals.push(local);
     offset += local.length;
   }
