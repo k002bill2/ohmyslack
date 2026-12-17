@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { ATTACHMENT_COPY, DOCUMENT_KIND_COPY } from '../../../ui/copy.js';
+import { CodeCopyIcon } from '../code-copy-icons.js';
 import { formatBytes, type ComposerChip } from './composer-upload.js';
 import { ChipLead } from './ChipLead.js';
 import { COMPOSER_ACCEPT, composerDocumentKind } from './file-kinds.js';
@@ -110,9 +111,10 @@ export function ComposerAttachments({ chips, full, uploading, onAdd, onRemove, o
                   className="msg-action"
                   data-chip-key={c.key}
                   aria-label={`${ATTACHMENT_COPY.remove}: ${c.file.name}`}
+                  title={ATTACHMENT_COPY.remove}
                   onClick={() => removeAndRefocus(c.key)}
                 >
-                  {ATTACHMENT_COPY.remove}
+                  <CodeCopyIcon name="x" />
                 </button>
               </li>
             );

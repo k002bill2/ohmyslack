@@ -39,6 +39,76 @@ describe('QA r2 D1 작성기 문서 칩 CSS', () => {
   });
 });
 
+/** `@media (pointer: fine) and (width > 640px)` 블록 안의 `sel` 규칙 본문. */
+const fineRule = (sel: string) => {
+  const start = css.indexOf('@media (pointer: fine) and (width > 640px)');
+  if (start < 0) return '';
+  const open = css.indexOf('{', start);
+  let depth = 0;
+  let end = open;
+  for (; end < css.length; end += 1) {
+    if (css[end] === '{') depth += 1;
+    if (css[end] === '}') depth -= 1;
+    if (depth === 0) break;
+  }
+  return [...css.slice(open + 1, end).matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => (m[1] ?? '').split(',').some((s) => s.trim() === sel))
+    .map((m) => m[2] ?? '')
+    .join(';');
+};
+/** 미디어 쿼리 밖(최상위) 규칙 본문만. */
+const topRule = (sel: string) => {
+  const withoutMedia = css.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*[^{}]*\}/g, '');
+  return [...withoutMedia.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => (m[1] ?? '').split(',').some((s) => s.trim() === sel))
+    .map((m) => m[2] ?? '')
+    .join(';');
+};
+
+describe('chip-polish ★alt-A 작성기 칩 CSS', () => {
+  it('칩 테두리는 장식선 1px --border-subtle, 면 --bg-app, 최소 높이 50px 식', () => {
+    const body = topRule('.composer-chip');
+    expect(body).toMatch(/border: 1px solid var\(--border-subtle\)/);
+    expect(body).toMatch(/background: var\(--bg-app\)/);
+    expect(body).toMatch(/gap: var\(--space-3\)/);
+    expect(body).toMatch(/min-height: calc\(2\.5rem \+ 2 \* var\(--space-1\) \+ 2px\)/);
+  });
+  it('칩 사이 간격: 행 --space-2 · 열 --space-3', () => {
+    expect(topRule('.composer-chips')).toMatch(/gap: var\(--space-2\) var\(--space-3\)/);
+  });
+  it('실패 칩은 --danger-solid 테두리(유지)', () => {
+    expect(topRule('.composer-chip-failed')).toMatch(/border-color: var\(--danger-solid\)/);
+  });
+  it('제거 버튼: UA 모양 없음, 기본(터치·≤640) 44×44, 투명 면·--text-muted', () => {
+    const body = topRule('.composer-chip .msg-action');
+    expect(body).toMatch(/appearance: none/);
+    expect(body).toMatch(/width: 44px/);
+    expect(body).toMatch(/height: 44px/);
+    expect(body).toMatch(/border: 0/);
+    expect(body).toMatch(/background: transparent/);
+    expect(body).toMatch(/color: var\(--text-muted\)/);
+    expect(topRule('.composer-chip .msg-action:hover')).toMatch(/background: var\(--bg-hover-strong\)/);
+    expect(topRule('.composer-chip .msg-action:hover')).toMatch(/color: var\(--text\)/);
+  });
+  it('제거 버튼: 정밀 포인터·641px 이상 32×32', () => {
+    const body = fineRule('.composer-chip .msg-action');
+    expect(body).toMatch(/width: 32px/);
+    expect(body).toMatch(/height: 32px/);
+  });
+  it('「다시 시도」: 고스트 텍스트 버튼(appearance none·투명·border 0·--text-sm, 기본 44px·정밀 32px)', () => {
+    const body = topRule('.composer-attach-error .msg-action');
+    expect(body).toMatch(/appearance: none/);
+    expect(body).toMatch(/background: transparent/);
+    expect(body).toMatch(/border: 0/);
+    expect(body).toMatch(/font-size: var\(--text-sm\)/);
+    expect(body).toMatch(/border-radius: var\(--radius-md\)/);
+    expect(body).toMatch(/min-height: 44px/);
+    expect(body).toMatch(/padding-inline: var\(--space-2\)/);
+    expect(topRule('.composer-attach-error .msg-action:hover')).toMatch(/background: var\(--bg-hover-strong\)/);
+    expect(fineRule('.composer-attach-error .msg-action')).toMatch(/min-height: 32px/);
+  });
+});
+
 describe('작성기 칩 이미지 썸네일 CSS(D §6-5)', () => {
   it('정사각 2.5rem·cover·--radius-sm·1px --border-subtle·바탕 --bg-elevated, 줄지 않음', () => {
     const body = rule('.composer-chip-thumb');

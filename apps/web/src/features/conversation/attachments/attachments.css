@@ -176,22 +176,26 @@
 .composer-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
   min-width: 0;
   max-width: 100%;
 }
+/* 칩 테두리는 장식선(--border-subtle, D §2-3 A1) — 경계는 형식 타일·파일명으로도 보인다. 높이는 타일 2.5rem + 위아래 --space-1 + 테두리(타일 없는 실패 칩도 같게). */
 .composer-chip {
   display: flex;
+  box-sizing: border-box;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-3);
   min-width: 0;
   max-width: 100%;
+  min-height: calc(2.5rem + 2 * var(--space-1) + 2px);
   padding-inline: var(--space-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+  background: var(--bg-app);
   font-size: var(--text-sm);
 }
 /* 파일명은 문서 행과 같은 말줄임 규칙(UI_STATES §2-13): 이름부만 한 줄 말줄임, 확장자부는 줄이지 않는다. */
@@ -217,10 +221,29 @@
   font-size: var(--text-xs);
   white-space: nowrap;
 }
-/* 「첨부 제거」: 좁은 칩에서 버튼이 줄어 글자 단위로 세로 줄바꿈되지 않게(QA r2 D1). 줄어드는 몫은 이름부가 맡는다. */
+/* 「첨부 제거」 = `x` 아이콘 버튼: 줄지 않음(QA r2 D1), 터치·≤640 44×44 / 정밀 포인터 32×32. 텍스트→버튼 시각 간격은 --space-2. */
 .composer-chip .msg-action {
   flex: none;
   white-space: nowrap;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin-inline-start: calc(-1 * var(--space-1));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.composer-chip .msg-action:hover {
+  background: var(--bg-hover-strong);
+  color: var(--text);
 }
 .composer-chip-failed {
   border-color: var(--danger-solid);
@@ -232,6 +255,35 @@
   gap: var(--space-2);
   color: var(--danger-text);
   font-size: var(--text-sm);
+}
+/* 「다시 시도」 = 고스트 텍스트 버튼(글자색은 알림 문구와 같은 --danger-text). */
+.composer-attach-error .msg-action {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding-block: 0;
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.composer-attach-error .msg-action:hover {
+  background: var(--bg-hover-strong);
+}
+@media (pointer: fine) and (width > 640px) {
+  .composer-chip .msg-action {
+    width: 32px;
+    height: 32px;
+  }
+  .composer-attach-error .msg-action {
+    min-height: 32px;
+  }
 }
 .composer-chip-kind {
   flex: none;
