@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { PreviewPage } from './preview-state.js';
 import type { Point } from './zoom-anchor.js';
 import { useZoom, ZOOM_MAX, type Zoom } from './use-zoom.js';
@@ -57,6 +57,8 @@ export interface PagesZoom extends Zoom {
   readonly layout: PagesZoomLayout | null;
   /** 지금 본문 폭의 동적 상한 — 배율이 이보다 크면 하향 커밋 대기. */
   readonly maxFactor: number;
+  /** 마지막 측정에서 보이기로 정한 본문 폭(진동 가드가 붙잡으면 DOM 폭과 다를 수 있다) — 커밋 대기 판정은 DOM 폭이 아니라 이것과 비교한다. */
+  readonly decidedWidth: () => number;
 }
 
 export interface PagesZoomLayout {
@@ -77,6 +79,7 @@ export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonl
   const enabled = pages !== null && pages.length > 0;
   const [bodyWidth, setBodyWidth] = useState(0);
   const latestFactor = useRef(1);
+  const decided = useRef(0);
   useLayoutEffect(() => {
     const b = body.current;
     if (!enabled || b === null) return undefined;
@@ -89,6 +92,7 @@ export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonl
       const seen = history.width === width && history.height === height && history.factor === factor ? history.seen : [];
       if (seen.length >= 2 && next === seen[seen.length - 2] && next !== seen[seen.length - 1]) return;
       history = { width, height, factor, seen: [...seen.slice(-1), next] };
+      decided.current = next;
       setBodyWidth(next);
     };
     measure();
@@ -109,5 +113,6 @@ export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonl
     bodyKey,
   });
   latestFactor.current = zoom.factor;
-  return { ...zoom, enabled, maxFactor, layout: enabled && zoom.factor !== 1 ? { factor: zoom.factor, bodyWidth } : null };
+  const decidedWidth = useCallback(() => decided.current, []);
+  return { ...zoom, enabled, maxFactor, decidedWidth, layout: enabled && zoom.factor !== 1 ? { factor: zoom.factor, bodyWidth } : null };
 }

@@ -16,6 +16,8 @@ import { attachment } from './fixtures.js';
 
 /** 본문 상자: 화면 (0, 100)에서 BODY_W × 700, 쪽 1131×1600, 쪽 간격 16. */
 let BODY_W = 1131;
+/** 본문 border-box 폭(null = BODY_W) — 세로 스크롤바만 생기고 사라지는 경우(상자 그대로, 내용 폭만 변화)를 흉내 낸다. */
+let BOX_W: number | null = null;
 const BODY_H = 700;
 const BODY_TOP = 100;
 const GAP = 16;
@@ -30,6 +32,7 @@ function flushFrames(): void {
 
 beforeEach(() => {
   BODY_W = 1131;
+  BOX_W = null;
   frames = [];
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
   vi.stubGlobal('cancelAnimationFrame', () => undefined);
@@ -106,7 +109,7 @@ function geometry(pageW = 1131) {
   Object.defineProperty(HTMLElement.prototype, 'scrollLeft', { configurable: true, get(this: HTMLElement) { return scrollOf(this).left; }, set(this: HTMLElement, v: number) { scrollOf(this).left = v; } });
   Object.defineProperty(HTMLElement.prototype, 'scrollTop', { configurable: true, get(this: HTMLElement) { return scrollOf(this).top; }, set(this: HTMLElement, v: number) { scrollOf(this).top = v; } });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    if (this.classList.contains('doc-preview-body')) return rect(0, BODY_TOP, BODY_W, BODY_H);
+    if (this.classList.contains('doc-preview-body')) return rect(0, BODY_TOP, BOX_W ?? BODY_W, BODY_H);
     const l = this.closest<HTMLElement>('.doc-preview-pages');
     const b = this.closest<HTMLElement>('.doc-preview-body');
     if (!this.classList.contains('doc-preview-page') || l === null || b === null) return rect(0, 0, 0, 0);
@@ -392,6 +395,56 @@ describe('확대 중 본문 폭 변경·두 번 탭(SPEC §3-2·§4)', () => {
     expect(level()).toBe('150%');
     expect(g.center()?.page).toBe(3);
     expect(Math.abs((g.center()?.fy ?? 0) - 0.3)).toBeLessThan(0.002);
+  });
+
+  it('세로 스크롤바 진동(같은 상자, 내용 폭 A→B→A)은 폭을 붙잡고 — 그 뒤에도 스크롤 자리를 기억해 실제 폭 변경에서 새로 본 쪽으로 간다(리뷰 P3-2)', () => {
+    const ros: { cb: ResizeObserverCallback; el: Element | null }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly rec: { cb: ResizeObserverCallback; el: Element | null };
+        constructor(cb: ResizeObserverCallback) {
+          this.rec = { cb, el: null };
+          ros.push(this.rec);
+        }
+        observe(el: Element) {
+          this.rec.el = el;
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    BODY_W = 500;
+    BOX_W = 500;
+    view(readyPages(8));
+    const g = geometry();
+    const resize = (w: number) => {
+      BODY_W = w;
+      act(() => {
+        for (const o of ros) if (o.el === body()) o.cb([{ target: body(), contentRect: { width: w, height: BODY_H } } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+      });
+    };
+    resize(500);
+    fireEvent.click(btn(ATTACHMENT_COPY.zoomIn));
+    fireEvent.click(btn(ATTACHMENT_COPY.zoomIn));
+    const h = (500 * 1.5 * 1600) / 1131;
+    g.scroll().top = 1 * (h + GAP) + h * 0.5 - BODY_H / 2;
+    fireEvent.scroll(body());
+    act(() => flushFrames());
+    expect(g.center()?.page).toBe(2);
+    resize(485);
+    resize(500);
+    resize(485);
+    expect(list().style.getPropertyValue('--doc-body-w')).toBe('500px');
+    g.scroll().top = 3 * (h + GAP) + h * 0.25 - BODY_H / 2;
+    fireEvent.scroll(body());
+    act(() => flushFrames());
+    expect(g.center()?.page).toBe(4);
+    BOX_W = 700;
+    resize(700);
+    expect(list().style.getPropertyValue('--doc-body-w')).toBe('700px');
+    expect(g.center()?.page).toBe(4);
+    expect(Math.abs((g.center()?.fy ?? 0) - 0.25)).toBeLessThan(0.002);
   });
 
   it('두 번 탭: 1280 세로 쪽(상한 150%)은 폭 맞춤 → 150% → 폭 맞춤', () => {

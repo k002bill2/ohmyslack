@@ -17,7 +17,7 @@ import { ImageZoomControls } from './ImageZoom.js';
 import { captureSpot, PreviewPages, restoreSpot, type SpotKeeper } from './PreviewPages.js';
 import type { PreviewContent, PreviewState } from './preview-state.js';
 import { useDocumentPreview } from './use-document-preview.js';
-import { contentWidth, usePagesZoom, type PagesZoomLayout } from './use-pages-zoom.js';
+import { usePagesZoom, type PagesZoomLayout } from './use-pages-zoom.js';
 import { useHtmlSnapshot, type HtmlSnapshot, type RequestSnapshot } from './use-html-snapshot.js';
 import { downloadLabel, useDocumentDownload } from './use-document-download.js';
 import { useSplitLostFocus } from './use-split-lost-focus.js';
@@ -96,6 +96,7 @@ interface PagesHooks {
   readonly onPageError: () => void;
   readonly zoom: PagesZoomLayout | null;
   readonly keeper: RefObject<SpotKeeper>;
+  readonly decidedWidth: () => number;
 }
 
 /**
@@ -294,7 +295,7 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
   const sizeNote = showPages ? DOCUMENT_PREVIEW_COPY.snapshot.note : snapFailed ? DOCUMENT_PREVIEW_COPY.snapshot.failed : null;
   // 페이지 이미지 일부 실패도 `partial`(UI_STATES §2-21-3 부분 행).
   const shownState = state.name === 'ready' && pageCount !== null && failedPages > 0 ? 'partial' : state.name;
-  const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined), zoom: zoom.layout, keeper };
+  const pagesHooks: PagesHooks = { attachmentId: attachment.id, name, root: body, onCurrent: setCurrentPage, onFailures: setFailedPages, onPageError: onPageError ?? (() => undefined), zoom: zoom.layout, keeper, decidedWidth: zoom.decidedWidth };
   const retry = () => {
     body.current?.focus();
     onRetry();
@@ -304,14 +305,14 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
   // 확대 중이면 쪽 머리 대신 보던 자리(쪽 + 쪽 안 비율)로 — 새 --doc-body-w(·상한 하향 배율)가 DOM에 커밋된 직후에만(리뷰 P1-1).
   // 폭 변경(PreviewPages가 due 표시)·분할 전환 모두 이 effect가 커밋을 확인하고 복원한다. 줌 직후(스크롤 이벤트 전)에도 자리를 잡는다(리뷰 P3-3).
   const split = splitSlot !== null;
-  const latestView = useRef({ layout: zoom.layout, max: zoom.maxFactor, page: currentPage });
-  latestView.current = { layout: zoom.layout, max: zoom.maxFactor, page: currentPage };
+  const latestView = useRef({ layout: zoom.layout, max: zoom.maxFactor, page: currentPage, decided: zoom.decidedWidth });
+  latestView.current = { layout: zoom.layout, max: zoom.maxFactor, page: currentPage, decided: zoom.decidedWidth };
   const shownView = useRef({ split, factor: 1 });
   const zoomWidth = zoom.layout?.bodyWidth ?? null;
   const zoomFactor = zoom.layout?.factor ?? 1;
   useLayoutEffect(() => {
     const root = body.current;
-    const { layout, max, page } = latestView.current;
+    const { layout, max, page, decided } = latestView.current;
     const splitChanged = shownView.current.split !== split;
     const factorChanged = shownView.current.factor !== zoomFactor;
     shownView.current = { split, factor: zoomFactor };
@@ -329,7 +330,7 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
       if (factorChanged) k.spot = captureSpot(root);
       return;
     }
-    if (contentWidth(root) !== zoomWidth || layout.factor > max + 1e-6) return;
+    if (decided() !== zoomWidth || layout.factor > max + 1e-6) return;
     k.due = false;
     restoreSpot(root, k.spot);
   }, [split, zoomWidth, zoomFactor]);

@@ -3,7 +3,7 @@ import { ATTACHMENT_COPY, DOCUMENT_PREVIEW_COPY } from '../../../ui/copy.js';
 import { previewPageUrl } from './attachment-url.js';
 import type { PreviewPage } from './preview-state.js';
 import { largestVisiblePage } from './preview-status.js';
-import { contentWidth, pageSlotAt, pagesListStyle, type PagesZoomLayout } from './use-pages-zoom.js';
+import { pageSlotAt, pagesListStyle, type PagesZoomLayout } from './use-pages-zoom.js';
 import { captureAnchor, restoreAnchor, type Anchor } from './zoom-anchor.js';
 
 /** 보이는 면적 갱신 단계(IntersectionObserver threshold) — 0, 0.1 … 1. */
@@ -95,12 +95,15 @@ interface Watched {
   readonly zoomed: boolean;
   /** 목록에 커밋된 --doc-body-w(확대 중일 때만). */
   readonly bodyWidth: number | null;
+  /** 측정 훅이 보이기로 정한 폭 — 커밋된 폭과 같으면 커밋할 것이 없다. */
+  readonly decidedWidth: () => number | null;
 }
 
 /**
  * 본문 영역 폭이 바뀌면(회전·창 크기, QA P3-1) 직전 현재 쪽의 머리로 되돌린다 — 쪽 이미지는 폭에 비례해 커지는데 scrollTop은 그대로라 다른 쪽이 보였다.
  * 확대 중이면 여기서 복원하지 않는다 — 쪽 폭은 새 --doc-body-w가 커밋돼야 바뀌므로, 커밋 직후 뷰어의 layout effect가 보던 자리로 되돌린다(리뷰 P1-1).
- * 이미 커밋된 폭과 같으면(커밋할 것이 없음) 바로 복원. 스크롤 때 자리 기억은 프레임당 1회·쪽 슬롯 맵으로(리뷰 P3-3).
+ * 측정 훅(usePagesZoom)이 정한 폭이 이미 커밋된 폭과 같으면(커밋할 것이 없음 — 진동 가드가 붙잡은 경우 포함) 바로 복원.
+ * 같은 턴에 측정 훅의 ResizeObserver가 먼저 돈다 — 알림은 생성 순서이고, 그것은 layout effect에서 이 passive effect보다 먼저 만들어진다. 스크롤 때 자리 기억은 프레임당 1회·쪽 슬롯 맵으로(리뷰 P3-3).
  * 첫 알림(관찰 시작)과 같은 폭은 건드리지 않는다. `scrollIntoView`는 대화상자·창까지 굴릴 수 있어 본문 영역 scroll만 고친다. ResizeObserver가 없으면 아무것도 안 한다.
  */
 function useKeepPageOnResize(root: RefObject<HTMLElement | null>, slots: RefObject<Map<number, HTMLElement>>, current: RefObject<number>, keeper: RefObject<SpotKeeper>, watched: RefObject<Watched>): void {
@@ -140,10 +143,10 @@ function useKeepPageOnResize(root: RefObject<HTMLElement | null>, slots: RefObje
       const first = width === null;
       width = next;
       if (first) return;
-      const { zoomed, bodyWidth } = watched.current;
+      const { zoomed, bodyWidth, decidedWidth } = watched.current;
       if (zoomed) {
         stopFrame();
-        if (bodyWidth === contentWidth(el)) restoreSpot(el, keeper.current.spot);
+        if (bodyWidth === decidedWidth()) restoreSpot(el, keeper.current.spot);
         else keeper.current.due = true;
         return;
       }
@@ -182,6 +185,8 @@ export interface PreviewPagesProps {
   readonly zoom?: PagesZoomLayout | null;
   /** 확대 중 보던 자리 — 뷰어가 폭 커밋·분할 ↔ 모달 전환 뒤 되돌리는 데 쓴다. */
   readonly keeper?: RefObject<SpotKeeper>;
+  /** 측정 훅이 보이기로 정한 본문 폭(usePagesZoom.decidedWidth). */
+  readonly decidedWidth?: () => number;
 }
 
 /**
@@ -189,7 +194,7 @@ export interface PreviewPagesProps {
  * width·height = 서버 페이지 크기(자리 비율 → 레이아웃 이동 0). 한 쪽 실패 → 그 자리만 G-191 + 「다시 시도」(그 쪽만 다시 요청).
  * `truncated`면 마지막 쪽 뒤 G-183 안내. 참고 출처: 일반 관념(이미지 지연 로드).
  */
-export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, root, onCurrent, onFailures, onPageError, zoom = null, keeper }: PreviewPagesProps) {
+export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, root, onCurrent, onFailures, onPageError, zoom = null, keeper, decidedWidth }: PreviewPagesProps) {
   const current = useRef(1);
   const track = useCallback(
     (n: number) => {
@@ -200,8 +205,8 @@ export function PreviewPages({ attachmentId, name, pageCount, truncated, pages, 
   );
   const { near, slots } = useObservedPages(root, pages, track);
   const ownKeeper = useRef<SpotKeeper>({ spot: null, due: false });
-  const watched = useRef<Watched>({ zoomed: false, bodyWidth: null });
-  watched.current = { zoomed: zoom !== null, bodyWidth: zoom?.bodyWidth ?? null };
+  const watched = useRef<Watched>({ zoomed: false, bodyWidth: null, decidedWidth: () => null });
+  watched.current = { zoomed: zoom !== null, bodyWidth: zoom?.bodyWidth ?? null, decidedWidth: decidedWidth ?? (() => zoom?.bodyWidth ?? null) };
   useKeepPageOnResize(root, slots, current, keeper ?? ownKeeper, watched);
   const [failed, setFailed] = useState<ReadonlySet<number>>(() => new Set());
   const [attempts, setAttempts] = useState<ReadonlyMap<number, number>>(() => new Map());
