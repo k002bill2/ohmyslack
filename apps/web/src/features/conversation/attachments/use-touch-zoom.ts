@@ -71,7 +71,7 @@ function twoPoints(list: TouchList): readonly [Point, Point] | null {
  * 세 손가락 이상·touchcancel은 핀치 취소(배율 유지), 모든 손가락을 뗄 때까지 다시 시작하지 않는다. 한 손가락 이동은 기본 스크롤 그대로.
  * Safari gesture 이벤트는 본문에서 막고, 터치 핀치 중이 아니면(데스크톱 트랙패드) scale로 배율을 적용한다 — 본문에서만 막는다 — 본문 밖 OS 핀치는 그대로(viewport 불변, WCAG 1.4.4).
  */
-export function useTouchZoom(body: RefObject<HTMLElement | null>, target: RefObject<TouchZoomTarget>, enabled = true): void {
+export function useTouchZoom(body: RefObject<HTMLElement | null>, target: RefObject<TouchZoomTarget>, enabled = true, bodyKey?: unknown): void {
   useEffect(() => {
     const el = body.current;
     if (el === null || !enabled) return undefined;
@@ -254,5 +254,5 @@ export function useTouchZoom(body: RefObject<HTMLElement | null>, target: RefObj
       el.removeEventListener('gesturechange', onGestureChange);
       el.removeEventListener('gestureend', onGestureEnd);
     };
-  }, [body, target, enabled]);
+  }, [body, target, enabled, bodyKey]);
 }

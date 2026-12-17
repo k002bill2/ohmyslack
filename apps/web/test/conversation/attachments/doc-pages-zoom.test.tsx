@@ -387,3 +387,25 @@ describe('확대 중 본문 폭 변경·두 번 탭(SPEC §3-2·§4)', () => {
     expect(level()).toBe('100%');
   });
 });
+
+describe('분할 ↔ 모달 전환(SPEC §3-2·§5)', () => {
+  it('분할에서 확대한 뒤 모달로 바뀌어도(본문 요소 다시 마운트) 새 본문의 Ctrl+휠을 막고 배율이 움직인다', () => {
+    BODY_W = 374;
+    const slot = document.createElement('div');
+    document.body.append(slot);
+    const props = { attachment: pdf(), state: readyPages(), announce: '', onRetry: vi.fn(), onClose: vi.fn() };
+    const r = render(<DocumentPreviewView {...props} splitSlot={slot} />);
+    const splitBody = slot.querySelector('.doc-preview-body') as HTMLElement;
+    fireEvent.keyDown(splitBody, { key: '+' });
+    expect(slot.querySelector('.image-zoom-level')?.textContent).toBe('125%');
+    r.rerender(<DocumentPreviewView {...props} splitSlot={null} />);
+    const modalBody = body();
+    expect(modalBody).not.toBe(splitBody);
+    expect(level()).toBe('125%');
+    const e = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => void modalBody.dispatchEvent(e));
+    expect(e.defaultPrevented).toBe(true);
+    expect(level()).not.toBe('125%');
+    slot.remove();
+  });
+});

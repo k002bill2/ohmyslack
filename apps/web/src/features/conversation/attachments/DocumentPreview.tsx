@@ -285,7 +285,7 @@ export function DocumentPreviewView({ attachment, splitSlot = null, state, annou
   // 문서 확대(docprev-pages): 페이지 보기(PDF·Office·HWP·HTML 「전체 보기」)가 그려질 때만. 다른 본문(다시 시도·보기 크기 전환)이면 100%로.
   const viewing = state.name === 'ready' || state.name === 'partial';
   const zoomPages = !viewing ? null : showPages ? (snapPages?.pages ?? null) : loaded?.kind === 'pages' ? loaded.pages : null;
-  const zoom = usePagesZoom(body, zoomPages);
+  const zoom = usePagesZoom(body, zoomPages, splitSlot);
   const spot = useRef<PageSpot | null>(null);
   const zoomedNow = useRef(false);
   zoomedNow.current = zoom.layout !== null;

@@ -58,6 +58,8 @@ export interface ZoomOptions {
   readonly enabled?: boolean;
   /** 값이 바뀌면 100%로(다른 본문). */
   readonly resetKey?: unknown;
+  /** 본문 요소가 다시 마운트될 때 바뀌는 값(문서 뷰어 분할 ↔ 모달) — 휠·터치 리스너를 새 요소에 다시 붙인다. */
+  readonly bodyKey?: unknown;
 }
 
 export interface Zoom {
@@ -89,7 +91,7 @@ interface Latest {
 /**
  * Ctrl+휠은 React onWheel(passive)로는 preventDefault가 무시되므로 addEventListener(passive: false)로 붙인다 — 없으면 브라우저 확대가 함께 일어난다.
  */
-export function useZoom({ body, anchorAt, maxFactor, ready, enabled = true, resetKey }: ZoomOptions): Zoom {
+export function useZoom({ body, anchorAt, maxFactor, ready, enabled = true, resetKey, bodyKey }: ZoomOptions): Zoom {
   const [factor, setFactor] = useState(1);
   const [announce, setAnnounce] = useState('');
   const [shownKey, setShownKey] = useState(resetKey);
@@ -142,7 +144,7 @@ export function useZoom({ body, anchorAt, maxFactor, ready, enabled = true, rese
     setAnnounce(zoomAnnouncement(next));
   };
 
-  useWheelZoom(body, enabled, apply, latest, settle, setAnnounce);
+  useWheelZoom(body, enabled, bodyKey, apply, latest, settle, setAnnounce);
   // 터치 확대(docprev-pinch): 배율은 자르고, 같은 배율이면 기준점 스크롤만(핀치 중 팬). 아직 그려지지 않은 기준점이 있으면 그것을 바꾼다.
   const touch = useRef<TouchZoomTarget>({ factor: () => 1, maxFactor: () => ZOOM_MAX, ready: () => false, anchorAt: () => null, zoomTo: () => undefined, announce: () => undefined });
   touch.current = {
@@ -168,7 +170,7 @@ export function useZoom({ body, anchorAt, maxFactor, ready, enabled = true, rese
       setAnnounce(zoomAnnouncement(latest.current.factor));
     },
   };
-  useTouchZoom(body, touch, enabled);
+  useTouchZoom(body, touch, enabled, bodyKey);
   useEffect(() => clearSettle, [clearSettle]);
 
   const zoomIn = () => step(nextZoomStep(factor, 1, maxFactor));
@@ -201,6 +203,7 @@ export function useZoom({ body, anchorAt, maxFactor, ready, enabled = true, rese
 function useWheelZoom(
   body: RefObject<HTMLElement | null>,
   enabled: boolean,
+  bodyKey: unknown,
   apply: (next: number, point?: Point) => boolean,
   latest: RefObject<Latest>,
   settle: RefObject<ReturnType<typeof setTimeout> | null>,
@@ -223,5 +226,5 @@ function useWheelZoom(
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [body, enabled, apply, latest, settle, setAnnounce]);
+  }, [body, enabled, bodyKey, apply, latest, settle, setAnnounce]);
 }

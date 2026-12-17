@@ -66,8 +66,11 @@ export function pagesListStyle(layout: PagesZoomLayout): CSSProperties {
   return { '--doc-zoom': String(layout.factor), '--doc-body-w': `${layout.bodyWidth}px` } as CSSProperties;
 }
 
-/** pages가 null이면(페이지 보기 아님·준비 전) 꺼짐. pages 배열이 바뀌면(다른 본문) 100%로. */
-export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonly PreviewPage[] | null): PagesZoom {
+/**
+ * pages가 null이면(페이지 보기 아님·준비 전) 꺼짐. pages 배열이 바뀌면(다른 본문) 100%로.
+ * bodyKey = 본문 요소를 다시 마운트시키는 값(분할 자리) — 바뀌면 새 본문에 측정·리스너를 다시 건다.
+ */
+export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonly PreviewPage[] | null, bodyKey?: unknown): PagesZoom {
   const enabled = pages !== null && pages.length > 0;
   const [bodyWidth, setBodyWidth] = useState(0);
   useLayoutEffect(() => {
@@ -80,7 +83,7 @@ export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonl
     const observer = new ResizeObserver(measure);
     observer.observe(b);
     return () => observer.disconnect();
-  }, [body, enabled]);
+  }, [body, enabled, bodyKey]);
   const maxFactor = enabled ? pagesMaxFactor(bodyWidth, pages.map((p) => p.width)) : ZOOM_MAX;
   const zoom = useZoom({
     body,
@@ -89,6 +92,7 @@ export function usePagesZoom(body: RefObject<HTMLElement | null>, pages: readonl
     ready: enabled,
     enabled,
     resetKey: pages,
+    bodyKey,
   });
   return { ...zoom, enabled, layout: enabled && zoom.factor !== 1 ? { factor: zoom.factor, bodyWidth } : null };
 }
