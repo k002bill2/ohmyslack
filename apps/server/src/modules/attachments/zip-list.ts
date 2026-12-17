@@ -4,8 +4,9 @@ import type { SniffBudget } from './doc-budget.js';
 
 /**
  * ZIP 중앙 디렉터리 목록 판정기(정본: TRD §6-1-1 (1) 「ZIP 컨테이너 규칙」·(2) 자원 상한).
- * EOCD·중앙 디렉터리 **목록만** 읽는다. 압축 해제·XML 파싱은 0이고, 예외는 무압축 엔트리의 고정 길이 접두 읽기(readStoredPrefix)뿐이다.
- * 추가 할당은 중앙 디렉터리 크기(DOC_ZIP_MAX_CD_BYTES)에 비례한다.
+ * EOCD·중앙 디렉터리 **목록만** 읽는다. 압축 해제·XML 파싱은 0이고, 예외는 무압축 엔트리의 고정 길이 접두 읽기(readStoredPrefix)와
+ * 스캔 창 안 서명 후보가 있을 때 엔트리당 1회 로컬 헤더 고정 30바이트 읽기(verifyCandidates)뿐이다.
+ * 추가 할당은 중앙 디렉터리 크기(DOC_ZIP_MAX_CD_BYTES)·엔트리 수에 비례한다.
  */
 export interface ZipEntry {
   readonly name: string;
@@ -26,6 +27,7 @@ const SIG_EOCD = 0x06054b50; // PK\x05\x06
 const SIG_ZIP64_EOCD = 0x06064b50; // PK\x06\x06
 const SIG_ZIP64_LOCATOR = 0x07064b50; // PK\x06\x07
 const EOCD_LEN = 22;
+const ZIP64_LOCATOR_LEN = 20;
 const CD_FIXED_LEN = 46;
 const LOCAL_FIXED_LEN = 30;
 const U16_MAX = 0xffff;
@@ -53,14 +55,29 @@ function scanSignatures(b: Buffer, sig: number): number[] {
   return found;
 }
 
-/** EOCD는 창 안에 정확히 하나, 그리고 22+주석 길이로 파일 끝에 정확히 닿아야 한다(잔여 바이트 0). */
-function findEocd(b: Buffer): number {
+/** 창 안 서명 후보. 진짜 EOCD 앞에 있고, 검증 실패 시 reason으로 415. */
+interface Candidate {
+  readonly at: number;
+  readonly reason: 'zip_eocd_multi' | 'zip64';
+}
+
+const SIG_LEN = 4;
+
+/** 22+주석 길이로 파일 끝에 정확히 닿는 EOCD 후보인지(잔여 바이트 0). */
+const endAligned = (b: Buffer, at: number): boolean => at + EOCD_LEN <= b.length && at + EOCD_LEN + b.readUInt16LE(at + 20) === b.length;
+
+/**
+ * 창 안 EOCD 서명 중 파일 끝 정렬은 정확히 하나(0 → zip_eocd, 2+ → zip_eocd_multi). 그 뒤(주석)의 서명은 모호성이라 zip_eocd_multi.
+ * 앞의 서명은 후보로 돌려주고 중앙 디렉터리를 읽은 뒤 엔트리 데이터 영역 안인지 검증한다(verifyCandidates).
+ */
+function findEocd(b: Buffer): { offset: number; before: number[] } {
   const hits = scanSignatures(b, SIG_EOCD);
-  if (hits.length > 1) throw reject('zip_eocd_multi');
-  const at = hits[0];
-  if (at === undefined || at + EOCD_LEN > b.length) throw reject('zip_eocd');
-  if (at + EOCD_LEN + b.readUInt16LE(at + 20) !== b.length) throw reject('zip_eocd');
-  return at;
+  const aligned = hits.filter((at) => endAligned(b, at));
+  if (aligned.length > 1) throw reject('zip_eocd_multi');
+  const [offset] = aligned;
+  if (offset === undefined) throw reject('zip_eocd');
+  if (hits.some((at) => at > offset)) throw reject('zip_eocd_multi');
+  return { offset, before: hits.filter((at) => at < offset) };
 }
 
 function parseEocd(b: Buffer, offset: number): Eocd {
@@ -75,15 +92,22 @@ function parseEocd(b: Buffer, offset: number): Eocd {
   };
 }
 
-/** ZIP64 → 분할 → 엔트리 수 상한 → CD 크기 상한 → 오프셋 일치 순. 상한 검사는 중앙 디렉터리를 읽기 전이다. */
-function validateEocd(b: Buffer, e: Eocd): void {
-  if (scanSignatures(b, SIG_ZIP64_EOCD).length > 0 || scanSignatures(b, SIG_ZIP64_LOCATOR).length > 0) throw reject('zip64');
+/**
+ * ZIP64 → 분할 → 엔트리 수 상한 → CD 크기 상한 → 오프셋 일치 순. 상한 검사는 중앙 디렉터리를 읽기 전이다.
+ * EOCD 바로 앞 20바이트(로케이터 자리)의 로케이터·EOCD 뒤 ZIP64 서명은 즉시 zip64. 그 밖의 ZIP64 서명은 후보로 돌려준다.
+ */
+function validateEocd(b: Buffer, e: Eocd): number[] {
+  const locatorAt = e.offset - ZIP64_LOCATOR_LEN;
+  if (locatorAt >= 0 && b.readUInt32LE(locatorAt) === SIG_ZIP64_LOCATOR) throw reject('zip64');
+  const zip64 = [...scanSignatures(b, SIG_ZIP64_EOCD), ...scanSignatures(b, SIG_ZIP64_LOCATOR)];
+  if (zip64.some((at) => at > e.offset)) throw reject('zip64');
   const u16 = [e.disk, e.cdDisk, e.entriesOnDisk, e.totalEntries];
   if (u16.some((v) => v === U16_MAX) || e.cdSize === U32_MAX || e.cdOffset === U32_MAX) throw reject('zip64');
   if (e.disk !== 0 || e.cdDisk !== 0 || e.entriesOnDisk !== e.totalEntries) throw reject('zip_split');
   if (e.totalEntries > DOC_ZIP_MAX_ENTRIES) throw reject('zip_entries');
   if (e.cdSize > DOC_ZIP_MAX_CD_BYTES) throw reject('zip_cd_bytes');
   if (e.cdOffset + e.cdSize !== e.offset) throw reject('zip_cd_offset');
+  return zip64;
 }
 
 const nameDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -144,9 +168,74 @@ function walkCd(b: Buffer, e: Eocd, budget: SniffBudget): ZipEntry[] {
  */
 export function listZip(b: Buffer, budget: SniffBudget): ZipListing | undefined {
   if (b.length < 4 || b.readUInt32LE(0) !== SIG_LOCAL) return undefined;
-  const eocd = parseEocd(b, findEocd(b));
-  validateEocd(b, eocd);
-  return { entries: walkCd(b, eocd, budget) };
+  const found = findEocd(b);
+  const eocd = parseEocd(b, found.offset);
+  const zip64 = validateEocd(b, eocd);
+  const entries = walkCd(b, eocd, budget);
+  const candidates: Candidate[] = [
+    ...found.before.map((at): Candidate => ({ at, reason: 'zip_eocd_multi' })),
+    ...zip64.map((at): Candidate => ({ at, reason: 'zip64' })),
+  ];
+  if (candidates.length > 0) verifyCandidates(b, eocd, entries, candidates, budget);
+  return { entries };
+}
+
+/** 엔트리 데이터 영역 [start, end). */
+interface DataRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * 엔트리 데이터 영역을 로컬 헤더 오프셋 순으로 만든다. 로컬 헤더 서명·범위가 틀리거나, 데이터가 다음 로컬 헤더(마지막은 CD)를
+ * 넘으면(영역 겹침) zip_eocd_multi. 결과 영역은 서로 겹치지 않고 start 오름차순이다.
+ */
+function dataRanges(b: Buffer, e: Eocd, entries: readonly ZipEntry[], budget: SniffBudget): DataRange[] {
+  const sorted = [...entries].sort((x, y) => x.localHeaderOffset - y.localHeaderOffset);
+  const ranges: DataRange[] = [];
+  sorted.forEach((entry, i) => {
+    if (i % DEADLINE_EVERY === 0) checkDeadline(budget);
+    const lh = entry.localHeaderOffset;
+    if (lh + LOCAL_FIXED_LEN > e.cdOffset || b.readUInt32LE(lh) !== SIG_LOCAL) throw reject('zip_eocd_multi');
+    const start = lh + LOCAL_FIXED_LEN + b.readUInt16LE(lh + 26) + b.readUInt16LE(lh + 28);
+    const end = start + entry.compressedSize;
+    if (end > (sorted[i + 1]?.localHeaderOffset ?? e.cdOffset)) throw reject('zip_eocd_multi');
+    ranges.push({ start, end });
+  });
+  return ranges;
+}
+
+/** start <= at 인 마지막 영역(없으면 undefined). ranges는 start 오름차순. */
+function rangeAtOrBefore(ranges: readonly DataRange[], at: number): DataRange | undefined {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  let found: DataRange | undefined;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const r = ranges[mid];
+    if (r !== undefined && r.start <= at) {
+      found = r;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found;
+}
+
+/**
+ * 진짜 EOCD 앞 서명 후보(EOCD·ZIP64)는 서명 4바이트 전체가 어떤 엔트리의 데이터 영역 안일 때만 허용한다(내장 무압축 ZIP 등).
+ * CD 영역·로컬 헤더·엔트리 사이 틈·경계에 걸치면 후보의 reason으로 415. O((n + h) log n).
+ */
+function verifyCandidates(b: Buffer, e: Eocd, entries: readonly ZipEntry[], candidates: readonly Candidate[], budget: SniffBudget): void {
+  const inCd = candidates.find((c) => c.at + SIG_LEN > e.cdOffset);
+  if (inCd !== undefined) throw reject(inCd.reason);
+  const ranges = dataRanges(b, e, entries, budget);
+  candidates.forEach((c, i) => {
+    if (i % DEADLINE_EVERY === 0) checkDeadline(budget);
+    const r = rangeAtOrBefore(ranges, c.at);
+    if (r === undefined || c.at + SIG_LEN > r.end) throw reject(c.reason);
+  });
 }
 
 /**
