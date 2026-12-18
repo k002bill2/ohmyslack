@@ -7,6 +7,7 @@ import { createMemoryDataSource, type DataSource, type Snapshot } from '../../sr
 import { createHttpDataSource } from '../../src/data/http-source.js';
 import { LiveApp } from '../../src/LiveApp.js';
 import { AppShell } from '../../src/features/layout/index.js';
+import { ANCHOR_GRACE_MS } from '../../src/features/layout/message-anchor.js';
 import { T0 } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 import { FakeServer, MemoryStorage, flush } from '../sync/fake-server.js';
@@ -20,6 +21,8 @@ const N = 'ab12cd34';
 const open = (path: string, n: string | null = N) => `/?open=${encodeURIComponent(path)}${n === null ? '' : `&n=${n}`}`;
 const BODY = open(`/c/${C1}#message-${M2}`);
 const THREAD = open(`/c/${C1}?thread=${M1}#message-${R1}`);
+/** 스레드 대상 문서 2 첫 항목 — 답글 id는 쿼리로(해시 없음: 본문 앵커로 오인되지 않게). */
+const DOC2 = `/c/${C1}?open_thread=${M1}&open_message=${R1}`;
 /** 새 이동으로 로드된 문서(PerformanceNavigationTiming.type). 기본 navigate. */
 const fresh = (entry: string, navigationType = 'navigate') => createMemoryHistory(entry, { navigationType });
 
@@ -126,17 +129,24 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
-  it('POA-AC3 스레드 문서1: assign /c/a?open_thread=<root>#message-<m>(id 재구성), history push/replace 0', async () => {
+  it('POA-AC3 스레드 문서1: assign /c/a?open_thread=<root>&open_message=<m>(id 재구성·해시 없음), history push/replace 0', async () => {
     const h = fresh(THREAD);
     const { assign, push, replace } = mount(390, h);
     await paint();
-    expect(assign.mock.calls).toEqual([[`/c/${C1}?open_thread=${M1}#message-${R1}`]]);
+    expect(assign.mock.calls).toEqual([[DOC2]]);
     expect(push).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it('POA-AC3 스레드 문서1: 답글 id 없는 스레드 → open_message 생략', async () => {
+    const h = fresh(open(`/c/${C1}?thread=${M1}`));
+    const { assign } = mount(390, h);
+    await paint();
+    expect(assign.mock.calls).toEqual([[`/c/${C1}?open_thread=${M1}`]]);
+  });
+
   it('POA-AC3 스레드 문서2: open_thread·navigate → 대화가 그려진 뒤 navigate 1회, 첫 항목 URL 유지, 뒤로 = 스레드 닫힘·재열기 0', async () => {
-    const first = `/c/${C1}?open_thread=${M1}#message-${R1}`;
+    const first = DOC2;
     const h = fresh(first);
     const { navigate, assign, replace, push } = mount(390, h);
     expect(document.querySelector('.thread-panel')).toBeNull();
@@ -153,7 +163,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     expect(document.querySelector('.thread-panel')).not.toBeNull();
     await act(async () => h.back());
     expect(h.pathname()).toBe(`/c/${C1}`);
-    expect(h.search?.()).toBe(`?open_thread=${M1}`);
+    expect(h.search?.()).toBe(`?open_thread=${M1}&open_message=${R1}`);
     expect(document.querySelector('.thread-panel')).toBeNull();
     await paint();
     await paint();
@@ -165,7 +175,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     ['새로고침', 'reload'],
     ['뒤로 재로드', 'back_forward'],
   ])('POA-AC3 문서2 %s(open_thread 남음) → 스레드로 오인·navigate·replace 0', async (_name, type) => {
-    const h = fresh(`/c/${C1}?open_thread=${M1}#message-${R1}`, type);
+    const h = fresh(DOC2, type);
     const { navigate, replace, push } = mount(390, h);
     await paint();
     await paint();
@@ -189,6 +199,53 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     await paint();
     await paint();
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  /** 이전 이력이 남은 대화(olderHistory idle) + reachOlder 스파이 — 본문 앵커 오인이면 연쇄 조회·안내·첫 항목 replace가 생긴다. */
+  function anchored() {
+    const reachOlder = vi.fn(() => new Promise<never>(() => undefined));
+    const base = controlled({ ...snapshot(), olderHistory: { conversationId: C1, state: 'idle' } });
+    return { source: Object.assign(base.source, { reachOlder }), reachOlder };
+  }
+  const settleAnchor = async () => {
+    await act(async () => void vi.advanceTimersByTime(ANCHOR_GRACE_MS * 2));
+    await paint();
+    await act(async () => void vi.advanceTimersByTime(ANCHOR_GRACE_MS * 2));
+  };
+
+  it('POA-AC3 문서2 스레드 뒤로 → 첫 항목 replace 0·reachOlder 0·「찾을 수 없음」 0(ANCHOR_GRACE_MS 경과)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { source, reachOlder } = anchored();
+    const h = fresh(DOC2);
+    const { replace, navigate } = mount(390, h, source);
+    await paint();
+    expect(navigate).toHaveBeenCalledTimes(1);
+    await settleAnchor();
+    const before = replace.mock.calls.length;
+    await act(async () => h.back());
+    await settleAnchor();
+    expect(h.entries()[0]).toBe(DOC2);
+    expect(h.pathname() + (h.search?.() ?? '')).toBe(DOC2);
+    expect(replace.mock.calls.slice(before)).toEqual([]);
+    expect(replace.mock.calls.every(([url]) => url.includes('thread='))).toBe(true);
+    expect(reachOlder).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain('메시지를 찾을 수 없습니다');
+  });
+
+  it.each([
+    ['새로고침', 'reload'],
+    ['뒤로 재로드', 'back_forward'],
+  ])('POA-AC3 문서2 %s → replace 0·reachOlder 0·「찾을 수 없음」 0(ANCHOR_GRACE_MS 경과)', async (_name, type) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { source, reachOlder } = anchored();
+    const h = fresh(DOC2, type);
+    const { replace } = mount(390, h, source);
+    await paint();
+    await settleAnchor();
+    expect(replace).not.toHaveBeenCalled();
+    expect(h.entries()[0]).toBe(DOC2);
+    expect(reachOlder).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain('메시지를 찾을 수 없습니다');
   });
 
   it('POA-AC3 open_thread는 라우트 스레드 쿼리로 해석되지 않는다', () => {
@@ -235,7 +292,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     await paint();
     expect(one.assign).toHaveBeenCalledTimes(1);
     cleanup();
-    const doc2 = fresh(`/c/${C1}?open_thread=${M1}#message-${R1}`);
+    const doc2 = fresh(DOC2);
     const two = mount(390, doc2);
     await paint();
     expect(two.navigate).toHaveBeenCalledTimes(1);

@@ -38,6 +38,8 @@ export interface OpenAssign {
 
 /** 이동한 문서에 스레드를 넘기는 쿼리 이름(`?thread=`와 달리 라우트 해석이 무시한다). */
 export const OPEN_THREAD_PARAM = 'open_thread';
+/** 스레드 대상의 답글 id 쿼리 이름. 해시(`#message-`)로 두면 첫 항목에서 본문 앵커로 해석된다. */
+export const OPEN_MESSAGE_PARAM = 'open_message';
 
 const asId = (value: string | null): string | null => (value === null ? null : parseMessageAnchor(`#message-${value}`));
 
@@ -49,7 +51,7 @@ export function hasOpenParam(search: string): boolean {
 /**
  * UI_STATES §3-3 T7: SW가 종료된 앱을 `/?open=<경로>&n=<nonce>`로 열면 그 경로를 대화 대상으로만 해석한다.
  * 같은 출처의 `/c/:id(?thread=…)(#message-<uuid>)`만 받고, 원문을 쓰지 않고 `formatRoute`·형식 검증한 id로
- * 다시 만든다(열린 리디렉트·스킴 주입 방지). 본문이면 `/c/:id#message-<m>`, 스레드면 `/c/:id?open_thread=<root>(#message-<m>)`.
+ * 다시 만든다(열린 리디렉트·스킴 주입 방지). 본문이면 `/c/:id#message-<m>`, 스레드면 `/c/:id?open_thread=<root>(&open_message=<m>)`(해시 없음).
  * nonce가 없거나 형식이 다르면(구 SW·수동 입력) null(목록만).
  */
 export function openAssignTarget(search: string): OpenAssign | null {
@@ -71,19 +73,20 @@ export function openAssignTarget(search: string): OpenAssign | null {
   if (url.hash !== '' && messageId === null) return null;
   const path = formatRoute(route);
   const threadParam = parseThreadParam(url.search);
-  const hash = messageId === null ? '' : `#message-${messageId}`;
-  if (threadParam === null) return { url: `${path}${hash}`, nonce };
+  if (threadParam === null) return { url: `${path}${messageId === null ? '' : `#message-${messageId}`}`, nonce };
   const root = asId(threadParam);
   if (root === null) return null;
-  return { url: `${path}?${new URLSearchParams({ [OPEN_THREAD_PARAM]: root }).toString()}${hash}`, nonce };
+  const query = new URLSearchParams({ [OPEN_THREAD_PARAM]: root });
+  if (messageId !== null) query.set(OPEN_MESSAGE_PARAM, messageId);
+  return { url: `${path}?${query.toString()}`, nonce };
 }
 
-/** T7 문서 2: `/c/:id?open_thread=<root>(#message-<m>)` → 열 스레드. id 형식이 다르면 null. */
-export function openThreadTarget(pathname: string, search: string, hash: string): OpenThread | null {
+/** T7 문서 2: `/c/:id?open_thread=<root>(&open_message=<m>)` → 열 스레드. id 형식이 다르면 null(답글 id만 이상하면 답글 없이). */
+export function openThreadTarget(pathname: string, search: string): OpenThread | null {
   const route = parseRoute(pathname);
   if (route.kind !== 'conversation') return null;
-  const thread = asId(new URLSearchParams(search).get(OPEN_THREAD_PARAM));
+  const query = new URLSearchParams(search);
+  const thread = asId(query.get(OPEN_THREAD_PARAM));
   if (thread === null) return null;
-  const message = hash === '' ? null : parseMessageAnchor(hash);
-  return { conv: route.conversationId, thread, message };
+  return { conv: route.conversationId, thread, message: asId(query.get(OPEN_MESSAGE_PARAM)) };
 }

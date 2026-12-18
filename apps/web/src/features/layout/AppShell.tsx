@@ -615,7 +615,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const opened = useRef(false);
   /** 이동한 대화 문서(`/c/:id?open_thread=…`)가 이어서 열 스레드(T7). 새 이동으로 로드된 문서에서만. */
   const [openThread] = useState(() =>
-    !freshDocument || history === undefined ? null : openThreadTarget(history.pathname(), history.search?.() ?? '', history.hash?.() ?? ''),
+    !freshDocument || history === undefined ? null : openThreadTarget(history.pathname(), history.search?.() ?? ''),
   );
   const threadOpened = useRef(false);
   /** live 영역 낭독. 같은 문구가 연속이어도 `seq`가 바뀌어 span이 다시 만들어진다(DOM 변화 → 스크린리더 재낭독). */
