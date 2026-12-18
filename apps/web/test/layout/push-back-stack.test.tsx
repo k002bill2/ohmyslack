@@ -265,4 +265,14 @@ describe('지연 깔기(push-back-stack fix2)', () => {
     expect(h.entries()).toEqual(['/login']);
   });
 
+  it('PBS-G2 목록 로드 중 없는 대화 스레드 딥링크 → 확정(연결은 catching-up) 뒤 중간 없이 [/, 현재]', () => {
+    installViewport(390);
+    const { source, settle } = coldStart();
+    const h = createMemoryHistory('/c/zz?thread=m1');
+    render(<AppShell dataSource={source} history={h} />);
+    expect(h.entries()).toEqual(['/c/zz?thread=m1']);
+    settle();
+    expect(h.entries()).toEqual(['/', '/c/zz?thread=m1']);
+  });
+
 });

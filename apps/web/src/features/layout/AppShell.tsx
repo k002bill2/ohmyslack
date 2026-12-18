@@ -768,7 +768,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // UI_STATES §3-3 T7 히스토리 바닥 깔기: 세션이 확정된 뒤(계정 수신 또는 목록 로드 끝) 1회만 — 첫 진입 401이면
   // 로그인 화면으로 바뀌므로 깔지 않는다. 주소 동기화 effect보다 먼저 둔다(정규화 replace 전에 진입 주소를 읽게).
   const seedReady = snap.account !== undefined || snap.listState !== 'loading';
-  const seedListKnown = (snap.listState ?? 'ready') === 'ready' && snap.connection !== 'catching-up';
+  const seedListKnown = (snap.listState ?? 'ready') === 'ready';
   const seedThreadReachable = !seedListKnown || (space !== undefined && space.left !== true);
   useEffect(() => {
     if (history === undefined || seeded.current || !seedReady) return;
