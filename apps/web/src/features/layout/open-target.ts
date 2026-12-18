@@ -68,7 +68,7 @@ export function openAssignTarget(search: string): OpenAssign | null {
   }
   if (url.origin !== BASE) return null;
   const route = parseRoute(url.pathname);
-  if (route.kind !== 'conversation') return null;
+  if (route.kind !== 'conversation' || asId(route.conversationId) === null) return null;
   const messageId = url.hash === '' ? null : parseMessageAnchor(url.hash);
   if (url.hash !== '' && messageId === null) return null;
   const path = formatRoute(route);

@@ -330,6 +330,8 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     ['프로토콜 상대', open('//evil.test/c/x')],
     ['스킴', open('javascript:alert(1)')],
     ['대화 아닌 경로', open('/settings/sessions')],
+    ['형식 깨진 대화 id', open(`/c/not-a-uuid#message-${M2}`)],
+    ['형식 깨진 대화 id(스레드)', open(`/c/not-a-uuid?thread=${M1}`)],
     ['형식 깨진 메시지 id', open(`/c/${C1}#message-nope`)],
     ['형식 깨진 스레드 id', open(`/c/${C1}?thread=nope#message-${R1}`)],
     ['인코딩 오류', `/?open=%E0%A4%A&n=${N}`],
