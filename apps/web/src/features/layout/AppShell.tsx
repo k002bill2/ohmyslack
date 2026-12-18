@@ -786,7 +786,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     routed.current = true;
     // `/discover`·`/dm/new` 직접 진입은 패널 경로를 그대로 둔다.
     if (history.pathname() === target || (first && panelFrom(history) !== null)) return;
-    if (first) history.replace(target);
+    // 진입 대화 경로의 정규화(끝 슬래시·퍼센트 인코딩)는 쿼리·해시를 보존한다 — 지연 깔기·스레드 복원이 진입 주소를 읽게.
+    const keepEntry = first && settings === null && state.conversationId !== null && state.conversationId === entryConversation;
+    if (first) history.replace(keepEntry ? `${target}${history.search?.() ?? ''}${history.hash?.() ?? ''}` : target);
     else history.push(target);
   }, [history, state.conversationId, settings]);
 

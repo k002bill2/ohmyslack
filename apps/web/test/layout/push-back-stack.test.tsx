@@ -6,7 +6,7 @@ import { createMemoryDataSource, type DataSource, type Snapshot } from '../../sr
 import { createHttpDataSource } from '../../src/data/http-source.js';
 import { LiveApp } from '../../src/LiveApp.js';
 import { AppShell } from '../../src/features/layout/index.js';
-import { memory, T0 } from '../helpers/fixtures.js';
+import { memory, seed, T0 } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 import { FakeServer, MemoryStorage, flush } from '../sync/fake-server.js';
 
@@ -199,4 +199,70 @@ describe('깔기 시점·경로(push-back-stack fix1)', () => {
     expect(h.pathname()).toBe('/');
     expect(spaces()).not.toBeNull();
   });
+});
+
+/** 운영 HttpDataSource 콜드스타트처럼 목록 로드 중(listState: 'loading', 계정 없음)으로 시작해 load()로 확정한다. */
+function coldStart() {
+  const ready = seed();
+  let snap: Snapshot = { ...ready, spaces: [], listState: 'loading', connection: 'catching-up' };
+  const listeners = new Set<() => void>();
+  const source: DataSource = {
+    getSnapshot: () => snap,
+    subscribe: (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    send: () => undefined,
+  };
+  // 운영 첫 emit처럼 목록은 확정(ready)이지만 연결은 아직 catching-up.
+  const settle = () => act(() => {
+    snap = { ...snap, spaces: ready.spaces, listState: 'ready' };
+    listeners.forEach((l) => l());
+  });
+  return { source, settle };
+}
+
+describe('지연 깔기(push-back-stack fix2)', () => {
+  it('PBS-G1 목록 로드 중 비정규 스레드 경로 → 첫 정규화가 쿼리·해시 보존, 확정 뒤 [/, /c/c1, 현재]', async () => {
+    installViewport(390);
+    const { source, settle } = coldStart();
+    const h = createMemoryHistory('/c/c1/?thread=m1#message-r1');
+    render(<AppShell dataSource={source} history={h} />);
+    expect(h.entries()).toEqual(['/c/c1?thread=m1#message-r1']);
+    settle();
+    expect(h.entries()).toEqual(['/', '/c/c1', '/c/c1?thread=m1#message-r1']);
+    await back(h);
+    expect(h.pathname()).toBe('/c/c1');
+    await back(h);
+    expect(h.pathname()).toBe('/');
+  });
+
+  it('PBS-G1 LiveApp 비정규 스레드 경로 401 → [/login]만 남는다', async () => {
+    installViewport(390);
+    const server = new FakeServer();
+    server.on('GET /api/me', () => ({ status: 401 }));
+    const h = createMemoryHistory('/c/c1/?thread=m1#message-r1');
+    render(
+      <LiveApp
+        fetch={server.fetch}
+        history={h}
+        replacePath={(path) => h.replace(path)}
+        createSource={(deps) =>
+          createHttpDataSource({
+            ...deps,
+            wsUrl: 'wss://oms.test/api/ws',
+            createSocket: server.createSocket,
+            storage: new MemoryStorage(),
+            isOnline: () => true,
+            setTimer: () => 0,
+            clearTimer: () => undefined,
+          })
+        }
+      />,
+    );
+    for (let i = 0; i < 6; i += 1) await act(flush);
+    expect(screen.getByRole('button', { name: '로그인' })).toBeTruthy();
+    expect(h.entries()).toEqual(['/login']);
+  });
+
 });
