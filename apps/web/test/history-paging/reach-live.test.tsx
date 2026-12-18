@@ -6,6 +6,7 @@ import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js'
 import { createHttpDataSource } from '../../src/data/http-source.js';
 import { MESSAGE_ANCHOR_COPY } from '../../src/ui/copy.js';
 import { CONV, FakeServer, MemoryStorage, U, flush, message, summary } from '../sync/fake-server.js';
+import { advanceUntil, useGapClock as fakeClock } from '../helpers/gap-clock.js';
 import { installViewport } from '../helpers/viewport.js';
 
 beforeEach(() => {
@@ -19,19 +20,6 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
-
-// 연쇄는 페이지 사이 간격(LOAD_OLDER_AUTO_GAP_MS 300ms, setTimeout·Date.now)을 지키므로 그 시계만 가짜로 두고 직접 진행한다 — 실시간·CPU 경합에 의존하지 않는다.
-const fakeClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-const GAP_STEP_MS = 100;
-const MAX_STEPS = 200;
-
-async function advanceUntil(done: () => boolean) {
-  for (let i = 0; i < MAX_STEPS && !done(); i += 1) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(GAP_STEP_MS);
-    });
-  }
-}
 
 const settle = async (n = 30) => {
   for (let i = 0; i < n; i += 1) await act(flush);
