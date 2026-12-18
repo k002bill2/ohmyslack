@@ -601,6 +601,12 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
+  const seeded = useRef(false);
+  /** 진입 주소의 대화(깔기 전 이동 판정용, back-stack.ts). */
+  const [entryConversation] = useState(() => {
+    const route = history === undefined ? null : parseRoute(history.pathname());
+    return route?.kind === 'conversation' ? route.conversationId : null;
+  });
   /** live 영역 낭독. 같은 문구가 연속이어도 `seq`가 바뀌어 span이 다시 만들어진다(DOM 변화 → 스크린리더 재낭독). */
   const [announcement, setAnnouncementState] = useState({ text: '', seq: 0 });
   const setAnnouncement = useCallback((text: string) => setAnnouncementState((prev) => ({ text, seq: prev.seq + 1 })), []);
@@ -759,6 +765,15 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     }
   }, [state.threadRootId]);
 
+  // UI_STATES §3-3 T7 히스토리 바닥 깔기: 세션이 확정된 뒤(계정 수신 또는 목록 로드 끝) 1회만 — 첫 진입 401이면
+  // 로그인 화면으로 바뀌므로 깔지 않는다. 주소 동기화 effect보다 먼저 둔다(정규화 replace 전에 진입 주소를 읽게).
+  const seedReady = snap.account !== undefined || snap.listState !== 'loading';
+  useEffect(() => {
+    if (history === undefined || seeded.current || !seedReady) return;
+    seeded.current = true;
+    seedBackStack(history, readViewport().breakpoint, { entryConversationId: entryConversation });
+  }, [history, seedReady, entryConversation]);
+
   // 주소 ← 선택 대화. 첫 실행은 replace(로그인 직후 `/login` 등 정규화), 이후 선택 변경은 push(UI_STATES §3-3 T1).
   useEffect(() => {
     if (history === undefined) return;
@@ -767,7 +782,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       : formatRoute(state.conversationId === null ? { kind: 'root' } : { kind: 'conversation', conversationId: state.conversationId });
     const first = !routed.current;
     routed.current = true;
-    if (first) seedBackStack(history, readViewport().breakpoint);
     // `/discover`·`/dm/new` 직접 진입은 패널 경로를 그대로 둔다.
     if (history.pathname() === target || (first && panelFrom(history) !== null)) return;
     if (first) history.replace(target);

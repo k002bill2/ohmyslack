@@ -3,9 +3,12 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
 import { createMemoryDataSource } from '../../src/data';
+import { createHttpDataSource } from '../../src/data/http-source.js';
+import { LiveApp } from '../../src/LiveApp.js';
 import { AppShell } from '../../src/features/layout/index.js';
 import { memory, T0 } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
+import { FakeServer, MemoryStorage, flush } from '../sync/fake-server.js';
 
 afterEach(cleanup);
 
@@ -122,4 +125,35 @@ describe('알림 앵커 유지(push-back-stack)', () => {
     expect(h.pathname()).toBe(`/c/${C1}`);
     expect(threadPanel()).toBeNull();
   });
+});
+
+describe('깔기 시점·경로(push-back-stack fix1)', () => {
+  it('PBS-F1 LiveApp 첫 진입 401(compact 스레드 딥링크) → 이전 대화 경로를 남기지 않고 [/login]', async () => {
+    installViewport(390);
+    const server = new FakeServer();
+    server.on('GET /api/me', () => ({ status: 401 }));
+    const h = createMemoryHistory('/c/c1?thread=m1#message-r1');
+    render(
+      <LiveApp
+        fetch={server.fetch}
+        history={h}
+        replacePath={(path) => h.replace(path)}
+        createSource={(deps) =>
+          createHttpDataSource({
+            ...deps,
+            wsUrl: 'wss://oms.test/api/ws',
+            createSocket: server.createSocket,
+            storage: new MemoryStorage(),
+            isOnline: () => true,
+            setTimer: () => 0,
+            clearTimer: () => undefined,
+          })
+        }
+      />,
+    );
+    for (let i = 0; i < 6; i += 1) await act(flush);
+    expect(screen.getByRole('button', { name: '로그인' })).toBeTruthy();
+    expect(h.entries()).toEqual(['/login']);
+  });
+
 });
