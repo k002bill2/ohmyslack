@@ -19,6 +19,8 @@ export interface OleBuildOptions {
   fatSectorOutOfRange?: boolean;
   /** 디렉터리 체인 뒤에 빈 엔트리 섹터 N개를 덧붙인다. */
   extraDirSectors?: number;
+  /** 미니 FAT 체인을 최소 N섹터로 늘린다(남는 칸은 FREESECT). */
+  miniFatSectors?: number;
 }
 
 const ENDOFCHAIN = 0xfffffffe;
@@ -173,7 +175,7 @@ export function buildOle(rootChildren: readonly OleNode[], options: OleBuildOpti
   const entries = flatten(rootChildren);
   const { mini, miniFat, big, bigOffsets } = placeStreams(entries, ss);
   const perDir = ss / 128;
-  const p = plan(ss, sectorsOf(entries.length, perDir) + (options.extraDirSectors ?? 0), sectorsOf(miniFat.length * 4, ss), sectorsOf(mini.length, ss), sectorsOf(big.length, ss));
+  const p = plan(ss, sectorsOf(entries.length, perDir) + (options.extraDirSectors ?? 0), Math.max(sectorsOf(miniFat.length * 4, ss), options.miniFatSectors ?? 0), sectorsOf(mini.length, ss), sectorsOf(big.length, ss));
   const root = entries[0] as FlatEntry;
   root.start = p.miniCount > 0 ? p.miniStart : ENDOFCHAIN;
   root.size = mini.length;
