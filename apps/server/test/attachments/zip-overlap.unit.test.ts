@@ -132,13 +132,10 @@ describe('성능 최악 — 엔트리 5,000(후보 없음)', () => {
     const bgt: SniffBudget = { now: () => { box.calls += 1; return 0; }, deadline: DOC_SNIFF_DEADLINE_MS, meter };
     return { box, meter, bgt };
   };
-  const timed = (label: string, zip: Buffer): void => {
+  const real = (): SniffBudget => ({ now: () => performance.now(), deadline: performance.now() + DOC_SNIFF_DEADLINE_MS });
+  const timed = (label: string, zip: Buffer, run: () => unknown): void => {
     const t0 = performance.now();
-    try {
-      listZip(zip, { now: () => performance.now(), deadline: performance.now() + DOC_SNIFF_DEADLINE_MS });
-    } catch {
-      // 거부로 끝나는 입력도 시간만 기록한다.
-    }
+    run();
     console.info(JSON.stringify({ event: 'zip_overlap_worst_case', label, bytes: zip.length, ms: Math.round(performance.now() - t0) }));
   };
   const rounds = Math.ceil(DOC_ZIP_MAX_ENTRIES / SNIFF_DEADLINE_EVERY);
@@ -150,7 +147,7 @@ describe('성능 최악 — 엔트리 5,000(후보 없음)', () => {
     expect(listZip(zip, bgt)?.entries).toHaveLength(DOC_ZIP_MAX_ENTRIES);
     expect(meter.bytes).toBe(Math.min(zip.length, DOC_ZIP_EOCD_SCAN_BYTES) + cdSizeOf(zip) + LOCAL_FIXED_LEN * DOC_ZIP_MAX_ENTRIES);
     expect(box.calls).toBe(2 * rounds);
-    timed('no_overlap_max_entries', zip);
+    timed('no_overlap_max_entries', zip, () => expect(listZip(zip, real())?.entries).toHaveLength(DOC_ZIP_MAX_ENTRIES));
   });
 
   it('전부 한 데이터를 가리키는 최대 엔트리: 같은 읽기 계상, 첫 겹침에서 415 zip_overlap', () => {
@@ -160,6 +157,6 @@ describe('성능 최악 — 엔트리 5,000(후보 없음)', () => {
     expect(thrown(() => listZip(zip, bgt))).toMatchObject(unsupported('zip_overlap'));
     expect(meter.bytes).toBe(Math.min(zip.length, DOC_ZIP_EOCD_SCAN_BYTES) + cdSizeOf(zip) + LOCAL_FIXED_LEN * DOC_ZIP_MAX_ENTRIES);
     expect(box.calls).toBe(rounds + 1);
-    timed('alias_bomb_max_entries', zip);
+    timed('alias_bomb_max_entries', zip, () => expect(thrown(() => listZip(zip, real()))).toMatchObject(unsupported('zip_overlap')));
   });
 });
