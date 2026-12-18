@@ -1,8 +1,17 @@
 import type pg from 'pg';
-import { STATUS_BOARD_BOT_INACTIVE, type StatusBoardBotInactive, type StatusBoardPutInput, type StatusBoardPutResult, type StatusBoardRow, type StatusBoardStore } from './store.js';
+import {
+  STATUS_BOARD_BOT_INACTIVE,
+  type StatusBoardBotInactive,
+  type StatusBoardDismissInput,
+  type StatusBoardDismissResult,
+  type StatusBoardPutInput,
+  type StatusBoardPutResult,
+  type StatusBoardRow,
+  type StatusBoardStore,
+} from './store.js';
 
 /**
- * status_boards 저장소(pg, TRD §2). 모든 SQL은 파라미터 바인딩만 쓴다. 쓰기(PUT·DELETE)는 한 트랜잭션에서
+ * status_boards 저장소(pg, TRD §2). 모든 SQL은 파라미터 바인딩만 쓴다. 쓰기(PUT·DELETE·dismiss)는 한 트랜잭션에서
  * 「봇 활성 재확인(users FOR SHARE) → owner 조회 → 삽입 또는 행 잠금 → 비교 → 갱신」 순서라 같은 봇의 동시 PUT이 직렬화되고,
  * 봇 비활성화(disableBot: users FOR UPDATE → status_boards 행 삭제)와도 같은 잠금 순서로 직렬화된다.
  */
@@ -63,16 +72,32 @@ async function putIn(client: pg.PoolClient, input: StatusBoardPutInput): Promise
   );
   const current = upserted.rows[0];
   if (current === undefined) throw new Error('status_boards 행 없음');
-  if (current.inserted) return { row: toRow(current), changed: true, ownerUserId: bot.ownerUserId };
-  if (input.sameContent(current.doc)) {
-    const touched = await client.query<RawRow>(`UPDATE status_boards SET updated_at = $2 WHERE bot_user_id = $1 ${RETURNING}`, [input.botUserId, input.at]);
-    return { row: only(touched), changed: false, ownerUserId: bot.ownerUserId };
-  }
-  const replaced = await client.query<RawRow>(
-    `UPDATE status_boards SET doc = $2::jsonb, revision = revision + 1, updated_at = $3 WHERE bot_user_id = $1 ${RETURNING}`,
-    [input.botUserId, doc, input.at],
-  );
-  return { row: only(replaced), changed: true, ownerUserId: bot.ownerUserId };
+  if (current.inserted) return { row: toRow(current), changed: true, ownerUserId: bot.ownerUserId, dismissed: [] };
+  // 행 잠금 안에서 보류 거르기·해제·만료와 내용 비교를 한다(dismiss와 같은 행 잠금 — 보류 유실 0).
+  const next = input.reconcile(current.doc);
+  const bump = next.same ? '' : ', revision = revision + 1';
+  const written = await client.query<RawRow>(`UPDATE status_boards SET doc = $2::jsonb${bump}, updated_at = $3 WHERE bot_user_id = $1 ${RETURNING}`, [
+    input.botUserId,
+    JSON.stringify(next.doc),
+    input.at,
+  ]);
+  return { row: only(written), changed: !next.same, ownerUserId: bot.ownerUserId, dismissed: next.dismissed };
+}
+
+/** 소유자 항목 확인: 봇 활성(FOR SHARE) → owner 일치 → 행 FOR UPDATE → 판정 → doc 교체·revision +1(updated_at 불변 — 봇 생존 신호). */
+async function dismissIn(client: pg.PoolClient, input: StatusBoardDismissInput): Promise<StatusBoardDismissResult> {
+  const bot = await lockActiveBot(client, input.botUserId);
+  if (bot === STATUS_BOARD_BOT_INACTIVE || bot.ownerUserId === undefined || bot.ownerUserId !== input.requesterId) return { kind: 'not_found' };
+  const locked = await client.query<RawRow>('SELECT bot_user_id, doc, revision::text AS revision, updated_at FROM status_boards WHERE bot_user_id = $1 FOR UPDATE', [input.botUserId]);
+  const raw = locked.rows[0];
+  if (raw === undefined) return { kind: 'not_found' };
+  const next = input.apply(raw.doc);
+  if (next === 'not_found' || next === 'unchanged') return { kind: next };
+  const updated = await client.query<RawRow>(`UPDATE status_boards SET doc = $2::jsonb, revision = revision + 1 WHERE bot_user_id = $1 ${RETURNING}`, [
+    input.botUserId,
+    JSON.stringify(next.doc),
+  ]);
+  return { kind: 'dismissed', row: only(updated), ownerUserId: bot.ownerUserId };
 }
 
 async function inTransaction<T>(pool: pg.Pool, run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -100,6 +125,7 @@ export function createPgStatusBoardStore(pool: pg.Pool): StatusBoardStore {
         const res = await client.query('DELETE FROM status_boards WHERE bot_user_id = $1', [botUserId]);
         return { removed: (res.rowCount ?? 0) > 0, ownerUserId: bot.ownerUserId };
       }),
+    dismiss: (input) => inTransaction(pool, (client) => dismissIn(client, input)),
     async listForOwner(userId) {
       const res = await pool.query<RawRow>(
         `SELECT s.bot_user_id, s.doc, s.revision::text AS revision, s.updated_at FROM status_boards s

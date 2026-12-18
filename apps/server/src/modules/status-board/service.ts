@@ -1,23 +1,28 @@
 import { HttpError } from '../../http/errors.js';
-import { STATUS_BOARD_ERROR_CODES, statusBoardPutRequestSchema, statusBoardSchema, type StatusBoard, type StatusBoardListResponse, type StatusBoardPutRequest } from '../../shared.js';
+import { STATUS_BOARD_ERROR_CODES, statusBoardSchema, type StatusBoard, type StatusBoardListResponse, type StatusBoardPutRequest, type StatusBoardPutResponse } from '../../shared.js';
 import type { ConversationsService } from '../conversations/service.js';
 import type { OpsLogger } from '../ops/logger.js';
 import type { StatusBoardEvents } from './events.js';
-import { statusBoardContentKey } from './normalize.js';
+import { planDismiss, reconcilePut, withoutReserved } from './dismissed.js';
 import { STATUS_BOARD_BOT_INACTIVE, type StatusBoardRow, type StatusBoardStore } from './store.js';
 
 /**
  * 봇 상태판 서비스(정본: TRD §3 status board routes·§4 `status_board.updated`, PRD FR-BOT-12, ADR-008).
- * 쓰기는 봇 리스너(PUT/DELETE), 읽기는 사람 메인 리스너(GET)만 부른다. 프레임은 COMMIT 뒤에만, 저장 트랜잭션이 함께 읽은 owner로
+ * 봇 리스너는 PUT/DELETE, 사람 메인 리스너는 GET과 소유자 항목 확인(dismiss — ADR-008 개정)만 부른다. 프레임은 COMMIT 뒤에만, 저장 트랜잭션이 함께 읽은 owner로
  * await 없이 바로 발행한다(B3 — 같은 봇의 PUT·DELETE가 겹쳐도 프레임 순서 = COMMIT 순서).
  * 저장 트랜잭션의 봇 활성 재확인이 실패하면(토큰 가드 뒤 비활성화 커밋) 저장·프레임 0으로 401 `unauthenticated`.
- * 로그는 이벤트 코드·바이트 수만 — title·label·detail은 기록하지 않는다(B6).
+ * 로그는 이벤트 코드·바이트 수만 — title·label·detail·항목 id는 기록하지 않는다(B6).
  */
 export interface StatusBoardService {
   /** 검증된 본문으로 전체 교체. link 대화에 봇이 활성 멤버가 아니면 400 `status_board_link_invalid`(없는 대화와 같은 응답). */
-  put(botUserId: string, request: StatusBoardPutRequest, byteSize: number): Promise<StatusBoard>;
+  put(botUserId: string, request: StatusBoardPutRequest, byteSize: number): Promise<StatusBoardPutResponse>;
   /** 멱등 삭제. 행이 있었을 때만 프레임(board null). */
   remove(botUserId: string): Promise<void>;
+  /**
+   * 소유자 항목 확인(TRD §3). 요청자가 그 봇의 owner가 아님·상태판 없음·항목 없음·`dismiss: true` 없음은 모두 404 `not_found`(존재 숨김).
+   * 이미 보류 중이면 변화·프레임 0(멱등). 반영되면 커밋 뒤 owner에게 `status_board.updated` 1회.
+   */
+  dismiss(userId: string, botUserId: string, itemId: string): Promise<void>;
   /** 요청자가 owner인 활성 봇의 상태판. */
   listFor(userId: string): Promise<StatusBoardListResponse>;
 }
@@ -31,7 +36,8 @@ export interface StatusBoardServiceDeps {
 }
 
 function toBoard(row: StatusBoardRow): StatusBoard {
-  const doc = row.doc as Record<string, unknown>;
+  // 예약 키(_dismissed 보류 목록)는 어떤 읽기 응답에도 내보내지 않는다(strict 스키마).
+  const doc = withoutReserved(row.doc);
   return statusBoardSchema.parse({ ...doc, bot_user_id: row.botUserId, revision: row.revision, updated_at: row.updatedAt.toISOString() });
 }
 
@@ -56,19 +62,30 @@ export function createStatusBoardService(deps: StatusBoardServiceDeps): StatusBo
   return {
     async put(botUserId, request, byteSize) {
       await assertLinks(deps.conversations, botUserId, request);
-      const key = statusBoardContentKey(request);
-      const sameContent = (previous: unknown): boolean => {
-        const parsed = statusBoardPutRequestSchema.safeParse(previous);
-        return parsed.success && statusBoardContentKey(parsed.data) === key;
-      };
-      const result = await store.put({ botUserId, doc: request, at: new Date(clock()), sameContent });
+      const now = clock();
+      const result = await store.put({ botUserId, doc: request, at: new Date(now), reconcile: (previous) => reconcilePut(previous, request, now) });
       if (result === STATUS_BOARD_BOT_INACTIVE) throw new HttpError(401, 'unauthenticated');
       const board = toBoard(result.row);
       if (result.changed) {
         logger.log({ event: 'status_board_put', byte_size: byteSize });
         notify(result.ownerUserId, botUserId, board);
       }
-      return board;
+      return { ...board, dismissed: [...result.dismissed] };
+    },
+    async dismiss(userId, botUserId, itemId) {
+      const now = clock();
+      const result = await store.dismiss({
+        botUserId,
+        requesterId: userId,
+        apply: (doc) => {
+          const plan = planDismiss(doc, itemId, now);
+          return plan.kind === 'dismissed' ? { doc: plan.doc } : plan.kind === 'already' ? 'unchanged' : 'not_found';
+        },
+      });
+      if (result.kind === 'not_found') throw new HttpError(404, 'not_found');
+      if (result.kind === 'unchanged') return;
+      logger.log({ event: 'status_board_dismiss' });
+      notify(result.ownerUserId, botUserId, toBoard(result.row));
     },
     async remove(botUserId) {
       const result = await store.remove(botUserId);

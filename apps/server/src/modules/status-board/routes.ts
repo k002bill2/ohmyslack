@@ -1,13 +1,27 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestAsyncHookHandler, preHandlerAsyncHookHandler } from 'fastify';
 import { BOT_ROUTE_PREFIX, markBotGuard } from '../../http/access.js';
 import { HttpError } from '../../http/errors.js';
-import { STATUS_BOARD_BODY_MAX_BYTES, STATUS_BOARD_ERROR_CODES, statusBoardPutRequestSchema, type StatusBoardPutRequest } from '../../shared.js';
+import { z } from 'zod';
+import { STATUS_BOARD_BODY_MAX_BYTES, STATUS_BOARD_ERROR_CODES, statusBoardDismissRequestSchema, statusBoardPutRequestSchema, type StatusBoardPutRequest } from '../../shared.js';
 import { requireAuth } from '../auth/guards.js';
 import type { StatusBoardService } from './service.js';
 
-/** `GET /api/status-boards`(사람 메인 리스너 전용, access account). 쓰기 라우트는 사람 리스너에 등록하지 않는다. */
+const dismissParams = z.object({ bot_user_id: z.uuid() });
+
+/**
+ * 사람 메인 리스너 상태판 라우트(access account). `GET /api/status-boards`와 소유자 항목 확인
+ * `POST /api/status-boards/:bot_user_id/dismiss`(ADR-008 개정 — 사람 쓰기 라우트는 이 1개뿐, 상태판 내용 PUT/DELETE는 봇 리스너만).
+ * dismiss 판정 순서: 401(세션)·403(CSRF, 계정 가드) → 400 `invalid_request`(경로 uuid·본문 스키마) → 404 `not_found`(존재 숨김) → 204.
+ */
 export function registerStatusBoardRoutes(app: FastifyInstance, deps: { readonly statusBoards: StatusBoardService; readonly account: preHandlerAsyncHookHandler }): void {
   app.get('/api/status-boards', { config: { access: 'account' }, preHandler: deps.account }, (request) => deps.statusBoards.listFor(requireAuth(request).user.id));
+  app.post('/api/status-boards/:bot_user_id/dismiss', { config: { access: 'account' }, preHandler: deps.account }, async (request, reply: FastifyReply) => {
+    const params = dismissParams.safeParse(request.params);
+    const body = statusBoardDismissRequestSchema.safeParse(request.body);
+    if (!params.success || !body.success) throw new HttpError(400, 'invalid_request');
+    await deps.statusBoards.dismiss(requireAuth(request).user.id, params.data.bot_user_id.toLowerCase(), body.data.item_id);
+    return reply.code(204).send();
+  });
 }
 
 export type StatusBoardRateDecision = { readonly ok: true } | { readonly ok: false; readonly retryAfterSeconds: number };

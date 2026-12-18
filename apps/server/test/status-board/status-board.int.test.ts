@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { LOG_CANARIES } from '../../../../tools/log-canaries.js';
-import { STATUS_BOARD_BODY_MAX_BYTES, STATUS_BOARD_PUTS_PER_MINUTE, statusBoardListResponseSchema, statusBoardSchema, type StatusBoard, type WsServerFrame } from '../../src/shared.js';
+import { STATUS_BOARD_BODY_MAX_BYTES, STATUS_BOARD_PUTS_PER_MINUTE, statusBoardListResponseSchema, statusBoardPutResponseSchema, type StatusBoard, type WsServerFrame } from '../../src/shared.js';
 import { as, createChannel, req } from '../conversations/conv-int-harness.js';
 import { http } from '../bots/bot-listener-harness.js';
 import { connectedBot } from '../bots/bot-ws-harness.js';
@@ -37,7 +37,10 @@ async function list(email: 'a' | 'b'): Promise<StatusBoard[]> {
 async function put(body: unknown = boardBody()): Promise<StatusBoard> {
   const res = await botCall(ctx, 'PUT', body);
   expect(res.status).toBe(200);
-  return statusBoardSchema.parse(res.json);
+  // PUT 응답 = board + dismissed(이 파일의 항목에는 dismiss 플래그가 없으므로 항상 []).
+  const { dismissed, ...board } = statusBoardPutResponseSchema.parse(res.json);
+  expect(dismissed).toEqual([]);
+  return board;
 }
 
 /** 한 봇의 버킷을 상한까지 채운다(모두 200). */
@@ -63,7 +66,7 @@ it("STBOARD-S-02 다른 사람 GET은 빈 목록", async () => {
   expect((await req(ctx.app, 'GET', '/api/status-boards')).statusCode).toBe(401);
 });
 
-it("STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스너에 쓰기 라우트 없음)", async () => {
+it("STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스너 쓰기 = 항목 확인 1개)", async () => {
   expect((await botCall(ctx, 'PUT', boardBody(), null)).status).toBe(401);
   expect((await botCall(ctx, 'PUT', boardBody(), 'omsb_not-a-real-token')).status).toBe(401);
   expect((await botCall(ctx, 'DELETE', undefined, null)).status).toBe(401);
@@ -71,9 +74,9 @@ it("STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스
   expect((await req(ctx.app, 'PUT', '/api/bot/v1/status-board', owner, boardBody())).statusCode).toBe(404);
   expect((await req(ctx.app, 'PUT', '/api/status-boards', owner, boardBody())).statusCode).toBe(404);
   expect((await req(ctx.app, 'DELETE', '/api/status-boards', owner)).statusCode).toBe(404);
-  // 사람 리스너 = GET만, 봇 리스너 = PUT/DELETE만(GET 목록 0).
+  // 사람 리스너 = GET + 항목 확인(dismiss, ADR-008 개정) 1개, 봇 리스너 = PUT/DELETE만(GET 목록 0).
   const mainRoutes = ctx.app.accessRoutes.filter((r) => r.url.includes('status-board')).map((r) => `${r.method} ${r.url} ${r.access}`);
-  expect(mainRoutes.sort()).toEqual(['GET /api/status-boards account', 'HEAD /api/status-boards account']);
+  expect(mainRoutes.sort()).toEqual(['GET /api/status-boards account', 'HEAD /api/status-boards account', 'POST /api/status-boards/:bot_user_id/dismiss account']);
   const botRoutes = (ctx.botApp.botAccessRoutes ?? []).filter((r) => r.url.includes('status-board')).map((r) => `${r.method} ${r.url}`);
   expect(botRoutes.sort()).toEqual(['DELETE /api/bot/v1/status-board', 'PUT /api/bot/v1/status-board']);
   expect((await http(ctx.botPort, 'GET', '/api/bot/v1/status-boards', { authorization: `Bearer ${ctx.token}` })).status).toBe(404);
