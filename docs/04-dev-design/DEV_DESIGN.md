@@ -682,7 +682,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 
 경합 통합 `apps/server/test/status-board/status-board-race.int.test.ts`:
 
-- `SBD-AC-03 dismiss ∥ PUT은 같은 행 잠금(FOR UPDATE)으로 직렬화 — 보류 유실·항목 부활 0` — 테스트 트랜잭션이 행을 잠근 동안 두 요청이 모두 잠금 대기(`pg_stat_activity` 2건)인지 본 뒤 풀고, 순서와 무관한 불변식(저장 items에 항목 0·보류에 id 1)을 단언
+- `SBD-AC-03 dismiss ∥ PUT은 같은 행 잠금(FOR UPDATE)으로 직렬화 — 보류 유실·항목 부활 0` — 테스트 트랜잭션이 행을 잠근 동안 PUT(제목 변경 + 같은 항목) → dismiss 순으로 잠금 대기(`pg_stat_activity` 1건 → 2건)시킨 뒤 풀고, PUT 제목 보존(dismiss가 잠그기 전에 읽으면 낡은 doc으로 덮어 유실 — 뮤테이션으로 확인)·저장 items에 항목 0·보류에 id 1을 단언
 
 단위 `apps/server/test/status-board/dismissed.unit.test.ts`(보류 계산 순수 함수 — SBD-AC-01·03·04·05·06 경계: 만료 직전·직후, 상한 50 초과 시 가장 오래된 것 제거, 거른 문서로 내용 비교, 깨진 보류 무시). shared `packages/shared/test/status-board.test.ts` 「상태판 항목 「확인」(dismiss) 계약」(상수·`dismiss` true만·요청 strict·PUT 응답 상한·예약 키 strict 거부).
 

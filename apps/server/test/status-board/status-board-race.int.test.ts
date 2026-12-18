@@ -126,8 +126,10 @@ it("SBD-AC-03 dismiss ∥ PUT은 같은 행 잠금(FOR UPDATE)으로 직렬화 �
   try {
     await holder.query('BEGIN');
     await holder.query('SELECT 1 FROM status_boards WHERE bot_user_id = $1 FOR UPDATE', [botId]);
-    const dismissing = req(ctx.app, 'POST', `/api/status-boards/${botId}/dismiss`, owner, { item_id: item.id });
+    // PUT이 먼저 줄을 선 뒤 dismiss가 줄을 선다(행 잠금 대기는 도착 순서 = PUT 커밋 → dismiss).
     const putting = botCall(ctx, 'PUT', boardBody({ title: '경합 중', items: [item] }));
+    await waitForLockWaiters(1);
+    const dismissing = req(ctx.app, 'POST', `/api/status-boards/${botId}/dismiss`, owner, { item_id: item.id });
     await waitForLockWaiters(2);
     await holder.query('COMMIT');
     const [dismissed, put] = await Promise.all([dismissing, putting]);
@@ -137,8 +139,9 @@ it("SBD-AC-03 dismiss ∥ PUT은 같은 행 잠금(FOR UPDATE)으로 직렬화 �
     await holder.query('ROLLBACK').catch(() => undefined);
     holder.release();
   }
-  // 어느 순서로 직렬화돼도: 저장 items에 그 항목 0, 보류에 그 id 1.
-  const doc = (await ctx.schema.pool.query<{ doc: { items: { id: string }[]; _dismissed?: { id: string }[] } }>('SELECT doc FROM status_boards WHERE bot_user_id = $1', [botId])).rows[0]?.doc;
+  // dismiss는 PUT이 커밋한 doc을 잠근 뒤 읽어야 한다: PUT의 제목 변경 보존(잠금 없이 먼저 읽으면 낡은 doc으로 덮어 유실), 항목 0, 보류에 id 1.
+  const doc = (await ctx.schema.pool.query<{ doc: { title: string; items: { id: string }[]; _dismissed?: { id: string }[] } }>('SELECT doc FROM status_boards WHERE bot_user_id = $1', [botId])).rows[0]?.doc;
+  expect(doc?.title).toBe('경합 중');
   expect(doc?.items.map((i) => i.id)).toEqual([]);
   expect(doc?._dismissed?.map((p) => p.id)).toEqual([item.id]);
 });
