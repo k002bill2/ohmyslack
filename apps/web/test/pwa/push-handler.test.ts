@@ -132,7 +132,39 @@ describe('FR-CLIENT-05 SW push 이벤트가 항상 알림을 표시하고 본문
     const { event, waits } = clickEvent(url);
     h.onNotificationClick(event);
     await Promise.all(waits);
-    expect(clients.openWindow).toHaveBeenCalledWith(`${ORIGIN}/c/${CONV}?thread=${ROOT}#message-${MSG}`);
+    expect(clients.openWindow).toHaveBeenCalledWith(
+      expect.stringMatching(new RegExp(`^${ORIGIN}/\\?open=${encodeURIComponent(`/c/${CONV}?thread=${ROOT}#message-${MSG}`)}&n=[a-z0-9]{8}$`)),
+    );
+  });
+
+  it('POA-AC1 창 없음: /?open=<enc>&n=<8자>, / → /', async () => {
+    const showNotification = vi.fn(async () => undefined);
+    const clients = { matchAll: vi.fn(async () => []), openWindow: vi.fn(async () => null) };
+    const h = createPushHandlers({ showNotification, clients, origin: ORIGIN, fetchPreview: async () => null, nonce: () => 'k3m9x2a7' });
+    for (const url of [`${ORIGIN}/c/a?thread=r#message-m`, `${ORIGIN}/`]) {
+      const { event, waits } = clickEvent(url);
+      h.onNotificationClick(event);
+      await Promise.all(waits);
+    }
+    expect(clients.openWindow.mock.calls).toEqual([[`${ORIGIN}/?open=%2Fc%2Fa%3Fthread%3Dr%23message-m&n=k3m9x2a7`], [`${ORIGIN}/`]]);
+  });
+
+  it('POA-AC1 창 있음: 기존대로 대상 경로로 navigate(/?open= 아님)', async () => {
+    const win = { url: `${ORIGIN}/`, focus: vi.fn(async () => undefined), navigate: vi.fn(async () => undefined) };
+    const { h, clients } = setup([win as unknown as WindowClientLike]);
+    const { event, waits } = clickEvent(`${ORIGIN}/c/a?thread=r#message-m`);
+    h.onNotificationClick(event);
+    await Promise.all(waits);
+    expect(win.navigate).toHaveBeenCalledWith(`${ORIGIN}/c/a?thread=r#message-m`);
+    expect(clients.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('POA-AC1 기본 nonce는 8자 [a-z0-9]', async () => {
+    const { h, clients } = setup();
+    const { event, waits } = clickEvent(`${ORIGIN}/c/a`);
+    h.onNotificationClick(event);
+    await Promise.all(waits);
+    expect(clients.openWindow.mock.calls[0]?.[0]).toMatch(/^https:\/\/app\.test\/\?open=%2Fc%2Fa&n=[a-z0-9]{8}$/);
   });
 
   it('notificationclick: 다른 출처 url·형식 이상이면 루트(/)를 연다', async () => {

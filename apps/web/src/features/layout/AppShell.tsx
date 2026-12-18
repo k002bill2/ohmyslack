@@ -36,6 +36,7 @@ import { useFocusAfterLeave } from './focus-after-leave.js';
 import { SpacePanel, type PanelKind } from './SpacePanel.js';
 import { initialShellState, shellReducer, adjacentSpace, type ShellState } from './shell-state.js';
 import { useSplit } from './useSplit.js';
+import { hasOpenParam, openAssignTarget, openThreadTarget } from './open-target.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
@@ -600,6 +601,23 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
+  /** T7: 이 문서가 새 이동(`navigate`)으로 로드됐을 때만 알림 진입을 처리한다 — 새로고침·뒤로 재로드·API 없음이면 목록·대화만. */
+  const [freshDocument] = useState(() => history?.navigationType?.() === 'navigate');
+  /** 알림으로 연 종료 앱의 목록 문서 `/?open=…&n=…`(UI_STATES §3-3 T7): 실제 문서 이동 대상. */
+  const [openEntry] = useState(() => {
+    if (!freshDocument || history === undefined || history.assign === undefined || history.pathname() !== '/') return null;
+    const search = history.search?.() ?? '';
+    const target = openAssignTarget(search);
+    return target === null ? null : { target, search };
+  });
+  /** `open` 쿼리가 있으면 첫 주소 정규화(replace)를 하지 않는다 — 목록 문서는 히스토리 API 0(T7). */
+  const [openParam] = useState(() => history !== undefined && history.pathname() === '/' && hasOpenParam(history.search?.() ?? ''));
+  const opened = useRef(false);
+  /** 이동한 대화 문서(`/c/:id?open_thread=…`)가 이어서 열 스레드(T7). 새 이동으로 로드된 문서에서만. */
+  const [openThread] = useState(() =>
+    !freshDocument || history === undefined ? null : openThreadTarget(history.pathname(), history.search?.() ?? ''),
+  );
+  const threadOpened = useRef(false);
   /** live 영역 낭독. 같은 문구가 연속이어도 `seq`가 바뀌어 span이 다시 만들어진다(DOM 변화 → 스크린리더 재낭독). */
   const [announcement, setAnnouncementState] = useState({ text: '', seq: 0 });
   const setAnnouncement = useCallback((text: string) => setAnnouncementState((prev) => ({ text, seq: prev.seq + 1 })), []);
@@ -766,11 +784,55 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       : formatRoute(state.conversationId === null ? { kind: 'root' } : { kind: 'conversation', conversationId: state.conversationId });
     const first = !routed.current;
     routed.current = true;
+    if (first && openParam) return;
     // `/discover`·`/dm/new` 직접 진입은 패널 경로를 그대로 둔다.
     if (history.pathname() === target || (first && panelFrom(history) !== null)) return;
     if (first) history.replace(target);
     else history.push(target);
   }, [history, state.conversationId, settings]);
+
+  // UI_STATES §3-3 T7 문서 1: 목록 확정 + 한 번 그려진 뒤(rAF 2단) 대상 대화로 실제 문서 이동 1회. 히스토리 API는 쓰지 않는다.
+  // 뒤로 재로드(back_forward)·새로고침은 freshDocument=false, bfcache 복원은 effect가 다시 돌지 않고 ref가 막는다. 그 사이 이동·로그인 화면이면 버린다.
+  const openReady = (snap.listState ?? 'ready') === 'ready';
+  useEffect(() => {
+    const assign = history?.assign;
+    if (history === undefined || assign === undefined || openEntry === null || opened.current || !openReady) return undefined;
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        opened.current = true;
+        const { target, search } = openEntry;
+        if (history.pathname() !== '/' || (history.search?.() ?? '') !== search) return;
+        assign(target.url);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
+  }, [history, openEntry, openReady]);
+
+  // T7 문서 2: 대화가 그려진 뒤(rAF 2단) 같은 문서 안에서 스레드를 연다(navigate = push + popstate 경로). 첫 항목 URL은 바꾸지 않는다.
+  // 대화가 목록에 없거나(삭제) 나간 채널이면 스레드가 열리지 않으므로 항목을 쌓지 않는다.
+  useEffect(() => {
+    if (history === undefined || openThread === null || threadOpened.current || !openReady) return undefined;
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        threadOpened.current = true;
+        const path = formatRoute({ kind: 'conversation', conversationId: openThread.conv });
+        if (history.pathname() !== path || threadFrom(history) !== null) return;
+        if (!spacesRef.current.some((s) => s.id === openThread.conv && s.left !== true)) return;
+        const href = `${withThread(path, openThread.thread)}${openThread.message === null ? '' : `#message-${openThread.message}`}`;
+        if (history.navigate !== undefined) history.navigate(href);
+        else history.push(href);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
+  }, [history, openThread, openReady]);
 
   // 뒤로·앞으로 → 선택 복원. 열린 공간 Dialog·화면은 닫는다.
   useEffect(
