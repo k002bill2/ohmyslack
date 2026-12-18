@@ -780,7 +780,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   }, [history, state.conversationId, settings]);
 
   // UI_STATES §3-3 T7: 목록 확정 + 목록이 한 번 그려진 뒤(rAF 2단) 대상을 push한다. 원래 항목(`/?open=`)은 바꾸지 않는다.
-  // 그 사이 사용자가 이동했거나(주소가 entry 0이 아님) 401로 로그인 화면이 됐으면 쌓지 않는다. 뒤로 entry 0에 와도 재실행 0.
+  // 그 사이 사용자가 이동했거나(주소가 entry 0이 아님·이동 뒤 뒤로 돌아와 히스토리가 1칸이 아님) 401로 로그인 화면이 됐으면 쌓지 않는다. 뒤로 entry 0에 와도 재실행 0.
   const openReady = (snap.listState ?? 'ready') === 'ready';
   useEffect(() => {
     if (history === undefined || openEntry === null || opened.current || !openReady) return undefined;
@@ -788,7 +788,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     const outer = requestAnimationFrame(() => {
       inner = requestAnimationFrame(() => {
         opened.current = true;
-        if (history.pathname() !== '/' || (history.search?.() ?? '') !== openEntry.search) return;
+        if (history.pathname() !== '/' || (history.search?.() ?? '') !== openEntry.search || history.length?.() !== 1) return;
         stackOpenTarget(history, openEntry.paths);
       });
     });

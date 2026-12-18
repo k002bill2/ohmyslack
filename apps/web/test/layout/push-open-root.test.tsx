@@ -271,4 +271,17 @@ describe('알림으로 연 종료 앱: 목록 바닥 + 대상 push(push-open-roo
     expect(document.querySelector(`.conversation-pane [data-message-id="${M2}"]`)?.getAttribute('data-highlighted')).toBe('true');
   });
 
+  it('POR-FIX1 P3-1 로딩 중 이동했다가 뒤로 entry 0에 돌아오면 쌓지 않는다', async () => {
+    const { source, settle } = controlled({ ...snapshot(), listState: 'loading' });
+    const h = createMemoryHistory(BODY);
+    mount(390, h, source);
+    act(() => h.navigate?.(`/c/${C2}`));
+    await back(h);
+    expect(h.pathname()).toBe('/');
+    await settle({ listState: 'ready' });
+    await paint();
+    expect(h.entries()).toEqual([BODY, `/c/${C2}`]);
+    expect(h.pathname()).toBe('/');
+  });
+
 });
