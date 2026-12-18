@@ -1,9 +1,10 @@
 /** push-back-stack: compact 알림·딥링크 첫 진입(히스토리 1칸)에 뒤로 갈 목록 항목을 깐다(UI_STATES §3-3 T7). 참고 출처: 일반 관념(모바일 딥링크 백스택 합성). */
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
+import { createMemoryDataSource } from '../../src/data';
 import { AppShell } from '../../src/features/layout/index.js';
-import { memory } from '../helpers/fixtures.js';
+import { memory, T0 } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 
 afterEach(cleanup);
@@ -68,5 +69,57 @@ describe('알림 진입 히스토리 바닥(push-back-stack)', () => {
     cleanup();
     mount(390, h);
     expect(h.entries()).toEqual(['/', '/c/c1']);
+  });
+});
+
+describe('알림 앵커 유지(push-back-stack)', () => {
+  const C1 = '11111111-1111-4111-8111-111111111111';
+  const M1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const M2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const R1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const scrollIntoView = vi.fn();
+  const ds = () =>
+    createMemoryDataSource({
+      spaces: [{ id: C1, kind: 'channel', name: 'general', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 }],
+      messages: [
+        { id: M1, conversationId: C1, author: '홍길동', createdAt: T0, body: '안녕하세요', replyCount: 1 },
+        { id: M2, conversationId: C1, author: '김철수', createdAt: T0, body: '반갑습니다', replyCount: 0 },
+        { id: R1, conversationId: C1, rootId: M1, author: '김철수', createdAt: T0, body: '답장', replyCount: 0 },
+      ],
+      connection: 'connected',
+    });
+
+  beforeEach(() => {
+    installViewport(390);
+    const base = window.matchMedia;
+    // 뷰포트 목은 모르는 쿼리를 거부한다 — 모션 감소 쿼리만 여기서 답한다(message-anchor.test.tsx와 같은 방식).
+    window.matchMedia = ((query: string) =>
+      query === '(prefers-reduced-motion: reduce)' ? ({ matches: false } as MediaQueryList) : base(query)) as typeof window.matchMedia;
+    scrollIntoView.mockReset();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+
+  it('PBS-AC4 compact 본문 앵커: 깔기 후에도 대상 스크롤·강조, 뒤로 = 목록', async () => {
+    const h = createMemoryHistory(`/c/${C1}#message-${M2}`);
+    const view = render(<AppShell dataSource={ds()} history={h} />);
+    const target = view.container.querySelector<HTMLElement>(`.conversation-pane [data-message-id="${M2}"]`)!;
+    expect(scrollIntoView.mock.contexts[0]).toBe(target);
+    expect(target.getAttribute('data-highlighted')).toBe('true');
+    expect(h.entries()).toEqual(['/', `/c/${C1}`]);
+    await back(h);
+    expect(h.pathname()).toBe('/');
+    expect(spaces()).not.toBeNull();
+  });
+
+  it('PBS-AC4 compact 스레드 답글 앵커: 스레드 패널 안 답글 강조, 뒤로 = 스레드 닫힘', async () => {
+    const h = createMemoryHistory(`/c/${C1}?thread=${M1}#message-${R1}`);
+    const view = render(<AppShell dataSource={ds()} history={h} />);
+    const target = view.container.querySelector<HTMLElement>(`.thread-panel [data-message-id="${R1}"]`)!;
+    expect(scrollIntoView.mock.contexts[0]).toBe(target);
+    expect(target.getAttribute('data-highlighted')).toBe('true');
+    expect(h.entries()).toEqual(['/', `/c/${C1}`, `/c/${C1}?thread=${M1}`]);
+    await back(h);
+    expect(h.pathname()).toBe(`/c/${C1}`);
+    expect(threadPanel()).toBeNull();
   });
 });
