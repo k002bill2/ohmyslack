@@ -36,6 +36,7 @@ import { useFocusAfterLeave } from './focus-after-leave.js';
 import { SpacePanel, type PanelKind } from './SpacePanel.js';
 import { initialShellState, shellReducer, adjacentSpace, type ShellState } from './shell-state.js';
 import { useSplit } from './useSplit.js';
+import { readOpenTarget, stackOpenTarget } from './open-target.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
@@ -600,6 +601,12 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
+  /** 알림으로 연 종료 앱의 `/?open=` 대상(UI_STATES §3-3 T7)과 그 진입 쿼리. 인스턴스당 1회만 쌓는다. */
+  const [openEntry] = useState(() => {
+    const paths = readOpenTarget(history);
+    return paths === null ? null : { paths, search: history?.search?.() ?? '' };
+  });
+  const opened = useRef(false);
   /** live 영역 낭독. 같은 문구가 연속이어도 `seq`가 바뀌어 span이 다시 만들어진다(DOM 변화 → 스크린리더 재낭독). */
   const [announcement, setAnnouncementState] = useState({ text: '', seq: 0 });
   const setAnnouncement = useCallback((text: string) => setAnnouncementState((prev) => ({ text, seq: prev.seq + 1 })), []);
@@ -771,6 +778,25 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     if (first) history.replace(target);
     else history.push(target);
   }, [history, state.conversationId, settings]);
+
+  // UI_STATES §3-3 T7: 목록 확정 + 목록이 한 번 그려진 뒤(rAF 2단) 대상을 push한다. 원래 항목(`/?open=`)은 바꾸지 않는다.
+  // 그 사이 사용자가 이동했거나(주소가 entry 0이 아님·이동 뒤 뒤로 돌아와 히스토리가 1칸이 아님) 401로 로그인 화면이 됐으면 쌓지 않는다. 뒤로 entry 0에 와도 재실행 0.
+  const openReady = (snap.listState ?? 'ready') === 'ready';
+  useEffect(() => {
+    if (history === undefined || openEntry === null || opened.current || !openReady) return undefined;
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        opened.current = true;
+        if (history.pathname() !== '/' || (history.search?.() ?? '') !== openEntry.search || history.length?.() !== 1) return;
+        stackOpenTarget(history, openEntry.paths);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
+  }, [history, openEntry, openReady]);
 
   // 뒤로·앞으로 → 선택 복원. 열린 공간 Dialog·화면은 닫는다.
   useEffect(

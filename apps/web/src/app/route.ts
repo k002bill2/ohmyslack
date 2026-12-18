@@ -104,6 +104,8 @@ export interface RouteHistory {
   navigate?(path: string): void;
   /** 뒤로·앞으로(`popstate`) 때 호출. 해제 함수를 돌려준다. */
   listen(onPop: () => void): () => void;
+  /** 세션 히스토리 항목 수(`history.length`). 알림 진입 `/?open=`이 첫 1칸인지 판정(UI_STATES §3-3 T7). 없으면 판정하지 않는다. */
+  length?(): number;
 }
 
 /** `window.history` 배선. */
@@ -121,6 +123,7 @@ export const browserHistory: RouteHistory = Object.freeze({
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   },
+  length: () => history.length,
 });
 
 export interface MemoryHistory extends RouteHistory {
@@ -169,6 +172,7 @@ export function createMemoryHistory(initial = '/'): MemoryHistory {
       listeners.add(onPop);
       return () => listeners.delete(onPop);
     },
+    length: () => stack.length,
     entries: () => [...stack],
     back() {
       if (index === 0) return;
