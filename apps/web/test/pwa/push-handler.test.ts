@@ -126,13 +126,33 @@ describe('FR-CLIENT-05 SW push 이벤트가 항상 알림을 표시하고 본문
     expect(clients.openWindow).not.toHaveBeenCalled();
   });
 
-  it('notificationclick: 열린 창이 없으면 스레드 답글 URL(?thread=root#message-id)로 openWindow', async () => {
+  it('notificationclick: 열린 창이 없으면 스레드 답글 URL(?thread=root#message-id)을 목록 `/?open=`에 실어 openWindow(UI_STATES §3-3 T7)', async () => {
     const { h, clients } = setup();
     const url = notificationFor(toPushPayload({ ...PAYLOAD, thread_root_id: ROOT })).options.data.url;
     const { event, waits } = clickEvent(url);
     h.onNotificationClick(event);
     await Promise.all(waits);
-    expect(clients.openWindow).toHaveBeenCalledWith(`${ORIGIN}/c/${CONV}?thread=${ROOT}#message-${MSG}`);
+    expect(clients.openWindow).toHaveBeenCalledWith(`${ORIGIN}/?open=${encodeURIComponent(`/c/${CONV}?thread=${ROOT}#message-${MSG}`)}`);
+  });
+
+  it('POR-AC1 창 없음: /c/a?thread=r#message-m → /?open=%2Fc%2Fa%3Fthread%3Dr%23message-m, / → /', async () => {
+    const { h, clients } = setup();
+    for (const url of [`${ORIGIN}/c/a?thread=r#message-m`, `${ORIGIN}/`]) {
+      const { event, waits } = clickEvent(url);
+      h.onNotificationClick(event);
+      await Promise.all(waits);
+    }
+    expect(clients.openWindow.mock.calls).toEqual([[`${ORIGIN}/?open=%2Fc%2Fa%3Fthread%3Dr%23message-m`], [`${ORIGIN}/`]]);
+  });
+
+  it('POR-AC1 창 있음: 기존대로 대상 경로로 navigate(/?open= 아님)', async () => {
+    const win = { url: `${ORIGIN}/`, focus: vi.fn(async () => undefined), navigate: vi.fn(async () => undefined) };
+    const { h, clients } = setup([win as unknown as WindowClientLike]);
+    const { event, waits } = clickEvent(`${ORIGIN}/c/a?thread=r#message-m`);
+    h.onNotificationClick(event);
+    await Promise.all(waits);
+    expect(win.navigate).toHaveBeenCalledWith(`${ORIGIN}/c/a?thread=r#message-m`);
+    expect(clients.openWindow).not.toHaveBeenCalled();
   });
 
   it('notificationclick: 다른 출처 url·형식 이상이면 루트(/)를 연다', async () => {
