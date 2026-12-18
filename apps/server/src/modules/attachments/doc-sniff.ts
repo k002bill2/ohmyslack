@@ -83,7 +83,7 @@ export const DOC_EMBEDDED_INSPECT_MAX = 64;
  * 최대 CD(2 MiB) 내장은 4개째에서 닿는다 — 초과분은 마지막 한 개의 최대 읽기량까지(TRD §6-1-1 (3)).
  */
 export const DOC_EMBEDDED_INSPECT_MAX_BYTES = 8 * 1024 * 1024;
-const EMBEDDED_MACRO_EXTENSIONS: ReadonlySet<string> = new Set(['xlsm', 'xltm', 'xlam', 'xlsb', 'docm', 'dotm', 'pptm', 'potm', 'ppsm', 'ppam']);
+const EMBEDDED_MACRO_EXTENSIONS: ReadonlySet<string> = new Set(['xlsm', 'xltm', 'xlam', 'docm', 'dotm', 'pptm', 'potm', 'ppsm', 'ppam']);
 
 const isEmbedded = (name: string): boolean => name.toLowerCase().includes('/embeddings/') && !name.endsWith('/');
 const extensionOf = (name: string): string => {

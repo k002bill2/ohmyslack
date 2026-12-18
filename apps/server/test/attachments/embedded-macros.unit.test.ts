@@ -47,10 +47,17 @@ describe('내장 개체 매크로 표지', () => {
   });
 
   it('(i) 이름 규칙: 매크로 형식 확장자면 압축(method 8)·내용 무관 true — 목록 전체, 대소문자 무시', () => {
-    for (const ext of ['xlsm', 'xltm', 'xlam', 'xlsb', 'docm', 'dotm', 'pptm', 'potm', 'ppsm', 'ppam']) {
+    for (const ext of ['xlsm', 'xltm', 'xlam', 'docm', 'dotm', 'pptm', 'potm', 'ppsm', 'ppam']) {
       expect(embeddedMacros([{ name: `ppt/embeddings/obj.${ext}`, data: Buffer.from('opaque'), method: 8 }]), ext).toBe(true);
     }
     expect(embeddedMacros([{ name: 'ppt/embeddings/Doc.DOCM', data: Buffer.from('opaque'), method: 8 }])).toBe(true);
+  });
+
+  it('.xlsb는 이름만으로 표지하지 않음(매크로 유무와 무관한 바이너리 형식) — 무압축이면 안쪽 vbaProject.bin이 있을 때만 true', () => {
+    const xlsb = (extra: ZipBuildEntry[] = []): Buffer => buildZip(xlsxEntries([{ name: 'xl/workbook.bin' }, ...extra]));
+    expect(embeddedMacros([{ name: 'ppt/embeddings/Book.xlsb', data: Buffer.from('opaque'), method: 8 }])).toBe(false);
+    expect(embeddedMacros([{ name: 'ppt/embeddings/Book.xlsb', data: xlsb(), method: 0 }])).toBe(false);
+    expect(embeddedMacros([{ name: 'ppt/embeddings/Book.xlsb', data: xlsb([vba]), method: 0 }])).toBe(true);
   });
 
   it('이름 규칙은 embeddings 폴더 아래만 — 다른 경로의 .xlsm 이름은 감지하지 않음', () => {
