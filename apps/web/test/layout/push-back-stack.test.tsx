@@ -22,7 +22,7 @@ describe('알림 진입 히스토리 바닥(push-back-stack)', () => {
   it('PBS-AC1 compact 대화 딥링크(길이 1) → [/, /c/c1#message-m2], 뒤로 = 공간 목록', async () => {
     const h = mount(390, createMemoryHistory('/c/c1#message-m2'));
     expect(h.entries()).toEqual(['/', '/c/c1#message-m2']);
-    expect(h.hash()).toBe('#message-m2');
+    expect(h.hash?.()).toBe('#message-m2');
     expect(pane()).not.toBeNull();
     expect(spaces()).toBeNull();
     await back(h);
@@ -37,7 +37,7 @@ describe('알림 진입 히스토리 바닥(push-back-stack)', () => {
     expect(threadPanel()).not.toBeNull();
     await back(h);
     expect(h.pathname()).toBe('/c/c1');
-    expect(h.search()).toBe('');
+    expect(h.search?.()).toBe('');
     expect(threadPanel()).toBeNull();
     expect(pane()).not.toBeNull();
     await back(h);

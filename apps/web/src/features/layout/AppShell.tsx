@@ -36,7 +36,8 @@ import { useFocusAfterLeave } from './focus-after-leave.js';
 import { SpacePanel, type PanelKind } from './SpacePanel.js';
 import { initialShellState, shellReducer, adjacentSpace, type ShellState } from './shell-state.js';
 import { useSplit } from './useSplit.js';
-import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
+import { isSidebarCollapsed, readViewport, useViewport, type Breakpoint } from './viewport.js';
+import { seedBackStack } from './back-stack.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
 import './refresh.css';
@@ -766,6 +767,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       : formatRoute(state.conversationId === null ? { kind: 'root' } : { kind: 'conversation', conversationId: state.conversationId });
     const first = !routed.current;
     routed.current = true;
+    if (first) seedBackStack(history, readViewport().breakpoint);
     // `/discover`·`/dm/new` 직접 진입은 패널 경로를 그대로 둔다.
     if (history.pathname() === target || (first && panelFrom(history) !== null)) return;
     if (first) history.replace(target);
