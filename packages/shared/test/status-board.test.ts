@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { wsServerFrameSchema } from '../src/realtime.js';
 import {
   STATUS_BOARD_BODY_MAX_BYTES,
+  STATUS_BOARD_DISMISS_TTL_MS,
+  STATUS_BOARD_DISMISSED_MAX,
   STATUS_BOARD_ERROR_CODES,
   STATUS_BOARD_ITEM_STATES,
   STATUS_BOARD_ITEMS_MAX,
   STATUS_BOARD_OPEN_STATES,
   STATUS_BOARD_PUTS_PER_MINUTE,
   STATUS_BOARD_STALE_MS,
+  statusBoardDismissRequestSchema,
   statusBoardListResponseSchema,
   statusBoardPutRequestSchema,
+  statusBoardPutResponseSchema,
   statusBoardSchema,
   statusBoardUpdatedFrameSchema,
 } from '../src/status-board.js';
@@ -90,5 +94,48 @@ describe('봇 상태판 계약', () => {
     expect(one({})).toBe(true);
     const withCopy = { ...board, items: [{ ...item, copy: '#95d2' }] };
     expect(statusBoardListResponseSchema.parse({ boards: [withCopy] }).boards[0]?.items[0]?.copy).toBe('#95d2');
+  });
+});
+
+describe('상태판 항목 「확인」(dismiss) 계약', () => {
+  it('SBD-AC-05 상수: 보류 상한 50·만료 24h', () => {
+    expect([STATUS_BOARD_DISMISSED_MAX, STATUS_BOARD_DISMISS_TTL_MS]).toEqual([50, 86_400_000]);
+  });
+
+  it('SBD-AC-01 항목 dismiss 플래그는 true만 허용(없으면 통과)', () => {
+    const one = (patch: Record<string, unknown>) => statusBoardPutRequestSchema.safeParse({ ...request, items: [{ ...item, ...patch }] }).success;
+    expect(one({ dismiss: true })).toBe(true);
+    expect(one({})).toBe(true);
+    expect(one({ dismiss: false })).toBe(false);
+    expect(one({ dismiss: 'true' })).toBe(false);
+    expect(statusBoardListResponseSchema.parse({ boards: [{ ...board, items: [{ ...item, dismiss: true }] }] }).boards[0]?.items[0]?.dismiss).toBe(true);
+  });
+
+  it('SBD-AC-01 dismiss 요청 본문: item_id 1–64자 strict, NUL·짝 없는 서로게이트 거부', () => {
+    expect(statusBoardDismissRequestSchema.safeParse({ item_id: 'fail:#95d2%x' }).success).toBe(true);
+    expect(statusBoardDismissRequestSchema.safeParse({ item_id: 'i'.repeat(64) }).success).toBe(true);
+    expect(statusBoardDismissRequestSchema.safeParse({ item_id: 'i'.repeat(65) }).success).toBe(false);
+    expect(statusBoardDismissRequestSchema.safeParse({ item_id: '' }).success).toBe(false);
+    expect(statusBoardDismissRequestSchema.safeParse({ item_id: `a${String.fromCodePoint(0)}` }).success).toBe(false);
+    expect(statusBoardDismissRequestSchema.safeParse({ item_id: String.fromCharCode(0xd800) }).success).toBe(false);
+    expect(statusBoardDismissRequestSchema.safeParse({ item_id: 'x', extra: 1 }).success).toBe(false);
+    expect(statusBoardDismissRequestSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('SBD-AC-03 PUT 응답 = board + dismissed(상한 50, strict)', () => {
+    expect(statusBoardPutResponseSchema.parse({ ...board, dismissed: [] }).dismissed).toEqual([]);
+    expect(statusBoardPutResponseSchema.parse({ ...board, dismissed: ['run-1'] }).dismissed).toEqual(['run-1']);
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `r${i}`);
+    expect(statusBoardPutResponseSchema.safeParse({ ...board, dismissed: ids(STATUS_BOARD_DISMISSED_MAX) }).success).toBe(true);
+    expect(statusBoardPutResponseSchema.safeParse({ ...board, dismissed: ids(STATUS_BOARD_DISMISSED_MAX + 1) }).success).toBe(false);
+    expect(statusBoardPutResponseSchema.safeParse(board).success).toBe(false);
+    expect(statusBoardPutResponseSchema.safeParse({ ...board, dismissed: [], extra: 1 }).success).toBe(false);
+  });
+
+  it('SBD-AC-06 예약 키 _dismissed는 PUT 본문·board·프레임에서 거부(strict)', () => {
+    const reserved = [{ id: 'run-1', at: '2026-12-13T00:00:00.000Z' }];
+    expect(statusBoardPutRequestSchema.safeParse({ ...request, _dismissed: reserved }).success).toBe(false);
+    expect(statusBoardSchema.safeParse({ ...board, _dismissed: reserved }).success).toBe(false);
+    expect(statusBoardUpdatedFrameSchema.safeParse({ type: 'status_board.updated', bot_user_id: ID, board: { ...board, _dismissed: reserved } }).success).toBe(false);
   });
 });

@@ -19,6 +19,11 @@ export const STATUS_BOARD_PUTS_PER_MINUTE = 30;
 /** 웹이 「갱신 끊김」을 표시하는 `updated_at` 경과(TRD §5, 10분). */
 export const STATUS_BOARD_STALE_MS = 600_000;
 
+/** 소유자 「확인」(dismiss) 보류 id 상한(TRD §5). 넘치면 가장 오래된 보류부터 버린다. */
+export const STATUS_BOARD_DISMISSED_MAX = 50;
+/** 보류 dismiss 만료(TRD §5, 24h). 봇이 그 id를 계속 보내도 만료 뒤에는 다시 보인다. */
+export const STATUS_BOARD_DISMISS_TTL_MS = 86_400_000;
+
 /** 오류 코드(TRD §3). linkInvalid = 400(link 대화에 봇이 활성 멤버가 아님 — 존재 여부 숨김), rateLimited = 429. */
 export const STATUS_BOARD_ERROR_CODES = Object.freeze({
   linkInvalid: 'status_board_link_invalid',
@@ -42,6 +47,7 @@ export type StatusBoardItemState = z.infer<typeof statusBoardItemStateSchema>;
 /**
  * 항목 1개. group 표시 순서 = 첫 등장 순서. link.message_id는 형식만 검증한다(존재 확인 0 — 웹이 접근 가능할 때만 이동).
  * copy = 사람이 복사해 쓰는 짧은 식별 문자열(예 `%cd6a`, `#95d2`, TRD R3.43). 평문, 해석 0 — 웹 행의 복사 버튼이 그대로 클립보드에 쓴다.
+ * dismiss = 소유자가 이 항목을 「확인」(닫기)할 수 있다(true만, 없으면 버튼 없음 — 상태 제한 없음).
  */
 export const statusBoardItemSchema = z
   .object({
@@ -54,6 +60,7 @@ export const statusBoardItemSchema = z
     ended_at: z.iso.datetime().optional(),
     link: z.object({ conversation_id: z.uuid(), message_id: z.uuid().optional() }).strict().optional(),
     copy: storableText(1, 16).optional(),
+    dismiss: z.literal(true).optional(),
   })
   .strict();
 
@@ -78,6 +85,18 @@ export const statusBoardSchema = statusBoardPutRequestSchema.extend({
 });
 
 export type StatusBoard = z.infer<typeof statusBoardSchema>;
+
+/** `POST /api/status-boards/:bot_user_id/dismiss` 본문(소유자). item_id는 항목 id와 같은 형식(`#`·`%`가 들어가므로 경로가 아니라 본문). */
+export const statusBoardDismissRequestSchema = z.object({ item_id: storableText(1, 64) }).strict();
+
+export type StatusBoardDismissRequest = z.infer<typeof statusBoardDismissRequestSchema>;
+
+/** `PUT /api/bot/v1/status-board` 200: board + dismissed(소유자가 확인했고 봇이 아직 반영하지 않은 항목 id, 없으면 `[]`). */
+export const statusBoardPutResponseSchema = statusBoardSchema.extend({
+  dismissed: z.array(storableText(1, 64)).max(STATUS_BOARD_DISMISSED_MAX),
+});
+
+export type StatusBoardPutResponse = z.infer<typeof statusBoardPutResponseSchema>;
 
 /** `GET /api/status-boards` 200: 요청자가 owner인 활성 봇의 상태판만(bot_user_id 오름차순). 없으면 `{boards: []}`. */
 export const statusBoardListResponseSchema = z.object({ boards: z.array(statusBoardSchema) });
