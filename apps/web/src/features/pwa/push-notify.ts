@@ -213,14 +213,6 @@ function sameOriginPath(data: unknown, origin: string): string {
   }
 }
 
-/**
- * 창이 없을 때(종료된 앱) 여는 주소: 목록 `/`에 대상을 `?open=`으로 실어 연다(UI_STATES §3-3 T7) — 앱이 목록을 그린 뒤
- * 대상을 push해 시스템 뒤로가 목록으로 가게 한다. 원래 항목은 앱이 바꾸지 않는다.
- */
-function coldOpenPath(path: string): string {
-  return path === '/' ? '/' : `/?open=${encodeURIComponent(path)}`;
-}
-
 async function openOrFocus(clients: ClientsLike, origin: string, path: string): Promise<void> {
   const target = new URL(path, origin).href;
   const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -232,7 +224,7 @@ async function openOrFocus(clients: ClientsLike, origin: string, path: string): 
     }
   });
   if (existing === undefined) {
-    await clients.openWindow(new URL(coldOpenPath(path), origin).href);
+    await clients.openWindow(target);
     return;
   }
   await existing.focus();
