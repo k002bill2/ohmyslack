@@ -369,6 +369,27 @@ describe('VOICE-AC-05 녹음 중 초안 보존(초안을 바꾸는 도구 잠금
     expect(screen.getByRole('button', { name: COMPOSER_COPY.mentionButton }).getAttribute('aria-disabled')).toBeNull();
   });
 
+  it('녹음 중 「코드 블록」 버튼: aria-disabled=true, 눌러도 값·커서 불변, 끝나면 해제', () => {
+    const { engine, emit } = fakeEngine('batch');
+    const { area, store } = renderComposer(engine, { initial: 'ABCDE' });
+    const el = area();
+    act(() => {
+      el.focus();
+      el.setSelectionRange(1, 4);
+    });
+    fireEvent.click(voiceButton());
+    emit((h) => h.onListening());
+    const code = screen.getByRole('button', { name: COMPOSER_COPY.codeButton });
+    expect(code.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(code);
+    expect(area().value).toBe('ABCDE');
+    expect(store.get('c1')).toBe('ABCDE');
+    expect([area().selectionStart, area().selectionEnd]).toEqual([1, 4]);
+    emit((h) => h.onFinal(''));
+    emit((h) => h.onEnd());
+    expect(screen.getByRole('button', { name: COMPOSER_COPY.codeButton }).getAttribute('aria-disabled')).toBeNull();
+  });
+
   it('잠금 중 다른 경로로 초안이 바뀌면 시작 선택 영역을 교체하지 않고 현재 캐럿에 넣는다', () => {
     const { engine, emit } = fakeEngine('batch');
     const { area } = renderComposer(engine, { initial: 'ABCDE' });

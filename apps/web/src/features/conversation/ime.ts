@@ -54,6 +54,25 @@ export function codePointLength(text: string): number {
   return [...text].length;
 }
 
+/** 코드 fence의 내용이 공백뿐인가(백틱 3개 이상 + 공백뿐 + 백틱 3개 이상, 한 줄·여러 줄). 여는 백틱 바로 뒤 공백 없는 언어 태그 줄(```js 줄바꿈 ```)은 건너뛴다. 한 줄 ```js```는 렌더러가 내용 js인 블록으로 그리므로 비어 있지 않다. 앞뒤 공백 무시, 선형 단일 순회 — 정규식 백트래킹 없음. */
+export function isEmptyCodeFence(text: string): boolean {
+  const s = text.trim();
+  let head = 0;
+  while (head < s.length && s[head] === '`') head += 1;
+  if (head === s.length) return head >= 6;
+  if (head < 3) return false;
+  let tail = 0;
+  while (s[s.length - 1 - tail] === '`') tail += 1;
+  if (tail < 3) return false;
+  const inner = s.slice(head, s.length - tail);
+  if (inner.trim() === '') return true;
+  if (/\s/.test(inner[0] ?? '')) return false;
+  let info = 0;
+  while (info < inner.length && !/\s/.test(inner[info] ?? '')) info += 1;
+  const rest = inner.slice(info);
+  return rest.trim() === '' && rest.includes('\n');
+}
+
 /** 전송 가능한 본문인가: 공백만이 아니고 상한 이내(빈 본문 거부는 서버 규칙 TRD §2와 같은 기준). */
 export function canSend(text: string): boolean {
   return text.trim() !== '' && codePointLength(text) <= MESSAGE_BODY_MAX_CODE_POINTS;

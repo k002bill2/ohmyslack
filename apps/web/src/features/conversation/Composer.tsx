@@ -4,6 +4,7 @@ import {
   JUST_COMPOSED_WINDOW_MS,
   MESSAGE_BODY_MAX_CODE_POINTS,
   canSend,
+  isEmptyCodeFence,
   codePointLength,
   decideKey,
   isImeKey,
@@ -186,8 +187,8 @@ export function Composer({ label, placeholder, onSend, onUpload, mentionOpen = f
   };
 
   /** 업로드 중·실패 칩이 있으면 보내지 않는다(잘못된 attachment_ids 방지). 본문이 비어도 완료 첨부가 있으면 자리 문구로 보낸다. */
-  const imageOnly = text.trim() === '' && files.ids.length > 0;
-  const sendable = !files.blocked && (imageOnly || canSend(text));
+  const imageOnly = (text.trim() === '' || isEmptyCodeFence(text)) && files.ids.length > 0;
+  const sendable = !files.blocked && (imageOnly || (canSend(text) && !isEmptyCodeFence(text)));
   const send = () => {
     // 듣는 중·변환 중 전송 = 정지·확정만, 보내지 않는다(U §2-17-5, G-119).
     if (voice.interceptSend()) return;

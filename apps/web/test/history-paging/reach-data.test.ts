@@ -1,12 +1,23 @@
 /** CMP-06·CMP-09 조건까지 이전 페이지 연쇄(reachOlder) — http-source 데이터 계약(FR-MSG-04 웹 측, UI_STATES §2-10). */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HISTORY_REACH_MAX_PAGES, type Message } from '../../src/data';
 import { writeCheckpoint } from '../../src/features/sync';
 import { LOAD_OLDER_AUTO_GAP_MS } from '../../src/features/conversation/index.js';
+import { advanceDataUntil, finish, useGapClock } from '../helpers/gap-clock.js';
 import { CONV, ME, U, flush, message, setup, summary, type FakeServer } from '../sync/fake-server.js';
 
 const settle = async (n = 6) => {
-  for (let i = 0; i < n; i += 1) await flush();
+  for (let i = 0; i < n; i += 1) await (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(0) : flush());
+};
+
+/** 연쇄 간격을 지키는 describe는 가짜 시계에서 돈다(실시간 대기 없음). */
+const gapClock = () => {
+  beforeEach(() => {
+    useGapClock();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 };
 
 const requests = (server: FakeServer, conv = CONV) => server.log.filter((l) => l.startsWith(`GET /api/conversations/${conv}/messages`));
@@ -27,7 +38,7 @@ function paged(server: FakeServer, total: number, conv = CONV) {
 }
 
 async function opened(total: number) {
-  const ctx = setup();
+  const ctx = setup({ now: () => Date.now() });
   writeCheckpoint(ME, 5, ctx.storage);
   paged(ctx.server, total);
   ctx.ds.open?.(CONV);
@@ -48,7 +59,7 @@ async function gated(total: number) {
     sent.push(before);
     return gate.then(() => s.fetch(...args));
   };
-  const ctx = setup({ fetch });
+  const ctx = setup({ fetch, now: () => Date.now() });
   box.server = ctx.server;
   writeCheckpoint(ME, 5, ctx.storage);
   paged(ctx.server, total);
@@ -58,10 +69,11 @@ async function gated(total: number) {
 }
 
 describe('조건까지 이전 페이지(reachOlder)', () => {
+  gapClock();
   it('원문 250개·대상 seq 30: 첫 페이지 151..250 → before_seq=151·51 연쇄 2건 → reached, 대상이 snapshot에', async () => {
     const { server, ds } = await opened(250);
     expect(roots(ds)[0]).toBe(151);
-    expect(await ds.reachOlder?.(CONV, has(30))).toBe('reached');
+    expect(await finish(ds.reachOlder?.(CONV, has(30)))).toBe('reached');
     expect(befores(server)).toEqual(['151', '51']);
     expect(roots(ds)).toContain(30);
     expect(roots(ds)).toEqual(Array.from({ length: 250 }, (_, i) => i + 1));
@@ -69,7 +81,7 @@ describe('조건까지 이전 페이지(reachOlder)', () => {
 
   it('상한: maxPages=1이면 before_seq 정확히 1건 뒤 limit', async () => {
     const { server, ds } = await opened(250);
-    expect(await ds.reachOlder?.(CONV, has(30), 1)).toBe('limit');
+    expect(await finish(ds.reachOlder?.(CONV, has(30), 1))).toBe('limit');
     expect(befores(server)).toEqual(['151']);
     expect(roots(ds)).not.toContain(30);
     expect(ds.getSnapshot().olderHistory?.state).toBe('idle');
@@ -128,7 +140,7 @@ describe('조건까지 이전 페이지(reachOlder)', () => {
 
   it('끝까지 받아도 대상 없음 → done', async () => {
     const { server, ds } = await opened(250);
-    expect(await ds.reachOlder?.(CONV, () => false)).toBe('done');
+    expect(await finish(ds.reachOlder?.(CONV, () => false))).toBe('done');
     expect(befores(server)).toEqual(['151', '51']);
   });
 
@@ -144,7 +156,7 @@ describe('조건까지 이전 페이지(reachOlder)', () => {
 
   it('기본 상한은 HISTORY_REACH_MAX_PAGES(10): 원문 1,200개·대상 seq 1 → before_seq 10건 뒤 limit', async () => {
     const { server, ds } = await opened(1200);
-    expect(await ds.reachOlder?.(CONV, has(1))).toBe('limit');
+    expect(await finish(ds.reachOlder?.(CONV, has(1)))).toBe('limit');
     expect(befores(server)).toHaveLength(HISTORY_REACH_MAX_PAGES);
     expect(roots(ds)).not.toContain(1);
   });
@@ -161,7 +173,7 @@ describe('조건까지 이전 페이지(reachOlder)', () => {
     expect(sent).toEqual(['151', '151']);
     release();
     expect(await p1).toBe('cancelled');
-    expect(await p2).toBe('reached');
+    expect(await finish(p2)).toBe('reached');
   });
 
   it('겹침: loadOlder와 reachOlder 동시 → 첫 페이지 before_seq 요청 1건(중복 없음) → reached', async () => {
@@ -171,7 +183,7 @@ describe('조건까지 이전 페이지(reachOlder)', () => {
     await settle();
     expect(sent).toEqual(['151']);
     release();
-    expect(await p).toBe('reached');
+    expect(await finish(p)).toBe('reached');
     expect(sent).toEqual(['151', '51']);
   });
 
@@ -179,13 +191,13 @@ describe('조건까지 이전 페이지(reachOlder)', () => {
     const { server, ds } = await opened(250);
     const a = ds.reachOlder?.(CONV, has(120));
     const b = ds.reachOlder?.(CONV, has(30));
-    expect(await Promise.all([a, b])).toEqual(['reached', 'reached']);
+    expect(await finish(Promise.all([a, b]))).toEqual(['reached', 'reached']);
     expect(befores(server)).toEqual(['151', '51']);
   });
 
   it('같은 조건 동시 2회도 중복 요청 없음', async () => {
     const { server, ds } = await opened(250);
-    const [a, b] = await Promise.all([ds.reachOlder?.(CONV, has(30)), ds.reachOlder?.(CONV, has(30))]);
+    const [a, b] = (await finish(Promise.all([ds.reachOlder?.(CONV, has(30)), ds.reachOlder?.(CONV, has(30))]))) ?? [];
     expect([a, b]).toEqual(['reached', 'reached']);
     expect(befores(server)).toEqual(['151', '51']);
   });
@@ -205,6 +217,7 @@ describe('조건까지 이전 페이지(reachOlder)', () => {
 });
 
 describe('snapshot 재구성 틈(floor 없음·첫 이력 재조회 중)', () => {
+  gapClock();
   it('그 틈에 시작한 reach는 새 첫 페이지를 기다린 뒤 이어 받는다 — 진전 없음 done으로 끝나지 않는다', async () => {
     let hold = false;
     let release: () => void = () => undefined;
@@ -217,7 +230,7 @@ describe('snapshot 재구성 틈(floor 없음·첫 이력 재조회 중)', () =>
       }
       return s.fetch(...args);
     };
-    const ctx = setup({ fetch });
+    const ctx = setup({ fetch, now: () => Date.now() });
     box.server = ctx.server;
     writeCheckpoint(ME, 5, ctx.storage);
     paged(ctx.server, 250);
@@ -239,7 +252,8 @@ describe('snapshot 재구성 틈(floor 없음·첫 이력 재조회 중)', () =>
     expect(outcome).toBeUndefined();
     const before = befores(ctx.server).length;
     release();
-    await vi.waitFor(() => expect(outcome).toBe('reached'));
+    await advanceDataUntil(() => outcome !== undefined);
+    expect(outcome).toBe('reached');
     expect(befores(ctx.server).slice(before)).toEqual(['151', '51']);
   });
 });
@@ -362,6 +376,7 @@ describe('F4: 연쇄의 다음 페이지도 직전 응답 뒤 LOAD_OLDER_AUTO_GA
 });
 
 describe('fix2 G1: 이전 세대 재구성 실패는 새 세대의 대기를 깨우지 않는다(REVIEW §3-13)', () => {
+  gapClock();
   it('재구성 A 보류 → 새 복귀 절차(재구성 B) → reach가 새 첫 이력 대기 → A snapshot 500 → reach는 error 아님, B 뒤 reached', async () => {
     const gates: ((res: 'ok' | 'fail') => void)[] = [];
     const box: { server?: FakeServer } = {};
@@ -379,7 +394,7 @@ describe('fix2 G1: 이전 세대 재구성 실패는 새 세대의 대기를 깨
       });
     };
     const okSnap = () => ({ status: 200, body: { snapshot_cursor: 30, conversation_id: CONV, messages: [message(250)], has_more: false, next_before_seq: null } });
-    const ctx = setup({ fetch });
+    const ctx = setup({ fetch, now: () => Date.now() });
     box.server = ctx.server;
     writeCheckpoint(ME, 5, ctx.storage);
     paged(ctx.server, 250);
@@ -405,7 +420,8 @@ describe('fix2 G1: 이전 세대 재구성 실패는 새 세대의 대기를 깨
     await settle();
     expect(outcome).toBeUndefined();
     gates[1]?.('ok');
-    await vi.waitFor(() => expect(outcome).toBe('reached'), { timeout: 3000 });
+    await advanceDataUntil(() => outcome !== undefined);
+    expect(outcome).toBe('reached');
     expect(roots(ctx.ds)).toContain(30);
   });
 });

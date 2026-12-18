@@ -6,6 +6,7 @@ import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js'
 import { createHttpDataSource } from '../../src/data/http-source.js';
 import { MESSAGE_ANCHOR_COPY } from '../../src/ui/copy.js';
 import { CONV, FakeServer, MemoryStorage, U, flush, message, summary } from '../sync/fake-server.js';
+import { advanceUntil, useGapClock as fakeClock } from '../helpers/gap-clock.js';
 import { installViewport } from '../helpers/viewport.js';
 
 beforeEach(() => {
@@ -15,7 +16,10 @@ beforeEach(() => {
     query === '(prefers-reduced-motion: reduce)' ? ({ matches: false } as MediaQueryList) : media(query)) as typeof window.matchMedia;
   Element.prototype.scrollIntoView = vi.fn();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const settle = async (n = 30) => {
   for (let i = 0; i < n; i += 1) await act(flush);
@@ -40,7 +44,7 @@ function mount(server: FakeServer, history: MemoryHistory) {
       history={history}
       replacePath={() => undefined}
       createSource={(deps) =>
-        createHttpDataSource({ ...deps, wsUrl: 'wss://oms.test/api/ws', createSocket: server.createSocket, storage, isOnline: () => true, setTimer: () => 0, clearTimer: () => undefined })
+        createHttpDataSource({ ...deps, wsUrl: 'wss://oms.test/api/ws', createSocket: server.createSocket, storage, isOnline: () => true, now: () => Date.now(), setTimer: () => 0, clearTimer: () => undefined })
       }
     />,
   );
@@ -50,15 +54,12 @@ const befores = (server: FakeServer) => server.log.filter((l) => l.includes('bef
 
 describe('실제 데이터 소스로 이어 받기', () => {
   it('링크 대상 seq 30(원문 250) → snapshot 재구성 뒤에도 before_seq 151·51까지 이어 받아 대상 강조, 「찾을 수 없음」 없음', async () => {
+    fakeClock();
     const server = new FakeServer();
     paged(server, 250);
     mount(server, createMemoryHistory(`/c/${CONV}#message-${U(130)}`));
-    await settle();
-    // 연쇄의 다음 페이지는 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS(실시간)를 기다린다(fix1 F4).
-    await vi.waitFor(async () => {
-      await settle(2);
-      expect(document.querySelector(`[data-message-id="${U(130)}"]`)?.getAttribute('data-highlighted')).toBe('true');
-    }, { timeout: 3000 });
+    // 연쇄의 다음 페이지는 직전 응답 뒤 LOAD_OLDER_AUTO_GAP_MS를 기다린다(fix1 F4) — 가짜 시계로 진행.
+    await advanceUntil(() => document.querySelector(`[data-message-id="${U(130)}"]`)?.getAttribute('data-highlighted') === 'true');
     // 첫 진입은 snapshot 재구성이 floor를 방문 단위로 다시 정해 151이 한 번 더 나갈 수 있다 — 그 뒤 51까지 이어 받아야 한다.
     const seen = befores(server);
     expect(seen.slice(seen.lastIndexOf('151'))).toEqual(['151', '51']);
