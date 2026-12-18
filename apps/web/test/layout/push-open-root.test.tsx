@@ -181,7 +181,7 @@ describe('알림으로 연 종료 앱: 목록 바닥 + 대상 push(push-open-roo
     const { source, settle } = controlled({ ...snapshot(), listState: 'loading' });
     const h = createMemoryHistory(BODY);
     mount(390, h, source);
-    act(() => h.navigate(`/c/${C2}`));
+    act(() => h.navigate?.(`/c/${C2}`));
     const before = h.entries();
     await settle({ listState: 'ready' });
     await paint();
@@ -193,7 +193,7 @@ describe('알림으로 연 종료 앱: 목록 바닥 + 대상 push(push-open-roo
     const h = createMemoryHistory(BODY);
     mount(390, h);
     await step();
-    act(() => h.navigate(`/c/${C2}`));
+    act(() => h.navigate?.(`/c/${C2}`));
     await step();
     expect(h.entries()).toEqual([BODY, `/c/${C2}`]);
   });
