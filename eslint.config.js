@@ -70,7 +70,6 @@ const PERSIST_EXCEPTIONS = {
   'apps/web/src/features/pwa/sw.ts': 'caches',
   'apps/web/src/features/sync/checkpoint.ts': 'localStorage',
   'apps/web/src/features/layout/split-prefs.ts': 'localStorage',
-  'apps/web/src/features/layout/push-open-store.ts': 'sessionStorage',
 };
 
 /** @param {readonly string[]} names */

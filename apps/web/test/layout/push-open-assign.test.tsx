@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
+import { createMemoryHistory, parseRoute, parseThreadParam, type MemoryHistory } from '../../src/app/route.js';
 import { createMemoryDataSource, type DataSource, type Snapshot } from '../../src/data';
 import { createHttpDataSource } from '../../src/data/http-source.js';
 import { LiveApp } from '../../src/LiveApp.js';
@@ -20,8 +20,8 @@ const N = 'ab12cd34';
 const open = (path: string, n: string | null = N) => `/?open=${encodeURIComponent(path)}${n === null ? '' : `&n=${n}`}`;
 const BODY = open(`/c/${C1}#message-${M2}`);
 const THREAD = open(`/c/${C1}?thread=${M1}#message-${R1}`);
-const PENDING = 'oms.pushOpen.pending';
-const DONE = 'oms.pushOpen.done';
+/** 새 이동으로 로드된 문서(PerformanceNavigationTiming.type). 기본 navigate. */
+const fresh = (entry: string, navigationType = 'navigate') => createMemoryHistory(entry, { navigationType });
 
 const snapshot = (): Snapshot =>
   createMemoryDataSource({
@@ -78,13 +78,12 @@ beforeEach(() => {
   });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => void frames.delete(id));
   Element.prototype.scrollIntoView = vi.fn();
-  sessionStorage.clear();
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  sessionStorage.clear();
+  vi.restoreAllMocks();
 });
 
 function mount(width: number, h: MemoryHistory, source: DataSource = controlled(snapshot()).source, strict = false) {
@@ -101,11 +100,10 @@ function mount(width: number, h: MemoryHistory, source: DataSource = controlled(
   return { view, replace, push, navigate, assign };
 }
 const spaces = () => screen.queryByRole('navigation', { name: '공간' });
-const pending = () => sessionStorage.getItem(PENDING);
 
 describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(push-open-assign)', () => {
   it.each([390, 800, 1280])('POA-AC2 본문(%ipx): 목록 ready·rAF 2단 뒤 assign 1회(재구성 URL), history push/replace 0', async (width) => {
-    const h = createMemoryHistory(BODY);
+    const h = fresh(BODY);
     const { assign, push, replace, navigate } = mount(width, h);
     expect(spaces()).not.toBeNull();
     expect(assign).not.toHaveBeenCalled();
@@ -116,66 +114,100 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     expect(push).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem(DONE)).toBe(N);
-    expect(pending()).toBeNull();
     await paint();
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
   it('POA-AC2 StrictMode 마운트에서도 assign 1회', async () => {
-    const h = createMemoryHistory(BODY);
+    const h = fresh(BODY);
     const { assign } = mount(390, h, controlled(snapshot()).source, true);
     await paint();
     await paint();
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
-  it('POA-AC3 스레드 문서1: assign /c/a#message-r(스레드 원문) + pending 기록', async () => {
-    const now = 1_700_000_000_000;
-    vi.spyOn(Date, 'now').mockReturnValue(now);
-    const h = createMemoryHistory(THREAD);
+  it('POA-AC3 스레드 문서1: assign /c/a?open_thread=<root>#message-<m>(id 재구성), history push/replace 0', async () => {
+    const h = fresh(THREAD);
     const { assign, push, replace } = mount(390, h);
     await paint();
-    expect(assign.mock.calls).toEqual([[`/c/${C1}#message-${M1}`]]);
+    expect(assign.mock.calls).toEqual([[`/c/${C1}?open_thread=${M1}#message-${R1}`]]);
     expect(push).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
-    expect(JSON.parse(pending() ?? 'null')).toEqual({ conv: C1, thread: M1, message: R1, n: N, at: now });
   });
 
-  it('POA-AC3 스레드 문서2: pending 있음 → 대화가 그려진 뒤 navigate 1회, pending 삭제, 뒤로 = 스레드 닫힘', async () => {
-    sessionStorage.setItem(PENDING, JSON.stringify({ conv: C1, thread: M1, message: R1, n: N, at: Date.now() }));
-    const h = createMemoryHistory(`/c/${C1}#message-${M1}`);
-    const { navigate, assign } = mount(390, h);
-    expect(pending()).toBeNull();
+  it('POA-AC3 스레드 문서2: open_thread·navigate → 대화가 그려진 뒤 navigate 1회, 첫 항목 URL 유지, 뒤로 = 스레드 닫힘·재열기 0', async () => {
+    const first = `/c/${C1}?open_thread=${M1}#message-${R1}`;
+    const h = fresh(first);
+    const { navigate, assign, replace, push } = mount(390, h);
+    expect(document.querySelector('.thread-panel')).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
     await step();
     expect(navigate).not.toHaveBeenCalled();
     await step();
     expect(navigate.mock.calls).toEqual([[`/c/${C1}?thread=${M1}#message-${R1}`]]);
     expect(assign).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    // 첫 항목은 그대로(replace는 navigate로 쌓인 스레드 항목의 앵커 소비만).
+    expect(h.entries()[0]).toBe(first);
+    expect(replace.mock.calls).toEqual([[`/c/${C1}?thread=${M1}`]]);
     expect(document.querySelector('.thread-panel')).not.toBeNull();
     await act(async () => h.back());
     expect(h.pathname()).toBe(`/c/${C1}`);
+    expect(h.search?.()).toBe(`?open_thread=${M1}`);
     expect(document.querySelector('.thread-panel')).toBeNull();
     await paint();
+    await paint();
     expect(navigate).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.thread-panel')).toBeNull();
   });
 
   it.each([
-    ['61초 경과', { conv: C1, thread: M1, message: R1, n: N, at: Date.now() - 61_000 }],
-    ['대화 불일치', { conv: C2, thread: M1, message: R1, n: N, at: Date.now() }],
-  ])('POA-AC3 문서2 pending %s → navigate 0, 삭제', async (_name, value) => {
-    sessionStorage.setItem(PENDING, JSON.stringify(value));
-    const h = createMemoryHistory(`/c/${C1}#message-${M1}`);
+    ['새로고침', 'reload'],
+    ['뒤로 재로드', 'back_forward'],
+  ])('POA-AC3 문서2 %s(open_thread 남음) → 스레드로 오인·navigate·replace 0', async (_name, type) => {
+    const h = fresh(`/c/${C1}?open_thread=${M1}#message-${R1}`, type);
+    const { navigate, replace, push } = mount(390, h);
+    await paint();
+    await paint();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(document.querySelector('.thread-panel')).toBeNull();
+  });
+
+  it('POA-AC3 문서2 navigation API 없음 → navigate 0(안전 기본값)', async () => {
+    const h = createMemoryHistory(`/c/${C1}?open_thread=${M1}`);
     const { navigate } = mount(390, h);
     await paint();
     await paint();
     expect(navigate).not.toHaveBeenCalled();
-    expect(pending()).toBeNull();
   });
 
-  it('POA-AC4 done=n 상태로 문서1 재부팅 → assign 0, 목록', async () => {
-    sessionStorage.setItem(DONE, N);
+  it('POA-AC3 문서2 open_thread id 형식 이상 → navigate 0', async () => {
+    const h = fresh(`/c/${C1}?open_thread=nope`);
+    const { navigate } = mount(390, h);
+    await paint();
+    await paint();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('POA-AC3 open_thread는 라우트 스레드 쿼리로 해석되지 않는다', () => {
+    expect(parseThreadParam(`?open_thread=${M1}`)).toBeNull();
+    expect(parseRoute(`/c/${C1}`)).toEqual({ kind: 'conversation', conversationId: C1 });
+  });
+
+  it.each([
+    ['새로고침', 'reload'],
+    ['뒤로 재로드', 'back_forward'],
+  ])('POA-AC4 문서1 %s → assign 0, 목록', async (_name, type) => {
+    const h = fresh(BODY, type);
+    const { assign } = mount(390, h);
+    await paint();
+    expect(assign).not.toHaveBeenCalled();
+    expect(spaces()).not.toBeNull();
+  });
+
+  it('POA-AC4 문서1 navigation API 없음(구형) → assign 0', async () => {
     const h = createMemoryHistory(BODY);
     const { assign } = mount(390, h);
     await paint();
@@ -184,7 +216,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
   });
 
   it('POA-AC4 assign 뒤 pageshow(persisted)로 다시 보여도 assign 0 추가', async () => {
-    const h = createMemoryHistory(BODY);
+    const h = fresh(BODY);
     const { assign } = mount(390, h);
     await paint();
     expect(assign).toHaveBeenCalledTimes(1);
@@ -196,8 +228,25 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     expect(spaces()).not.toBeNull();
   });
 
+  it('POA-STORE 문서1·문서2 전 과정에서 웹 저장소 API 호출 0', async () => {
+    const calls = (['getItem', 'setItem', 'removeItem', 'clear', 'key'] as const).map((m) => vi.spyOn(Storage.prototype, m));
+    const doc1 = fresh(THREAD);
+    const one = mount(390, doc1);
+    await paint();
+    expect(one.assign).toHaveBeenCalledTimes(1);
+    cleanup();
+    const doc2 = fresh(`/c/${C1}?open_thread=${M1}#message-${R1}`);
+    const two = mount(390, doc2);
+    await paint();
+    expect(two.navigate).toHaveBeenCalledTimes(1);
+    // 기존 B7 예외(split-prefs 분할 폭 `oms.split.v1`) 읽기만 제외하고 0.
+    const ours = calls.flatMap((spy) => spy.mock.calls).filter((args) => args[0] !== 'oms.split.v1');
+    expect(ours).toEqual([]);
+    expect(calls[1]?.mock.calls ?? []).toEqual([]);
+  });
+
   it('POA-AC4 nonce 없는 /?open= → assign 0', async () => {
-    const h = createMemoryHistory(open(`/c/${C1}#message-${M2}`, null));
+    const h = fresh(open(`/c/${C1}#message-${M2}`, null));
     const { assign } = mount(390, h);
     await paint();
     expect(assign).not.toHaveBeenCalled();
@@ -213,7 +262,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     ['인코딩 오류', `/?open=%E0%A4%A&n=${N}`],
     ['nonce 형식 이상', open(`/c/${C1}`, 'AB12CD34')],
   ])('POA-AC5 나쁜 값(%s) → assign 0, 목록만', async (_name, entry) => {
-    const h = createMemoryHistory(entry);
+    const h = fresh(entry);
     const { assign, push, replace, navigate } = mount(390, h);
     await paint();
     expect(assign).not.toHaveBeenCalled();
@@ -225,7 +274,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
 
   it('POA-AC6 목록 error → assign 0, 재시도 ready → 1회', async () => {
     const { source, settle } = controlled({ ...snapshot(), listState: 'error' });
-    const h = createMemoryHistory(BODY);
+    const h = fresh(BODY);
     const { assign } = mount(390, h, source);
     await paint();
     expect(assign).not.toHaveBeenCalled();
@@ -241,7 +290,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     installViewport(390);
     const server = new FakeServer();
     server.on('GET /api/me', () => ({ status: 401 }));
-    const h = createMemoryHistory(THREAD);
+    const h = fresh(THREAD);
     const assign = vi.spyOn(h, 'assign');
     render(
       <LiveApp
@@ -267,6 +316,5 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     }
     expect(screen.getByRole('button', { name: '로그인' })).toBeTruthy();
     expect(assign).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem(DONE)).toBeNull();
   });
 });

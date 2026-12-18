@@ -7,18 +7,15 @@ const PERSIST_GLOBALS = ['localStorage', 'sessionStorage', 'indexedDB', 'caches'
 const SW_FILE = 'apps/web/src/features/pwa/sw.ts';
 const CHECKPOINT_FILE = 'apps/web/src/features/sync/checkpoint.ts';
 const SPLIT_PREFS_FILE = 'apps/web/src/features/layout/split-prefs.ts';
-const PUSH_OPEN_FILE = 'apps/web/src/features/layout/push-open-store.ts';
 const EXCEPTIONS: Readonly<Record<string, string>> = {
   [SW_FILE]: 'caches',
   [CHECKPOINT_FILE]: 'localStorage',
   [SPLIT_PREFS_FILE]: 'localStorage',
-  [PUSH_OPEN_FILE]: 'sessionStorage',
 };
 const EVIDENCE: Readonly<Record<string, string>> = {
   [SW_FILE]: 'apps/web/test/pwa/sw',
   [CHECKPOINT_FILE]: 'apps/web/test/sync/checkpoint',
   [SPLIT_PREFS_FILE]: 'apps/web/test/layout/split-prefs',
-  [PUSH_OPEN_FILE]: 'apps/web/test/layout/push-open-store',
 };
 const SW_NAME = /^(sw|service-worker|workbox-.*)\.js$/;
 /** precache manifest의 URL 항목만 본다(런타임 우회 코드의 "/api" 문자열은 정상). */

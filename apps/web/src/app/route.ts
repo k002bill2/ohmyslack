@@ -106,8 +106,8 @@ export interface RouteHistory {
   listen(onPop: () => void): () => void;
   /** 실제 문서 이동(`location.assign`). 알림 진입 `/?open=` 목록 문서에서 대상 대화로 갈 때만 쓴다(UI_STATES §3-3 T7). */
   assign?(url: string): void;
-  /** 이번 문서가 새 이동으로 처음 로드됐는지(새로고침·뒤로 복귀가 아님). 없으면 판정하지 않는다(T7). */
-  freshLoad?(): boolean;
+  /** 이번 문서의 탐색 종류(`PerformanceNavigationTiming.type`: navigate·reload·back_forward). 모르면 null — 호출자는 이동하지 않는다(T7). */
+  navigationType?(): string | null;
 }
 
 /** `window.history` 배선. */
@@ -126,9 +126,9 @@ export const browserHistory: RouteHistory = Object.freeze({
     return () => window.removeEventListener('popstate', onPop);
   },
   assign: (url: string) => location.assign(url),
-  freshLoad() {
+  navigationType() {
     const entry = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
-    return entry === undefined || entry.type === 'navigate';
+    return entry?.type ?? null;
   },
 });
 
@@ -145,8 +145,9 @@ function withoutHash(entry: string): string {
   return at < 0 ? entry : entry.slice(0, at);
 }
 
-/** 테스트 주입용 메모리 히스토리. */
-export function createMemoryHistory(initial = '/'): MemoryHistory {
+/** 테스트 주입용 메모리 히스토리. `navigationType`을 주면 이 문서의 탐색 종류로 돌려준다(T7). */
+export function createMemoryHistory(initial = '/', options: { readonly navigationType?: string } = {}): MemoryHistory {
+  const { navigationType } = options;
   let stack: readonly string[] = [initial];
   let index = 0;
   const listeners = new Set<() => void>();
@@ -183,6 +184,7 @@ export function createMemoryHistory(initial = '/'): MemoryHistory {
       stack = [...stack.slice(0, index + 1), url];
       index = stack.length - 1;
     },
+    ...(navigationType === undefined ? {} : { navigationType: () => navigationType }),
     entries: () => [...stack],
     back() {
       if (index === 0) return;
