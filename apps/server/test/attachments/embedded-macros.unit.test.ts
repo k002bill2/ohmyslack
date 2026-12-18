@@ -1,28 +1,167 @@
 import { describe, expect, it } from 'vitest';
 import type { SniffBudget } from '../../src/modules/attachments/doc-budget.js';
-import { checkExtension, classify, type DocMatch } from '../../src/modules/attachments/doc-sniff.js';
-import { buildZip, pptxEntries, xlsxEntries } from './fixtures/zip-builder.js';
+import { checkExtension, classify, DOC_EMBEDDED_INSPECT_MAX, type DocMatch } from '../../src/modules/attachments/doc-sniff.js';
+import { listZip } from '../../src/modules/attachments/zip-list.js';
+import { DOC_SNIFF_DEADLINE_MS, DOC_ZIP_MAX_CD_BYTES, DOC_ZIP_MAX_ENTRIES } from '../../src/shared.js';
+import { buildOle, docTree, macrosStorage, vbaProjectCurStorage, xlsTree } from './fixtures/ole-builder.js';
+import { buildZip, docxEntries, hwpxEntries, pptxEntries, xlsxEntries, type ZipBuildEntry } from './fixtures/zip-builder.js';
 
 /**
  * OOXML 안 내장 개체의 매크로 → has_macros(정본: TRD §6-1-1 (3) 「내장 개체」, THREAT_MODEL TM-ATT-07).
  * 내장 매크로는 hasMacros만 켜고 macroOoxml은 false — MIME·확장자는 바깥 형식 그대로(.pptx 415 아님).
+ * 감지: 이름(매크로 형식 확장자, 압축 무관) + 무압축 내장 ZIP·OLE 목록(깊이 1, 앞 DOC_EMBEDDED_INSPECT_MAX개). 압축 내장 내용은 보지 않음.
  */
-const budget: SniffBudget = { now: () => 0, deadline: 1000 };
+const budget: SniffBudget = { now: () => 0, deadline: DOC_SNIFF_DEADLINE_MS };
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 type FileMatch = Extract<DocMatch, { kind: 'file' }>;
 
-const classifyFile = (b: Buffer, ext: string): FileMatch => {
-  const m = classify(b, ext, budget);
+const classifyFile = (b: Buffer, ext: string, bgt: SniffBudget = budget): FileMatch => {
+  const m = classify(b, ext, bgt);
   if (m.kind !== 'file') throw new Error('expected file match');
   return m;
 };
 
+const vba = { name: 'xl/vbaProject.bin', data: Buffer.from('vba') };
+const macroXlsx = (): Buffer => buildZip(xlsxEntries([vba]));
+const plainXlsx = (): Buffer => buildZip(xlsxEntries());
+const pptxWith = (extra: ZipBuildEntry[]): Buffer => buildZip(pptxEntries(extra));
+const embeddedMacros = (extra: ZipBuildEntry[]): boolean => classifyFile(pptxWith(extra), 'pptx').hasMacros;
+
+function thrown(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (err) {
+    return err;
+  }
+  throw new Error('expected throw');
+}
+
 describe('내장 개체 매크로 표지', () => {
   it('무압축 내장 xlsm(안에 xl/vbaProject.bin)이 든 pptx → has_macros=true, MIME pptx, .pptx 통과', () => {
-    const inner = buildZip(xlsxEntries([{ name: 'xl/vbaProject.bin', data: Buffer.from('vba') }]));
-    const outer = buildZip(pptxEntries([{ name: 'ppt/embeddings/a.xlsm', data: inner, method: 0 }]));
+    const outer = pptxWith([{ name: 'ppt/embeddings/a.xlsm', data: macroXlsx(), method: 0 }]);
     const match = classifyFile(outer, 'pptx');
     expect(match).toMatchObject({ mime: PPTX, hasMacros: true, macroOoxml: false });
     expect(checkExtension(match, 'pptx')).toEqual({ ok: true, ext: 'pptx' });
+  });
+
+  it('(i) 이름 규칙: 매크로 형식 확장자면 압축(method 8)·내용 무관 true — 10종 모두, 대소문자 무시', () => {
+    for (const ext of ['xlsm', 'xltm', 'xlam', 'xlsb', 'docm', 'dotm', 'pptm', 'potm', 'ppsm', 'ppam']) {
+      expect(embeddedMacros([{ name: `ppt/embeddings/obj.${ext}`, data: Buffer.from('opaque'), method: 8 }]), ext).toBe(true);
+    }
+    expect(embeddedMacros([{ name: 'ppt/embeddings/Doc.DOCM', data: Buffer.from('opaque'), method: 8 }])).toBe(true);
+  });
+
+  it('이름 규칙은 embeddings 폴더 아래만 — 다른 경로의 .xlsm 이름은 감지하지 않음', () => {
+    expect(embeddedMacros([{ name: 'ppt/media/a.xlsm', data: Buffer.from('x'), method: 8 }])).toBe(false);
+    expect(embeddedMacros([{ name: 'embeddings/a.xlsm', data: Buffer.from('x'), method: 8 }])).toBe(false);
+  });
+
+  it('(ii) 무압축 내장 ZIP은 이름이 xlsx여도 안쪽 목록의 vbaProject.bin·macrosheets로 true', () => {
+    expect(embeddedMacros([{ name: 'ppt/embeddings/Microsoft_Excel_Worksheet.xlsx', data: macroXlsx(), method: 0 }])).toBe(true);
+    const sheets = buildZip(xlsxEntries([{ name: 'xl/macrosheets/sheet1.xml' }]));
+    expect(embeddedMacros([{ name: 'ppt/embeddings/b.xlsx', data: sheets, method: 0 }])).toBe(true);
+  });
+
+  it('(iii) 무압축 내장 OLE(oleObject*.bin·.xls·.doc) 안 _VBA_PROJECT_CUR·Macros 저장소 → true', () => {
+    expect(embeddedMacros([{ name: 'ppt/embeddings/oleObject1.bin', data: buildOle([...xlsTree(), vbaProjectCurStorage()]), method: 0 }])).toBe(true);
+    expect(embeddedMacros([{ name: 'ppt/embeddings/old.doc', data: buildOle([...docTree(), macrosStorage()]), method: 0 }])).toBe(true);
+  });
+
+  it('(iv) 무압축 내장 일반 xlsx·매크로 없는 oleObject·.xls(보수 표시 없음) → false', () => {
+    expect(embeddedMacros([{ name: 'ppt/embeddings/a.xlsx', data: plainXlsx(), method: 0 }])).toBe(false);
+    expect(embeddedMacros([{ name: 'ppt/embeddings/oleObject1.bin', data: buildOle(docTree()), method: 0 }])).toBe(false);
+    expect(embeddedMacros([{ name: 'ppt/embeddings/sheet.xls', data: buildOle(xlsTree()), method: 0 }])).toBe(false);
+  });
+
+  it('(v) 압축(method 8) oleObject.bin·xlsx는 내용을 보지 않음 → false(압축 해제 0)', () => {
+    expect(embeddedMacros([{ name: 'ppt/embeddings/oleObject1.bin', data: buildOle([...xlsTree(), vbaProjectCurStorage()]), method: 8 }])).toBe(false);
+    expect(embeddedMacros([{ name: 'ppt/embeddings/a.xlsx', data: macroXlsx(), method: 8 }])).toBe(false);
+  });
+
+  it('(vi) 손상·암호화된 내장 ZIP/OLE → 감지 안 함, 바깥 판정(MIME·확장자) 불변', () => {
+    const macro = macroXlsx();
+    const ole = buildOle([...xlsTree(), vbaProjectCurStorage()]);
+    const encrypted = buildZip(xlsxEntries([{ ...vba, flags: 1 }]));
+    const baseline = classifyFile(pptxWith([{ name: 'ppt/embeddings/a.bin', data: Buffer.from('opaque'), method: 0 }]), 'pptx');
+    for (const data of [macro.subarray(0, macro.length - 10), ole.subarray(0, 700), encrypted, Buffer.concat([macro.subarray(0, 4), Buffer.alloc(64)])]) {
+      const match = classifyFile(pptxWith([{ name: 'ppt/embeddings/a.bin', data, method: 0 }]), 'pptx');
+      expect(match).toEqual(baseline);
+      expect(match.hasMacros).toBe(false);
+    }
+  });
+
+  it('(vii) 정책 고정: 깊이 1만 — 내장 안의 내장(깊이 2) 매크로는 이름·내용 모두 감지하지 않음', () => {
+    const depth2 = buildZip(xlsxEntries([{ name: 'xl/embeddings/b.xlsx', data: macroXlsx(), method: 0 }]));
+    expect(embeddedMacros([{ name: 'ppt/embeddings/a.xlsx', data: depth2, method: 0 }])).toBe(false);
+    const depth2Name = buildZip(xlsxEntries([{ name: 'xl/embeddings/b.xlsm', data: Buffer.from('x'), method: 8 }]));
+    expect(embeddedMacros([{ name: 'ppt/embeddings/a.xlsx', data: depth2Name, method: 0 }])).toBe(false);
+  });
+
+  it('(viii) docx·xlsx·pptx 바깥 + 내장 매크로: 415 아님(x·m 확장자 모두 통과), MIME은 바깥 일반형', () => {
+    const cases = [
+      { bytes: buildZip(docxEntries([{ name: 'word/embeddings/a.xlsm', data: macroXlsx(), method: 0 }])), mime: DOCX, x: 'docx', m: 'docm' },
+      { bytes: buildZip(xlsxEntries([{ name: 'xl/embeddings/oleObject1.bin', data: buildOle([...docTree(), macrosStorage()]), method: 0 }])), mime: XLSX, x: 'xlsx', m: 'xlsm' },
+      { bytes: pptxWith([{ name: 'ppt/embeddings/a.docm', data: Buffer.from('x'), method: 8 }]), mime: PPTX, x: 'pptx', m: 'pptm' },
+    ];
+    for (const { bytes, mime, x, m } of cases) {
+      const match = classifyFile(bytes, x);
+      expect(match, mime).toMatchObject({ mime, hasMacros: true, macroOoxml: false });
+      expect(checkExtension(match, x)).toEqual({ ok: true, ext: x });
+      expect(checkExtension(match, m)).toEqual({ ok: true, ext: m });
+    }
+  });
+
+  it('바깥 OOXML 자체 매크로가 있으면 기존대로 매크로형 MIME(내장 검사와 무관)', () => {
+    const match = classifyFile(buildZip(pptxEntries([{ name: 'ppt/vbaProject.bin' }, { name: 'ppt/embeddings/a.xlsx', data: plainXlsx(), method: 0 }])), 'pptm');
+    expect(match).toMatchObject({ mime: 'application/vnd.ms-powerpoint.presentation.macroEnabled.12', hasMacros: true, macroOoxml: true });
+  });
+
+  it('범위: OOXML 바깥만 — HWPX의 embeddings 엔트리는 보지 않음', () => {
+    const hwpx = buildZip(hwpxEntries([{ name: 'Contents/embeddings/a.xlsm', data: macroXlsx(), method: 0 }]));
+    expect(classifyFile(hwpx, 'hwpx').hasMacros).toBe(false);
+  });
+});
+
+describe('내장 개체 검사 비용 상한', () => {
+  const plain = (n: number): ZipBuildEntry[] => Array.from({ length: n }, (_, i) => ({ name: `ppt/embeddings/p${i}.xlsx`, data: plainXlsx(), method: 0 }));
+
+  it(`무압축 내장은 앞 ${DOC_EMBEDDED_INSPECT_MAX}개까지만 내용 검사 — 그 다음 개체의 내용 매크로는 감지 안 함, 이름 규칙은 계속`, () => {
+    const at = (i: number): ZipBuildEntry => ({ name: `ppt/embeddings/z${i}.xlsx`, data: macroXlsx(), method: 0 });
+    expect(embeddedMacros([...plain(DOC_EMBEDDED_INSPECT_MAX - 1), at(DOC_EMBEDDED_INSPECT_MAX)])).toBe(true);
+    expect(embeddedMacros([...plain(DOC_EMBEDDED_INSPECT_MAX), at(DOC_EMBEDDED_INSPECT_MAX + 1)])).toBe(false);
+    expect(embeddedMacros([...plain(DOC_EMBEDDED_INSPECT_MAX + 6), { name: 'ppt/embeddings/late.xlsm', data: Buffer.from('x'), method: 8 }])).toBe(true);
+    // 압축 내장은 검사 개수에 넣지 않는다.
+    const deflated = Array.from({ length: 100 }, (_, i): ZipBuildEntry => ({ name: `ppt/embeddings/d${i}.xlsx`, data: plainXlsx(), method: 8 }));
+    expect(embeddedMacros([...deflated, at(1)])).toBe(true);
+  });
+
+  it('내장 검사 중 벽시계 마감 초과는 삼키지 않고 sniff_deadline(415)', () => {
+    let n = 0;
+    const ticking: SniffBudget = { now: () => n++, deadline: 3 };
+    const outer = pptxWith(plain(8));
+    expect(thrown(() => classify(outer, 'pptx', ticking))).toMatchObject({ code: 'unsupported_media_type', reason: 'sniff_deadline' });
+  });
+
+  it('(x) 최악: 내장 엔트리 상한 초과 × 각 내장 CD 최대(엔트리 5,000·CD ≈ 2 MiB) → 마감 안에 판정, 실측 ms', () => {
+    const nameLen = Math.floor(DOC_ZIP_MAX_CD_BYTES / DOC_ZIP_MAX_ENTRIES) - 46;
+    const innerEntries = Array.from({ length: DOC_ZIP_MAX_ENTRIES - 2 }, (_, i): ZipBuildEntry => ({ name: `x/${String(i).padStart(nameLen - 2, '0')}`, method: 0 }));
+    const inner = buildZip(xlsxEntries(innerEntries));
+    // 안쪽이 상한 거부(→ 조용히 false)가 아니라 실제로 목록 끝까지 읽히는 최대 크기인지 먼저 고정.
+    expect(listZip(inner, budget)?.entries).toHaveLength(DOC_ZIP_MAX_ENTRIES);
+    const head = pptxEntries([{ name: 'ppt/embeddings/e0.bin', data: inner, method: 0 }]);
+    const firstLocal = head.slice(0, 2).reduce((sum, e) => sum + 30 + Buffer.byteLength(e.name as string) + (e.data?.length ?? 0), 0);
+    // 같은 내장 데이터를 가리키는 CD 레코드(상한 + 16개). 바깥 스캔 창에 안쪽 EOCD가 들어오지 않게 64 KiB 패딩을 둔다.
+    const aliases = Array.from({ length: DOC_EMBEDDED_INSPECT_MAX + 16 }, (_, i): ZipBuildEntry => ({ name: `ppt/embeddings/e${i + 1}.bin`, method: 0, localHeaderOffset: firstLocal, cdSize: inner.length }));
+    const outer = buildZip([...head, { name: 'ppt/media/pad.bin', data: Buffer.alloc(70_000), method: 0 }, ...aliases]);
+    let calls = 0;
+    const counting: SniffBudget = { now: () => { calls += 1; return performance.now(); }, deadline: performance.now() + DOC_SNIFF_DEADLINE_MS };
+    const t0 = performance.now();
+    const match = classifyFile(outer, 'pptx', counting);
+    const ms = performance.now() - t0;
+    expect(match).toMatchObject({ mime: PPTX, hasMacros: false });
+    expect(ms).toBeLessThan(DOC_SNIFF_DEADLINE_MS);
+    console.info(JSON.stringify({ event: 'embedded_macros_worst_case', inner_bytes: inner.length, outer_bytes: outer.length, inspected: DOC_EMBEDDED_INSPECT_MAX, deadline_checks: calls, ms: Math.round(ms) }));
   });
 });

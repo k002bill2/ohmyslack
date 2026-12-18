@@ -241,6 +241,19 @@ function verifyCandidates(b: Buffer, e: Eocd, entries: readonly ZipEntry[], cand
 }
 
 /**
+ * 무압축(method 0) 엔트리의 데이터 전체 범위(복사 없는 subarray). 내장 개체 목록 검사용 — 안쪽도 목록 판정기만 읽는다.
+ * method != 0·암호화·로컬 헤더 불일치·범위 밖이면 undefined.
+ */
+export function storedData(b: Buffer, entry: ZipEntry): Buffer | undefined {
+  if (entry.method !== 0 || (entry.flags & FLAG_ENCRYPTED) !== 0) return undefined;
+  const at = entry.localHeaderOffset;
+  if (at + LOCAL_FIXED_LEN > b.length || b.readUInt32LE(at) !== SIG_LOCAL) return undefined;
+  const start = at + LOCAL_FIXED_LEN + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28);
+  if (start + entry.compressedSize > b.length) return undefined;
+  return b.subarray(start, start + entry.compressedSize);
+}
+
+/**
  * 무압축(method 0) 엔트리 데이터 접두의 고정 길이 읽기. 로컬 헤더(PK\x03\x04)를 확인하고 30+이름+extra를 건너뛴다.
  * method != 0·암호화·범위 밖이면 undefined. 최대 min(n, compressedSize) 바이트만 읽는다(잘라 내지 않고 범위 밖이면 undefined).
  */

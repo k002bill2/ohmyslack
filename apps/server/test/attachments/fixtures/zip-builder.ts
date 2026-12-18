@@ -13,6 +13,8 @@ export interface ZipBuildEntry {
   localSignature?: number;
   /** CD 레코드의 로컬 헤더 오프셋만 덮어쓴다(실제 배치는 그대로). */
   localHeaderOffset?: number;
+  /** CD 레코드의 압축·원래 크기만 덮어쓴다(실제 배치는 그대로 — localHeaderOffset과 함께 다른 엔트리 데이터를 가리킬 때). */
+  cdSize?: number;
   /** 이 엔트리 데이터 뒤(다음 로컬 헤더 또는 CD 앞)에 끼우는 바이트. 뒤 오프셋은 이 길이만큼 밀린다. */
   gapAfter?: Buffer;
 }
@@ -53,15 +55,15 @@ function localHeader(name: Buffer, data: Buffer, method: number, flags: number, 
   return Buffer.concat([h, name, extra, data]);
 }
 
-function cdRecord(name: Buffer, data: Buffer, method: number, flags: number, offset: number): Buffer {
+function cdRecord(name: Buffer, size: number, method: number, flags: number, offset: number): Buffer {
   const h = Buffer.alloc(46);
   h.writeUInt32LE(0x02014b50, 0);
   h.writeUInt16LE(20, 4);
   h.writeUInt16LE(20, 6);
   h.writeUInt16LE(flags, 8);
   h.writeUInt16LE(method, 10);
-  h.writeUInt32LE(data.length, 20);
-  h.writeUInt32LE(data.length, 24);
+  h.writeUInt32LE(size, 20);
+  h.writeUInt32LE(size, 24);
   h.writeUInt16LE(name.length, 28);
   h.writeUInt32LE(offset, 42);
   return Buffer.concat([h, name]);
@@ -101,7 +103,7 @@ export function buildZip(entries: readonly ZipBuildEntry[], options: ZipBuildOpt
       localHeader(name, data, method, flags, e.localExtra ?? Buffer.alloc(0), e.localSignature ?? 0x04034b50),
       e.gapAfter ?? Buffer.alloc(0),
     ]);
-    records.push(cdRecord(name, data, method, flags, e.localHeaderOffset ?? offset));
+    records.push(cdRecord(name, e.cdSize ?? data.length, method, flags, e.localHeaderOffset ?? offset));
     locals.push(local);
     offset += local.length;
   }
