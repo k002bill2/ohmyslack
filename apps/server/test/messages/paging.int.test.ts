@@ -8,8 +8,11 @@ import { history, replies, send } from './msg-int-harness.js';
 
 let ctx: ConvIntContext;
 
+/** 이 테스트의 앱 풀 크기(createTestSchema 기본값과 같다 — 동시성 상한의 근거라 명시한다). */
+const TEST_POOL_MAX = 4;
+
 beforeEach(async () => {
-  ctx = await setupConvInt();
+  ctx = await setupConvInt({}, { max: TEST_POOL_MAX });
 });
 
 afterEach(async () => {
@@ -20,10 +23,15 @@ afterEach(async () => {
 const TOTAL_SENDS = 10_000;
 /** 답글 대상이 될 사전 원문 수. */
 const PRE_ROOTS = 20;
-/** 동시에 in-flight인 전송 수 상한. */
-const CONCURRENCY = Number(process.env.PAGING_CONC ?? 24);
+/**
+ * 동시에 in-flight인 전송 수 상한 = 풀 크기. 풀보다 많이 띄우면 초과분이 풀 대기열에 쌓여, 부하로 트랜잭션이 느려질 때
+ * 대기(≈ 대기열 길이 / 풀 크기 × 트랜잭션 시간)가 연결 대기 상한(POOL_CONNECTION_TIMEOUT_MS)을 넘어 500 db_pool_timeout이 난다.
+ */
+const CONCURRENCY = Number(process.env.PAGING_CONC ?? TEST_POOL_MAX);
 /** 사용자당 세션 수(세션 행 경합 분산). */
 const SESSIONS_PER_USER = 3;
+/** 전송 1건당 시간 예산. 실측: 부하(load average 20~200, 10코어, yes×8 포함) 아래 동시성 4로 1만 건 107,626~235,154ms ≈ 11~24ms/건 → 최악의 약 2.5배. */
+const SEND_BUDGET_MS = 60;
 /** 역방향 페이징을 시작하기 전 커밋돼 있어야 할 전송 수. */
 const PAGING_START_AFTER = 2_000;
 
@@ -150,5 +158,5 @@ describe('이력 페이징', () => {
       expect(seqs).toEqual([...seqs].sort((x, y) => x - y));
       expect(second.map((m) => m.id)).toEqual(first.map((m) => m.id));
     }
-  }, 180_000);
+  }, TOTAL_SENDS * SEND_BUDGET_MS);
 });

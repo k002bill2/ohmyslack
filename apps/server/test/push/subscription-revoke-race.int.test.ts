@@ -16,6 +16,13 @@ afterEach(async () => {
 });
 
 const ROUNDS = 20;
+/**
+ * 한 라운드(로그인 argon2 해시 + 구독 + 겹친 등록·폐기 + 검증 쿼리)의 시간 예산. 기본 testTimeout 5초는 20~40라운드에 빠듯하다:
+ * 실측(load average ~200) (a)~(c) 20라운드 3.1~3.8초 ≈ 190ms/라운드, (d) 40라운드 + 재설정 해시 20회는 5초 초과.
+ * 교착은 Postgres deadlock_timeout 뒤 40P01 오류(revokeError·500)로 드러나므로 예산을 늘려도 검출력은 같다.
+ */
+const ROUND_BUDGET_MS = 1000;
+const TEST_TIMEOUT_MS = ROUNDS * ROUND_BUDGET_MS;
 
 async function waitForLockWait(pool: pg.Pool): Promise<void> {
   for (let i = 0; i < 200; i += 1) {
@@ -56,7 +63,7 @@ async function countFor(c: PushIntContext, userId: string): Promise<number> {
 }
 
 describe('push 구독 등록 ∥ 계정 폐기 교착', () => {
-  it('(a) 등록이 그 사용자의 기존 구독(같은 세션)을 정리하는 중 비활성화가 겹쳐도 교착 0, 비활성화가 이기면 구독 0행·등록 거부', async () => {
+  it('(a) 등록이 그 사용자의 기존 구독(같은 세션)을 정리하는 중 비활성화가 겹쳐도 교착 0, 비활성화가 이기면 구독 0행·등록 거부', { timeout: TEST_TIMEOUT_MS }, async () => {
     const c = (ctx = await setupPushInt());
     for (let i = 0; i < ROUNDS; i += 1) {
       const b = await as(c.conv.app, 'b');
@@ -70,7 +77,7 @@ describe('push 구독 등록 ∥ 계정 폐기 교착', () => {
     }
   });
 
-  it('(b) 소유 이전으로 다른 사용자 구독을 지우는 등록 ∥ 그 다른 사용자 비활성화 → 교착 0, 등록은 성공하고 소유는 등록자', async () => {
+  it('(b) 소유 이전으로 다른 사용자 구독을 지우는 등록 ∥ 그 다른 사용자 비활성화 → 교착 0, 등록은 성공하고 소유는 등록자', { timeout: TEST_TIMEOUT_MS }, async () => {
     const c = (ctx = await setupPushInt());
     const a = await as(c.conv.app, 'a');
     for (let i = 0; i < ROUNDS; i += 1) {
@@ -88,7 +95,7 @@ describe('push 구독 등록 ∥ 계정 폐기 교착', () => {
     }
   });
 
-  it('(c) 실제 비활성화 API ∥ 등록을 동시에 실행해도 교착·500이 없고 결과가 일관된다', async () => {
+  it('(c) 실제 비활성화 API ∥ 등록을 동시에 실행해도 교착·500이 없고 결과가 일관된다', { timeout: TEST_TIMEOUT_MS }, async () => {
     const c = (ctx = await setupPushInt());
     const owner = await as(c.conv.app, 'a');
     for (let i = 0; i < ROUNDS; i += 1) {
@@ -105,7 +112,7 @@ describe('push 구독 등록 ∥ 계정 폐기 교착', () => {
     }
   });
 
-  it('(d) 비밀번호 재설정 트랜잭션 ∥ 등록: 고정 겹침 20회·실제 동시 20회 모두 교착 0, 재설정 뒤 그 사용자 구독 0행', async () => {
+  it('(d) 비밀번호 재설정 트랜잭션 ∥ 등록: 고정 겹침 20회·실제 동시 20회 모두 교착 0, 재설정 뒤 그 사용자 구독 0행', { timeout: 2 * TEST_TIMEOUT_MS }, async () => {
     const c = (ctx = await setupPushInt());
     const email = (await c.conv.schema.pool.query<{ email_norm: string }>('SELECT email_norm FROM users WHERE id = $1', [c.conv.ids.b])).rows[0]?.email_norm ?? '';
     for (let i = 0; i < ROUNDS; i += 1) {
