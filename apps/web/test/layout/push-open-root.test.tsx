@@ -1,5 +1,6 @@
 /** push-open-root: 알림으로 연 종료 앱 — 목록(`/?open=`)을 바닥에 두고 대상 대화를 push(UI_STATES §3-3 T7). 참고 출처: 일반 관념(모바일 딥링크 백스택 합성). */
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
 import { createMemoryDataSource, type DataSource, type Snapshot } from '../../src/data';
@@ -84,7 +85,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(width: number, h: MemoryHistory, source: DataSource = controlled(snapshot()).source) {
+function mount(width: number, h: MemoryHistory, source: DataSource = controlled(snapshot()).source, strict = false) {
   installViewport(width);
   const base = window.matchMedia;
   window.matchMedia = ((query: string) =>
@@ -92,7 +93,8 @@ function mount(width: number, h: MemoryHistory, source: DataSource = controlled(
   const replace = vi.spyOn(h, 'replace');
   const push = vi.spyOn(h, 'push');
   const navigate = vi.spyOn(h, 'navigate');
-  const view = render(<AppShell dataSource={source} history={h} />);
+  const shell = <AppShell dataSource={source} history={h} />;
+  const view = render(strict ? <StrictMode>{shell}</StrictMode> : shell);
   return { view, replace, push, navigate };
 }
 const spaces = () => screen.queryByRole('navigation', { name: '공간' });
@@ -284,4 +286,62 @@ describe('알림으로 연 종료 앱: 목록 바닥 + 대상 push(push-open-roo
     expect(h.pathname()).toBe('/');
   });
 
+  it('POR-FIX1 P3-3 StrictMode 마운트에서도 대상은 1회만 쌓인다', async () => {
+    const h = createMemoryHistory(THREAD);
+    const { push, navigate } = mount(390, h, controlled(snapshot()).source, true);
+    await paint();
+    await paint();
+    expect(push.mock.calls).toEqual([[`/c/${C1}`]]);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(h.entries().slice(0, 2)).toEqual([THREAD, `/c/${C1}`]);
+    expect(h.entries()).toHaveLength(3);
+  });
+
+  it('POR-FIX1 P3-3 401 → 로그인 화면 → 재로그인 뒤에도 대상 push 0, 목록 착지', async () => {
+    installViewport(390);
+    const server = new FakeServer();
+    let authed = false;
+    const me = { status: 200, body: { user: { id: 'x', email: 'a@x', display_name: 'A', role: 'member' }, csrf_token: 'csrf-1' } };
+    server.on('GET /api/me', () => (authed ? me : { status: 401 }));
+    server.on('POST /api/auth/login', () => {
+      authed = true;
+      return { status: 204 };
+    });
+    const h = createMemoryHistory(THREAD);
+    const push = vi.spyOn(h, 'push');
+    const navigate = vi.spyOn(h, 'navigate');
+    render(
+      <LiveApp
+        fetch={server.fetch}
+        history={h}
+        replacePath={(path) => h.replace(path)}
+        createSource={(deps) =>
+          createHttpDataSource({
+            ...deps,
+            wsUrl: 'wss://oms.test/api/ws',
+            createSocket: server.createSocket,
+            storage: new MemoryStorage(),
+            isOnline: () => true,
+            setTimer: () => 0,
+            clearTimer: () => undefined,
+          })
+        }
+      />,
+    );
+    const settleAll = async () => {
+      for (let i = 0; i < 8; i += 1) {
+        await act(flush);
+        await step();
+      }
+    };
+    await settleAll();
+    expect(h.entries()).toEqual(['/login']);
+    fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'a@x' } });
+    fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'pw-12345678' } });
+    fireEvent.submit(screen.getByRole('button', { name: '로그인' }).closest('form') as HTMLFormElement);
+    await settleAll();
+    expect(spaces()).not.toBeNull();
+    expect(push.mock.calls.filter(([p]) => p.startsWith('/c/'))).toEqual([]);
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });
