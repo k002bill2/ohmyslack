@@ -255,4 +255,20 @@ describe('알림으로 연 종료 앱: 목록 바닥 + 대상 push(push-open-roo
     expect(navigate).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
+
+  it('POR-FIX1 P2-1 목록 오류(listState: error)면 push 0, 「다시 시도」로 ready가 되면 1회·앵커 보존', async () => {
+    const { source, settle } = controlled({ ...snapshot(), listState: 'error' });
+    const h = createMemoryHistory(BODY);
+    const { navigate, push } = mount(390, h, source);
+    await paint();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(h.entries()).toEqual([BODY]);
+    await settle({ listState: 'ready' });
+    await paint();
+    expect(navigate.mock.calls).toEqual([[`/c/${C1}#message-${M2}`]]);
+    expect(h.entries()).toHaveLength(2);
+    expect(document.querySelector(`.conversation-pane [data-message-id="${M2}"]`)?.getAttribute('data-highlighted')).toBe('true');
+  });
+
 });
