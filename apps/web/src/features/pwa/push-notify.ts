@@ -199,6 +199,8 @@ export interface PushHandlerDeps {
   readonly fetchPreview: (messageId: string) => Promise<string | null>;
   readonly clients: ClientsLike;
   readonly origin: string;
+  /** 종료된 앱을 열 때 붙이는 1회 진입 표식(8자 [a-z0-9]). 없으면 무작위(UI_STATES §3-3 T7). */
+  readonly nonce?: () => string;
 }
 
 /** 알림 data의 url을 같은 출처 경로로만 받아들인다(다른 출처·형식 이상이면 `/`). */
@@ -213,7 +215,22 @@ function sameOriginPath(data: unknown, origin: string): string {
   }
 }
 
-async function openOrFocus(clients: ClientsLike, origin: string, path: string): Promise<void> {
+const NONCE_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+function randomNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (b) => NONCE_CHARS[b % NONCE_CHARS.length]).join('');
+}
+
+/**
+ * 창이 없을 때(종료된 앱) 여는 주소: 목록 `/`에 대상을 `?open=`·1회 표식 `&n=`으로 실어 연다(UI_STATES §3-3 T7) —
+ * 앱이 목록을 그린 뒤 대상 대화로 실제 문서 이동해 시스템 뒤로가 목록 문서로 간다.
+ */
+function coldOpenPath(path: string, nonce: () => string): string {
+  return path === '/' ? '/' : `/?open=${encodeURIComponent(path)}&n=${nonce()}`;
+}
+
+async function openOrFocus(clients: ClientsLike, origin: string, path: string, nonce: () => string): Promise<void> {
   const target = new URL(path, origin).href;
   const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
   const existing = windows.find((c) => {
@@ -224,7 +241,7 @@ async function openOrFocus(clients: ClientsLike, origin: string, path: string): 
     }
   });
   if (existing === undefined) {
-    await clients.openWindow(target);
+    await clients.openWindow(new URL(coldOpenPath(path, nonce), origin).href);
     return;
   }
   await existing.focus();
@@ -256,7 +273,7 @@ export function createPushHandlers(deps: PushHandlerDeps) {
     onNotificationClick(event: NotificationClickEventLike): void {
       event.notification.close();
       const path = sameOriginPath(event.notification.data, deps.origin);
-      event.waitUntil(openOrFocus(deps.clients, deps.origin, path));
+      event.waitUntil(openOrFocus(deps.clients, deps.origin, path, deps.nonce ?? randomNonce));
     },
   };
 }

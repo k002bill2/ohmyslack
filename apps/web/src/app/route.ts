@@ -104,6 +104,10 @@ export interface RouteHistory {
   navigate?(path: string): void;
   /** 뒤로·앞으로(`popstate`) 때 호출. 해제 함수를 돌려준다. */
   listen(onPop: () => void): () => void;
+  /** 실제 문서 이동(`location.assign`). 알림 진입 `/?open=` 목록 문서에서 대상 대화로 갈 때만 쓴다(UI_STATES §3-3 T7). */
+  assign?(url: string): void;
+  /** 이번 문서가 새 이동으로 처음 로드됐는지(새로고침·뒤로 복귀가 아님). 없으면 판정하지 않는다(T7). */
+  freshLoad?(): boolean;
 }
 
 /** `window.history` 배선. */
@@ -120,6 +124,11 @@ export const browserHistory: RouteHistory = Object.freeze({
   listen(onPop: () => void) {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
+  },
+  assign: (url: string) => location.assign(url),
+  freshLoad() {
+    const entry = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return entry === undefined || entry.type === 'navigate';
   },
 });
 
@@ -168,6 +177,11 @@ export function createMemoryHistory(initial = '/'): MemoryHistory {
     listen(onPop) {
       listeners.add(onPop);
       return () => listeners.delete(onPop);
+    },
+    /** 새 문서 이동 흉내: 항목만 쌓는다(이 문서의 popstate 구독자는 알리지 않는다). */
+    assign(url) {
+      stack = [...stack.slice(0, index + 1), url];
+      index = stack.length - 1;
     },
     entries: () => [...stack],
     back() {
