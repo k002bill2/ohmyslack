@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { SNIFF_DEADLINE_EVERY, type SniffBudget } from '../../src/modules/attachments/doc-budget.js';
 import { checkExtension, classify, DOC_EMBEDDED_INSPECT_MAX, DOC_EMBEDDED_INSPECT_MAX_BYTES, scanEmbedded, type DocMatch } from '../../src/modules/attachments/doc-sniff.js';
+import { listOle } from '../../src/modules/attachments/ole-list.js';
 import { listZip } from '../../src/modules/attachments/zip-list.js';
-import { DOC_SNIFF_DEADLINE_MS, DOC_ZIP_EOCD_SCAN_BYTES, DOC_ZIP_MAX_CD_BYTES, DOC_ZIP_MAX_ENTRIES } from '../../src/shared.js';
+import { DOC_OLE_MAX_DIR_SECTORS, DOC_SNIFF_DEADLINE_MS, DOC_ZIP_EOCD_SCAN_BYTES, DOC_ZIP_MAX_CD_BYTES, DOC_ZIP_MAX_ENTRIES } from '../../src/shared.js';
 import { buildOle, docTree, macrosStorage, vbaProjectCurStorage, xlsTree } from './fixtures/ole-builder.js';
 import { buildZip, docxEntries, hwpxEntries, pptxEntries, xlsxEntries, type ZipBuildEntry } from './fixtures/zip-builder.js';
 
@@ -203,6 +204,63 @@ describe('내장 개체 검사 비용 상한', () => {
     expect(readBytes).toBeLessThan(DOC_EMBEDDED_INSPECT_MAX_BYTES);
     expect(box.calls).toBe(DOC_EMBEDDED_INSPECT_MAX * 2);
     timed('max_scan_window', outer);
+  });
+
+  // OLE 계상 = 헤더 512 B + 섹터 단계 수 × 섹터 크기(FAT·디렉터리·미니 FAT 체인·미니 FAT 표 섹터마다 1단계).
+  const OLE_HEADER = 512;
+  const oleRead = (ole: Buffer, ss: number): number => OLE_HEADER + (listOle(ole, budget)?.steps ?? 0) * ss;
+  // 디렉터리 섹터 상한까지 채운 v4(4 KiB 섹터) OLE — 안쪽 OLE 한 개가 읽을 수 있는 최대에 가까운 목록.
+  const maxDirOle = (): Buffer => buildOle(docTree(), { major: 4, extraDirSectors: DOC_OLE_MAX_DIR_SECTORS - 1 });
+
+  it('무압축 내장 OLE는 헤더 + 읽은 섹터만큼 계상 — 정상 1건·디렉터리 순환으로 도중 거부 1건(거부도 셈)', () => {
+    const ok = buildOle(docTree());
+    const cyclic = buildOle(docTree(), { cyclicFat: true });
+    // v3 정상: FAT 1 + 디렉터리 1 + 미니 FAT 체인 1 + 미니 FAT 표 1 = 4단계. 순환: FAT 1 + 디렉터리 1단계 뒤 ole_cycle.
+    const okBytes = OLE_HEADER + 4 * 512;
+    const cyclicBytes = OLE_HEADER + 2 * 512;
+    expect(oleRead(ok, 512)).toBe(okBytes);
+    expect(thrown(() => listOle(cyclic, budget))).toMatchObject({ reason: 'ole_cycle' });
+    const outer = pptxWith([
+      { name: 'ppt/embeddings/oleObject1.bin', data: ok, method: 0 },
+      { name: 'ppt/embeddings/oleObject2.bin', data: cyclic, method: 0 },
+      pad,
+    ]);
+    expect(scanOf(outer)).toEqual({ macros: false, inspected: 2, readBytes: okBytes + cyclicBytes });
+  });
+
+  it(`OLE 내장 누적 읽기가 ${DOC_EMBEDDED_INSPECT_MAX_BYTES} B에 닿으면 이후 내장 내용 검사를 멈춤`, () => {
+    const big = maxDirOle();
+    const perBig = oleRead(big, 4096);
+    const bigs = (n: number): ZipBuildEntry[] => Array.from({ length: n }, (_, i) => ({ name: `ppt/embeddings/oleObject${i + 1}.bin`, data: big, method: 0 }));
+    const late: ZipBuildEntry = { name: 'ppt/embeddings/late.bin', data: buildOle([...xlsTree(), vbaProjectCurStorage()]), method: 0 };
+    const needed = Math.ceil(DOC_EMBEDDED_INSPECT_MAX_BYTES / perBig);
+    expect(scanOf(pptxWith([...bigs(needed - 1), late, pad]))).toMatchObject({ macros: true, inspected: needed });
+    expect(scanOf(pptxWith([...bigs(needed), late, pad]))).toEqual({ macros: false, inspected: needed, readBytes: needed * perBig });
+  });
+
+  it('(x) 최악 OLE: 최대 CD 내장 뒤 마지막 개체가 최대 OLE — 총량 상한을 넘는 건 그 한 개의 읽기량까지, 이후 매크로는 감지 안 함', () => {
+    const inner = maxCdInner();
+    const perInner = DOC_ZIP_EOCD_SCAN_BYTES + cdSizeOf(inner);
+    const zips = Math.ceil(DOC_EMBEDDED_INSPECT_MAX_BYTES / perInner) - 1;
+    const ole = maxDirOle();
+    const steps = listOle(ole, budget)?.steps ?? 0;
+    expect(steps).toBeGreaterThanOrEqual(DOC_OLE_MAX_DIR_SECTORS);
+    const perOle = OLE_HEADER + steps * 4096;
+    expect(zips * perInner).toBeLessThan(DOC_EMBEDDED_INSPECT_MAX_BYTES);
+    expect(zips * perInner + perOle).toBeGreaterThanOrEqual(DOC_EMBEDDED_INSPECT_MAX_BYTES);
+    const outer = pptxWith([
+      ...Array.from({ length: zips }, (_, i): ZipBuildEntry => ({ name: `ppt/embeddings/e${i}.bin`, data: inner, method: 0 })),
+      { name: 'ppt/embeddings/oleObject1.bin', data: ole, method: 0 },
+      { name: 'ppt/embeddings/late.xlsx', data: macroXlsx(), method: 0 },
+      pad,
+    ]);
+    const { box, bgt } = counting();
+    expect(scanOf(outer, bgt)).toEqual({ macros: false, inspected: zips + 1, readBytes: zips * perInner + perOle });
+    // deadline 확인: ZIP 내장 = 1 + CD 순회 주기, OLE 내장 = 1 + listOle 진입 1 + 단계 SNIFF_DEADLINE_EVERY마다 1.
+    const zipCalls = 1 + Math.ceil(DOC_ZIP_MAX_ENTRIES / SNIFF_DEADLINE_EVERY);
+    expect(box.calls).toBe(zips * zipCalls + 2 + Math.floor(steps / SNIFF_DEADLINE_EVERY));
+    expect(classifyFile(outer, 'pptx')).toMatchObject({ mime: PPTX, hasMacros: false });
+    timed('max_cd_then_max_ole', outer);
   });
 
   it('같은 데이터 범위를 가리키는 별칭 CD 레코드는 한 번만 검사 — 개수 상한을 소모하지 않아 뒤의 내장 매크로도 감지, 바깥 판정 불변', () => {
