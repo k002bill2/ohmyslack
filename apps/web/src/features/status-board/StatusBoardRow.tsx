@@ -1,8 +1,9 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { StatusBoardItemView } from '../../data';
 import { STATUS_BOARD_COPY } from '../../ui/copy.js';
 import { StateGlyph } from './icons.js';
 import { StatusRowCopyChip } from './StatusRowCopyChip.js';
+import { StatusRowDismissButton, StatusRowNote, useRowDismiss, type StatusDismissHandler } from './StatusRowDismiss.js';
 import { fullTime, itemTime } from './summarize.js';
 
 export interface StatusBoardRowProps {
@@ -12,6 +13,10 @@ export interface StatusBoardRowProps {
   /** 이동 대상(목록에 있고 나가지 않은 대화일 때만). null이면 비링크 행(탭 정류장 0). */
   readonly href: string | null;
   readonly onOpen: (href: string, item: { readonly botUserId: string; readonly itemId: string }) => void;
+  /** 「확인」(dismiss) 요청 — `/status`만 넘긴다(레이어·머리 칩은 없음 → 버튼 0, UI_STATES §2-24-22). */
+  readonly onDismiss?: StatusDismissHandler;
+  /** 「확인」 404(이미 정리됨) 뒤 목록 재조회 1회. */
+  readonly onDismissGone?: () => void;
 }
 
 /** 링크 대상: link가 있고 그 대화가 목록에 있고 `left !== true`일 때만(§2-24-3 링크 행). */
@@ -41,9 +46,23 @@ export function rowFocusTarget(root: ParentNode, key: { readonly botUserId: stri
  * 링크 행은 stretched link: `<a>`는 상태 이름 + label만 감싸고 `::after`가 행 전체를 덮는다.
  * detail·시각은 `aria-describedby`로 링크 설명에 들어간다(링크 밖 컨트롤이 링크 이름에 섞이지 않게).
  */
-export function StatusBoardRow({ botUserId, item, now, href, onOpen }: StatusBoardRowProps) {
+export function StatusBoardRow({ botUserId, item, now, href, onOpen, onDismiss, onDismissGone }: StatusBoardRowProps) {
   const time = itemTime(item, now);
   const baseId = useId();
+  const li = useRef<HTMLLIElement>(null);
+  const dismissable = item.dismiss === true && onDismiss !== undefined;
+  const dismiss = useRowDismiss(onDismiss, botUserId, item.id, () => {
+    // 404로 버튼이 사라지기 전: 버튼에 있던 포커스를 같은 항목 링크 → 번호 칩 → 상태판 h2로(STF3, body 금지).
+    const el = li.current;
+    const active = document.activeElement;
+    if (el !== null && active instanceof HTMLElement && active.matches('.status-row-dismiss') && el.contains(active)) {
+      const target = rowFocusTarget(el.parentElement ?? el, { botUserId, itemId: item.id }) ?? el.closest('[data-status-board]')?.querySelector<HTMLElement>('h2');
+      target?.focus({ preventScroll: true });
+    }
+    onDismissGone?.();
+  });
+  const withButton = dismissable && dismiss.state.kind !== 'gone';
+  const noteId = `${baseId}-note`;
   const hasDetail = item.detail !== undefined && item.detail !== '';
   const withCopy = hasCopy(item);
   const detailId = `${baseId}-detail`;
@@ -58,7 +77,7 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen }: StatusBoa
     </>
   );
   return (
-    <li className="status-row" data-status-item={item.id} data-status-bot={botUserId}>
+    <li ref={li} className="status-row" data-status-item={item.id} data-status-bot={botUserId}>
       <div className="status-row-body">
         <span className={`status-row-glyph is-${item.state}`}>
           <StateGlyph state={item.state} />
@@ -90,13 +109,15 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen }: StatusBoa
               {withCopy && <StatusRowCopyChip code={item.copy ?? ''} />}
             </span>
           )}
+          {dismissable && <StatusRowNote id={noteId} state={dismiss.state} />}
         </span>
-        <span className="status-row-time">
+        <span className={withButton ? 'status-row-time status-row-end' : 'status-row-time'}>
           {time !== null && (
             <time id={timeId} dateTime={time.iso} title={fullTime(time.iso)}>
               {time.text}
             </time>
           )}
+          {withButton && <StatusRowDismissButton label={item.label} state={dismiss.state} noteId={noteId} onClick={dismiss.start} />}
         </span>
       </div>
     </li>

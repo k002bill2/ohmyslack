@@ -876,4 +876,11 @@ export const STATUS_BOARD_COPY = Object.freeze({
   copyLabel: (code: string) => `${code} 복사`,
   copied: '복사됨',
   copyFailedShort: '실패',
+  /** G-276–G-281 항목 「확인」(dismiss, UI_STATES §2-24-22): 버튼 글자(기본·대기) · 행 안 상태 줄(실패·404) · 접근 이름 = title. 실패 상태 버튼 글자는 RETRY_LABEL(G-279). */
+  dismiss: '확인',
+  dismissPending: '확인 중…',
+  dismissFailed: (cause: string) => `확인하지 못했습니다. ${cause}`,
+  dismissGone: '이미 정리된 항목입니다',
+  dismissLabel: (label: string) => `${label} 확인`,
+  dismissRetryLabel: (label: string) => `${label} 확인 다시 시도`,
 });

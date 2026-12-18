@@ -160,7 +160,8 @@
   inset: 0;
 }
 .status-row-body:has(.status-row-link:hover),
-.status-row-body:has(.status-row-link):has(.status-row-copy:hover) {
+.status-row-body:has(.status-row-link):has(.status-row-copy:hover),
+.status-row-body:has(.status-row-link):has(.status-row-dismiss:hover) {
   background: var(--bg-hover);
 }
 .status-row-body:has(.status-row-link:focus-visible) {
@@ -294,6 +295,93 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-align: end;
+}
+/*
+ * 항목 「확인」(§2-24-22, ★B): dismiss 항목만 3열을 세로 flex로 바꿔 시각 아래에 버튼(링크 ::after 위 z-index 1 — 버튼만 확인, 나머지는 행 이동).
+ * 테두리 --border, 면 --bg-app, 글자 --text --text-sm. 높이 28(정밀)·32(compact·coarse), 최소 폭 32·44, 투명 ::after 세로 -2px → 히트 32 · -6px → 44.
+ * 세 글자(확인·확인 중…·다시 시도)를 한 칸에 겹쳐 폭 고정(번호 칩 선례). 대기(aria-disabled)는 테두리 --border-subtle·글자 --text-muted.
+ */
+.status-row-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+.status-row-dismiss {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  box-sizing: border-box;
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+  min-inline-size: 32px;
+  block-size: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-variant-numeric: normal;
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.status-row-dismiss::after {
+  content: '';
+  position: absolute;
+  inset: -2px 0;
+}
+[data-layout='compact'] .status-row-dismiss {
+  block-size: 32px;
+  min-inline-size: 44px;
+}
+[data-layout='compact'] .status-row-dismiss::after {
+  inset: -6px 0;
+}
+@media (pointer: coarse) {
+  .status-row-dismiss {
+    block-size: 32px;
+    min-inline-size: 44px;
+  }
+  .status-row-dismiss::after {
+    inset: -6px 0;
+  }
+}
+.status-row-dismiss:hover {
+  background: var(--bg-hover);
+}
+.status-row-dismiss:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.status-row-dismiss[aria-disabled='true'] {
+  border-color: var(--border-subtle);
+  background: var(--bg-app);
+  color: var(--text-muted);
+  cursor: default;
+}
+.status-row-dismiss-face {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.status-row-dismiss-face[data-active] {
+  visibility: visible;
+}
+/* 행 안 상태 줄(2열 마지막 자식, role=status): 비어 있으면 높이 0(여백도 0) — 기본 행 높이를 바꾸지 않는다. */
+.status-row-note {
+  font-size: var(--text-sm);
+  line-height: 15px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.status-row-note:not(:empty) {
+  margin-top: var(--space-1);
+}
+.status-row-note.is-error {
+  color: var(--danger-text);
 }
 [data-layout='compact'] .status-summary,
 [data-layout='compact'] .status-refresh-note {
