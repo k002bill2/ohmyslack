@@ -183,7 +183,7 @@ describe('후보 영역 검증 실패 사유 — 후보 종류에 맞춤', () =>
   });
 });
 
-describe('영역 경계·로컬 헤더 위조·후보 없는 겹침 정책', () => {
+describe('영역 경계·로컬 헤더 위조·후보 없는 겹침', () => {
   /** CD 레코드의 compressed_size만 덮어쓴다(로컬 헤더·배치는 그대로). 이름은 CD 시작 뒤에서 찾는다. */
   function withCdCompressedSize(zip: Buffer, name: string, size: number): Buffer {
     const out = Buffer.from(zip);
@@ -220,7 +220,7 @@ describe('영역 경계·로컬 헤더 위조·후보 없는 겹침 정책', () 
     expect(thrown(() => listZip(build(0x04034a50), budget))).toMatchObject(unsupported('zip_eocd_multi'));
   });
 
-  it('현재 정책: 후보 없으면 겹침 미검사 — 창 안 서명 후보 없는 겹친 엔트리 ZIP은 통과', () => {
+  it('정책: 후보가 없어도 겹침 검사 — 창 안 서명 후보 없는 겹친 엔트리 ZIP은 415 zip_overlap', () => {
     const data = pad(16);
     const zip = pptxWith([
       { name: 'ppt/media/a.bin', data, method: 0 },
@@ -228,7 +228,7 @@ describe('영역 경계·로컬 헤더 위조·후보 없는 겹침 정책', () 
     ]);
     expect(countInWindow(zip, EOCD)).toBe(1);
     expect(countInWindow(zip, ZIP64_EOCD) + countInWindow(zip, ZIP64_LOCATOR)).toBe(0);
-    expect(listed(zip)).toEqual(expect.arrayContaining(['ppt/media/a.bin', 'ppt/media/b.bin']));
+    expect(thrown(() => listZip(zip, budget))).toMatchObject(unsupported('zip_overlap'));
   });
 });
 

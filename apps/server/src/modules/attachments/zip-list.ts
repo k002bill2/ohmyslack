@@ -5,7 +5,7 @@ import type { SniffBudget } from './doc-budget.js';
 /**
  * ZIP 중앙 디렉터리 목록 판정기(정본: TRD §6-1-1 (1) 「ZIP 컨테이너 규칙」·(2) 자원 상한).
  * EOCD·중앙 디렉터리 **목록만** 읽는다. 압축 해제·XML 파싱은 0이고, 예외는 무압축 엔트리의 고정 길이 접두 읽기(readStoredPrefix),
- * 스캔 창 안 서명 후보가 있을 때 엔트리당 1회 로컬 헤더 고정 30바이트 읽기(verifyCandidates),
+ * 엔트리당 1회 로컬 헤더 고정 30바이트 읽기(dataRanges — 영역 겹침 상시 검사, 서명 후보 검증도 같은 영역을 씀),
  * 내장 개체 목록 검사용 무압축 엔트리의 로컬 헤더 고정 30바이트 + 데이터 범위 참조(storedData — 복사 없이 같은 목록 판정기에 넘김)뿐이다.
  * 추가 할당은 중앙 디렉터리 크기(DOC_ZIP_MAX_CD_BYTES)·엔트리 수에 비례한다.
  */
@@ -168,7 +168,7 @@ function walkCd(b: Buffer, e: Eocd, budget: SniffBudget): ZipEntry[] {
  */
 export function listZip(b: Buffer, budget: SniffBudget): ZipListing | undefined {
   if (b.length < 4 || b.readUInt32LE(0) !== SIG_LOCAL) return undefined;
-  // 읽는 양은 읽기 전에 센다: 스캔 창(1회분) → 선언 cd_size(상한 검사 통과 뒤, 레코드 순회 전) → 후보 검증 로컬 헤더.
+  // 읽는 양은 읽기 전에 센다: 스캔 창(1회분) → 선언 cd_size(상한 검사 통과 뒤, 레코드 순회 전) → 엔트리 로컬 헤더(영역 계산, 항상).
   chargeRead(budget, Math.min(b.length, DOC_ZIP_EOCD_SCAN_BYTES));
   const found = findEocd(b);
   const eocd = parseEocd(b, found.offset);
@@ -179,10 +179,9 @@ export function listZip(b: Buffer, budget: SniffBudget): ZipListing | undefined 
     ...found.before.map((at): Candidate => ({ at, reason: 'zip_eocd_multi' })),
     ...zip64.map((at): Candidate => ({ at, reason: 'zip64' })),
   ];
-  if (candidates.length > 0) {
-    chargeRead(budget, LOCAL_FIXED_LEN * entries.length);
-    verifyCandidates(b, eocd, entries, candidates, budget);
-  }
+  chargeRead(budget, LOCAL_FIXED_LEN * entries.length);
+  if (candidates.length > 0) verifyCandidates(b, eocd, entries, candidates, budget);
+  else dataRanges(b, eocd, entries, budget, NO_CANDIDATE_REASONS);
   return { entries };
 }
 
@@ -192,20 +191,29 @@ interface DataRange {
   readonly end: number;
 }
 
+/** 영역 계산 실패 사유. 서명 후보가 있으면 둘 다 후보 집합의 사유(verifyCandidates), 없으면 NO_CANDIDATE_REASONS. */
+interface RangeReasons {
+  readonly local: string;
+  readonly overlap: string;
+}
+
+const NO_CANDIDATE_REASONS: RangeReasons = { local: 'zip_local_offset', overlap: 'zip_overlap' };
+
 /**
- * 엔트리 데이터 영역을 로컬 헤더 오프셋 순으로 만든다. 로컬 헤더 서명·범위가 틀리거나, 데이터가 다음 로컬 헤더(마지막은 CD)를
- * 넘으면(영역 겹침) failReason. 결과 영역은 서로 겹치지 않고 start 오름차순이다.
+ * 엔트리 데이터 영역을 로컬 헤더 오프셋 순으로 만든다. 로컬 헤더 서명·범위가 틀리면 reasons.local, 데이터가 다음 로컬 헤더(마지막은 CD)를
+ * 넘으면(영역 겹침 — 같은 로컬 헤더를 가리키는 별칭 CD 레코드 포함) reasons.overlap. 결과 영역은 서로 겹치지 않고 start 오름차순이다.
+ * 데이터 디스크립터(flag bit 3)는 CD compressed_size로 끝을 잡으므로 디스크립터 바이트는 다음 로컬 헤더 앞 틈이 된다.
  */
-function dataRanges(b: Buffer, e: Eocd, entries: readonly ZipEntry[], budget: SniffBudget, failReason: Candidate['reason']): DataRange[] {
+function dataRanges(b: Buffer, e: Eocd, entries: readonly ZipEntry[], budget: SniffBudget, reasons: RangeReasons): DataRange[] {
   const sorted = [...entries].sort((x, y) => x.localHeaderOffset - y.localHeaderOffset);
   const ranges: DataRange[] = [];
   sorted.forEach((entry, i) => {
     if (i % SNIFF_DEADLINE_EVERY === 0) checkDeadline(budget);
     const lh = entry.localHeaderOffset;
-    if (lh + LOCAL_FIXED_LEN > e.cdOffset || b.readUInt32LE(lh) !== SIG_LOCAL) throw reject(failReason);
+    if (lh + LOCAL_FIXED_LEN > e.cdOffset || b.readUInt32LE(lh) !== SIG_LOCAL) throw reject(reasons.local);
     const start = lh + LOCAL_FIXED_LEN + b.readUInt16LE(lh + 26) + b.readUInt16LE(lh + 28);
     const end = start + entry.compressedSize;
-    if (end > (sorted[i + 1]?.localHeaderOffset ?? e.cdOffset)) throw reject(failReason);
+    if (end > (sorted[i + 1]?.localHeaderOffset ?? e.cdOffset)) throw reject(reasons.overlap);
     ranges.push({ start, end });
   });
   return ranges;
@@ -238,7 +246,7 @@ function verifyCandidates(b: Buffer, e: Eocd, entries: readonly ZipEntry[], cand
   const inCd = candidates.find((c) => c.at + SIG_LEN > e.cdOffset);
   if (inCd !== undefined) throw reject(inCd.reason);
   const failReason = candidates.some((c) => c.reason === 'zip_eocd_multi') ? 'zip_eocd_multi' : 'zip64';
-  const ranges = dataRanges(b, e, entries, budget, failReason);
+  const ranges = dataRanges(b, e, entries, budget, { local: failReason, overlap: failReason });
   candidates.forEach((c, i) => {
     if (i % SNIFF_DEADLINE_EVERY === 0) checkDeadline(budget);
     const r = rangeAtOrBefore(ranges, c.at);

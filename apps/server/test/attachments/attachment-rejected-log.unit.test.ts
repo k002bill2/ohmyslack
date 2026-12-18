@@ -37,6 +37,14 @@ interface Case {
 
 const CASES: readonly Case[] = [
   { label: 'ZIP 판정기 사유', bytes: buildZip(docxEntries(), { extraEocd: true }), declared: OCTET, name: 'a.docx', code: 'unsupported_media_type', reason: 'zip_eocd_multi' },
+  {
+    label: '겹친 엔트리 ZIP(후보 없음)',
+    bytes: buildZip(docxEntries([{ name: 'word/a.xml', data: Buffer.from('<a/>') }, { name: 'word/b.xml', localHeaderOffset: 0, cdSize: 32 }])),
+    declared: OCTET,
+    name: 'a.docx',
+    code: 'unsupported_media_type',
+    reason: 'zip_overlap',
+  },
   { label: '암호화 ZIP', bytes: buildZip(docxEntries([{ name: 'x.xml', flags: 1 }])), declared: OCTET, name: 'a.docx', code: 'encrypted_document', reason: 'zip_encrypted' },
   { label: '판정 0개(텍스트 아님)', bytes: Buffer.from([0x00, 0x01, 0x02]), declared: OCTET, name: 'a.txt', code: 'unsupported_media_type', reason: 'no_match' },
   { label: '미디어 선언 불일치', bytes: png(), declared: 'image/jpeg', code: 'unsupported_media_type', reason: 'media_mismatch' },
