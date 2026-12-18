@@ -20,6 +20,8 @@ export interface StatusBoardItemView {
   readonly link?: { readonly conversationId: string; readonly messageId?: string };
   /** 사람이 복사해 쓰는 짧은 식별 문자열(TRD R3.43). 없으면 번호 칩 없음. */
   readonly copy?: string;
+  /** 소유자가 「확인」으로 닫을 수 있는 항목(TRD R3.50 · UI_STATES §2-24-22). 없으면 버튼 없음. */
+  readonly dismiss?: true;
 }
 
 export interface StatusBoardView {
@@ -48,6 +50,12 @@ export interface StatusBoardState {
   resync(): Promise<void>;
   /** WS `status_board.updated`(shared 스키마로 검증된 값). */
   applyFrame(botUserId: string, board: WireBoard | null): void;
+  /**
+   * 「확인」(dismiss) 204 뒤 그 항목을 뺀다(프레임이 늦어도 행이 사라지게). 프레임처럼 그 봇의 프레임 순번을 올려
+   * 이 시점 전에 시작된 GET(제거 전 스냅샷)이 그 봇 항목을 되살리지 못하게 한다(REVIEW 3.13). 기억 revision은 그대로 —
+   * 서버 프레임(revision + 1)이 이어서 적용된다.
+   */
+  removeItem(botUserId: string, itemId: string): void;
   /** 401·로그아웃: 메모리 폐기 + 진행 중 GET 무효화. */
   clear(): void;
 }
@@ -65,6 +73,7 @@ function toItem(item: WireItem): StatusBoardItemView {
       ? {}
       : { link: Object.freeze({ conversationId: item.link.conversation_id, ...(item.link.message_id === undefined ? {} : { messageId: item.link.message_id }) }) }),
     ...(item.copy === undefined ? {} : { copy: item.copy }),
+    ...(item.dismiss === true ? { dismiss: true as const } : {}),
   });
 }
 
@@ -165,6 +174,15 @@ export function createStatusBoardState(deps: {
       if (remembered !== undefined && board.revision <= remembered) return;
       boards = new Map(boards).set(botUserId, toStatusBoardView(board));
       revisions = new Map(revisions).set(botUserId, board.revision);
+      publish();
+    },
+    removeItem(botUserId, itemId) {
+      const current = boards.get(botUserId);
+      if (current === undefined) return;
+      frameSeq += 1;
+      lastFrame = new Map(lastFrame).set(botUserId, frameSeq);
+      if (!current.items.some((i) => i.id === itemId)) return;
+      boards = new Map(boards).set(botUserId, Object.freeze({ ...current, items: Object.freeze(current.items.filter((i) => i.id !== itemId)) }));
       publish();
     },
     clear() {
