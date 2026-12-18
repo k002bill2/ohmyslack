@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { SniffBudget } from '../../src/modules/attachments/doc-budget.js';
-import { checkExtension, classify, DOC_EMBEDDED_INSPECT_MAX, type DocMatch } from '../../src/modules/attachments/doc-sniff.js';
+import { SNIFF_DEADLINE_EVERY, type SniffBudget } from '../../src/modules/attachments/doc-budget.js';
+import { checkExtension, classify, DOC_EMBEDDED_INSPECT_MAX, DOC_EMBEDDED_INSPECT_MAX_BYTES, scanEmbedded, type DocMatch } from '../../src/modules/attachments/doc-sniff.js';
 import { listZip } from '../../src/modules/attachments/zip-list.js';
-import { DOC_SNIFF_DEADLINE_MS, DOC_ZIP_MAX_CD_BYTES, DOC_ZIP_MAX_ENTRIES } from '../../src/shared.js';
+import { DOC_SNIFF_DEADLINE_MS, DOC_ZIP_EOCD_SCAN_BYTES, DOC_ZIP_MAX_CD_BYTES, DOC_ZIP_MAX_ENTRIES } from '../../src/shared.js';
 import { buildOle, docTree, macrosStorage, vbaProjectCurStorage, xlsTree } from './fixtures/ole-builder.js';
 import { buildZip, docxEntries, hwpxEntries, pptxEntries, xlsxEntries, type ZipBuildEntry } from './fixtures/zip-builder.js';
 
 /**
  * OOXML 안 내장 개체의 매크로 → has_macros(정본: TRD §6-1-1 (3) 「내장 개체」, THREAT_MODEL TM-ATT-07).
  * 내장 매크로는 hasMacros만 켜고 macroOoxml은 false — MIME·확장자는 바깥 형식 그대로(.pptx 415 아님).
- * 감지: 이름(매크로 형식 확장자, 압축 무관) + 무압축 내장 ZIP·OLE 목록(깊이 1, 앞 DOC_EMBEDDED_INSPECT_MAX개). 압축 내장 내용은 보지 않음.
+ * 감지: 이름(매크로 형식 확장자, 압축 무관) + 무압축 내장 ZIP·OLE 목록(깊이 1, 서로 다른 데이터 범위 앞 DOC_EMBEDDED_INSPECT_MAX개 · 누적 읽기 DOC_EMBEDDED_INSPECT_MAX_BYTES). 압축 내장 내용은 보지 않음.
  */
 const budget: SniffBudget = { now: () => 0, deadline: DOC_SNIFF_DEADLINE_MS };
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -144,24 +144,68 @@ describe('내장 개체 검사 비용 상한', () => {
     expect(thrown(() => classify(outer, 'pptx', ticking))).toMatchObject({ code: 'unsupported_media_type', reason: 'sniff_deadline' });
   });
 
-  it(`(x) 최악: 내장 엔트리 상한 초과 × 각 내장 CD 최대(엔트리 ${DOC_ZIP_MAX_ENTRIES}·CD ≤ ${DOC_ZIP_MAX_CD_BYTES} B) → 마감 안에 판정, 실측 ms`, () => {
+  // 최악 입력용 안쪽 ZIP: 엔트리 상한 × CD 최대(≈ DOC_ZIP_MAX_CD_BYTES). dupLast면 마지막 레코드 이름이 첫 이름과 같아 CD를 끝까지 읽은 뒤 거부.
+  const maxCdInner = (dupLast = false): Buffer => {
     const nameLen = Math.floor(DOC_ZIP_MAX_CD_BYTES / DOC_ZIP_MAX_ENTRIES) - 46;
-    const innerEntries = Array.from({ length: DOC_ZIP_MAX_ENTRIES - 2 }, (_, i): ZipBuildEntry => ({ name: `x/${String(i).padStart(nameLen - 2, '0')}`, method: 0 }));
-    const inner = buildZip(xlsxEntries(innerEntries));
-    // 안쪽이 상한 거부(→ 조용히 false)가 아니라 실제로 목록 끝까지 읽히는 최대 크기인지 먼저 고정.
-    expect(listZip(inner, budget)?.entries).toHaveLength(DOC_ZIP_MAX_ENTRIES);
-    const head = pptxEntries([{ name: 'ppt/embeddings/e0.bin', data: inner, method: 0 }]);
-    const firstLocal = head.slice(0, 2).reduce((sum, e) => sum + 30 + Buffer.byteLength(e.name as string) + (e.data?.length ?? 0), 0);
-    // 같은 내장 데이터를 가리키는 CD 레코드(상한 + 16개). 바깥 스캔 창에 안쪽 EOCD가 들어오지 않게 64 KiB 패딩을 둔다.
-    const aliases = Array.from({ length: DOC_EMBEDDED_INSPECT_MAX + 16 }, (_, i): ZipBuildEntry => ({ name: `ppt/embeddings/e${i + 1}.bin`, method: 0, localHeaderOffset: firstLocal, cdSize: inner.length }));
-    const outer = buildZip([...head, { name: 'ppt/media/pad.bin', data: Buffer.alloc(70_000), method: 0 }, ...aliases]);
-    let calls = 0;
-    const counting: SniffBudget = { now: () => { calls += 1; return performance.now(); }, deadline: performance.now() + DOC_SNIFF_DEADLINE_MS };
+    const name = (i: number): string => `x/${String(dupLast && i === DOC_ZIP_MAX_ENTRIES - 3 ? 0 : i).padStart(nameLen - 2, '0')}`;
+    return buildZip(xlsxEntries(Array.from({ length: DOC_ZIP_MAX_ENTRIES - 2 }, (_, i): ZipBuildEntry => ({ name: name(i), method: 0 }))));
+  };
+  const cdSizeOf = (zip: Buffer): number => zip.readUInt32LE(zip.length - 22 + 12);
+  // 바깥 스캔 창에 안쪽 EOCD가 들어오지 않게 끝에 64 KiB 넘는 패딩 엔트리를 둔다.
+  const pad: ZipBuildEntry = { name: 'ppt/media/pad.bin', data: Buffer.alloc(DOC_ZIP_EOCD_SCAN_BYTES + 1), method: 0 };
+  const scanOf = (outer: Buffer, bgt: SniffBudget = budget) => scanEmbedded(outer, listZip(outer, budget)?.entries ?? [], bgt);
+  const counting = () => {
+    const box = { calls: 0 };
+    const bgt: SniffBudget = { now: () => { box.calls += 1; return 0; }, deadline: DOC_SNIFF_DEADLINE_MS };
+    return { box, bgt };
+  };
+  const timed = (label: string, outer: Buffer): void => {
     const t0 = performance.now();
-    const match = classifyFile(outer, 'pptx', counting);
-    const ms = performance.now() - t0;
-    expect(match).toMatchObject({ mime: PPTX, hasMacros: false });
-    expect(ms).toBeLessThan(DOC_SNIFF_DEADLINE_MS);
-    console.info(JSON.stringify({ event: 'embedded_macros_worst_case', inner_bytes: inner.length, outer_bytes: outer.length, inspected: DOC_EMBEDDED_INSPECT_MAX, deadline_checks: calls, ms: Math.round(ms) }));
+    classify(outer, 'pptx', { now: () => performance.now(), deadline: performance.now() + DOC_SNIFF_DEADLINE_MS });
+    console.info(JSON.stringify({ event: 'embedded_macros_worst_case', label, outer_bytes: outer.length, ms: Math.round(performance.now() - t0) }));
+  };
+
+  it.each([
+    ['목록 끝까지 읽힘', false],
+    ['CD를 끝까지 읽은 뒤 마지막 레코드에서 거부', true],
+  ])(`(x) 최악 CD: 서로 다른 최대 CD 내장이 누적 ${DOC_EMBEDDED_INSPECT_MAX_BYTES} B에 닿으면 멈춤 — 그 뒤 내장 매크로는 감지 안 함(%s)`, (_label, dupLast) => {
+    const inner = maxCdInner(dupLast);
+    if (!dupLast) expect(listZip(inner, budget)?.entries).toHaveLength(DOC_ZIP_MAX_ENTRIES);
+    const perInner = DOC_ZIP_EOCD_SCAN_BYTES + cdSizeOf(inner);
+    const expected = Math.ceil(DOC_EMBEDDED_INSPECT_MAX_BYTES / perInner);
+    expect(expected).toBeLessThan(DOC_EMBEDDED_INSPECT_MAX);
+    const copies = Array.from({ length: expected + 2 }, (_, i): ZipBuildEntry => ({ name: `ppt/embeddings/e${i}.bin`, data: inner, method: 0 }));
+    const outer = pptxWith([...copies, { name: 'ppt/embeddings/late.xlsx', data: macroXlsx(), method: 0 }, pad]);
+    const { box, bgt } = counting();
+    const scan = scanOf(outer, bgt);
+    expect(scan).toEqual({ macros: false, inspected: expected, readBytes: expected * perInner });
+    // deadline 확인 = 내장마다 1회 + 안쪽 CD 순회 SNIFF_DEADLINE_EVERY 레코드마다 1회(벽시계 대신 횟수로 고정).
+    expect(box.calls).toBe(expected * (1 + Math.ceil(DOC_ZIP_MAX_ENTRIES / SNIFF_DEADLINE_EVERY)));
+    expect(classifyFile(outer, 'pptx')).toMatchObject({ mime: PPTX, hasMacros: false });
+    timed(dupLast ? 'max_cd_rejected' : 'max_cd', outer);
+  });
+
+  it(`(x) 최악 스캔 창: 스캔 창(${DOC_ZIP_EOCD_SCAN_BYTES} B) 이상 내장 ${DOC_EMBEDDED_INSPECT_MAX}개 → 개수 상한까지, 누적 읽기는 총량 상한 아래`, () => {
+    const inner = (i: number): Buffer => buildZip(xlsxEntries([{ name: `xl/media/f${i}.bin`, data: Buffer.alloc(DOC_ZIP_EOCD_SCAN_BYTES), method: 0 }]));
+    const inners = Array.from({ length: DOC_EMBEDDED_INSPECT_MAX + 1 }, (_, i) => inner(i));
+    const outer = pptxWith([...inners.map((data, i): ZipBuildEntry => ({ name: `ppt/embeddings/s${i}.xlsx`, data, method: 0 })), pad]);
+    const perInner = (data: Buffer): number => DOC_ZIP_EOCD_SCAN_BYTES + cdSizeOf(data);
+    const readBytes = inners.slice(0, DOC_EMBEDDED_INSPECT_MAX).reduce((sum, d) => sum + perInner(d), 0);
+    const { box, bgt } = counting();
+    expect(scanOf(outer, bgt)).toEqual({ macros: false, inspected: DOC_EMBEDDED_INSPECT_MAX, readBytes });
+    expect(readBytes).toBeLessThan(DOC_EMBEDDED_INSPECT_MAX_BYTES);
+    expect(box.calls).toBe(DOC_EMBEDDED_INSPECT_MAX * 2);
+    timed('max_scan_window', outer);
+  });
+
+  it('같은 데이터 범위를 가리키는 별칭 CD 레코드는 한 번만 검사 — 개수 상한을 소모하지 않아 뒤의 내장 매크로도 감지, 바깥 판정 불변', () => {
+    const head = pptxEntries([{ name: 'ppt/embeddings/e0.xlsx', data: plainXlsx(), method: 0 }]);
+    const firstLocal = head.slice(0, 2).reduce((sum, e) => sum + 30 + Buffer.byteLength(e.name as string) + (e.data?.length ?? 0), 0);
+    const aliases = Array.from({ length: DOC_EMBEDDED_INSPECT_MAX + 16 }, (_, i): ZipBuildEntry => ({ name: `ppt/embeddings/a${i}.xlsx`, method: 0, localHeaderOffset: firstLocal, cdSize: plainXlsx().length }));
+    const late: ZipBuildEntry = { name: 'ppt/embeddings/late.xlsx', data: macroXlsx(), method: 0 };
+    const outer = buildZip([...head, ...aliases, late, pad]);
+    expect(scanOf(outer)).toMatchObject({ macros: true, inspected: 2 });
+    expect(classifyFile(outer, 'pptx')).toMatchObject({ mime: PPTX, hasMacros: true, macroOoxml: false });
+    expect(scanOf(buildZip([...head, ...aliases, pad]))).toMatchObject({ macros: false, inspected: 1 });
   });
 });

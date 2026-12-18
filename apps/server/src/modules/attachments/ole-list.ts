@@ -1,5 +1,5 @@
 import { DOC_OLE_MAX_CHAIN_STEPS, DOC_OLE_MAX_DIR_ENTRIES, DOC_OLE_MAX_DIR_SECTORS } from '../../shared.js';
-import { checkDeadline, DocSniffError, reject, type SniffBudget } from './doc-budget.js';
+import { chargeRead, checkDeadline, DocSniffError, reject, SNIFF_DEADLINE_EVERY, type SniffBudget } from './doc-budget.js';
 
 /**
  * OLE(MS-CFB 복합 파일) 디렉터리 목록 판정기(정본: TRD §6-1-1 (1) 「OLE 컨테이너 규칙」·(2) 자원 상한).
@@ -36,7 +36,6 @@ const HEADER_DIFAT_SLOTS = 109;
 const DIR_ENTRY_BYTES = 128;
 const MINI_SECTOR_BYTES = 64;
 const MINI_CUTOFF = 4096;
-const DEADLINE_EVERY = 256;
 const ENCRYPTED_NAMES = new Set(['ENCRYPTIONINFO', 'ENCRYPTEDPACKAGE']);
 
 interface Ctx {
@@ -67,10 +66,12 @@ interface RawEntry {
   readonly size: number;
 }
 
+/** 단계 하나 = 섹터 하나(FAT·DIFAT·디렉터리·미니 FAT). 읽기 계측은 섹터 크기만큼 센다. */
 function step(ctx: Ctx): void {
   ctx.steps += 1;
   if (ctx.steps > DOC_OLE_MAX_CHAIN_STEPS) throw reject('ole_chain_steps');
-  if (ctx.steps % DEADLINE_EVERY === 0) checkDeadline(ctx.budget);
+  chargeRead(ctx.budget, ctx.ss);
+  if (ctx.steps % SNIFF_DEADLINE_EVERY === 0) checkDeadline(ctx.budget);
 }
 
 function sectorOffset(ctx: Ctx, sid: number): number {
@@ -255,6 +256,7 @@ function readMiniFat(ctx: Ctx, h: Header, fat: readonly number[]): number[] {
 export function listOle(b: Buffer, budget: SniffBudget): OleListing | undefined {
   if (b.length < SIGNATURE.length || !b.subarray(0, SIGNATURE.length).equals(SIGNATURE)) return undefined;
   checkDeadline(budget);
+  chargeRead(budget, HEADER_BYTES);
   const h = readHeader(b);
   const ctx: Ctx = { b, budget, ss: h.ss, fileSectors: Math.floor((b.length - h.ss) / h.ss), steps: 0 };
   // FAT 항목 수 ≤ 파일 섹터 수: 파일 밖 번호의 다음 칸은 sectorOffset 범위 검사로 어차피 쓰이지 않는다.
