@@ -46,7 +46,7 @@ describe('내장 개체 매크로 표지', () => {
     expect(checkExtension(match, 'pptx')).toEqual({ ok: true, ext: 'pptx' });
   });
 
-  it('(i) 이름 규칙: 매크로 형식 확장자면 압축(method 8)·내용 무관 true — 10종 모두, 대소문자 무시', () => {
+  it('(i) 이름 규칙: 매크로 형식 확장자면 압축(method 8)·내용 무관 true — 목록 전체, 대소문자 무시', () => {
     for (const ext of ['xlsm', 'xltm', 'xlam', 'xlsb', 'docm', 'dotm', 'pptm', 'potm', 'ppsm', 'ppam']) {
       expect(embeddedMacros([{ name: `ppt/embeddings/obj.${ext}`, data: Buffer.from('opaque'), method: 8 }]), ext).toBe(true);
     }
@@ -144,7 +144,7 @@ describe('내장 개체 검사 비용 상한', () => {
     expect(thrown(() => classify(outer, 'pptx', ticking))).toMatchObject({ code: 'unsupported_media_type', reason: 'sniff_deadline' });
   });
 
-  it('(x) 최악: 내장 엔트리 상한 초과 × 각 내장 CD 최대(엔트리 5,000·CD ≈ 2 MiB) → 마감 안에 판정, 실측 ms', () => {
+  it(`(x) 최악: 내장 엔트리 상한 초과 × 각 내장 CD 최대(엔트리 ${DOC_ZIP_MAX_ENTRIES}·CD ≤ ${DOC_ZIP_MAX_CD_BYTES} B) → 마감 안에 판정, 실측 ms`, () => {
     const nameLen = Math.floor(DOC_ZIP_MAX_CD_BYTES / DOC_ZIP_MAX_ENTRIES) - 46;
     const innerEntries = Array.from({ length: DOC_ZIP_MAX_ENTRIES - 2 }, (_, i): ZipBuildEntry => ({ name: `x/${String(i).padStart(nameLen - 2, '0')}`, method: 0 }));
     const inner = buildZip(xlsxEntries(innerEntries));
