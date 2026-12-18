@@ -4,8 +4,9 @@ import type { SniffBudget } from './doc-budget.js';
 
 /**
  * ZIP 중앙 디렉터리 목록 판정기(정본: TRD §6-1-1 (1) 「ZIP 컨테이너 규칙」·(2) 자원 상한).
- * EOCD·중앙 디렉터리 **목록만** 읽는다. 압축 해제·XML 파싱은 0이고, 예외는 무압축 엔트리의 고정 길이 접두 읽기(readStoredPrefix)와
- * 스캔 창 안 서명 후보가 있을 때 엔트리당 1회 로컬 헤더 고정 30바이트 읽기(verifyCandidates)뿐이다.
+ * EOCD·중앙 디렉터리 **목록만** 읽는다. 압축 해제·XML 파싱은 0이고, 예외는 무압축 엔트리의 고정 길이 접두 읽기(readStoredPrefix),
+ * 스캔 창 안 서명 후보가 있을 때 엔트리당 1회 로컬 헤더 고정 30바이트 읽기(verifyCandidates),
+ * 내장 개체 목록 검사용 무압축 엔트리의 로컬 헤더 고정 30바이트 + 데이터 범위 참조(storedData — 복사 없이 같은 목록 판정기에 넘김)뿐이다.
  * 추가 할당은 중앙 디렉터리 크기(DOC_ZIP_MAX_CD_BYTES)·엔트리 수에 비례한다.
  */
 export interface ZipEntry {
