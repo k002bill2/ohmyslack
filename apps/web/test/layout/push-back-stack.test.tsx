@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
-import { createMemoryDataSource } from '../../src/data';
+import { createMemoryDataSource, type DataSource, type Snapshot } from '../../src/data';
 import { createHttpDataSource } from '../../src/data/http-source.js';
 import { LiveApp } from '../../src/LiveApp.js';
 import { AppShell } from '../../src/features/layout/index.js';
@@ -102,9 +102,32 @@ describe('알림 앵커 유지(push-back-stack)', () => {
     Element.prototype.scrollIntoView = scrollIntoView;
   });
 
-  it('PBS-AC4 compact 본문 앵커: 깔기 후에도 대상 스크롤·강조, 뒤로 = 목록', async () => {
+  /** 운영 HTTP 소스처럼 처음엔 이력·답글이 아직 안 온 상태로 시작해, 깔기가 앵커 처리보다 먼저 돌게 한다. */
+  const pending = (initial: Snapshot) => {
+    let snap = initial;
+    const listeners = new Set<() => void>();
+    const source: DataSource = {
+      getSnapshot: () => snap,
+      subscribe: (l) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+      send: () => undefined,
+    };
+    const load = (patch: Partial<Snapshot>) => act(() => {
+      snap = { ...snap, ...patch };
+      listeners.forEach((l) => l());
+    });
+    return { source, load };
+  };
+
+  it('PBS-AC4 compact 본문 앵커: 깐 맨 위 항목이 해시를 보존 → 로드 후 대상 스크롤·강조·해시 제거, 뒤로 = 목록', async () => {
+    const { source, load } = pending({ ...ds().getSnapshot(), loadedHistory: null });
     const h = createMemoryHistory(`/c/${C1}#message-${M2}`);
-    const view = render(<AppShell dataSource={ds()} history={h} />);
+    const view = render(<AppShell dataSource={source} history={h} />);
+    expect(h.entries()).toEqual(['/', `/c/${C1}#message-${M2}`]);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    load({ loadedHistory: C1 });
     const target = view.container.querySelector<HTMLElement>(`.conversation-pane [data-message-id="${M2}"]`)!;
     expect(scrollIntoView.mock.contexts[0]).toBe(target);
     expect(target.getAttribute('data-highlighted')).toBe('true');
@@ -114,9 +137,13 @@ describe('알림 앵커 유지(push-back-stack)', () => {
     expect(spaces()).not.toBeNull();
   });
 
-  it('PBS-AC4 compact 스레드 답글 앵커: 스레드 패널 안 답글 강조, 뒤로 = 스레드 닫힘', async () => {
+  it('PBS-AC4 compact 스레드 답글 앵커: 깐 맨 위 항목이 해시를 보존 → 답글 로드 후 강조, 뒤로 = 스레드 닫힘', async () => {
+    const { source, load } = pending({ ...ds().getSnapshot(), loadedHistory: null, loadedReplies: [] });
     const h = createMemoryHistory(`/c/${C1}?thread=${M1}#message-${R1}`);
-    const view = render(<AppShell dataSource={ds()} history={h} />);
+    const view = render(<AppShell dataSource={source} history={h} />);
+    expect(h.entries()).toEqual(['/', `/c/${C1}`, `/c/${C1}?thread=${M1}#message-${R1}`]);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    load({ loadedHistory: C1, loadedReplies: [M1] });
     const target = view.container.querySelector<HTMLElement>(`.thread-panel [data-message-id="${R1}"]`)!;
     expect(scrollIntoView.mock.contexts[0]).toBe(target);
     expect(target.getAttribute('data-highlighted')).toBe('true');
