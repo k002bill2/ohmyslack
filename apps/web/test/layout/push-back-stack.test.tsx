@@ -275,4 +275,15 @@ describe('지연 깔기(push-back-stack fix2)', () => {
     expect(h.entries()).toEqual(['/', '/c/zz?thread=m1']);
   });
 
+  it('PBS-G3 목록 로드 중 다른 대화로 이동한 뒤 확정되면 깔지 않는다', () => {
+    installViewport(390);
+    const { source, settle } = coldStart();
+    const h = createMemoryHistory('/c/c1');
+    render(<AppShell dataSource={source} history={h} />);
+    act(() => h.push('/c/c2'));
+    const before = h.entries();
+    settle();
+    expect(h.entries()).toEqual(before);
+    expect(h.entries()[0]).not.toBe('/');
+  });
 });
