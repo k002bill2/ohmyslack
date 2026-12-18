@@ -78,7 +78,7 @@ export interface AppOptions {
   readonly preview?: PreviewOptions;
   /** 메시지 검색 저장소(TRD R3.39). authStore와 함께 주어질 때만 `GET /api/search`를 메인 리스너에 등록한다(봇 리스너 미등록). */
   readonly searchStore?: SearchStore;
-  /** 봇 상태판 저장소(TRD §2 `status_boards`, FR-BOT-12). conversationsStore와 함께 주어질 때만 `GET /api/status-boards`(메인)·봇 PUT/DELETE(domainServices.statusBoards)를 켠다. */
+  /** 봇 상태판 저장소(TRD §2 `status_boards`, FR-BOT-12). conversationsStore와 함께 주어질 때만 `GET /api/status-boards`·소유자 항목 확인 `POST /api/status-boards/:bot_user_id/dismiss`(메인)·봇 PUT/DELETE(domainServices.statusBoards)를 켠다. */
   readonly statusBoardStore?: StatusBoardStore;
   /** Web Push 구독 저장소(TRD §6-2). authStore와 함께 주어질 때만 push 라우트·전송을 켠다. */
   readonly pushStore?: PushStore;

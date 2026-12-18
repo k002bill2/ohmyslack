@@ -139,10 +139,13 @@ it('SBD-AC-05 보류는 24h 후 만료, 상한 50', async () => {
   expect((await dismiss(A)).statusCode).toBe(204);
   ctx.clock.now += STATUS_BOARD_DISMISS_TTL_MS - 1;
   expect((await put(twoItems())).dismissed).toEqual([A]);
+  // 정각: 마지막으로 거르고 dismissed로 알린 뒤 보류에서 지운다(계약 순서 거르기 → 해제 → 만료).
   ctx.clock.now += 1;
+  const expiring = await put(twoItems());
+  expect([expiring.items.map((i) => i.id), expiring.dismissed]).toEqual([['plain'], [A]]);
+  expect((await storedDoc())._dismissed).toBeUndefined();
   const expired = await put(twoItems());
   expect([expired.items.map((i) => i.id), expired.dismissed]).toEqual([[A, 'plain'], []]);
-  expect((await storedDoc())._dismissed).toBeUndefined();
   // 상한: 보류 50개가 찬 상태에서 하나 더 확인하면 가장 오래된 것이 빠진다.
   const full = Array.from({ length: STATUS_BOARD_DISMISSED_MAX }, (_, i) => ({ id: `old-${i}`, at: new Date(ctx.clock.now - 1_000 + i).toISOString() }));
   await ctx.schema.pool.query("UPDATE status_boards SET doc = doc || jsonb_build_object('_dismissed', $2::jsonb) WHERE bot_user_id = $1", [ctx.bot.botUserId, JSON.stringify(full)]);

@@ -23,12 +23,14 @@ describe('상태판 dismiss 보류 계산', () => {
     expect(plan.items).toEqual([]);
   });
 
-  it('SBD-AC-05 24h가 지난 보류는 만료되어 항목이 다시 저장된다(만료 먼저 → 거르기)', () => {
+  it('SBD-AC-05 24h가 지난 보류는 만료된다(거르기 → 해제 → 만료: 만료 PUT은 마지막으로 거르고 dismissed로 알린 뒤 보류에서 지움)', () => {
     const pending = [{ id: 'a', at: at(NOW) }];
     const before = planPut(pending, [item('a')], NOW + STATUS_BOARD_DISMISS_TTL_MS - 1);
-    expect([before.items.length, before.dismissed]).toEqual([0, ['a']]);
-    const after = planPut(pending, [item('a')], NOW + STATUS_BOARD_DISMISS_TTL_MS);
-    expect([after.items.map((i) => i.id), after.dismissed, after.pending]).toEqual([['a'], [], []]);
+    expect([before.items.length, before.dismissed, before.pending]).toEqual([0, ['a'], pending]);
+    const expiring = planPut(pending, [item('a')], NOW + STATUS_BOARD_DISMISS_TTL_MS);
+    expect([expiring.items, expiring.dismissed, expiring.pending]).toEqual([[], ['a'], []]);
+    const next = planPut(expiring.pending, [item('a')], NOW + STATUS_BOARD_DISMISS_TTL_MS + 1);
+    expect([next.items.map((i) => i.id), next.dismissed]).toEqual([['a'], []]);
   });
 
   it('SBD-AC-05 보류 상한 50 — 넘치면 가장 오래된 것부터 버린다', () => {

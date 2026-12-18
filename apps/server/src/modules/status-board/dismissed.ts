@@ -43,17 +43,19 @@ const live = (pending: readonly PendingDismiss[], nowMs: number): readonly Pendi
 export interface PutPlan {
   readonly items: Items;
   readonly pending: readonly PendingDismiss[];
-  /** 봇에게 돌려줄 id = 처리 뒤에도 남은 보류(= 이번 PUT에서 걸러진 id). */
+  /** 봇에게 돌려줄 id = 처리 뒤에도 남은 보류 + 이번 PUT에서 걸러진 id(만료 직전 PUT 포함). */
   readonly dismissed: readonly string[];
 }
 
-/** PUT 처리(TRD §3): 24h 만료 → 보류 id 거르기 → 들어온 PUT에 없는 id는 봇이 반영한 것으로 보고 보류 해제. */
+/**
+ * PUT 처리(TRD §3, 계약 순서): ① 보류 id 거르기 → ② 들어온 PUT에 없는 id는 봇이 반영한 것으로 보고 해제 → ③ 24h 만료.
+ * dismissed = ③ 뒤에도 남은 보류 + 이번 PUT에서 걸러진 id — 만료되는 PUT에서도 마지막으로 걸러 봇에게 알린다.
+ */
 export function planPut(pending: readonly PendingDismiss[], items: Items, nowMs: number): PutPlan {
-  const held = live(pending, nowMs);
-  const heldIds = new Set(held.map((p) => p.id));
+  const heldIds = new Set(pending.map((p) => p.id));
   const incoming = new Set(items.map((i) => i.id));
-  const kept = held.filter((p) => incoming.has(p.id));
-  return { items: items.filter((i) => !heldIds.has(i.id)), pending: kept, dismissed: kept.map((p) => p.id) };
+  const stillSent = pending.filter((p) => incoming.has(p.id));
+  return { items: items.filter((i) => !heldIds.has(i.id)), pending: live(stillSent, nowMs), dismissed: stillSent.map((p) => p.id) };
 }
 
 export interface PutReconciled {
