@@ -1,11 +1,12 @@
 import { DOC_ZIP_EOCD_SCAN_BYTES, DOC_ZIP_MAX_CD_BYTES, DOC_ZIP_MAX_ENTRIES, DOC_ZIP_MAX_NAME_BYTES } from '../../shared.js';
-import { checkDeadline, DocSniffError, reject } from './doc-budget.js';
+import { chargeRead, checkDeadline, DocSniffError, reject, SNIFF_DEADLINE_EVERY } from './doc-budget.js';
 import type { SniffBudget } from './doc-budget.js';
 
 /**
  * ZIP 중앙 디렉터리 목록 판정기(정본: TRD §6-1-1 (1) 「ZIP 컨테이너 규칙」·(2) 자원 상한).
- * EOCD·중앙 디렉터리 **목록만** 읽는다. 압축 해제·XML 파싱은 0이고, 예외는 무압축 엔트리의 고정 길이 접두 읽기(readStoredPrefix)와
- * 스캔 창 안 서명 후보가 있을 때 엔트리당 1회 로컬 헤더 고정 30바이트 읽기(verifyCandidates)뿐이다.
+ * EOCD·중앙 디렉터리 **목록만** 읽는다. 압축 해제·XML 파싱은 0이고, 예외는 무압축 엔트리의 고정 길이 접두 읽기(readStoredPrefix),
+ * 스캔 창 안 서명 후보가 있을 때 엔트리당 1회 로컬 헤더 고정 30바이트 읽기(verifyCandidates),
+ * 내장 개체 목록 검사용 무압축 엔트리의 로컬 헤더 고정 30바이트 + 데이터 범위 참조(storedData — 복사 없이 같은 목록 판정기에 넘김)뿐이다.
  * 추가 할당은 중앙 디렉터리 크기(DOC_ZIP_MAX_CD_BYTES)·엔트리 수에 비례한다.
  */
 export interface ZipEntry {
@@ -32,7 +33,6 @@ const CD_FIXED_LEN = 46;
 const LOCAL_FIXED_LEN = 30;
 const U16_MAX = 0xffff;
 const U32_MAX = 0xffffffff;
-const DEADLINE_EVERY = 256;
 const FLAG_ENCRYPTED = 0x0001;
 
 interface Eocd {
@@ -151,7 +151,7 @@ function walkCd(b: Buffer, e: Eocd, budget: SniffBudget): ZipEntry[] {
   const names = new Set<string>();
   let at = e.cdOffset;
   for (let i = 0; i < e.totalEntries; i += 1) {
-    if (i % DEADLINE_EVERY === 0) checkDeadline(budget);
+    if (i % SNIFF_DEADLINE_EVERY === 0) checkDeadline(budget);
     const { entry, next } = parseCdRecord(b, at, e);
     if (names.has(entry.name)) throw reject('zip_name_dup');
     names.add(entry.name);
@@ -168,15 +168,21 @@ function walkCd(b: Buffer, e: Eocd, budget: SniffBudget): ZipEntry[] {
  */
 export function listZip(b: Buffer, budget: SniffBudget): ZipListing | undefined {
   if (b.length < 4 || b.readUInt32LE(0) !== SIG_LOCAL) return undefined;
+  // 읽는 양은 읽기 전에 센다: 스캔 창(1회분) → 선언 cd_size(상한 검사 통과 뒤, 레코드 순회 전) → 후보 검증 로컬 헤더.
+  chargeRead(budget, Math.min(b.length, DOC_ZIP_EOCD_SCAN_BYTES));
   const found = findEocd(b);
   const eocd = parseEocd(b, found.offset);
   const zip64 = validateEocd(b, eocd);
+  chargeRead(budget, eocd.cdSize);
   const entries = walkCd(b, eocd, budget);
   const candidates: Candidate[] = [
     ...found.before.map((at): Candidate => ({ at, reason: 'zip_eocd_multi' })),
     ...zip64.map((at): Candidate => ({ at, reason: 'zip64' })),
   ];
-  if (candidates.length > 0) verifyCandidates(b, eocd, entries, candidates, budget);
+  if (candidates.length > 0) {
+    chargeRead(budget, LOCAL_FIXED_LEN * entries.length);
+    verifyCandidates(b, eocd, entries, candidates, budget);
+  }
   return { entries };
 }
 
@@ -194,7 +200,7 @@ function dataRanges(b: Buffer, e: Eocd, entries: readonly ZipEntry[], budget: Sn
   const sorted = [...entries].sort((x, y) => x.localHeaderOffset - y.localHeaderOffset);
   const ranges: DataRange[] = [];
   sorted.forEach((entry, i) => {
-    if (i % DEADLINE_EVERY === 0) checkDeadline(budget);
+    if (i % SNIFF_DEADLINE_EVERY === 0) checkDeadline(budget);
     const lh = entry.localHeaderOffset;
     if (lh + LOCAL_FIXED_LEN > e.cdOffset || b.readUInt32LE(lh) !== SIG_LOCAL) throw reject(failReason);
     const start = lh + LOCAL_FIXED_LEN + b.readUInt16LE(lh + 26) + b.readUInt16LE(lh + 28);
@@ -234,10 +240,23 @@ function verifyCandidates(b: Buffer, e: Eocd, entries: readonly ZipEntry[], cand
   const failReason = candidates.some((c) => c.reason === 'zip_eocd_multi') ? 'zip_eocd_multi' : 'zip64';
   const ranges = dataRanges(b, e, entries, budget, failReason);
   candidates.forEach((c, i) => {
-    if (i % DEADLINE_EVERY === 0) checkDeadline(budget);
+    if (i % SNIFF_DEADLINE_EVERY === 0) checkDeadline(budget);
     const r = rangeAtOrBefore(ranges, c.at);
     if (r === undefined || c.at + SIG_LEN > r.end) throw reject(c.reason);
   });
+}
+
+/**
+ * 무압축(method 0) 엔트리의 데이터 전체 범위(복사 없는 subarray). 내장 개체 목록 검사용 — 안쪽도 목록 판정기만 읽는다.
+ * method != 0·암호화·로컬 헤더 불일치·범위 밖이면 undefined.
+ */
+export function storedData(b: Buffer, entry: ZipEntry): Buffer | undefined {
+  if (entry.method !== 0 || (entry.flags & FLAG_ENCRYPTED) !== 0) return undefined;
+  const at = entry.localHeaderOffset;
+  if (at + LOCAL_FIXED_LEN > b.length || b.readUInt32LE(at) !== SIG_LOCAL) return undefined;
+  const start = at + LOCAL_FIXED_LEN + b.readUInt16LE(at + 26) + b.readUInt16LE(at + 28);
+  if (start + entry.compressedSize > b.length) return undefined;
+  return b.subarray(start, start + entry.compressedSize);
 }
 
 /**
