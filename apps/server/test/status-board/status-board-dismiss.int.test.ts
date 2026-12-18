@@ -73,6 +73,14 @@ it('SBD-AC-01 dismiss 플래그가 있는 항목만 204, 없는 항목·남의 �
   expect((await list())[0]?.revision).toBe(2);
 });
 
+it('SBD-SEC-01 dismiss 본문 1 KiB 초과는 413 payload_too_large(본문 수신 단계라 401보다 먼저)', async () => {
+  const url = `/api/status-boards/${ctx.bot.botUserId}/dismiss`;
+  const big = { item_id: 'x'.repeat(1025) };
+  const over = await req(ctx.app, 'POST', url, await as(ctx.app, 'a'), big);
+  expect([over.statusCode, over.json().error.code]).toEqual([413, 'payload_too_large']);
+  expect((await req(ctx.app, 'POST', url, undefined, big)).statusCode).toBe(413);
+});
+
 it('SBD-AC-02 dismiss 후 저장 문서·GET·프레임에서 그 항목이 빠지고 revision이 1 오른다(updated_at 불변, 프레임 1회)', async () => {
   const ws = await openWs(ctx, (await as(ctx.app, 'a')).token);
   const first = await put(twoItems());

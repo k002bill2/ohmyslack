@@ -116,6 +116,34 @@ async function waitForLockWaiters(n: number): Promise<void> {
   }
 }
 
+it("SBD-AC-03 dismiss 먼저 → PUT(같은 항목 재전송)은 dismissed=[id]·저장 items에 id 0", async () => {
+  const botId = ctx.bot.botUserId;
+  const item = { id: 'fail:order', state: 'failed' as const, group: '실패', label: '순서', dismiss: true as const };
+  expect((await botCall(ctx, 'PUT', boardBody({ items: [item] }))).status).toBe(200);
+  const owner = await as(ctx.app, 'a');
+  const holder = await ctx.schema.pool.connect();
+  let put: Awaited<ReturnType<typeof botCall>>;
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM status_boards WHERE bot_user_id = $1 FOR UPDATE', [botId]);
+    const dismissing = req(ctx.app, 'POST', `/api/status-boards/${botId}/dismiss`, owner, { item_id: item.id });
+    await waitForLockWaiters(1);
+    const putting = botCall(ctx, 'PUT', boardBody({ items: [item] }));
+    await waitForLockWaiters(2);
+    await holder.query('COMMIT');
+    const [dismissed, res] = await Promise.all([dismissing, putting]);
+    expect(dismissed.statusCode).toBe(204);
+    put = res;
+  } finally {
+    await holder.query('ROLLBACK').catch(() => undefined);
+    holder.release();
+  }
+  expect(put.status).toBe(200);
+  expect(put.json?.dismissed).toEqual([item.id]);
+  const doc = (await ctx.schema.pool.query<{ doc: { items: { id: string }[] } }>('SELECT doc FROM status_boards WHERE bot_user_id = $1', [botId])).rows[0]?.doc;
+  expect(doc?.items.map((i) => i.id)).toEqual([]);
+});
+
 it("SBD-AC-03 dismiss ∥ PUT은 같은 행 잠금(FOR UPDATE)으로 직렬화 — 보류 유실·항목 부활 0", async () => {
   const botId = ctx.bot.botUserId;
   const item = { id: 'fail:race', state: 'failed' as const, group: '실패', label: '경합', dismiss: true as const };
