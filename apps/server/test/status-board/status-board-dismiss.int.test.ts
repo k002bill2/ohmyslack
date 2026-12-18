@@ -6,7 +6,7 @@ import { as, req } from '../conversations/conv-int-harness.js';
 import type { WsClient } from '../realtime/ws-int-harness.js';
 import { boardBody, botCall, openWs, setupStboard, teardownStboard, type StboardContext } from './status-board-harness.js';
 
-/** 상태판 항목 「확인」(dismiss) 서버 계약(TRD §2 `_dismissed`·§3 dismiss 라우트·PUT 응답·§5 상한, PRD FR-BOT-12, ADR-008 개정). 각 it 제목 = 수용 기준 ID(DEV_DESIGN 6-10-3). */
+/** 상태판 항목 「확인」(dismiss) 서버 계약(TRD §2 `_dismissed`·§3 dismiss 라우트·PUT 응답·§5 상한, PRD FR-BOT-12, ADR-008 개정). 각 it 제목 = 수용 기준 ID(DEV_DESIGN 6-10-4). */
 let ctx: StboardContext;
 
 beforeAll(async () => {
