@@ -126,7 +126,7 @@ describe('FR-CLIENT-05 SW push 이벤트가 항상 알림을 표시하고 본문
     expect(clients.openWindow).not.toHaveBeenCalled();
   });
 
-  it('notificationclick: 열린 창이 없으면 스레드 답글 URL(?thread=root#message-id)을 목록 `/?open=`에 실어 openWindow(UI_STATES §3-3 T7)', async () => {
+  it('notificationclick: 열린 창이 없으면 스레드 답글 URL(?thread=root#message-id)로 openWindow', async () => {
     const { h, clients } = setup();
     const url = notificationFor(toPushPayload({ ...PAYLOAD, thread_root_id: ROOT })).options.data.url;
     const { event, waits } = clickEvent(url);
