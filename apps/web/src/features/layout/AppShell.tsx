@@ -813,6 +813,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   }, [history, openEntry, openReady]);
 
   // T7 문서 2: 대화가 그려진 뒤(rAF 2단) 같은 문서 안에서 스레드를 연다(navigate = push + popstate 경로). 첫 항목 URL은 바꾸지 않는다.
+  // 대화가 목록에 없거나(삭제) 나간 채널이면 스레드가 열리지 않으므로 항목을 쌓지 않는다.
   useEffect(() => {
     if (history === undefined || openThread === null || threadOpened.current || !openReady) return undefined;
     let inner = 0;
@@ -821,6 +822,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         threadOpened.current = true;
         const path = formatRoute({ kind: 'conversation', conversationId: openThread.conv });
         if (history.pathname() !== path || threadFrom(history) !== null) return;
+        if (!spacesRef.current.some((s) => s.id === openThread.conv && s.left !== true)) return;
         const href = `${withThread(path, openThread.thread)}${openThread.message === null ? '' : `#message-${openThread.message}`}`;
         if (history.navigate !== undefined) history.navigate(href);
         else history.push(href);

@@ -14,6 +14,7 @@ import { FakeServer, MemoryStorage, flush } from '../sync/fake-server.js';
 
 const C1 = '11111111-1111-4111-8111-111111111111';
 const C2 = '22222222-2222-4222-8222-222222222222';
+const C3 = '33333333-3333-4333-8333-333333333333';
 const M1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const M2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const R1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -246,6 +247,21 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     expect(h.entries()[0]).toBe(DOC2);
     expect(reachOlder).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain('메시지를 찾을 수 없습니다');
+  });
+
+  it.each([
+    ['삭제된(목록에 없는) 대화', C3, false],
+    ['나간 채널', C1, true],
+  ])('POA-AC3 문서2 %s → 스레드 navigate 0(유령 이력 없음)', async (_name, conv, left) => {
+    const snap = snapshot();
+    const spaces = left ? snap.spaces.map((s) => (s.id === conv ? { ...s, left: true } : s)) : snap.spaces;
+    const h = fresh(`/c/${conv}?open_thread=${M1}&open_message=${R1}`);
+    const { navigate, push } = mount(390, h, controlled({ ...snap, spaces }).source);
+    await paint();
+    await paint();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(h.entries()).toHaveLength(1);
   });
 
   it('POA-AC3 open_thread는 라우트 스레드 쿼리로 해석되지 않는다', () => {
