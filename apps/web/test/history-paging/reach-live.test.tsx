@@ -44,7 +44,7 @@ function mount(server: FakeServer, history: MemoryHistory) {
       history={history}
       replacePath={() => undefined}
       createSource={(deps) =>
-        createHttpDataSource({ ...deps, wsUrl: 'wss://oms.test/api/ws', createSocket: server.createSocket, storage, isOnline: () => true, setTimer: () => 0, clearTimer: () => undefined })
+        createHttpDataSource({ ...deps, wsUrl: 'wss://oms.test/api/ws', createSocket: server.createSocket, storage, isOnline: () => true, now: () => Date.now(), setTimer: () => 0, clearTimer: () => undefined })
       }
     />,
   );

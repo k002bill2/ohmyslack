@@ -35,13 +35,13 @@ function stagger() {
   };
   const per = () => calls.reduce((m, c) => m.set(c, (m.get(c) ?? 0) + 1), new Map<string, number>());
   const dups = () => [...per()].filter(([, n]) => n > 1);
-  /** 조회가 n번 나가고 전부 응답될 때까지 조건 대기한 뒤, 중복 조회가 더 나가는지 보려고 응답 지연 상한(4ms)을 넘겨 한 번 더 비운다. */
+  /** 조회가 n번 나가고 전부 응답될 때까지 조건 대기한 뒤, 중복 조회가 더 나가는지 보려고 예전 관찰 창(400ms)만큼 더 기다려 늦게 나가는 중복 조회까지 잡는다. */
   const drained = async (n: number) => {
     await vi.waitFor(() => {
       expect(calls).toHaveLength(n);
       expect(answered).toBe(answeredBase + n);
     }, { timeout: 5000 });
-    await wait(30);
+    await wait(400);
   };
   const reset = () => {
     calls.length = 0;
