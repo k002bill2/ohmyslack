@@ -192,4 +192,11 @@ describe('깔기 시점·경로(push-back-stack fix1)', () => {
     expect(h.pathname()).toBe('/');
     expect(spaces()).not.toBeNull();
   });
+  it('PBS-F4 목록에 없는 대화의 스레드 딥링크 → 중간 /c/:id 없이 [/, 현재], 첫 뒤로 = 목록', async () => {
+    const h = mount(390, createMemoryHistory('/c/zz?thread=m1'));
+    expect(h.entries()).toEqual(['/', '/c/zz?thread=m1']);
+    await back(h);
+    expect(h.pathname()).toBe('/');
+    expect(spaces()).not.toBeNull();
+  });
 });

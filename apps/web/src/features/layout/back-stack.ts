@@ -4,6 +4,8 @@ import type { Breakpoint } from './viewport.js';
 export interface SeedOptions {
   /** 진입 때 연 대화. 깔기 전에 주소가 다른 곳(`/login`·다른 대화)으로 바뀌었으면 깔지 않는다. */
   readonly entryConversationId: string | null;
+  /** 목록이 확정됐고 그 대화가 없거나 나간 채널이면 false — 스레드가 열리지 않으니 중간 `/c/:id`를 깔지 않는다(첫 뒤로 무반응 방지). */
+  readonly threadReachable: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ export function seedBackStack(history: RouteHistory, breakpoint: Breakpoint, opt
   const search = history.search?.() ?? '';
   const current = `${canonical}${search}${history.hash?.() ?? ''}`;
   history.replace(formatRoute({ kind: 'root' }));
-  if (parseThreadParam(search) !== null) history.push(canonical);
+  if (options.threadReachable && parseThreadParam(search) !== null) history.push(canonical);
   history.push(current);
   return true;
 }
