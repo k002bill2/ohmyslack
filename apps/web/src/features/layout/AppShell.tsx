@@ -36,8 +36,7 @@ import { useFocusAfterLeave } from './focus-after-leave.js';
 import { SpacePanel, type PanelKind } from './SpacePanel.js';
 import { initialShellState, shellReducer, adjacentSpace, type ShellState } from './shell-state.js';
 import { useSplit } from './useSplit.js';
-import { isSidebarCollapsed, readViewport, useViewport, type Breakpoint } from './viewport.js';
-import { seedBackStack } from './back-stack.js';
+import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
 import './refresh.css';
@@ -601,12 +600,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** 저장 목록에서 방금 연 메시지 — 뒤로 돌아오면 그 링크에 포커스(§2-16-9). 메모리만. */
   const savedOpened = useRef<string | null>(null);
   const routed = useRef(false);
-  const seeded = useRef(false);
-  /** 진입 주소의 대화(깔기 전 이동 판정용, back-stack.ts). */
-  const [entryConversation] = useState(() => {
-    const route = history === undefined ? null : parseRoute(history.pathname());
-    return route?.kind === 'conversation' ? route.conversationId : null;
-  });
   /** live 영역 낭독. 같은 문구가 연속이어도 `seq`가 바뀌어 span이 다시 만들어진다(DOM 변화 → 스크린리더 재낭독). */
   const [announcement, setAnnouncementState] = useState({ text: '', seq: 0 });
   const setAnnouncement = useCallback((text: string) => setAnnouncementState((prev) => ({ text, seq: prev.seq + 1 })), []);
@@ -765,17 +758,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     }
   }, [state.threadRootId]);
 
-  // UI_STATES §3-3 T7 히스토리 바닥 깔기: 세션이 확정된 뒤(계정 수신 또는 목록 로드 끝) 1회만 — 첫 진입 401이면
-  // 로그인 화면으로 바뀌므로 깔지 않는다. 주소 동기화 effect보다 먼저 둔다(정규화 replace 전에 진입 주소를 읽게).
-  const seedReady = snap.account !== undefined || snap.listState !== 'loading';
-  const seedListKnown = (snap.listState ?? 'ready') === 'ready';
-  const seedThreadReachable = !seedListKnown || (space !== undefined && space.left !== true);
-  useEffect(() => {
-    if (history === undefined || seeded.current || !seedReady) return;
-    seeded.current = true;
-    seedBackStack(history, readViewport().breakpoint, { entryConversationId: entryConversation, threadReachable: seedThreadReachable });
-  }, [history, seedReady, entryConversation, seedThreadReachable]);
-
   // 주소 ← 선택 대화. 첫 실행은 replace(로그인 직후 `/login` 등 정규화), 이후 선택 변경은 push(UI_STATES §3-3 T1).
   useEffect(() => {
     if (history === undefined) return;
@@ -786,9 +768,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     routed.current = true;
     // `/discover`·`/dm/new` 직접 진입은 패널 경로를 그대로 둔다.
     if (history.pathname() === target || (first && panelFrom(history) !== null)) return;
-    // 진입 대화 경로의 정규화(끝 슬래시·퍼센트 인코딩)는 쿼리·해시를 보존한다 — 지연 깔기·스레드 복원이 진입 주소를 읽게.
-    const keepEntry = first && settings === null && state.conversationId !== null && state.conversationId === entryConversation;
-    if (first) history.replace(keepEntry ? `${target}${history.search?.() ?? ''}${history.hash?.() ?? ''}` : target);
+    if (first) history.replace(target);
     else history.push(target);
   }, [history, state.conversationId, settings]);
 
