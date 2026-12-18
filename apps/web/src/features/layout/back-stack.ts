@@ -17,10 +17,12 @@ export function seedBackStack(history: RouteHistory, breakpoint: Breakpoint, opt
   if (breakpoint !== 'compact' || history.length?.() !== 1) return false;
   const route = parseRoute(history.pathname());
   if (route.kind !== 'conversation' || route.conversationId !== options.entryConversationId) return false;
+  // 끝 슬래시·퍼센트 인코딩 같은 비정규 경로도 정규 경로로 깐다 — 주소 동기화가 다시 replace해 쿼리·해시를 지우지 않게.
+  const canonical = formatRoute(route);
   const search = history.search?.() ?? '';
-  const current = `${history.pathname()}${search}${history.hash?.() ?? ''}`;
+  const current = `${canonical}${search}${history.hash?.() ?? ''}`;
   history.replace(formatRoute({ kind: 'root' }));
-  if (parseThreadParam(search) !== null) history.push(formatRoute(route));
+  if (parseThreadParam(search) !== null) history.push(canonical);
   history.push(current);
   return true;
 }

@@ -156,4 +156,13 @@ describe('깔기 시점·경로(push-back-stack fix1)', () => {
     expect(h.entries()).toEqual(['/login']);
   });
 
+  it('PBS-F2 끝 슬래시 경로 → 정규 경로로 깔고 쿼리·해시 보존, 뒤로 2회 = 목록', async () => {
+    const h = mount(390, createMemoryHistory('/c/c1/?thread=m1#message-r1'));
+    expect(h.entries()).toEqual(['/', '/c/c1', '/c/c1?thread=m1#message-r1']);
+    await back(h);
+    expect(h.pathname()).toBe('/c/c1');
+    await back(h);
+    expect(h.pathname()).toBe('/');
+    expect(spaces()).not.toBeNull();
+  });
 });
