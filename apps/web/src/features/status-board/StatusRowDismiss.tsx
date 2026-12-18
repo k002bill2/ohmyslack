@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createLatestRequests, type ActionResult } from '../../data';
+import { createLatestRequests, settleAction, type ActionResult } from '../../data';
 import { RETRY_LABEL, STATUS_BOARD_COPY } from '../../ui/copy.js';
 import { loadFailureCause } from '../saved';
 
@@ -20,16 +20,22 @@ const GONE: RowDismissState = Object.freeze({ kind: 'gone' });
  * 행 하나의 「확인」 요청 상태(UI_STATES §2-24-22). 행 id마다 진행 중 요청 하나만(REVIEW 3.13 `createLatestRequests`) —
  * 대기 중 다시 누르면 무시하고, 행이 사라지면(언마운트) 늦은 결과는 버린다. 204면 행은 데이터 소스가 이미 뺐다.
  * 404면 `onGone`(포커스 옮기기 + 목록 재조회 1회)을 상태를 바꾸기 **전에** 부른다 — 버튼이 사라져 포커스가 body로 빠지지 않게.
+ * 분류 밖 예외(동기 throw·reject)는 `settleAction`이 일반 실패로 바꿔 대기 잠금이 풀린다.
+ * 같은 행에서 `dismissable`·봇·항목 id가 바뀌면 진행 중 요청을 버리고 IDLE로 돌린다(번호 칩 선례 — 이전 실패·정리됨 표시가 남지 않게).
  */
-export function useRowDismiss(run: StatusDismissHandler | undefined, botUserId: string, itemId: string, onGone: () => void) {
+export function useRowDismiss(run: StatusDismissHandler | undefined, dismissable: boolean, botUserId: string, itemId: string, onGone: () => void) {
   const [state, setState] = useState<RowDismissState>(IDLE);
   const [requests] = useState(() => createLatestRequests<'dismiss'>());
   useEffect(() => () => requests.abortAll(), [requests]);
+  useEffect(() => {
+    requests.abort('dismiss');
+    setState(IDLE);
+  }, [dismissable, botUserId, itemId, requests]);
   const start = () => {
     if (run === undefined || requests.size() > 0) return;
     const request = requests.start('dismiss');
     setState(PENDING);
-    void run(botUserId, itemId).then((result) =>
+    void settleAction(() => run(botUserId, itemId)).then((result) =>
       request.settle(() => {
         if (result.ok) setState(IDLE);
         else if (result.status === 404) {

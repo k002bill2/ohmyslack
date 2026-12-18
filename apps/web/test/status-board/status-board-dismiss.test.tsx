@@ -252,3 +252,89 @@ describe('SBD-AC-07i 키보드·접근 이름', () => {
     expect(button.getAttribute('aria-label')).toBe(STATUS_BOARD_COPY.dismissRetryLabel('실패 5de7'));
   });
 });
+
+describe('SBD-AC-07f stbd-fix2 교차 리뷰 반영', () => {
+  /** link·copy 없는 dismiss 전용 행(계약 §2 — 상태 제한 없음). */
+  const bare = (id: string): StatusBoardItem => ({ id, state: 'failed', group: '실패 · 미확인', label: `단독 ${id}`, dismiss: true });
+
+  it('SBD-AC-07f link·copy 없는 dismiss 행 204 → 다음 행 링크(상태판 h2로 건너뛰지 않음)', async () => {
+    const items = [bare('solo'), fail('8f3abbbb', linked)];
+    const { pending, rerender } = renderScreen(items);
+    const button = dismissOf('solo')!;
+    button.focus();
+    fireEvent.click(button);
+    await act(async () => pending[0]!.resolve({ ok: true, value: null }));
+    rerender({ view: viewOf(items.slice(1)) });
+    await flushAsync();
+    expect(document.activeElement).toBe(row('fail:8f3abbbb').querySelector('.status-row-link'));
+  });
+
+  it('SBD-AC-07f link·copy 없는 마지막 dismiss 행 204 → 이전 행 번호 칩', async () => {
+    const items = [fail('5de7aaaa'), bare('solo')];
+    const { pending, rerender } = renderScreen(items);
+    const button = dismissOf('solo')!;
+    button.focus();
+    fireEvent.click(button);
+    await act(async () => pending[0]!.resolve({ ok: true, value: null }));
+    rerender({ view: viewOf(items.slice(0, 1)) });
+    await flushAsync();
+    expect(document.activeElement).toBe(row('fail:5de7aaaa').querySelector('.status-row-copy'));
+  });
+
+  it('SBD-AC-07g onDismiss reject → 「다시 시도」로 복귀(대기 잠금 해제), 다시 누르면 재요청', async () => {
+    const onDismiss = vi.fn<DismissFn>(() => Promise.reject(new Error('boom')));
+    renderScreen([fail('5de7aaaa')], { onDismiss });
+    const button = dismissOf('fail:5de7aaaa')!;
+    fireEvent.click(button);
+    await flushAsync();
+    expect(activeFace(button)).toBe(RETRY_LABEL);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(row('fail:5de7aaaa').querySelector('.status-row-note')!.textContent).toBe(STATUS_BOARD_COPY.dismissFailed(ERROR_COPY.network));
+    fireEvent.click(button);
+    await flushAsync();
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+  });
+
+  it('SBD-AC-07g onDismiss 동기 throw도 「다시 시도」로 수렴', async () => {
+    const onDismiss = vi.fn<DismissFn>(() => {
+      throw new Error('sync boom');
+    });
+    renderScreen([fail('5de7aaaa')], { onDismiss });
+    const button = dismissOf('fail:5de7aaaa')!;
+    fireEvent.click(button);
+    await flushAsync();
+    expect(activeFace(button)).toBe(RETRY_LABEL);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('SBD-AC-07g 대기 중 dismiss 꺼짐 → 요청 중단(늦은 404 무시·재조회 0), 다시 켜지면 「확인」 버튼', async () => {
+    const items = [fail('5de7aaaa')];
+    const { pending, rerender, refresh } = renderScreen(items);
+    fireEvent.click(dismissOf('fail:5de7aaaa')!);
+    rerender({ view: viewOf([fail('5de7aaaa', { dismiss: undefined })]) });
+    expect(dismissOf('fail:5de7aaaa')).toBeNull();
+    await act(async () => pending[0]!.resolve({ ok: false, status: 404 }));
+    expect(refresh).not.toHaveBeenCalled();
+    rerender({ view: viewOf(items) });
+    await flushAsync();
+    const button = dismissOf('fail:5de7aaaa')!;
+    expect(button).not.toBeNull();
+    expect(activeFace(button)).toBe(STATUS_BOARD_COPY.dismiss);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(row('fail:5de7aaaa').querySelector('.status-row-note')!.textContent).toBe('');
+  });
+
+  it('SBD-AC-07g 404(정리됨) 뒤 dismiss 꺼졌다 다시 켜지면 「이미 정리된」이 남지 않고 버튼이 다시 보임', async () => {
+    const items = [fail('5de7aaaa')];
+    const { pending, rerender } = renderScreen(items);
+    fireEvent.click(dismissOf('fail:5de7aaaa')!);
+    await act(async () => pending[0]!.resolve({ ok: false, status: 404 }));
+    expect(dismissOf('fail:5de7aaaa')).toBeNull();
+    rerender({ view: viewOf([fail('5de7aaaa', { dismiss: undefined })]) });
+    rerender({ view: viewOf(items) });
+    const button = dismissOf('fail:5de7aaaa');
+    expect(button).not.toBeNull();
+    expect(activeFace(button!)).toBe(STATUS_BOARD_COPY.dismiss);
+    expect(row('fail:5de7aaaa').querySelector('.status-row-note')!.textContent).toBe('');
+  });
+});

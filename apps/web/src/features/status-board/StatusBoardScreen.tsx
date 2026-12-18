@@ -65,9 +65,14 @@ function restoreTarget(el: HTMLElement, key: StatusFocusKey): HTMLElement | null
   return sibling ?? el.querySelector<HTMLElement>(boardHeading(key.botUserId));
 }
 
-/** 상태판별 포커스 가능한 행(링크 또는 번호 칩) 순서(STF3 대체 순서 계산용). */
+/** 상태판별 포커스 가능한 행(링크 또는 번호 칩) id(STF3 대체 대상 판정용). */
 function focusableOrder(boards: readonly StatusBoardView[], reachable: (id: string) => boolean): ReadonlyMap<string, readonly string[]> {
   return new Map(boards.map((b) => [b.botUserId, b.items.filter((i) => isFocusableItem(i, reachable)).map((i) => i.id)]));
+}
+
+/** 상태판별 전체 항목 id의 렌더 순서(group 섹션 순) — 포커스 대상이 없던 행(「확인」만 있는 행)도 위치를 찾는다(STF3). */
+function renderOrder(boards: readonly StatusBoardView[]): ReadonlyMap<string, readonly string[]> {
+  return new Map(boards.map((b) => [b.botUserId, groupItems(b.items).flatMap((g) => g.items.map((i) => i.id))]));
 }
 
 /**
@@ -108,7 +113,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
   const mounted = useRef(false);
   /** 포커스가 있던 행(링크 또는 번호 칩, STF3). */
   const lastFocus = useRef<StatusFocusKey | null>(null);
-  const prevLinks = useRef<ReadonlyMap<string, readonly string[]>>(new Map());
+  const prevItems = useRef<ReadonlyMap<string, readonly string[]>>(new Map());
   const prevBoards = useRef<readonly string[]>([]);
   useLayoutEffect(() => {
     const el = root.current;
@@ -134,7 +139,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
       const same = rowFocusTarget(el, want);
       let target: HTMLElement | null = same;
       if (target === null) {
-        const before = prevLinks.current.get(want.botUserId) ?? [];
+        const before = prevItems.current.get(want.botUserId) ?? [];
         const now = links.get(want.botUserId) ?? [];
         const at = before.indexOf(want.itemId);
         const after = at < 0 ? [] : before.slice(at + 1);
@@ -157,7 +162,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
           ? { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' }
           : null;
     }
-    prevLinks.current = links;
+    prevItems.current = renderOrder(boards ?? []);
     prevBoards.current = order;
   });
 

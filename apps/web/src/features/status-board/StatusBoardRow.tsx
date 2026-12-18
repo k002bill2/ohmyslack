@@ -51,7 +51,7 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen, onDismiss, 
   const baseId = useId();
   const li = useRef<HTMLLIElement>(null);
   const dismissable = item.dismiss === true && onDismiss !== undefined;
-  const dismiss = useRowDismiss(onDismiss, botUserId, item.id, () => {
+  const dismiss = useRowDismiss(onDismiss, dismissable, botUserId, item.id, () => {
     // 404로 버튼이 사라지기 전: 버튼에 있던 포커스를 같은 항목 링크 → 번호 칩 → 상태판 h2로(STF3, body 금지).
     const el = li.current;
     const active = document.activeElement;
