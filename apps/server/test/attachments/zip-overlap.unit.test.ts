@@ -111,6 +111,43 @@ describe('영역 경계 — 후보 없는 파일', () => {
     expect(listed(zip)).toEqual(expect.arrayContaining(['ppt/media/a.bin', 'ppt/media/b.bin']));
   });
 
+  /** CD 레코드 순서만 뒤집는다(로컬 헤더 배치·EOCD는 그대로) — CD 순서가 로컬 헤더 오프셋 순서와 반대인 파일. */
+  function reverseCd(zip: Buffer): Buffer {
+    const cdStart = cdOffsetOf(zip);
+    const cdEnd = cdStart + cdSizeOf(zip);
+    const records: Buffer[] = [];
+    for (let at = cdStart; at < cdEnd; ) {
+      const len = 46 + zip.readUInt16LE(at + 28) + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+      records.push(zip.subarray(at, at + len));
+      at += len;
+    }
+    return Buffer.concat([zip.subarray(0, cdStart), ...records.reverse(), zip.subarray(cdEnd)]);
+  }
+
+  const threeStoredReversed = (): Buffer =>
+    reverseCd(
+      pptxWith([
+        { name: 'ppt/media/a.bin', data: pad(8), method: 0 },
+        { name: 'ppt/media/b.bin', data: pad(8), method: 0 },
+        { name: 'ppt/media/c.bin', data: pad(8), method: 0 },
+      ]),
+    );
+
+  it('CD 순서가 로컬 헤더 오프셋 순서와 반대인 정상 ZIP(겹침 없음)은 허용 — 영역은 오프셋 순으로 계산', () => {
+    const zip = threeStoredReversed();
+    expectNoCandidates(zip);
+    const offsets = listZip(zip, budget)?.entries.map((e) => e.localHeaderOffset) ?? [];
+    expect(offsets).toHaveLength(5);
+    expect(offsets).toEqual([...offsets].sort((x, y) => y - x));
+    expect(listed(zip)).toEqual(expect.arrayContaining(['ppt/media/a.bin', 'ppt/media/b.bin', 'ppt/media/c.bin']));
+  });
+
+  it('같은 CD 역순 파일에서 데이터가 다음 로컬 헤더를 1바이트 넘으면 415 zip_overlap', () => {
+    const zip = withCdCompressedSize(threeStoredReversed(), 'ppt/media/a.bin', 9);
+    expectNoCandidates(zip);
+    expect(thrown(() => listZip(zip, budget))).toMatchObject(unsupported('zip_overlap'));
+  });
+
   it('로컬 헤더 서명 위조(후보 없음)는 415 zip_local_offset', () => {
     const zip = pptxWith([{ name: 'ppt/media/a.bin', data: pad(8), method: 0, localSignature: 0x04034a50 }]);
     expectNoCandidates(zip);
