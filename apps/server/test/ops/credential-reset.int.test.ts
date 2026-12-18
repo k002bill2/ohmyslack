@@ -46,8 +46,9 @@ describe('자격 증명 복구 뒤 WS 종료 (NC-21, F-2)', () => {
     const b = await as(ctx.app, 'b');
     const wsA = await open(a.token);
     const wsB = await open(b.token);
-    const start = performance.now();
     expect(await runResetPassword(['--email', 'a@example.test'], pipedIo(`${NEW_SECRET}\n`), ctx.schema.pool)).toBe(0);
+    // 5초 창은 폐기 커밋부터다. CLI의 새 비밀번호 argon2 해시(부하 시 수백 ms~초)는 폐기 전 작업이라 창에 넣지 않는다.
+    const start = performance.now();
     const closed = await closeWithin(wsA, start);
     expect(closed).not.toBe('open');
     if (closed === 'open') return;
