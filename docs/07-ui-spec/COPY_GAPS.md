@@ -2081,6 +2081,12 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-264 | `pill(n)` · `pillAlert(n, m)` | 「진행 {n}」 · 「진행 {n} · 실패 {m}」 | 2단계 레이어 접힘 버튼(보이는 텍스트 = 접근 이름, `m` = `failed` + `attention`) |
 | G-265 | `regionLabel` · `viewAll` · `collapse` · `hideSession` | 「진행 현황 요약」 · 「전체 보기」 · 「접기」 · 「이 세션에서 숨기기」 | 레이어 `section` `aria-label` · 패널 머리 링크(→ `/status`) · 버튼 · 버튼 |
 | G-266 | `copyLabel(code)` · `copied` · `copyFailedShort` | 「{code} 복사」 · 「복사됨」 · 「실패」 | 행 번호 칩(U §2-24-3 구성 6, board-copy-btn 2026-12-16) 접근 이름·`title`(고정) · 성공 칩 글자·낭독 · 실패 칩 글자(실패 낭독은 기존 `MESSAGE_MENU_COPY.copyFailed`). 승인 필요(★ 제안), 참고 출처: 일반 관념(목록 행 식별자 복사 칩) |
+| G-276 | `STATUS_BOARD_COPY.dismiss` | 「확인」 | 진행 현황 항목 확인 버튼 보이는 글자. 참고 출처: 소유자 요청 2026-12-19 |
+| G-277 | `STATUS_BOARD_COPY.dismissPending` | 「확인 중…」 | 대기 중 버튼 글자(`aria-disabled`) |
+| G-278 | `STATUS_BOARD_COPY.dismissFailed(cause)` | 「확인하지 못했습니다. {원인}」 | 행 안 한 줄 오류(`role="status"`). {원인} = `ERROR_COPY`(`loadFailureCause`) |
+| G-279 | `RETRY_LABEL`(재사용) | 「다시 시도」 | 실패 상태 버튼 글자 — 새 문자열 아님 |
+| G-280 | `STATUS_BOARD_COPY.dismissGone` | 「이미 정리된 항목입니다」 | 404 행 안 안내(`role="status"`) 후 목록 재조회 |
+| G-281 | `STATUS_BOARD_COPY.dismissLabel(label)` · `dismissRetryLabel(label)` | 「{label} 확인」 · 「{label} 확인 다시 시도」 | 버튼 접근 이름·`title`(보이는 글자 포함 — 2.5.3) |
 
 - 3단계 compact 대화 머리 칩(U §2-24-21, stboard-mchip): **새 문자열 0 — 새 G 번호 없음.** 접근 이름 = G-253 `title` + 구분자 + G-254 `badgeLabel(n)`/`badgeLabelAlert(n, m)`(사이드바 행과 같은 문장), 강조 접두 = G-254 `alertMark`. 참고 출처: 일반 관념(헤더 상태 칩).
 

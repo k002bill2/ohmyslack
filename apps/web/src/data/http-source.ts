@@ -36,6 +36,7 @@ import { sidebarFolderSchema, type SidebarFolderPlaceRequest } from '../../../..
 import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/thread-mute.js';
 import { createThreadMuteState } from './thread-mutes.js';
 import { reminderWriteResponseSchema } from '../../../../packages/shared/src/reminders.js';
+import type { StatusBoardDismissRequest } from '../../../../packages/shared/src/status-board.js';
 import { createReminderState, toReminderEntry } from './reminders.js';
 import { createStatusBoardState } from './status-boards.js';
 import { parseSttStatus, parseTranscript } from './stt.js';
@@ -2256,6 +2257,16 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     clearReminder: (messageId) => attemptReminder(messageId, null),
     refreshReminders: () => (ended ? Promise.resolve({ ok: false, status: 'network' }) : reminders.refresh()),
     refreshStatusBoards: () => (ended ? Promise.resolve() : statusBoards.refresh()),
+    dismissStatusItem: async (botUserId, itemId) => {
+      if (ended) return { ok: false, status: 'network' };
+      const result = await attempt(async () => {
+        const body: StatusBoardDismissRequest = { item_id: itemId };
+        await api.post(`/api/status-boards/${encodeURIComponent(botUserId)}/dismiss`, body);
+        return null;
+      });
+      if (result.ok && !ended) statusBoards.removeItem(botUserId, itemId);
+      return result;
+    },
     listUnread: (conversationId, afterSeq) => {
       // 세션 종료·삭제·목록에 없는 대화(접근 상실)는 GET 0(Codex r1 P2-5).
       if (ended || deleted.has(conversationId) || !summaries.some((c) => c.id === conversationId)) return Promise.resolve({ ok: false, status: 'network' });

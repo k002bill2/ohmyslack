@@ -387,6 +387,11 @@ export interface DataSource extends SpacesApi, MembershipApi {
   refreshReminders?(): Promise<ActionResult<null>>;
   /** `GET /api/status-boards` 1회(진행 중 요청 공유) — 화면의 확인 GET·「다시 시도」. 결과는 스냅샷 `statusBoards`로 본다. */
   refreshStatusBoards?(): Promise<void>;
+  /**
+   * `POST /api/status-boards/:bot_user_id/dismiss` `{ item_id }`(TRD R3.50, CSRF). 204면 그 항목을 스냅샷에서 바로 뺀다(프레임이 늦어도).
+   * 404(이미 정리됨·존재 숨김)·기타 실패는 분류 그대로 돌려준다 — 404 뒤 목록 재조회는 화면이 1회(UI_STATES §2-24-22).
+   */
+  dismissStatusItem?(botUserId: string, itemId: string): Promise<ActionResult<null>>;
   /** `GET /api/saved?cursor=&limit=` 한 페이지(cursor null = 첫 페이지). */
   listSaved?(cursor: string | null): Promise<ActionResult<SavedPage>>;
   /** `GET /api/search?q=&sort=&cursor=`(FR-OPS-06, U §2-23) 한 페이지. 검색어·결과는 어디에도 저장하지 않는다(B7). */

@@ -618,19 +618,21 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 
 6-6 FR-BOT-12 행(지정 테스트 `FR-BOT-12 STBOARD-S-01 PUT 200 + owner GET에만 보인다`)은 문서 레인 커밋이고, 지정 테스트는 서버 레인(stboard-server) 커밋에 있다. `check:fr-coverage` 판정 모드는 지정 테스트 없는 행을 실패시키므로, 이 문서 변경은 서버 레인 테스트(아래 제목 그대로)와 같은 통합에서 또는 그 뒤에 머지한다.
 
-#### 6-10-1. 구성 (서버 모듈 `apps/server/src/modules/status-board/` — `index`·`routes`·`service`·`repo`·`store`·`normalize`·`events`)
+#### 6-10-1. 구성 (서버 모듈 `apps/server/src/modules/status-board/` — `index`·`routes`·`service`·`repo`·`store`·`normalize`·`dismissed`·`events`)
 
 | 구성 | 책임 | 경계 |
 |---|---|---|
-| shared `packages/shared/src/status-board.ts` | 상수 `STATUS_BOARD_ITEM_STATES`·`STATUS_BOARD_OPEN_STATES`·`STATUS_BOARD_ITEMS_MAX`(50)·`STATUS_BOARD_BODY_MAX_BYTES`(32,768)·`STATUS_BOARD_PUTS_PER_MINUTE`(30)·`STATUS_BOARD_STALE_MS`(600,000)·`STATUS_BOARD_ERROR_CODES`, 스키마 `statusBoardItemSchema`·`statusBoardPutRequestSchema`·`statusBoardSchema`·`statusBoardListResponseSchema`·`statusBoardUpdatedFrameSchema`(strict, 평문), 타입 `StatusBoardItemState`·`StatusBoardItem`·`StatusBoardPutRequest`·`StatusBoard`·`StatusBoardListResponse`·`StatusBoardUpdatedFrame` | B5 단일 정의(정본 값 TRD §5 R3.42). 서버·웹에 같은 필드 손 정의 0 |
+| shared `packages/shared/src/status-board.ts` | 상수 `STATUS_BOARD_ITEM_STATES`·`STATUS_BOARD_OPEN_STATES`·`STATUS_BOARD_ITEMS_MAX`(50)·`STATUS_BOARD_BODY_MAX_BYTES`(32,768)·`STATUS_BOARD_PUTS_PER_MINUTE`(30)·`STATUS_BOARD_STALE_MS`(600,000)·`STATUS_BOARD_DISMISSED_MAX`(50)·`STATUS_BOARD_DISMISS_TTL_MS`(86,400,000)·`STATUS_BOARD_ERROR_CODES`, 스키마 `statusBoardItemSchema`·`statusBoardPutRequestSchema`·`statusBoardSchema`·`statusBoardListResponseSchema`·`statusBoardUpdatedFrameSchema`·`statusBoardDismissRequestSchema`·`statusBoardPutResponseSchema`(strict, 평문), 타입 `StatusBoardItemState`·`StatusBoardItem`·`StatusBoardPutRequest`·`StatusBoard`·`StatusBoardListResponse`·`StatusBoardUpdatedFrame`·`StatusBoardDismissRequest`·`StatusBoardPutResponse` | B5 단일 정의(정본 값 TRD §5 R3.42). 서버·웹에 같은 필드 손 정의 0 |
 | 마이그레이션 `apps/server/migrations/0020_status_boards.sql` | `status_boards` 테이블(TRD §2) — 추가형, 백필 0 | `REQUIRED_MIGRATION` = 0020 |
 | 봇 리스너 라우트 `PUT`·`DELETE /api/bot/v1/status-board` | `access: bot`, 라우트 `bodyLimit` 32,768, 판정 순서 401(onRequest) → 413 → 400 → 429 → 400 link, 429에 `Retry-After` | 봇 리스너에만 등록(B9), 상태판 목록 GET 0 |
-| 메인 리스너 라우트 `GET /api/status-boards` | `access: account`, owner(봇 워크스페이스 활성 owner)·활성 봇 필터, `bot_user_id` 오름차순 | 메인 리스너에만 등록, 쓰기 0. 레지스트리 테스트가 새 라우트를 자동 수집 |
+| 메인 리스너 라우트 `GET /api/status-boards` | `access: account`, owner(봇 워크스페이스 활성 owner)·활성 봇 필터, `bot_user_id` 오름차순 | 메인 리스너에만 등록, 상태 변경 0(사람 쓰기는 아래 dismiss 1개뿐 — R3.50). 레지스트리 테스트가 새 라우트를 자동 수집 |
+| 메인 리스너 라우트 `POST /api/status-boards/:bot_user_id/dismiss`(R3.50, ADR-008 §7) | `access: account`(계정 가드 = 세션 + CSRF), 라우트 `bodyLimit` 1024바이트(초과 413 `payload_too_large` — 본문 수신 단계라 401·403보다 먼저), 판정 413 → 401 → 403 → 400(경로 uuid·본문 `statusBoardDismissRequestSchema`) → 404 `not_found`(owner 아님·봇 비활성·상태판 없음·항목 없음·플래그 없음 동일) → 204, 보류 중이면 멱등 204 | 사람 리스너의 상태판 쓰기는 이 1개뿐(STBOARD-S-03이 라우트 목록 고정) |
+| 보류 계산 `dismissed.ts`(R3.50) | 순수 함수: 예약 키 `_dismissed` 읽기·제거(`withoutReserved`), PUT 계획(`planPut` 거르기 → 해제 → 만료, `reconcilePut` 거른 문서로 내용 비교), dismiss 계획(`planDismiss` 멱등·404 판정·상한 50) | 저장소는 잠근 행의 doc을 넘기고 결과 doc만 쓴다 — dismiss·PUT 모두 `users` FOR SHARE → `status_boards` 행 FOR UPDATE 같은 순서 |
 | 서비스 | 키 정렬 정규화 JSON 비교(`title` + `items`, `generated_at` 제외)·`revision`, link마다 `conversations.service.assertAccess(봇, 대화, 'read')`, 봇 리스너 메모리 limiter(`bots/rate-limit.ts` 재사용) 버킷 `status_board`(봇 user id별 30회/60초 — 401·413·스키마 400 미소비, 불변 PUT·link 400 소비), 커밋 후 프레임(`events.ts` → hub) | B2 link 판정은 `assertAccess` 하나, B3 커밋 후에만 팬아웃, 다른 모듈 repo import 0(B1) |
 | 저장소 `repo.ts` | `status_boards` 읽기·쓰기(파라미터 바인딩, PUT은 한 트랜잭션에서 삽입 시도 → `FOR UPDATE` → 비교 → 갱신이라 같은 봇의 동시 PUT 직렬화), 목록 = owner(봇 워크스페이스 활성 owner, `user_id` 오름차순 첫 행 — 봇 `/me`와 같은 규칙)·활성 봇 조건 | 다른 모듈 테이블은 읽기 조건(소유·활성)만 |
 | 실시간 `realtime/hub.ts` | `status_board.updated`(board 또는 null) → 그 봇 owner의 사람 연결 전부(연결별 직렬 큐 `enqueue` 안에서 `sessionAlive` 재확인), 봇 허브·다른 사용자 0 | `saved.changed`와 같은 사용자 범위 경로 |
 | 봇 비활성화(`bin/bot-admin.ts` → bots 서비스 `disableBot` → repo `disableBotRows`) | 같은 트랜잭션에서 그 봇의 `status_boards` 행 삭제 1문장. 별도 프로세스라 프레임 0(웹은 다음 GET에서 수렴) | 실삭제는 FK `ON DELETE CASCADE` |
-| 로그 | 내용이 바뀐 PUT만 `{event: 'status_board_put', byte_size}`, 행을 지운 DELETE만 `{event: 'status_board_delete'}`(내용 불변 PUT·거절은 이벤트 줄 0) | B6 — 제목·항목 문구·`revision` 미기록. 검증은 기존 `check:log-leak` 카나리 `body`를 쓰는 STBOARD-S-11(새 카나리 추가 0) |
+| 로그 | 내용이 바뀐 PUT만 `{event: 'status_board_put', byte_size}`, 행을 지운 DELETE만 `{event: 'status_board_delete'}`, 실제로 닫은 dismiss만 `{event: 'status_board_dismiss'}`(항목 id·`label`·`detail` 0)(내용 불변 PUT·멱등 dismiss·거절은 이벤트 줄 0) | B6 — 제목·항목 문구·`revision` 미기록. 검증은 기존 `check:log-leak` 카나리 `body`를 쓰는 STBOARD-S-11(새 카나리 추가 0) |
 
 #### 6-10-2. 서버 테스트 ID (서버 레인 — 제목 그대로)
 
@@ -638,7 +640,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 
 - `FR-BOT-12 STBOARD-S-01 PUT 200 + owner GET에만 보인다`
 - `STBOARD-S-02 다른 사람 GET은 빈 목록`
-- `STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스너에 쓰기 라우트 없음)`
+- `STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스너 쓰기 = 항목 확인 1개)`
 - `STBOARD-S-04 스키마 위반 400·51개 400·본문 상한 413`
 - `STBOARD-S-05 link 대화에 봇 미참여 400(없는 uuid와 같은 응답)`
 - `STBOARD-S-06 레이트리밋 429 + Retry-After`
@@ -663,6 +665,28 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 #### 6-10-3. 운영 반영 순서
 
 백업 → `migrate --dry-run`(pending 1 = `0020`) → `migrate` → 서버 코드 반영·재시작(`REQUIRED_MIGRATION` = 0020). 이전 서버는 `status_boards`를 읽지 않으므로 migrate를 코드 반영보다 먼저 해도 안전하다. 퍼블리셔는 서버 배포 뒤 `board` 대상으로 전환한다(기본 `message` — 서버 배포 전 무변경).
+
+#### 6-10-4. 상태판 항목 「확인」(dismiss) 테스트 ID (stbd-server, 2026-12-19 — ADR-008 §7·TRD R3.50, 제목 그대로)
+
+수용 기준 ID SBD-AC-01–06(서버)·07(웹, web 레인)은 공유 계약 정본의 ID를 그대로 쓴다. 운영 반영: 마이그레이션 0 — 서버 코드 반영·재시작만. 봇이 `dismiss` 필드를 보내는 것은 서버 배포 뒤(이전 서버의 strict 스키마는 400).
+
+통합 `apps/server/test/status-board/status-board-dismiss.int.test.ts`(최상위 `it`):
+
+- `SBD-AC-01 dismiss 플래그가 있는 항목만 204, 없는 항목·남의 봇·없는 항목·상태판 없음은 같은 404`
+- `SBD-SEC-01 dismiss 본문 1 KiB 초과는 413 payload_too_large(본문 수신 단계라 401보다 먼저)`
+- `SBD-AC-02 dismiss 후 저장 문서·GET·프레임에서 그 항목이 빠지고 revision이 1 오른다(updated_at 불변, 프레임 1회)`
+- `SBD-AC-02 로그는 이벤트명만(item 문자열·label·detail 0)`
+- `SBD-AC-03 봇이 같은 항목을 다시 PUT해도 보류 중이면 저장되지 않고 응답 dismissed에 들어 있다`
+- `SBD-AC-04 봇이 그 id를 빼고 PUT하면 보류에서 지워지고 다음 응답 dismissed에 없다`
+- `SBD-AC-05 보류는 24h 후 만료, 상한 50`
+- `SBD-AC-06 예약 키는 어떤 읽기 응답에도 나오지 않고, 봇 PUT 본문의 예약 키는 400`
+
+경합 통합 `apps/server/test/status-board/status-board-race.int.test.ts`:
+
+- `SBD-AC-03 dismiss 먼저 → PUT(같은 항목 재전송)은 dismissed=[id]·저장 items에 id 0`
+- `SBD-AC-03 dismiss ∥ PUT은 같은 행 잠금(FOR UPDATE)으로 직렬화 — 보류 유실·항목 부활 0` — 테스트 트랜잭션이 행을 잠근 동안 PUT(제목 변경 + 같은 항목) → dismiss 순으로 잠금 대기(`pg_stat_activity` 1건 → 2건)시킨 뒤 풀고, PUT 제목 보존(dismiss가 잠그기 전에 읽으면 낡은 doc으로 덮어 유실 — 뮤테이션으로 확인)·저장 items에 항목 0·보류에 id 1을 단언
+
+단위 `apps/server/test/status-board/dismissed.unit.test.ts`(보류 계산 순수 함수 — SBD-AC-01·03·04·05·06 경계: 만료 직전·정각(마지막 거르기)·다음 PUT, 상한 50 초과 시 가장 오래된 것 제거, 거른 문서로 내용 비교, 깨진 보류 무시). shared `packages/shared/test/status-board.test.ts` 「상태판 항목 「확인」(dismiss) 계약」(상수·`dismiss` true만·요청 strict·PUT 응답 상한·예약 키 strict 거부).
 
 ## 7. 위험
 
@@ -761,6 +785,8 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | R3.28 (search3-server) | 2026-12-13 | 검색 2단계 필터(PRD FR-OPS-06, TRD R3.41, ADR-007 §3): 새 소절 6-9-2a(`filters.ts`·`scopeFilter`·커서 지문·오류 분류, 테스트 ID SEARCH3-SRV-01–14, 로그 카나리아 판단), 6-6 FR-OPS-06 보조 칸에 필터 테스트 파일. 마이그레이션·인덱스 0. 6-2·P0 42개 불변 |
 | R3.27 (search-server) | 2026-12-13 | 메시지 검색 1단계(PRD FR-OPS-06 P1, TRD R3.39, ADR-007): 2-1 디렉터리에 `modules/search/`, 새 절 6-9(모듈 구성 `index`·`routes`·`service`·`repo`·`cursor`·`matches`, 서버 테스트 ID SEARCH-SRV-01–13, 한국어 합성 질의 세트 6-9-3 표), 6-6 FR-OPS-06 행(지정 테스트 `apps/server/test/search/search-access.int.test.ts`). 마이그레이션 0. 6-2·6-6·P0 42개 불변 |
 | R3.29 (stboard-server) | 2026-12-13 | 봇 상태판(PRD FR-BOT-12 P1, TRD R3.42, ADR-008): 2-1 디렉터리에 `modules/status-board/`, 6-6에 FR-BOT-12 행(지정 `apps/server/test/status-board/status-board.int.test.ts` STBOARD-S-01 — 서버 레인 테스트와 같은 통합에서 머지), 새 절 6-10(구성·서버 테스트 ID STBOARD-S-01–13·운영 반영 순서), WBS W-41(서버)·W-42(웹 1단계)·W-43(퍼블리셔). 운영 반영 순서: 백업 → `migrate --dry-run`(pending 1 = `0020`) → `migrate` → 서버 코드 반영·재시작(`REQUIRED_MIGRATION` = 0020). 6-2·P0 42개 불변 |
+| R3.30 (stbd-server) | 2026-12-19 | 상태판 항목 「확인」(dismiss, ADR-008 §7 개정·TRD R3.50·PRD 1.29 FR-BOT-12 하위 항목): 6-10-1 구성표에 shared 새 상수·스키마, 메인 리스너 dismiss 라우트, 보류 계산 `dismissed.ts` 행 추가, 6-10-2 S-03 제목 개정(사람 리스너 쓰기 = 항목 확인 1개), 새 소절 6-10-4(SBD-AC-01–06 테스트 제목·경합 테스트·단위 테스트). 마이그레이션 0, 6-6 FR-BOT-12 지정 테스트·FR 수·P0 불변 |
+| R3.31 (stbd-fix2) | 2026-12-19 | 교차 리뷰 P3-2: 6-10-1 dismiss 라우트 행에 `bodyLimit` 1024·413(본문 수신 단계라 401·403보다 먼저), 로그 행에 `status_board_dismiss`, 6-10-4 테스트 목록에 `SBD-SEC-01`·`SBD-AC-03 dismiss 먼저 → PUT` 추가(코드 `5a88b174`와 동기화). 코드 변경 0 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).

@@ -1485,6 +1485,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         refresh={() => refreshStatusBoards.call(dataSource)}
         spaces={(snap.listState ?? 'ready') === 'ready' ? snap.spaces : []}
         restoreFocus={statusOpened.current}
+        {...(dataSource.dismissStatusItem === undefined
+          ? {}
+          : { onDismiss: (botUserId: string, itemId: string) => dataSource.dismissStatusItem?.(botUserId, itemId) ?? Promise.resolve({ ok: false, status: 'network' } as const) })}
         onOpen={(href, key) => {
           statusOpened.current = key;
           statusChipOrigin.current = null;

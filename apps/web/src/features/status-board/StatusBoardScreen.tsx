@@ -7,6 +7,7 @@ import { Skeleton } from '../../ui/Skeleton.js';
 import { loadFailureCause } from '../saved';
 import { TriangleAlertIcon } from './icons.js';
 import { StatusBoardRow, isFocusableItem, itemHref, rowFocusTarget } from './StatusBoardRow.js';
+import type { StatusDismissHandler } from './StatusRowDismiss.js';
 import { fullTime, groupItems, sortBoards, staleMinutes, summarize, updatedText } from './summarize.js';
 import { useStatusLiveness } from './use-status-liveness.js';
 import './status-board.css';
@@ -32,6 +33,8 @@ export interface StatusBoardScreenProps {
   readonly onBack?: () => void;
   /** 뒤로 돌아왔을 때 포커스할 행(STF2). */
   readonly restoreFocus?: StatusFocusKey | null;
+  /** 항목 「확인」(dismiss, UI_STATES §2-24-22). 없으면 버튼 없음. 404 뒤 재조회는 `refresh` 1회. */
+  readonly onDismiss?: StatusDismissHandler;
 }
 
 type ScreenState = 'loading' | 'failed' | 'contract' | 'no_boards' | 'empty' | 'ready';
@@ -62,9 +65,14 @@ function restoreTarget(el: HTMLElement, key: StatusFocusKey): HTMLElement | null
   return sibling ?? el.querySelector<HTMLElement>(boardHeading(key.botUserId));
 }
 
-/** 상태판별 포커스 가능한 행(링크 또는 번호 칩) 순서(STF3 대체 순서 계산용). */
+/** 상태판별 포커스 가능한 행(링크 또는 번호 칩) id(STF3 대체 대상 판정용). */
 function focusableOrder(boards: readonly StatusBoardView[], reachable: (id: string) => boolean): ReadonlyMap<string, readonly string[]> {
   return new Map(boards.map((b) => [b.botUserId, b.items.filter((i) => isFocusableItem(i, reachable)).map((i) => i.id)]));
+}
+
+/** 상태판별 전체 항목 id의 렌더 순서(group 섹션 순) — 포커스 대상이 없던 행(「확인」만 있는 행)도 위치를 찾는다(STF3). */
+function renderOrder(boards: readonly StatusBoardView[]): ReadonlyMap<string, readonly string[]> {
+  return new Map(boards.map((b) => [b.botUserId, groupItems(b.items).flatMap((g) => g.items.map((i) => i.id))]));
 }
 
 /**
@@ -105,7 +113,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
   const mounted = useRef(false);
   /** 포커스가 있던 행(링크 또는 번호 칩, STF3). */
   const lastFocus = useRef<StatusFocusKey | null>(null);
-  const prevLinks = useRef<ReadonlyMap<string, readonly string[]>>(new Map());
+  const prevItems = useRef<ReadonlyMap<string, readonly string[]>>(new Map());
   const prevBoards = useRef<readonly string[]>([]);
   useLayoutEffect(() => {
     const el = root.current;
@@ -131,7 +139,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
       const same = rowFocusTarget(el, want);
       let target: HTMLElement | null = same;
       if (target === null) {
-        const before = prevLinks.current.get(want.botUserId) ?? [];
+        const before = prevItems.current.get(want.botUserId) ?? [];
         const now = links.get(want.botUserId) ?? [];
         const at = before.indexOf(want.itemId);
         const after = at < 0 ? [] : before.slice(at + 1);
@@ -154,7 +162,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
           ? { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' }
           : null;
     }
-    prevLinks.current = links;
+    prevItems.current = renderOrder(boards ?? []);
     prevBoards.current = order;
   });
 
@@ -209,7 +217,15 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
             </h3>
             <ul className="status-list" role="list">
               {g.items.map((item) => (
-                <StatusBoardRow key={item.id} botUserId={board.botUserId} item={item} now={now} href={itemHref(item, reachable)} onOpen={open} />
+                <StatusBoardRow
+                  key={item.id}
+                  botUserId={board.botUserId}
+                  item={item}
+                  now={now}
+                  href={itemHref(item, reachable)}
+                  onOpen={open}
+                  {...(props.onDismiss === undefined ? {} : { onDismiss: props.onDismiss, onDismissGone: () => void refresh() })}
+                />
               ))}
             </ul>
           </div>
@@ -230,7 +246,8 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
       data-state={state}
       onFocus={(ev) => {
         const t = ev.target instanceof HTMLElement ? ev.target : null;
-        const host = t?.matches('.status-row-link, .status-row-copy') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
+        // 「확인」 버튼도 추적한다 — 204로 행이 사라지면 STF3 대체 순서(다음 행 링크 → 칩, 다음 행 「확인」 아님)로 옮긴다.
+        const host = t?.matches('.status-row-link, .status-row-copy, .status-row-dismiss') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
         lastFocus.current = host === null || host === undefined ? null : { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' };
       }}
     >
