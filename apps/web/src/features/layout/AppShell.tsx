@@ -37,6 +37,7 @@ import { SpacePanel, type PanelKind } from './SpacePanel.js';
 import { initialShellState, shellReducer, adjacentSpace, type ShellState } from './shell-state.js';
 import { useSplit } from './useSplit.js';
 import { hasOpenParam, openAssignTarget, openThreadTarget } from './open-target.js';
+import { usePushOpenMessage } from './push-open-message.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
@@ -672,6 +673,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 앱 진입 시 기존 구독 조용히 재등록 — 환경설정 Dialog 열림·사이드바 접힘·compact와 무관(재로그인 기기 수신 끊김 방지).
   // account는 http-source가 `/api/me` 응답의 CSRF 토큰을 설정한 뒤에 생긴다 — 그 전에는 실행하지 않는다(Codex P1-1).
   usePushResync(pushEnv, dataSource.push, snap.account?.id);
+  // T7(앱이 떠 있을 때): SW 알림 탭 메시지 → 앱 안 이동(사용자 탭과 같은 히스토리).
+  usePushOpenMessage({ history, signedIn: snap.account !== undefined });
   // CMP-38 음성 입력 지원 판정(U §2-17-1): 계정 준비(CSRF) 뒤 1회 조회, 메모리에만.
   const voiceEngine = useVoiceSupport(dataSource, snap.account?.id);
   // 좁은 화면 HTML 「전체 보기」 스냅샷 요청(데이터 경계 — CSRF·shared 스키마, ADR-005 §7 D1-a). 메모리 구현이면 없음 → 그 기능 0.

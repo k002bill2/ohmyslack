@@ -164,9 +164,15 @@ describe('AppShell 배선 — navigator.serviceWorker 메시지로 앱 안 이�
   });
   const sourceOf = (snap: Snapshot): DataSource => ({ getSnapshot: () => snap, subscribe: () => () => undefined, send: () => undefined });
   const ME = { id: 'me', displayName: '나', role: 'owner' } as Account;
+  const viewport = () => {
+    installViewport(390);
+    const base = window.matchMedia;
+    window.matchMedia = ((query: string) =>
+      query === '(prefers-reduced-motion: reduce)' ? ({ matches: false } as MediaQueryList) : base(query)) as typeof window.matchMedia;
+  };
 
   it('PWO-AC4 로그인된 셸: 스레드 답글 메시지 → history.navigate 1회 + {ok:true}, 언마운트 후 해제', () => {
-    installViewport(390);
+    viewport();
     const h = createMemoryHistory('/');
     const navigate = vi.spyOn(h, 'navigate');
     const view = render(<AppShell dataSource={sourceOf(snapshot(ME))} history={h} />);
@@ -177,7 +183,7 @@ describe('AppShell 배선 — navigator.serviceWorker 메시지로 앱 안 이�
   });
 
   it('PWO-AC5 계정 없는 셸 → {ok:false}, navigate 0', () => {
-    installViewport(390);
+    viewport();
     const h = createMemoryHistory('/');
     const navigate = vi.spyOn(h, 'navigate');
     render(<AppShell dataSource={sourceOf(snapshot(undefined))} history={h} />);
