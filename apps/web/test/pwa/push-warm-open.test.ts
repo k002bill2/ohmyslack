@@ -7,6 +7,7 @@ import {
   type OpenChannel,
   type WindowClientLike,
 } from '../../src/features/pwa/push-notify.js';
+import { PUSH_OPEN_MESSAGE_TYPE } from '../../src/features/layout/push-open-message.js';
 
 const ORIGIN = 'https://app.test';
 const CONV = '11111111-1111-4111-8111-111111111111';
@@ -64,6 +65,8 @@ describe('알림 탭 — 떠 있는 창에는 앱 안 이동 메시지, 응답 �
     expect(postMessage).toHaveBeenCalledTimes(1);
     expect(postMessage.mock.calls[0]).toEqual([{ type: OPEN_MESSAGE_TYPE, path: PATH }, [port2]]);
     expect(OPEN_MESSAGE_TYPE).toBe('oms:open');
+    // sw.js는 단일 스크립트라 앱 상수를 값으로 import하지 못한다 — 두 모듈 상수를 직접 비교.
+    expect(OPEN_MESSAGE_TYPE).toBe(PUSH_OPEN_MESSAGE_TYPE);
     expect(win.navigate).not.toHaveBeenCalled();
     expect(clients.openWindow).not.toHaveBeenCalled();
   });
@@ -129,6 +132,31 @@ describe('알림 탭 — 떠 있는 창에는 앱 안 이동 메시지, 응답 �
     click();
     await Promise.all(waits);
     expect(win.navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('PWO-AC1 기본 채널(전역 MessageChannel): 넘긴 port2로 {ok:true} 응답 → navigate 0', async () => {
+    let transferred: MessagePort | undefined;
+    const win = {
+      url: `${ORIGIN}/`,
+      focus: vi.fn(async () => undefined),
+      navigate: vi.fn(async () => undefined),
+      postMessage: vi.fn((_message: unknown, transfer: Transferable[]) => {
+        transferred = transfer[0] as MessagePort;
+        transferred.postMessage({ ok: true });
+      }),
+    };
+    const h = createPushHandlers({
+      showNotification: async () => undefined,
+      fetchPreview: async () => null,
+      clients: { matchAll: async () => [win], openWindow: async () => null },
+      origin: ORIGIN,
+    });
+    const waits: Promise<unknown>[] = [];
+    h.onNotificationClick({ notification: { data: { url: PATH }, close: () => undefined }, waitUntil: (p) => void waits.push(p) });
+    await Promise.all(waits);
+    transferred?.close();
+    expect(win.postMessage).toHaveBeenCalledTimes(1);
+    expect(win.navigate).not.toHaveBeenCalled();
   });
 
   it('PWO-AC3 창 없음 → 기존 /?open=…&n=… openWindow, 메시지 없음', async () => {

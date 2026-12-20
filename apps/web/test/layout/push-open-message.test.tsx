@@ -178,6 +178,8 @@ describe('AppShell 배선 — navigator.serviceWorker 메시지로 앱 안 이�
     const view = render(<AppShell dataSource={sourceOf(snapshot(ME))} history={h} />);
     expect(sw.send(msg(THREAD_PATH))).toEqual([{ ok: true }]);
     expect(navigate.mock.calls).toEqual([[`/c/${C1}?thread=${M1}#message-${R1}`]]);
+    // 사용자가 탭한 것과 같은 히스토리: 목록 위에 대상 1칸만(선택·스레드 effect가 칸을 더하지 않음). 해시는 기존 앵커 처리가 같은 칸에서 replace로 지운다.
+    expect(h.entries()).toEqual(['/', `/c/${C1}?thread=${M1}`]);
     view.unmount();
     expect(sw.count()).toBe(0);
   });
