@@ -167,6 +167,18 @@ describe('usePushOpenMessage — SW 알림 탭 메시지 수신(push-warm-open)'
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
+  it('PWO-FIX P3-1 리스너 등록 직후 source.startMessages() 1회(메시지 큐 즉시 활성화)', () => {
+    const s = fakeSource();
+    const order: string[] = [];
+    const source: SwMessageSource = {
+      addEventListener: (t, l) => (order.push('add'), s.source.addEventListener(t, l)),
+      removeEventListener: (t, l) => s.source.removeEventListener(t, l),
+      startMessages: () => void order.push('start'),
+    };
+    renderHook(() => usePushOpenMessage({ history: createMemoryHistory('/'), signedIn: true, source }));
+    expect(order).toEqual(['add', 'start']);
+  });
+
   it('PWO-AC6 언마운트 후 메시지 → 리스너 해제, 처리 0', () => {
     const h = createMemoryHistory('/');
     const { send, navigate, view, count } = hook(h);

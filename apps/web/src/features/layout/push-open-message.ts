@@ -21,6 +21,8 @@ interface SwMessageEventLike {
 export interface SwMessageSource {
   addEventListener(type: 'message', listener: (event: SwMessageEventLike) => void): void;
   removeEventListener(type: 'message', listener: (event: SwMessageEventLike) => void): void;
+  /** 메시지 큐를 바로 연다(`ServiceWorkerContainer.startMessages`). 없으면 문서 로드 완료 시 자동으로 열린다. */
+  startMessages?(): void;
 }
 
 export interface PushOpenMessageOptions {
@@ -78,6 +80,7 @@ export function usePushOpenMessage({ history, signedIn, source = browserSource()
       onOpenRef.current?.();
     };
     source.addEventListener('message', onMessage);
+    source.startMessages?.();
     return () => source.removeEventListener('message', onMessage);
   }, [history, source]);
 }
