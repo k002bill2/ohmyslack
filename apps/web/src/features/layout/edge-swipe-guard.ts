@@ -12,8 +12,11 @@ const LISTENER_OPTIONS = Object.freeze({ passive: false, capture: true });
 export const EDGE_GUARD_EXEMPT_SELECTOR =
   'button, a[href], input, textarea, select, label, [role="button"], [role="link"], [contenteditable="true"]';
 
-const startsOnControl = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest(EDGE_GUARD_EXEMPT_SELECTOR) !== null;
+/** 터치 대상 요소 — iOS WebKit은 글자 위 터치의 target으로 Text 노드를 줄 수 있어 부모 요소로 정규화한다. */
+const elementOf = (target: EventTarget | null): Element | null =>
+  target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+
+const startsOnControl = (target: EventTarget | null): boolean => (elementOf(target)?.closest(EDGE_GUARD_EXEMPT_SELECTOR) ?? null) !== null;
 
 /**
  * enabled일 때만 문서 touchstart(passive:false·capture)에서 한 손가락이 왼쪽 가장자리 `EDGE_GUARD_PX` 안에서 시작하면 막는다

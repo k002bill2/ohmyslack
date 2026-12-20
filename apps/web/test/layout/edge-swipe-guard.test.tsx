@@ -244,7 +244,7 @@ describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
 
 describe('가드는 조작 요소 위 터치를 막지 않는다(push-edge-guard D-1)', () => {
   /** 대상 요소에서 가장자리(10px) 터치 시작을 보내 막혔는지. */
-  function guardedOn(target: Element, x = 10): boolean {
+  function guardedOn(target: Node, x = 10): boolean {
     const event = touch(x);
     target.dispatchEvent(event);
     return event.defaultPrevented;
@@ -269,6 +269,21 @@ describe('가드는 조작 요소 위 터치를 막지 않는다(push-edge-guard
     expect(guardedOn(control)).toBe(false);
     expect(guardedOn(control.querySelector('span, option') ?? control)).toBe(false);
     expect(guardedOn(host)).toBe(true);
+    host.remove();
+  });
+
+  it('PEG-D1 조작 요소 안 Text 노드가 target(iOS WebKit) → 그대로, 일반 글 Text 노드 → 막음', () => {
+    renderHook(() => useEdgeSwipeGuard(true));
+    const host = document.createElement('div');
+    host.innerHTML = '<button type="button"><span>#</span></button><a href="/c/x">링크</a><p>본문</p>';
+    document.body.append(host);
+    const inButton = host.querySelector('span')!.firstChild!;
+    const inLink = host.querySelector('a')!.firstChild!;
+    const plain = host.querySelector('p')!.firstChild!;
+    expect(inButton.nodeType).toBe(Node.TEXT_NODE);
+    expect(guardedOn(inButton)).toBe(false);
+    expect(guardedOn(inLink)).toBe(false);
+    expect(guardedOn(plain)).toBe(true);
     host.remove();
   });
 
