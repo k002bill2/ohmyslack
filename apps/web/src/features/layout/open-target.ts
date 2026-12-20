@@ -1,4 +1,5 @@
 import { formatRoute, parseRoute, parseThreadParam, withThread } from '../../app/route.js';
+import { COLD_PARAM, COLD_VALUE } from './cold-mark.js';
 import { parseMessageAnchor } from './message-anchor.js';
 
 /** 원문 문자열은 쓰지 않고 해석만 하는 기준 출처(같은 출처 판정용 — 실제 주소가 아니다). */
@@ -51,7 +52,8 @@ export function hasOpenParam(search: string): boolean {
 /**
  * UI_STATES §3-3 T7: SW가 종료된 앱을 `/?open=<경로>&n=<nonce>`로 열면 그 경로를 대화 대상으로만 해석한다.
  * 같은 출처의 `/c/:id(?thread=…)(#message-<uuid>)`만 받고, 원문을 쓰지 않고 `formatRoute`·형식 검증한 id로
- * 다시 만든다(열린 리디렉트·스킴 주입 방지). 본문이면 `/c/:id#message-<m>`, 스레드면 `/c/:id?open_thread=<root>(&open_message=<m>)`(해시 없음).
+ * 다시 만든다(열린 리디렉트·스킴 주입 방지). 본문이면 `/c/:id?cold=1#message-<m>`, 스레드면 `/c/:id?open_thread=<root>(&open_message=<m>)&cold=1`(해시 없음).
+ * `cold=1`(`COLD_PARAM`)은 가장자리 스와이프 가드용 콜드 표식이다.
  * nonce가 없거나 형식이 다르면(구 SW·수동 입력) null(목록만).
  */
 export function openAssignTarget(search: string): OpenAssign | null {
@@ -61,9 +63,11 @@ export function openAssignTarget(search: string): OpenAssign | null {
   const target = raw === null ? null : parseOpenPath(decode(raw));
   if (target === null) return null;
   const { path, root, messageId } = target;
-  if (root === null) return { url: `${path}${messageId === null ? '' : `#message-${messageId}`}`, nonce };
+  const cold = new URLSearchParams({ [COLD_PARAM]: COLD_VALUE }).toString();
+  if (root === null) return { url: `${path}?${cold}${messageId === null ? '' : `#message-${messageId}`}`, nonce };
   const query = new URLSearchParams({ [OPEN_THREAD_PARAM]: root });
   if (messageId !== null) query.set(OPEN_MESSAGE_PARAM, messageId);
+  query.set(COLD_PARAM, COLD_VALUE);
   return { url: `${path}?${query.toString()}`, nonce };
 }
 

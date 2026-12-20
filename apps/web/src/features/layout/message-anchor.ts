@@ -3,6 +3,7 @@ import { parseRoute, parseThreadParam, withThread, type RouteHistory } from '../
 import { HISTORY_REACH_MAX_RESTARTS, type Message, type OlderHistory, type ReachOutcome } from '../../data';
 import { pinToBottom } from '../conversation';
 import { MESSAGE_ANCHOR_COPY } from '../../ui/copy.js';
+import { COLD_PARAM, COLD_VALUE, hasColdMark } from './cold-mark.js';
 
 /**
  * 알림 탭 위치 복원(W-23 Codex P2-3, TRD §6-2 / UI_STATES §2-10): `/c/:id(?thread=:root)#message-:id`로 열리면
@@ -70,10 +71,13 @@ function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** 처리 끝: 뒤로·새로고침이 다시 일으키지 않게 해시만 뗀다(경로·`?thread=`는 유지). */
+/** 처리 끝: 뒤로·새로고침이 다시 일으키지 않게 해시만 뗀다(경로·`?thread=`·T7 콜드 표식 `cold=1`은 유지). */
 function stripHash(history: RouteHistory | undefined): void {
   if (history?.hash === undefined || history.hash() === '') return;
-  history.replace(withThread(history.pathname(), parseThreadParam(history.search?.() ?? '')));
+  const search = history.search?.() ?? '';
+  const path = withThread(history.pathname(), parseThreadParam(search));
+  if (!hasColdMark(search)) history.replace(path);
+  else history.replace(`${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({ [COLD_PARAM]: COLD_VALUE }).toString()}`);
 }
 
 export interface MessageAnchorInput {
