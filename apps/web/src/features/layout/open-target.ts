@@ -1,4 +1,4 @@
-import { formatRoute, parseRoute, parseThreadParam } from '../../app/route.js';
+import { formatRoute, parseRoute, parseThreadParam, withThread } from '../../app/route.js';
 import { parseMessageAnchor } from './message-anchor.js';
 
 /** 원문 문자열은 쓰지 않고 해석만 하는 기준 출처(같은 출처 판정용 — 실제 주소가 아니다). */
@@ -58,7 +58,24 @@ export function openAssignTarget(search: string): OpenAssign | null {
   const nonce = rawParam(search, 'n');
   if (nonce === null || !NONCE.test(nonce)) return null;
   const raw = rawParam(search, 'open');
-  const value = raw === null ? null : decode(raw);
+  const target = raw === null ? null : parseOpenPath(decode(raw));
+  if (target === null) return null;
+  const { path, root, messageId } = target;
+  if (root === null) return { url: `${path}${messageId === null ? '' : `#message-${messageId}`}`, nonce };
+  const query = new URLSearchParams({ [OPEN_THREAD_PARAM]: root });
+  if (messageId !== null) query.set(OPEN_MESSAGE_PARAM, messageId);
+  return { url: `${path}?${query.toString()}`, nonce };
+}
+
+/** 알림 대상 경로를 해석한 결과(형식 검증한 id만, `path` = `formatRoute`로 다시 만든 `/c/:id`). */
+interface OpenPath {
+  readonly path: string;
+  readonly root: string | null;
+  readonly messageId: string | null;
+}
+
+/** 같은 출처의 `/c/:id(?thread=…)(#message-<uuid>)`만 받는다. 원문은 쓰지 않는다(열린 리디렉트·스킴 주입 방지). */
+function parseOpenPath(value: string | null): OpenPath | null {
   if (value === null || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return null;
   let url: URL;
   try {
@@ -73,12 +90,19 @@ export function openAssignTarget(search: string): OpenAssign | null {
   if (url.hash !== '' && messageId === null) return null;
   const path = formatRoute(route);
   const threadParam = parseThreadParam(url.search);
-  if (threadParam === null) return { url: `${path}${messageId === null ? '' : `#message-${messageId}`}`, nonce };
+  if (threadParam === null) return { path, root: null, messageId };
   const root = asId(threadParam);
-  if (root === null) return null;
-  const query = new URLSearchParams({ [OPEN_THREAD_PARAM]: root });
-  if (messageId !== null) query.set(OPEN_MESSAGE_PARAM, messageId);
-  return { url: `${path}?${query.toString()}`, nonce };
+  return root === null ? null : { path, root, messageId };
+}
+
+/**
+ * 떠 있는 앱이 SW 알림 탭 메시지(`oms:open`)로 받은 경로 → 앱 안 이동 주소(UI_STATES §3-3 T7).
+ * `openAssignTarget`과 같은 검증으로 `/c/:id`, `/c/:id?thread=<root>`, 뒤에 `#message-<m>`를 다시 만든다. 깨진 값이면 null.
+ */
+export function inAppOpenTarget(value: unknown): string | null {
+  const target = typeof value === 'string' ? parseOpenPath(value) : null;
+  if (target === null) return null;
+  return `${withThread(target.path, target.root)}${target.messageId === null ? '' : `#message-${target.messageId}`}`;
 }
 
 /** T7 문서 2: `/c/:id?open_thread=<root>(&open_message=<m>)` → 열 스레드. id 형식이 다르면 null(답글 id만 이상하면 답글 없이). */

@@ -123,6 +123,32 @@ export interface WindowClientLike {
   readonly url: string;
   focus(): Promise<unknown>;
   navigate?(url: string): Promise<unknown>;
+  /** 떠 있는 앱에 앱 안 이동을 요청할 때 쓴다(UI_STATES §3-3 T7). 없으면 `navigate`로 바로 간다. */
+  postMessage?(message: unknown, transfer: Transferable[]): void;
+}
+
+/** 떠 있는 창에 보내는 앱 안 이동 요청 type — 앱 `features/layout/push-open-message.ts` `PUSH_OPEN_MESSAGE_TYPE`과 같아야 한다(테스트로 확인). */
+export const OPEN_MESSAGE_TYPE = 'oms:open';
+
+/** 앱 응답 상한(ms). 넘으면 문서 이동(`navigate`)으로 폴백한다 — 구 번들·로그인 화면·잠든 페이지 대비. */
+export const OPEN_ACK_TIMEOUT_MS = 1500;
+
+/** 응답 1건을 받는 채널(`MessageChannel` 감쌈). `port2`는 앱에 넘기고 `listen`으로 응답을 받는다. */
+export interface OpenChannel {
+  readonly port2: Transferable;
+  listen(onReply: (data: unknown) => void): void;
+  close(): void;
+}
+
+function browserOpenChannel(): OpenChannel {
+  const channel = new MessageChannel();
+  return {
+    port2: channel.port2,
+    listen(onReply) {
+      channel.port1.onmessage = (event) => onReply(event.data);
+    },
+    close: () => channel.port1.close(),
+  };
 }
 
 export interface ClientsLike {
@@ -201,6 +227,8 @@ export interface PushHandlerDeps {
   readonly origin: string;
   /** 종료된 앱을 열 때 붙이는 1회 진입 표식(8자 [a-z0-9]). 없으면 무작위(UI_STATES §3-3 T7). */
   readonly nonce?: () => string;
+  /** 떠 있는 창과의 응답 채널. 없으면 전역 `MessageChannel`. */
+  readonly messageChannel?: () => OpenChannel;
 }
 
 /** 알림 data의 url을 같은 출처 경로로만 받아들인다(다른 출처·형식 이상이면 `/`). */
@@ -230,9 +258,62 @@ function coldOpenPath(path: string, nonce: () => string): string {
   return path === '/' ? '/' : `/?open=${encodeURIComponent(path)}&n=${nonce()}`;
 }
 
-async function openOrFocus(clients: ClientsLike, origin: string, path: string, nonce: () => string): Promise<void> {
+/** 앱 응답이 정확히 `{ ok: true }`인지(그 밖의 값·형식은 실패). */
+function isOpenAck(data: unknown): boolean {
+  return typeof data === 'object' && data !== null && (data as { ok?: unknown }).ok === true;
+}
+
+/**
+ * 떠 있는 창에 앱 안 이동을 요청하고 응답을 기다린다. `{ ok: true }`면 true, `{ ok: false }`·형식 이상·전송 실패·
+ * `OPEN_ACK_TIMEOUT_MS` 안에 무응답이면 false(호출자가 문서 이동으로 폴백).
+ */
+function requestInAppOpen(
+  send: (message: unknown, transfer: Transferable[]) => void,
+  path: string,
+  makeChannel: () => OpenChannel,
+  onPending: (cancel: () => void) => void,
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let channel: OpenChannel | undefined;
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      channel?.close();
+      resolve(ok);
+    };
+    onPending(() => finish(false));
+    // 채널 생성·등록·전송 중 예외(MessageChannel 미지원 등)는 실패 — 호출자가 문서 이동으로 폴백한다.
+    try {
+      channel = makeChannel();
+      channel.listen((data) => finish(isOpenAck(data)));
+      if (settled) return;
+      timer = setTimeout(() => finish(false), OPEN_ACK_TIMEOUT_MS);
+      // expiresAt: 앱이 이 시각 뒤에 받으면(잠든 페이지가 늦게 깸) 이동하지 않는다 — SW는 이미 문서 이동으로 폴백했다.
+      send({ type: OPEN_MESSAGE_TYPE, path, expiresAt: Date.now() + OPEN_ACK_TIMEOUT_MS }, [channel.port2]);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+interface OpenDeps {
+  readonly clients: ClientsLike;
+  readonly origin: string;
+  readonly nonce: () => string;
+  readonly messageChannel: () => OpenChannel;
+  /** 이 클릭이 아직 마지막 클릭인지. 아니면 await 뒤 아무 것도(창 열기·메시지·문서 이동) 하지 않는다. */
+  readonly isLatest: () => boolean;
+  /** 응답 대기를 시작할 때 취소 함수를 넘긴다 — 새 클릭이 오면 이전 대기를 바로 닫는다(폴백 없음). */
+  readonly onPending: (cancel: () => void) => void;
+}
+
+async function openOrFocus({ clients, origin, nonce, messageChannel, isLatest, onPending }: OpenDeps, path: string): Promise<void> {
   const target = new URL(path, origin).href;
   const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (!isLatest()) return;
   const existing = windows.find((c) => {
     try {
       return new URL(c.url).origin === origin;
@@ -245,6 +326,12 @@ async function openOrFocus(clients: ClientsLike, origin: string, path: string, n
     return;
   }
   await existing.focus();
+  if (!isLatest()) return;
+  // 떠 있는 앱은 문서 재로드 대신 앱 안 이동(사용자가 대화를 탭한 것과 같은 히스토리) — 응답이 없을 때만 문서 이동.
+  if (existing.postMessage !== undefined) {
+    const opened = await requestInAppOpen(existing.postMessage.bind(existing), path, messageChannel, onPending);
+    if (opened || !isLatest()) return;
+  }
   if (existing.navigate !== undefined) await existing.navigate(target);
 }
 
@@ -252,6 +339,9 @@ async function openOrFocus(clients: ClientsLike, origin: string, path: string, n
 export function createPushHandlers(deps: PushHandlerDeps) {
   /** tag(대화)별 표시 순서 — 조회 완료 순서가 뒤집혀도 늦게 받은 push가 마지막에 표시된다(같은 tag는 교체). */
   const lastShown = new Map<string, Promise<void>>();
+  /** 알림 클릭 순번 — 연속 탭이면 마지막 클릭만 이동한다(앞선 클릭의 늦은 폴백이 최신 이동을 덮지 않게). */
+  let clickSeq = 0;
+  let cancelPending: (() => void) | undefined;
   return {
     onPush(event: PushEventLike): void {
       const payload = parsePushData(event.data);
@@ -273,7 +363,20 @@ export function createPushHandlers(deps: PushHandlerDeps) {
     onNotificationClick(event: NotificationClickEventLike): void {
       event.notification.close();
       const path = sameOriginPath(event.notification.data, deps.origin);
-      event.waitUntil(openOrFocus(deps.clients, deps.origin, path, deps.nonce ?? randomNonce));
+      clickSeq += 1;
+      const seq = clickSeq;
+      const isLatest = () => seq === clickSeq;
+      cancelPending?.();
+      cancelPending = undefined;
+      const onPending = (cancel: () => void) => {
+        if (isLatest()) cancelPending = cancel;
+      };
+      event.waitUntil(
+        openOrFocus(
+          { clients: deps.clients, origin: deps.origin, nonce: deps.nonce ?? randomNonce, messageChannel: deps.messageChannel ?? browserOpenChannel, isLatest, onPending },
+          path,
+        ),
+      );
     },
   };
 }
