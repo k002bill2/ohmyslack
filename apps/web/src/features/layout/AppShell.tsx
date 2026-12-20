@@ -850,7 +850,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         search: history.search?.() ?? '',
         conversationId: state.conversationId,
         threadRootId: state.threadRootId,
-        covered: settings !== null || panel !== null,
+        covered: settings !== null || panelFrom(history) !== null,
         standalone,
       }),
   );

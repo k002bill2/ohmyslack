@@ -1,5 +1,5 @@
 /** push-edge-guard: 종료된 앱을 알림으로 연 창의 목록 문서·이동한 대화 첫 화면에서 왼쪽 가장자리 터치 시작 차단(UI_STATES §3-3 T7). 참고 출처: 일반 관념(가장자리 제스처 차단). */
-import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
 import { createMemoryDataSource, type DataSource, type Snapshot } from '../../src/data';
@@ -50,9 +50,9 @@ const snapshot = (): Snapshot =>
     connection: 'connected',
   }).getSnapshot();
 
-function source(): DataSource {
+function source(extra: Partial<DataSource> = {}): DataSource {
   const snap = snapshot();
-  return { getSnapshot: () => snap, subscribe: () => () => undefined, send: () => undefined };
+  return { getSnapshot: () => snap, subscribe: () => () => undefined, send: () => undefined, ...extra };
 }
 
 let frames = new Map<number, FrameRequestCallback>();
@@ -91,13 +91,13 @@ afterEach(() => {
 });
 
 /** 기본은 홈 화면 앱(standalone) — 가드는 그 모드에서만 켜진다. */
-function mount(h: MemoryHistory, width = 390, standalone = true) {
+function mount(h: MemoryHistory, width = 390, standalone = true, ds: DataSource = source()) {
   installViewport(width);
   setStandalone(standalone);
   const base = window.matchMedia;
   window.matchMedia = ((query: string) =>
     query === '(prefers-reduced-motion: reduce)' ? ({ matches: false } as MediaQueryList) : base(query)) as typeof window.matchMedia;
-  return render(<AppShell dataSource={source()} history={h} />);
+  return render(<AppShell dataSource={ds} history={h} />);
 }
 
 describe('useEdgeSwipeGuard(push-edge-guard)', () => {
@@ -260,6 +260,25 @@ describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
     } finally {
       Reflect.deleteProperty(navigator, 'standalone');
     }
+  });
+
+  it('PEG-AC3 히스토리를 쌓지 않는 공간 Dialog(wide 채널 찾기) 위 → 가드 유지, 히스토리를 쌓는 compact 패널 → off', async () => {
+    const pending = () => new Promise<never>(() => undefined);
+    const ds = () => source({ discoverChannels: pending, joinChannel: pending });
+    const h = fresh(DOC2_BODY);
+    mount(h, 1280, true, ds());
+    expect(guarded()).toBe(true);
+    await act(async () => screen.getByRole('button', { name: '채널 찾기' }).click());
+    expect(screen.getByRole('dialog')).not.toBeNull();
+    expect(h.entries()).toHaveLength(1);
+    expect(guarded()).toBe(true);
+    cleanup();
+    const c = fresh(`/?open=${encodeURIComponent('/c/nope')}&n=${N}`);
+    mount(c, 390, true, ds());
+    expect(guarded()).toBe(true);
+    await act(async () => screen.getByRole('button', { name: '채널 찾기' }).click());
+    expect(c.pathname()).toBe('/discover');
+    expect(guarded()).toBe(false);
   });
 
   it('PEG-AC3 문서 2 첫 항목에서 다른 대화로 갔다가 같은 대화 재방문(push, 표식 없음) → off', async () => {
