@@ -8,8 +8,16 @@ export const EDGE_GUARD_PX = 24;
 
 const LISTENER_OPTIONS = Object.freeze({ passive: false, capture: true });
 
+/** 가장자리 안이어도 터치 시작을 막지 않는 조작 요소 — 탭(click)이 사라지지 않게(헤더 ‹·작성기·목록 행). */
+export const EDGE_GUARD_EXEMPT_SELECTOR =
+  'button, a[href], input, textarea, select, label, [role="button"], [role="link"], [contenteditable="true"]';
+
+const startsOnControl = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest(EDGE_GUARD_EXEMPT_SELECTOR) !== null;
+
 /**
- * enabled일 때만 문서 touchstart(passive:false·capture)에서 한 손가락이 왼쪽 가장자리 `EDGE_GUARD_PX` 안에서 시작하면 막는다.
+ * enabled일 때만 문서 touchstart(passive:false·capture)에서 한 손가락이 왼쪽 가장자리 `EDGE_GUARD_PX` 안에서 시작하면 막는다
+ * (`EDGE_GUARD_EXEMPT_SELECTOR` 조작 요소 위에서 시작한 터치는 제외).
  * 종료된 앱을 알림으로 연 창에서 iOS가 아래에 둔 빈 페이지로 스와이프가 닿지 않게(T7). 그 밖에는 리스너 0.
  */
 export function useEdgeSwipeGuard(enabled: boolean): void {
@@ -17,7 +25,7 @@ export function useEdgeSwipeGuard(enabled: boolean): void {
     if (!enabled) return undefined;
     const onTouchStart = (event: TouchEvent) => {
       const first = event.touches.length === 1 ? event.touches[0] : undefined;
-      if (first !== undefined && first.clientX <= EDGE_GUARD_PX) event.preventDefault();
+      if (first !== undefined && first.clientX <= EDGE_GUARD_PX && !startsOnControl(event.target)) event.preventDefault();
     };
     document.addEventListener('touchstart', onTouchStart, LISTENER_OPTIONS);
     return () => document.removeEventListener('touchstart', onTouchStart, LISTENER_OPTIONS);
