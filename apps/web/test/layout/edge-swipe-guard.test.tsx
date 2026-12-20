@@ -260,12 +260,14 @@ describe('가드는 조작 요소 위 터치를 막지 않는다(push-edge-guard
     ['role=button', '<div role="button"><span>행</span></div>'],
     ['role=link', '<div role="link"><span>행</span></div>'],
     ['contenteditable', '<div contenteditable="true"><span>작성</span></div>'],
+    ['contenteditable(빈 값)', '<div contenteditable=""><span>작성</span></div>'],
+    ['role=option(멘션 후보)', '<ul role="listbox"><li role="option"><span>홍길동</span></li></ul>'],
   ])('PEG-D1 %s(와 그 자식) 위 x=10 → 그대로', (_name, html) => {
     renderHook(() => useEdgeSwipeGuard(true));
     const host = document.createElement('div');
     host.innerHTML = html;
     document.body.append(host);
-    const control = host.firstElementChild!;
+    const control = host.querySelector('[role="option"]') ?? host.firstElementChild!;
     expect(guardedOn(control)).toBe(false);
     expect(guardedOn(control.querySelector('span, option') ?? control)).toBe(false);
     expect(guardedOn(host)).toBe(true);
@@ -290,9 +292,10 @@ describe('가드는 조작 요소 위 터치를 막지 않는다(push-edge-guard
   it('PEG-D1 href 없는 a·일반 div 위 x=10 → 막음', () => {
     renderHook(() => useEdgeSwipeGuard(true));
     const host = document.createElement('div');
-    host.innerHTML = '<a>글</a><div><span>본문</span></div>';
+    host.innerHTML = '<a>글</a><div><span>본문</span></div><div contenteditable="false"><span>읽기</span></div>';
     document.body.append(host);
     expect(guardedOn(host.querySelector('a')!)).toBe(true);
+    expect(guardedOn(host.querySelector('[contenteditable="false"] span')!)).toBe(true);
     expect(guardedOn(host.querySelector('span')!)).toBe(true);
     host.remove();
   });

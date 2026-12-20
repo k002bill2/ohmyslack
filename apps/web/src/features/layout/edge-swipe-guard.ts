@@ -8,9 +8,9 @@ export const EDGE_GUARD_PX = 24;
 
 const LISTENER_OPTIONS = Object.freeze({ passive: false, capture: true });
 
-/** 가장자리 안이어도 터치 시작을 막지 않는 조작 요소 — 탭(click)이 사라지지 않게(헤더 ‹·작성기·목록 행). */
+/** 가장자리 안이어도 터치 시작을 막지 않는 조작 요소 — 탭(click)이 사라지지 않게(헤더 ‹·작성기·목록 행·멘션 후보). */
 export const EDGE_GUARD_EXEMPT_SELECTOR =
-  'button, a[href], input, textarea, select, label, [role="button"], [role="link"], [contenteditable="true"]';
+  'button, a[href], input, textarea, select, label, [role="button"], [role="link"], [role="option"], [contenteditable]:not([contenteditable="false"])';
 
 /** 터치 대상 요소 — iOS WebKit은 글자 위 터치의 target으로 Text 노드를 줄 수 있어 부모 요소로 정규화한다. */
 const elementOf = (target: EventTarget | null): Element | null =>
