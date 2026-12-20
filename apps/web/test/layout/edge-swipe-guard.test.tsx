@@ -281,14 +281,41 @@ describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
     expect(guarded()).toBe(false);
   });
 
+  it('PEG-AC3 compact 문서 2 첫 항목: 헤더 ‹ 클릭(dispatch→주소 push) → off, 사이드바 다른 대화·같은 대화 클릭 → off', async () => {
+    const h = fresh(DOC2_BODY);
+    const ds = source();
+    const view = mount(h, 390, true, ds);
+    /** 주소 push는 리렌더를 일으키지 않는다 — 다음 리렌더(데이터 갱신 등)에서도 off인지 보려고 같은 props로 다시 그린다. */
+    const again = () => act(() => view.rerender(<AppShell dataSource={ds} history={h} />));
+    expect(guarded()).toBe(true);
+    await act(async () => document.querySelector<HTMLElement>('main.conversation-pane .conversation-back')!.click());
+    again();
+    expect(h.pathname() + (h.search?.() ?? '')).toBe('/');
+    expect(guarded()).toBe(false);
+    await act(async () => document.querySelector<HTMLElement>(`button[data-space-id="${C2}"]`)!.click());
+    again();
+    expect(h.pathname()).toBe(`/c/${C2}`);
+    expect(guarded()).toBe(false);
+    await act(async () => h.back());
+    expect(guarded()).toBe(false);
+    await act(async () => document.querySelector<HTMLElement>(`button[data-space-id="${C1}"]`)!.click());
+    again();
+    expect(h.pathname() + (h.search?.() ?? '')).toBe(`/c/${C1}`);
+    expect(guarded()).toBe(false);
+  });
+
   it('PEG-AC3 문서 2 첫 항목에서 다른 대화로 갔다가 같은 대화 재방문(push, 표식 없음) → off', async () => {
     const h = fresh(DOC2_BODY);
-    mount(h, 1280);
+    const ds = source();
+    const view = mount(h, 1280, true, ds);
+    const again = () => act(() => view.rerender(<AppShell dataSource={ds} history={h} />));
     expect(guarded()).toBe(true);
     await act(async () => document.querySelector<HTMLElement>(`button[data-space-id="${C2}"]`)!.click());
+    again();
     expect(h.pathname()).toBe(`/c/${C2}`);
     expect(guarded()).toBe(false);
     await act(async () => document.querySelector<HTMLElement>(`button[data-space-id="${C1}"]`)!.click());
+    again();
     expect(h.pathname() + (h.search?.() ?? '')).toBe(`/c/${C1}`);
     expect(guarded()).toBe(false);
     await act(async () => h.back());
