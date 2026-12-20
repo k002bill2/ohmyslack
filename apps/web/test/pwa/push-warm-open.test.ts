@@ -179,4 +179,79 @@ describe('알림 탭 — 떠 있는 창에는 앱 안 이동 메시지, 응답 �
     expect(clients.openWindow.mock.calls).toEqual([[`${ORIGIN}/?open=${encodeURIComponent(PATH)}&n=k3m9x2a7`]]);
     expect(postMessage).not.toHaveBeenCalled();
   });
+
+  it('PWO-FIX P1-1 연속 탭: A 무응답 대기 중 B {ok:true} → A 채널 즉시 닫힘, 1500ms 뒤에도 navigate 0', async () => {
+    vi.useFakeTimers();
+    const replies: ((data: unknown) => void)[] = [];
+    const closes: ReturnType<typeof vi.fn>[] = [];
+    const makeChannel = (): OpenChannel => {
+      const close = vi.fn((): void => undefined);
+      closes.push(close);
+      return { port2: {} as unknown as Transferable, listen: (fn) => void replies.push(fn), close };
+    };
+    let sent = 0;
+    const win = {
+      url: `${ORIGIN}/`,
+      focus: vi.fn(async () => undefined),
+      navigate: vi.fn(async () => undefined),
+      postMessage: vi.fn(() => {
+        sent += 1;
+        // A(1번째)는 무응답, B(2번째)는 바로 {ok:true}.
+        if (sent === 2) replies[1]?.({ ok: true });
+      }),
+    };
+    const clients = { matchAll: vi.fn(async () => [win]), openWindow: vi.fn(async () => null) };
+    const h = createPushHandlers({ showNotification: async () => undefined, fetchPreview: async () => null, clients, origin: ORIGIN, messageChannel: makeChannel });
+    const waits: Promise<unknown>[] = [];
+    const click = () => h.onNotificationClick({ notification: { data: { url: PATH }, close: () => undefined }, waitUntil: (p) => void waits.push(p) });
+    click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(win.postMessage).toHaveBeenCalledTimes(1);
+    click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(win.postMessage).toHaveBeenCalledTimes(2);
+    expect(closes[0]).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(OPEN_ACK_TIMEOUT_MS * 2);
+    await Promise.all(waits);
+    expect(win.navigate).not.toHaveBeenCalled();
+    expect(clients.openWindow).not.toHaveBeenCalled();
+  });
+
+  it('PWO-FIX P1-1 연속 탭: A가 matchAll 대기 중 B가 오면 A는 focus·postMessage·navigate 0', async () => {
+    let releaseA: (() => void) | undefined;
+    let onReply: ((data: unknown) => void) | undefined;
+    const win = {
+      url: `${ORIGIN}/`,
+      focus: vi.fn(async () => undefined),
+      navigate: vi.fn(async () => undefined),
+      postMessage: vi.fn(() => onReply?.({ ok: true })),
+    };
+    let calls = 0;
+    const clients = {
+      matchAll: vi.fn(async () => {
+        calls += 1;
+        if (calls === 1) await new Promise<void>((r) => (releaseA = r));
+        return [win];
+      }),
+      openWindow: vi.fn(async () => null),
+    };
+    const h = createPushHandlers({
+      showNotification: async () => undefined,
+      fetchPreview: async () => null,
+      clients,
+      origin: ORIGIN,
+      messageChannel: () => ({ port2: {} as unknown as Transferable, listen: (fn) => void (onReply = fn), close: () => undefined }),
+    });
+    const waits: Promise<unknown>[] = [];
+    const click = () => h.onNotificationClick({ notification: { data: { url: PATH }, close: () => undefined }, waitUntil: (p) => void waits.push(p) });
+    click();
+    click();
+    await waits[1];
+    expect(win.postMessage).toHaveBeenCalledTimes(1);
+    releaseA?.();
+    await Promise.all(waits);
+    expect(win.focus).toHaveBeenCalledTimes(1);
+    expect(win.postMessage).toHaveBeenCalledTimes(1);
+    expect(win.navigate).not.toHaveBeenCalled();
+  });
 });
