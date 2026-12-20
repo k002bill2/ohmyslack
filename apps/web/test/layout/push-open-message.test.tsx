@@ -5,7 +5,7 @@ import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js'
 import { createMemoryDataSource, type Account, type DataSource, type Snapshot } from '../../src/data';
 import { AppShell } from '../../src/features/layout/index.js';
 import { inAppOpenTarget } from '../../src/features/layout/open-target.js';
-import { PUSH_OPEN_MESSAGE_TYPE, usePushOpenMessage, type SwMessageSource } from '../../src/features/layout/push-open-message.js';
+import { OPEN_EXPIRY_MARGIN_MS, PUSH_OPEN_MESSAGE_TYPE, usePushOpenMessage, type SwMessageSource } from '../../src/features/layout/push-open-message.js';
 import { T0 } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 
@@ -23,9 +23,9 @@ function fakeSource() {
     removeEventListener: (_type, l) => void listeners.delete(l),
   };
   /** SW 메시지 1건 전달 → 포트로 받은 응답들. */
-  const send = (data: unknown, withPort = true): unknown[] => {
+  const send = (data: unknown, withPort = true, onReply?: (m: unknown) => void): unknown[] => {
     const replies: unknown[] = [];
-    const ports = withPort ? [{ postMessage: (m: unknown) => void replies.push(m) }] : [];
+    const ports = withPort ? [{ postMessage: (m: unknown) => void (replies.push(m), onReply?.(m)) }] : [];
     act(() => listeners.forEach((l) => l({ data, ports })));
     return replies;
   };
@@ -124,6 +124,34 @@ describe('usePushOpenMessage — SW 알림 탭 메시지 수신(push-warm-open)'
     const { send, navigate } = hook(h);
     expect(send(msg(THREAD_PATH))).toEqual([{ ok: true }]);
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['이미 지남', -1],
+    ['여유(OPEN_EXPIRY_MARGIN_MS) 안', OPEN_EXPIRY_MARGIN_MS - 1],
+  ])('PWO-FIX P2-1 만료된 메시지(%s) → navigate 0 + {ok:false}(SW가 이미 문서 이동 폴백)', (_name, left) => {
+    expect(OPEN_EXPIRY_MARGIN_MS).toBe(200);
+    const h = createMemoryHistory('/');
+    const { send, navigate } = hook(h);
+    expect(send({ ...msg(BODY_PATH), expiresAt: Date.now() + left })).toEqual([{ ok: false }]);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('PWO-FIX P2-1 만료 전 메시지 → {ok:true} 응답이 navigate보다 먼저', () => {
+    const h = createMemoryHistory('/');
+    const { send, navigate } = hook(h);
+    const order: string[] = [];
+    navigate.mockImplementation(() => void order.push('navigate'));
+    expect(send({ ...msg(BODY_PATH), expiresAt: Date.now() + 1500 }, true, () => order.push('reply'))).toEqual([{ ok: true }]);
+    expect(order).toEqual(['reply', 'navigate']);
+  });
+
+  it('PWO-FIX P2-1 expiresAt 없는 메시지(구 SW)·숫자 아님 → 기존처럼 이동', () => {
+    const h = createMemoryHistory('/');
+    const { send, navigate } = hook(h);
+    expect(send(msg(BODY_PATH))).toEqual([{ ok: true }]);
+    expect(send({ ...msg(THREAD_PATH), expiresAt: 'soon' })).toEqual([{ ok: true }]);
+    expect(navigate).toHaveBeenCalledTimes(2);
   });
 
   it('PWO-AC6 언마운트 후 메시지 → 리스너 해제, 처리 0', () => {

@@ -287,7 +287,8 @@ function requestInAppOpen(
     channel.listen((data) => finish(isOpenAck(data)));
     const timer = setTimeout(() => finish(false), OPEN_ACK_TIMEOUT_MS);
     try {
-      send({ type: OPEN_MESSAGE_TYPE, path }, [channel.port2]);
+      // expiresAt: 앱이 이 시각 뒤에 받으면(잠든 페이지가 늦게 깸) 이동하지 않는다 — SW는 이미 문서 이동으로 폴백했다.
+      send({ type: OPEN_MESSAGE_TYPE, path, expiresAt: Date.now() + OPEN_ACK_TIMEOUT_MS }, [channel.port2]);
     } catch {
       finish(false);
     }

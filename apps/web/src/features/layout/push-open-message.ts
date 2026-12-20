@@ -5,6 +5,9 @@ import { inAppOpenTarget } from './open-target.js';
 /** SW가 떠 있는 창에 보내는 앱 안 이동 요청 type — `features/pwa/push-notify.ts` `OPEN_MESSAGE_TYPE`과 같아야 한다(테스트로 확인). */
 export const PUSH_OPEN_MESSAGE_TYPE = 'oms:open';
 
+/** SW 요청 만료(`expiresAt`) 여유(ms) — 만료 직전 도착분도 응답이 SW 타임아웃을 넘길 수 있어 이동하지 않는다(이중 이동 방지). */
+export const OPEN_EXPIRY_MARGIN_MS = 200;
+
 interface ReplyPort {
   postMessage(message: unknown): void;
 }
@@ -32,18 +35,23 @@ function browserSource(): SwMessageSource | undefined {
   return typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
 }
 
-function isOpenMessage(data: unknown): data is { readonly type: string; readonly path?: unknown } {
+function isOpenMessage(data: unknown): data is { readonly type: string; readonly path?: unknown; readonly expiresAt?: unknown } {
   return typeof data === 'object' && data !== null && (data as { type?: unknown }).type === PUSH_OPEN_MESSAGE_TYPE;
 }
 
-/** 앱 안 이동을 했거나(같은 주소 포함) 할 필요가 없으면 true. 검증 실패·로그인 전·`navigate` 없음이면 false. */
-function openInApp(history: RouteHistory | undefined, signedIn: boolean, path: unknown): boolean {
-  if (history === undefined || !signedIn || history.navigate === undefined) return false;
+/** SW가 응답을 더 기다리지 않는 시각(여유 포함)을 넘겼는지. `expiresAt`이 없으면(구 SW) 만료로 보지 않는다. */
+function isExpired(expiresAt: unknown): boolean {
+  return typeof expiresAt === 'number' && Date.now() > expiresAt - OPEN_EXPIRY_MARGIN_MS;
+}
+
+/** 앱 안 이동 계획: 이동할 주소(같은 주소면 null) 또는 실패. 검증 실패·로그인 전·`navigate` 없음이면 실패. */
+function planInAppOpen(history: RouteHistory | undefined, signedIn: boolean, path: unknown): { readonly navigate: (() => void) | null } | null {
+  if (history === undefined || !signedIn || history.navigate === undefined) return null;
   const href = inAppOpenTarget(path);
-  if (href === null) return false;
+  if (href === null) return null;
   const current = `${history.pathname()}${history.search?.() ?? ''}${history.hash?.() ?? ''}`;
-  if (current !== href) history.navigate(href);
-  return true;
+  const navigate = history.navigate.bind(history);
+  return { navigate: current === href ? null : () => navigate(href) };
 }
 
 /**
@@ -58,7 +66,10 @@ export function usePushOpenMessage({ history, signedIn, source = browserSource()
     const onMessage = (event: SwMessageEventLike) => {
       const port = event.ports[0];
       if (!isOpenMessage(event.data) || port === undefined) return;
-      port.postMessage({ ok: openInApp(history, signedInRef.current, event.data.path) });
+      const plan = isExpired(event.data.expiresAt) ? null : planInAppOpen(history, signedInRef.current, event.data.path);
+      // 응답을 먼저 보낸다 — 이동(렌더)이 길어져도 SW 타임아웃 폴백과 겹치지 않게.
+      port.postMessage({ ok: plan !== null });
+      plan?.navigate?.();
     };
     source.addEventListener('message', onMessage);
     return () => source.removeEventListener('message', onMessage);

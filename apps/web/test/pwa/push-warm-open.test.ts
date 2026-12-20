@@ -63,7 +63,7 @@ describe('알림 탭 — 떠 있는 창에는 앱 안 이동 메시지, 응답 �
     await Promise.all(waits);
     expect(win.focus).toHaveBeenCalledTimes(1);
     expect(postMessage).toHaveBeenCalledTimes(1);
-    expect(postMessage.mock.calls[0]).toEqual([{ type: OPEN_MESSAGE_TYPE, path: PATH }, [port2]]);
+    expect(postMessage.mock.calls[0]).toEqual([{ type: OPEN_MESSAGE_TYPE, path: PATH, expiresAt: expect.any(Number) }, [port2]]);
     expect(OPEN_MESSAGE_TYPE).toBe('oms:open');
     // sw.js는 단일 스크립트라 앱 상수를 값으로 import하지 못한다 — 두 모듈 상수를 직접 비교.
     expect(OPEN_MESSAGE_TYPE).toBe(PUSH_OPEN_MESSAGE_TYPE);
@@ -253,5 +253,15 @@ describe('알림 탭 — 떠 있는 창에는 앱 안 이동 메시지, 응답 �
     expect(win.focus).toHaveBeenCalledTimes(1);
     expect(win.postMessage).toHaveBeenCalledTimes(1);
     expect(win.navigate).not.toHaveBeenCalled();
+  });
+
+  it('PWO-FIX P2-1 메시지에 expiresAt = 보낸 시각 + OPEN_ACK_TIMEOUT_MS(앱이 만료 뒤 늦게 받으면 이동하지 않게)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T00:00:00Z'));
+    const { postMessage, click, waits } = setup('ok');
+    click();
+    await Promise.all(waits);
+    const message = postMessage.mock.calls[0]?.[0] as { expiresAt?: unknown };
+    expect(message.expiresAt).toBe(Date.parse('2026-12-20T00:00:00Z') + OPEN_ACK_TIMEOUT_MS);
   });
 });
