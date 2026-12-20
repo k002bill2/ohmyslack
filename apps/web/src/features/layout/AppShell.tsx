@@ -38,6 +38,7 @@ import { initialShellState, shellReducer, adjacentSpace, type ShellState } from 
 import { useSplit } from './useSplit.js';
 import { hasOpenParam, openAssignTarget, openThreadTarget } from './open-target.js';
 import { usePushOpenMessage } from './push-open-message.js';
+import { coldBodyEntry, edgeGuardOn, useEdgeSwipeGuard } from './edge-swipe-guard.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
@@ -619,6 +620,12 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     !freshDocument || history === undefined ? null : openThreadTarget(history.pathname(), history.search?.() ?? ''),
   );
   const threadOpened = useRef(false);
+  /** 문서 2 본문 대상 첫 항목의 대화(로드 시점 주소, 메모리만) — 가장자리 스와이프 가드 판정(T7). */
+  const [coldBody] = useState(() =>
+    history?.hash === undefined ? null : coldBodyEntry(history.pathname(), history.search?.() ?? '', history.hash()),
+  );
+  /** 뒤로·앞으로마다 다시 그려 주소 기반 판정(가드)을 새로 읽는다 — 셸 상태가 같아도(같은 대화 다른 항목). */
+  const [, bumpRoute] = useReducer((n: number) => n + 1, 0);
   /** live 영역 낭독. 같은 문구가 연속이어도 `seq`가 바뀌어 span이 다시 만들어진다(DOM 변화 → 스크린리더 재낭독). */
   const [announcement, setAnnouncementState] = useState({ text: '', seq: 0 });
   const setAnnouncement = useCallback((text: string) => setAnnouncementState((prev) => ({ text, seq: prev.seq + 1 })), []);
@@ -837,6 +844,19 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     };
   }, [history, openThread, openReady]);
 
+  // T7 가장자리 스와이프 가드: 알림 콜드 창의 목록 문서·이동한 대화 첫 항목에서만 켠다(그 밖 리스너 0).
+  useEdgeSwipeGuard(
+    history !== undefined &&
+      edgeGuardOn({
+        pathname: history.pathname(),
+        search: history.search?.() ?? '',
+        conversationId: state.conversationId,
+        threadRootId: state.threadRootId,
+        covered: settings !== null || panel !== null,
+        coldBody,
+      }),
+  );
+
   // 뒤로·앞으로 → 선택 복원. 열린 공간 Dialog·화면은 닫는다.
   useEffect(
     () =>
@@ -850,6 +870,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         // `?thread=` 복원·뒤로가기로 닫힘(W-10i).
         const thread = route.kind === 'conversation' ? threadFrom(history) : null;
         dispatch(thread === null ? { type: 'close-thread' } : { type: 'open-thread', rootId: thread });
+        bumpRoute();
       }),
     [history],
   );

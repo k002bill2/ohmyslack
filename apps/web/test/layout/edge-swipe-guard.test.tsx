@@ -176,7 +176,7 @@ describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
     const h = fresh('/?open=' + encodeURIComponent('/c/nope') + '&n=' + N);
     mount(h, 1280);
     expect(guarded()).toBe(true);
-    await act(async () => h.navigate(`/c/${C2}`));
+    await act(async () => h.navigate?.(`/c/${C2}`));
     expect(guarded()).toBe(false);
     await act(async () => h.back());
     expect(guarded()).toBe(true);
@@ -210,7 +210,7 @@ describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
   it('PEG-AC3 웜 경로(#223): 떠 있는 문서 안 navigate로 본문 앵커 → off', async () => {
     const h = fresh(`/c/${C2}`);
     mount(h, 390);
-    await act(async () => h.navigate(`/c/${C1}#message-${M2}`));
+    await act(async () => h.navigate?.(`/c/${C1}#message-${M2}`));
     expect(guarded()).toBe(false);
   });
 
