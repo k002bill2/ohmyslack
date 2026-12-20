@@ -29,6 +29,8 @@ export interface PushOpenMessageOptions {
   readonly signedIn: boolean;
   /** 없으면 `navigator.serviceWorker`(미지원이면 수신하지 않는다). */
   readonly source?: SwMessageSource;
+  /** 앱 안 이동에 응답(`{ ok: true }`, 같은 주소 포함)한 뒤 호출 — 셸이 열린 오버레이를 닫는다. */
+  readonly onOpen?: () => void;
 }
 
 function browserSource(): SwMessageSource | undefined {
@@ -58,9 +60,11 @@ function planInAppOpen(history: RouteHistory | undefined, signedIn: boolean, pat
  * UI_STATES §3-3 T7(앱이 떠 있을 때): SW 알림 탭 메시지 `{ type: 'oms:open', path }`를 받아 사용자가 대화를 탭한 것과
  * 같은 `history.navigate`로 앱 안 이동하고, 응답 포트에 `{ ok }`를 돌려준다. 다른 type·포트 없는 메시지는 무시(무응답).
  */
-export function usePushOpenMessage({ history, signedIn, source = browserSource() }: PushOpenMessageOptions): void {
+export function usePushOpenMessage({ history, signedIn, source = browserSource(), onOpen }: PushOpenMessageOptions): void {
   const signedInRef = useRef(signedIn);
   signedInRef.current = signedIn;
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
   useEffect(() => {
     if (source === undefined) return undefined;
     const onMessage = (event: SwMessageEventLike) => {
@@ -69,7 +73,9 @@ export function usePushOpenMessage({ history, signedIn, source = browserSource()
       const plan = isExpired(event.data.expiresAt) ? null : planInAppOpen(history, signedInRef.current, event.data.path);
       // 응답을 먼저 보낸다 — 이동(렌더)이 길어져도 SW 타임아웃 폴백과 겹치지 않게.
       port.postMessage({ ok: plan !== null });
-      plan?.navigate?.();
+      if (plan === null) return;
+      plan.navigate?.();
+      onOpenRef.current?.();
     };
     source.addEventListener('message', onMessage);
     return () => source.removeEventListener('message', onMessage);

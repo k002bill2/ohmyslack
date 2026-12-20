@@ -674,7 +674,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // account는 http-source가 `/api/me` 응답의 CSRF 토큰을 설정한 뒤에 생긴다 — 그 전에는 실행하지 않는다(Codex P1-1).
   usePushResync(pushEnv, dataSource.push, snap.account?.id);
   // T7(앱이 떠 있을 때): SW 알림 탭 메시지 → 앱 안 이동(사용자 탭과 같은 히스토리).
-  usePushOpenMessage({ history, signedIn: snap.account !== undefined });
+  usePushOpenMessage({ history, signedIn: snap.account !== undefined, onOpen: () => setOverlay(null) });
   // CMP-38 음성 입력 지원 판정(U §2-17-1): 계정 준비(CSRF) 뒤 1회 조회, 메모리에만.
   const voiceEngine = useVoiceSupport(dataSource, snap.account?.id);
   // 좁은 화면 HTML 「전체 보기」 스냅샷 요청(데이터 경계 — CSRF·shared 스키마, ADR-005 §7 D1-a). 메모리 구현이면 없음 → 그 기능 0.

@@ -1,5 +1,5 @@
 /** push-warm-open: 떠 있는 앱이 SW 알림 탭 메시지를 받아 앱 안 이동(사용자 탭과 같은 history.navigate)(UI_STATES §3-3 T7). 참고 출처: 일반 관념(SW→페이지 postMessage 라우팅). */
-import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
 import { createMemoryDataSource, type Account, type DataSource, type Snapshot } from '../../src/data';
@@ -37,8 +37,9 @@ const msg = (path: unknown) => ({ type: PUSH_OPEN_MESSAGE_TYPE, path });
 function hook(h: MemoryHistory, signedIn = true) {
   const s = fakeSource();
   const navigate = vi.spyOn(h, 'navigate');
-  const view = renderHook(({ signedIn: si }) => usePushOpenMessage({ history: h, signedIn: si, source: s.source }), { initialProps: { signedIn } });
-  return { ...s, navigate, view };
+  const onOpen = vi.fn();
+  const view = renderHook(({ signedIn: si }) => usePushOpenMessage({ history: h, signedIn: si, source: s.source, onOpen }), { initialProps: { signedIn } });
+  return { ...s, navigate, onOpen, view };
 }
 
 afterEach(() => {
@@ -154,6 +155,18 @@ describe('usePushOpenMessage — SW 알림 탭 메시지 수신(push-warm-open)'
     expect(navigate).toHaveBeenCalledTimes(2);
   });
 
+  it('PWO-FIX P2-2 {ok:true}(다른 주소·같은 주소)면 onOpen 호출, {ok:false}·만료면 호출 0', () => {
+    const h = createMemoryHistory(`/c/${C1}#message-${M2}`);
+    const { send, onOpen } = hook(h);
+    expect(send(msg('/settings/sessions'))).toEqual([{ ok: false }]);
+    expect(send({ ...msg(THREAD_PATH), expiresAt: Date.now() - 1 })).toEqual([{ ok: false }]);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(send(msg(BODY_PATH))).toEqual([{ ok: true }]);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(send(msg(THREAD_PATH))).toEqual([{ ok: true }]);
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
   it('PWO-AC6 언마운트 후 메시지 → 리스너 해제, 처리 0', () => {
     const h = createMemoryHistory('/');
     const { send, navigate, view, count } = hook(h);
@@ -219,5 +232,20 @@ describe('AppShell 배선 — navigator.serviceWorker 메시지로 앱 안 이�
     render(<AppShell dataSource={sourceOf(snapshot(undefined))} history={h} />);
     expect(sw.send(msg(THREAD_PATH))).toEqual([{ ok: false }]);
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('PWO-FIX P2-2 단축키 안내 Dialog가 열린 셸: 메시지 → Dialog 닫힘 + 대상으로 이동', () => {
+    installViewport(1280);
+    const base = window.matchMedia;
+    window.matchMedia = ((query: string) =>
+      query === '(prefers-reduced-motion: reduce)' ? ({ matches: false } as MediaQueryList) : base(query)) as typeof window.matchMedia;
+    const h = createMemoryHistory('/');
+    const navigate = vi.spyOn(h, 'navigate');
+    render(<AppShell dataSource={sourceOf(snapshot(ME))} history={h} />);
+    act(() => void fireEvent.keyDown(document, { key: '/', ctrlKey: true }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(sw.send(msg(BODY_PATH))).toEqual([{ ok: true }]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(navigate.mock.calls).toEqual([[BODY_PATH]]);
   });
 });
