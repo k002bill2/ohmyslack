@@ -7,7 +7,7 @@ import { AppShell } from '../../src/features/layout/index.js';
 import { EDGE_GUARD_PX, useEdgeSwipeGuard } from '../../src/features/layout/edge-swipe-guard.js';
 import { ANCHOR_GRACE_MS } from '../../src/features/layout/message-anchor.js';
 import { T0 } from '../helpers/fixtures.js';
-import { installViewport } from '../helpers/viewport.js';
+import { installViewport, setStandalone } from '../helpers/viewport.js';
 
 const C1 = '11111111-1111-4111-8111-111111111111';
 const C2 = '22222222-2222-4222-8222-222222222222';
@@ -18,9 +18,9 @@ const N = 'ab12cd34';
 const open = (path: string) => `/?open=${encodeURIComponent(path)}&n=${N}`;
 const DOC1_BODY = open(`/c/${C1}#message-${M2}`);
 const DOC1_THREAD = open(`/c/${C1}?thread=${M1}#message-${R1}`);
-/** 문서 1이 assign하는 문서 2 첫 항목(POA 기대값과 같은 URL — 표식을 덧붙이지 않는다). */
-const DOC2_BODY = `/c/${C1}#message-${M2}`;
-const DOC2_THREAD = `/c/${C1}?open_thread=${M1}&open_message=${R1}`;
+/** 문서 1이 assign하는 문서 2 첫 항목 — 콜드 표식 `cold=1`이 붙는다(POA 기대값과 같은 URL). */
+const DOC2_BODY = `/c/${C1}?cold=1#message-${M2}`;
+const DOC2_THREAD = `/c/${C1}?open_thread=${M1}&open_message=${R1}&cold=1`;
 const fresh = (entry: string, navigationType = 'navigate') => createMemoryHistory(entry, { navigationType });
 
 /** 손가락 위치(clientX)들로 만든 취소 가능한 touchstart. */
@@ -90,8 +90,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mount(h: MemoryHistory, width = 390) {
+/** 기본은 홈 화면 앱(standalone) — 가드는 그 모드에서만 켜진다. */
+function mount(h: MemoryHistory, width = 390, standalone = true) {
   installViewport(width);
+  setStandalone(standalone);
   const base = window.matchMedia;
   window.matchMedia = ((query: string) =>
     query === '(prefers-reduced-motion: reduce)' ? ({ matches: false } as MediaQueryList) : base(query)) as typeof window.matchMedia;
@@ -140,7 +142,7 @@ describe('useEdgeSwipeGuard(push-edge-guard)', () => {
 });
 
 describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
-  it('PEG-AC2 문서 1(/?open=…&n=…)은 POA와 같은 URL로 assign(표식 덧붙임 0) — 콜드 판정은 URL이 아닌 기존 신호로', async () => {
+  it('PEG-AC2 문서 1(/?open=…&n=…)은 문서 2 URL에 콜드 표식 cold=1을 붙여 assign(본문·스레드)', async () => {
     const h = fresh(DOC1_THREAD);
     const assign = vi.spyOn(h, 'assign');
     mount(h);
@@ -200,6 +202,9 @@ describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
     ['open 없는 목록', '/'],
     ['스레드 주소', `/c/${C1}?thread=${M1}`],
     ['다른 화면 쿼리가 붙은 본문 앵커', `/c/${C1}?thread=${M1}#message-${R1}`],
+    ['표식 없는 본문 앵커(링크 복사·웜 폴백·북마크)', `/c/${C1}#message-${M2}`],
+    ['표식 없는 스레드 대상(open_thread만)', `/c/${C1}?open_thread=${M1}&open_message=${R1}`],
+    ['다른 값 표식', `/c/${C1}?cold=0#message-${M2}`],
   ])('PEG-AC3 %s → off(리스너 0)', (_name, entry) => {
     const add = vi.spyOn(document, 'addEventListener');
     mount(fresh(entry), 390);
@@ -222,9 +227,54 @@ describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
     expect(guarded()).toBe(true);
     await paint();
     await settleAnchor();
-    expect(replace.mock.calls).toEqual([[`/c/${C1}`]]);
+    expect(replace.mock.calls).toEqual([[`/c/${C1}?cold=1`]]);
     expect(h.hash?.()).toBe('');
-    expect(h.entries()).toEqual([`/c/${C1}`]);
+    expect(h.entries()).toEqual([`/c/${C1}?cold=1`]);
+    expect(guarded()).toBe(true);
+  });
+
+  it.each([
+    ['본문', `/c/${C1}?cold=1`],
+    ['스레드', DOC2_THREAD],
+  ])('PEG-AC4 %s 첫 항목 뒤로 재로드(back_forward, 표식 유지) → on', (_name, entry) => {
+    mount(fresh(entry, 'back_forward'), 390);
+    expect(guarded()).toBe(true);
+  });
+
+  it.each([
+    ['문서 1', DOC1_BODY],
+    ['문서 2 본문', DOC2_BODY],
+    ['문서 2 스레드', DOC2_THREAD],
+  ])('PEG-AC5 홈 화면 앱이 아니면(일반 브라우저·데스크톱) %s → off(리스너 0)', (_name, entry) => {
+    const add = vi.spyOn(document, 'addEventListener');
+    mount(fresh(entry), 390, false);
+    expect(guarded()).toBe(false);
+    expect(add.mock.calls.filter(([type]) => type === 'touchstart')).toHaveLength(0);
+  });
+
+  it('PEG-AC5 iOS navigator.standalone === true(표시 모드 쿼리 불일치)여도 홈 화면 앱 → on', () => {
+    Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+    try {
+      mount(fresh(DOC2_BODY), 390, false);
+      expect(guarded()).toBe(true);
+    } finally {
+      Reflect.deleteProperty(navigator, 'standalone');
+    }
+  });
+
+  it('PEG-AC3 문서 2 첫 항목에서 다른 대화로 갔다가 같은 대화 재방문(push, 표식 없음) → off', async () => {
+    const h = fresh(DOC2_BODY);
+    mount(h, 1280);
+    expect(guarded()).toBe(true);
+    await act(async () => document.querySelector<HTMLElement>(`button[data-space-id="${C2}"]`)!.click());
+    expect(h.pathname()).toBe(`/c/${C2}`);
+    expect(guarded()).toBe(false);
+    await act(async () => document.querySelector<HTMLElement>(`button[data-space-id="${C1}"]`)!.click());
+    expect(h.pathname() + (h.search?.() ?? '')).toBe(`/c/${C1}`);
+    expect(guarded()).toBe(false);
+    await act(async () => h.back());
+    await act(async () => h.back());
+    expect(h.search?.()).toBe('?cold=1');
     expect(guarded()).toBe(true);
   });
 

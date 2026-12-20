@@ -114,7 +114,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     await step();
     expect(assign).not.toHaveBeenCalled();
     await step();
-    expect(assign.mock.calls).toEqual([[`/c/${C1}#message-${M2}`]]);
+    expect(assign.mock.calls).toEqual([[`/c/${C1}?cold=1#message-${M2}`]]);
     expect(push).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
@@ -134,7 +134,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     const h = fresh(THREAD);
     const { assign, push, replace } = mount(390, h);
     await paint();
-    expect(assign.mock.calls).toEqual([[DOC2]]);
+    expect(assign.mock.calls).toEqual([[`${DOC2}&cold=1`]]);
     expect(push).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
   });
@@ -143,7 +143,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     const h = fresh(open(`/c/${C1}?thread=${M1}`));
     const { assign } = mount(390, h);
     await paint();
-    expect(assign.mock.calls).toEqual([[`/c/${C1}?open_thread=${M1}`]]);
+    expect(assign.mock.calls).toEqual([[`/c/${C1}?open_thread=${M1}&cold=1`]]);
   });
 
   it('POA-AC3 스레드 문서2: open_thread·navigate → 대화가 그려진 뒤 navigate 1회, 첫 항목 URL 유지, 뒤로 = 스레드 닫힘·재열기 0', async () => {
