@@ -241,3 +241,55 @@ describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
     expect(guarded()).toBe(true);
   });
 });
+
+describe('가드는 조작 요소 위 터치를 막지 않는다(push-edge-guard D-1)', () => {
+  /** 대상 요소에서 가장자리(10px) 터치 시작을 보내 막혔는지. */
+  function guardedOn(target: Element, x = 10): boolean {
+    const event = touch(x);
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it.each([
+    ['button', '<button type="button"><span>‹</span></button>'],
+    ['a[href]', '<a href="/c/x"><span>링크</span></a>'],
+    ['input', '<input />'],
+    ['textarea', '<textarea></textarea>'],
+    ['select', '<select><option>1</option></select>'],
+    ['label', '<label><span>이름</span></label>'],
+    ['role=button', '<div role="button"><span>행</span></div>'],
+    ['role=link', '<div role="link"><span>행</span></div>'],
+    ['contenteditable', '<div contenteditable="true"><span>작성</span></div>'],
+  ])('PEG-D1 %s(와 그 자식) 위 x=10 → 그대로', (_name, html) => {
+    renderHook(() => useEdgeSwipeGuard(true));
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    document.body.append(host);
+    const control = host.firstElementChild!;
+    expect(guardedOn(control)).toBe(false);
+    expect(guardedOn(control.querySelector('span, option') ?? control)).toBe(false);
+    expect(guardedOn(host)).toBe(true);
+    host.remove();
+  });
+
+  it('PEG-D1 href 없는 a·일반 div 위 x=10 → 막음', () => {
+    renderHook(() => useEdgeSwipeGuard(true));
+    const host = document.createElement('div');
+    host.innerHTML = '<a>글</a><div><span>본문</span></div>';
+    document.body.append(host);
+    expect(guardedOn(host.querySelector('a')!)).toBe(true);
+    expect(guardedOn(host.querySelector('span')!)).toBe(true);
+    host.remove();
+  });
+
+  it('PEG-D1 가드 on 셸(문서 2 첫 항목 390): 헤더 ‹ 위 x=10 → 그대로, 메시지 목록 위 → 막음', () => {
+    mount(fresh(DOC2_BODY), 390);
+    expect(guarded()).toBe(true);
+    const back = document.querySelector('main.conversation-pane .conversation-back');
+    expect(back).not.toBeNull();
+    expect(guardedOn(back!)).toBe(false);
+    const list = document.querySelector('.message-list');
+    expect(list).not.toBeNull();
+    expect(guardedOn(list!)).toBe(true);
+  });
+});
