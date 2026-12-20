@@ -264,4 +264,37 @@ describe('알림 탭 — 떠 있는 창에는 앱 안 이동 메시지, 응답 �
     const message = postMessage.mock.calls[0]?.[0] as { expiresAt?: unknown };
     expect(message.expiresAt).toBe(Date.parse('2026-12-20T00:00:00Z') + OPEN_ACK_TIMEOUT_MS);
   });
+
+  it('PWO-FIX P3-2 채널 생성(makeChannel)이 throw하면 navigate 폴백 1회', async () => {
+    const win = { url: `${ORIGIN}/`, focus: vi.fn(async () => undefined), navigate: vi.fn(async () => undefined), postMessage: vi.fn() };
+    const h = createPushHandlers({
+      showNotification: async () => undefined,
+      fetchPreview: async () => null,
+      clients: { matchAll: async () => [win], openWindow: async () => null },
+      origin: ORIGIN,
+      messageChannel: () => {
+        throw new Error('MessageChannel unsupported');
+      },
+    });
+    const waits: Promise<unknown>[] = [];
+    h.onNotificationClick({ notification: { data: { url: PATH }, close: () => undefined }, waitUntil: (p) => void waits.push(p) });
+    await Promise.all(waits);
+    expect(win.postMessage).not.toHaveBeenCalled();
+    expect(win.navigate.mock.calls).toEqual([[`${ORIGIN}${PATH}`]]);
+  });
+
+  it('PWO-FIX P3-2 listen 등록 중 동기 응답 {ok:true}도 처리(TDZ 없음) → navigate 0', async () => {
+    const win = { url: `${ORIGIN}/`, focus: vi.fn(async () => undefined), navigate: vi.fn(async () => undefined), postMessage: vi.fn() };
+    const h = createPushHandlers({
+      showNotification: async () => undefined,
+      fetchPreview: async () => null,
+      clients: { matchAll: async () => [win], openWindow: async () => null },
+      origin: ORIGIN,
+      messageChannel: () => ({ port2: {} as unknown as Transferable, listen: (fn) => fn({ ok: true }), close: () => undefined }),
+    });
+    const waits: Promise<unknown>[] = [];
+    h.onNotificationClick({ notification: { data: { url: PATH }, close: () => undefined }, waitUntil: (p) => void waits.push(p) });
+    await Promise.all(waits);
+    expect(win.navigate).not.toHaveBeenCalled();
+  });
 });

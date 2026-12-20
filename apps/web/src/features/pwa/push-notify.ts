@@ -274,19 +274,23 @@ function requestInAppOpen(
   onPending: (cancel: () => void) => void,
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
-    const channel = makeChannel();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let channel: OpenChannel | undefined;
     let settled = false;
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      channel.close();
+      channel?.close();
       resolve(ok);
     };
     onPending(() => finish(false));
-    channel.listen((data) => finish(isOpenAck(data)));
-    const timer = setTimeout(() => finish(false), OPEN_ACK_TIMEOUT_MS);
+    // 채널 생성·등록·전송 중 예외(MessageChannel 미지원 등)는 실패 — 호출자가 문서 이동으로 폴백한다.
     try {
+      channel = makeChannel();
+      channel.listen((data) => finish(isOpenAck(data)));
+      if (settled) return;
+      timer = setTimeout(() => finish(false), OPEN_ACK_TIMEOUT_MS);
       // expiresAt: 앱이 이 시각 뒤에 받으면(잠든 페이지가 늦게 깸) 이동하지 않는다 — SW는 이미 문서 이동으로 폴백했다.
       send({ type: OPEN_MESSAGE_TYPE, path, expiresAt: Date.now() + OPEN_ACK_TIMEOUT_MS }, [channel.port2]);
     } catch {
