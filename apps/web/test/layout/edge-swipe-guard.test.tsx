@@ -1,0 +1,243 @@
+/** push-edge-guard: 종료된 앱을 알림으로 연 창의 목록 문서·이동한 대화 첫 화면에서 왼쪽 가장자리 터치 시작 차단(UI_STATES §3-3 T7). 참고 출처: 일반 관념(가장자리 제스처 차단). */
+import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
+import { createMemoryDataSource, type DataSource, type Snapshot } from '../../src/data';
+import { AppShell } from '../../src/features/layout/index.js';
+import { EDGE_GUARD_PX, useEdgeSwipeGuard } from '../../src/features/layout/edge-swipe-guard.js';
+import { ANCHOR_GRACE_MS } from '../../src/features/layout/message-anchor.js';
+import { T0 } from '../helpers/fixtures.js';
+import { installViewport } from '../helpers/viewport.js';
+
+const C1 = '11111111-1111-4111-8111-111111111111';
+const C2 = '22222222-2222-4222-8222-222222222222';
+const M1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const M2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const R1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const N = 'ab12cd34';
+const open = (path: string) => `/?open=${encodeURIComponent(path)}&n=${N}`;
+const DOC1_BODY = open(`/c/${C1}#message-${M2}`);
+const DOC1_THREAD = open(`/c/${C1}?thread=${M1}#message-${R1}`);
+/** 문서 1이 assign하는 문서 2 첫 항목(POA 기대값과 같은 URL — 표식을 덧붙이지 않는다). */
+const DOC2_BODY = `/c/${C1}#message-${M2}`;
+const DOC2_THREAD = `/c/${C1}?open_thread=${M1}&open_message=${R1}`;
+const fresh = (entry: string, navigationType = 'navigate') => createMemoryHistory(entry, { navigationType });
+
+/** 손가락 위치(clientX)들로 만든 취소 가능한 touchstart. */
+function touch(...xs: number[]): Event {
+  const event = new Event('touchstart', { cancelable: true, bubbles: true });
+  Object.defineProperty(event, 'touches', { value: xs.map((clientX) => ({ clientX })) });
+  return event;
+}
+/** 문서에 가장자리(10px) 터치 시작을 보내 막혔는지(= 가드 켜짐). */
+function guarded(x = 10): boolean {
+  const event = touch(x);
+  document.body.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+const snapshot = (): Snapshot =>
+  createMemoryDataSource({
+    spaces: [
+      { id: C1, kind: 'channel', name: 'general', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 },
+      { id: C2, kind: 'channel', name: 'random', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0 },
+    ],
+    messages: [
+      { id: M1, conversationId: C1, author: '홍길동', createdAt: T0, body: '안녕하세요', replyCount: 1 },
+      { id: M2, conversationId: C1, author: '김철수', createdAt: T0, body: '반갑습니다', replyCount: 0 },
+      { id: R1, conversationId: C1, rootId: M1, author: '김철수', createdAt: T0, body: '답장', replyCount: 0 },
+    ],
+    connection: 'connected',
+  }).getSnapshot();
+
+function source(): DataSource {
+  const snap = snapshot();
+  return { getSnapshot: () => snap, subscribe: () => () => undefined, send: () => undefined };
+}
+
+let frames = new Map<number, FrameRequestCallback>();
+let frameSeq = 0;
+const step = () =>
+  act(() => {
+    const due = [...frames.values()];
+    frames = new Map();
+    due.forEach((cb) => cb(0));
+  });
+const paint = async () => {
+  await step();
+  await step();
+};
+const settleAnchor = async () => {
+  await act(async () => void vi.advanceTimersByTime(ANCHOR_GRACE_MS * 2));
+  await paint();
+  await act(async () => void vi.advanceTimersByTime(ANCHOR_GRACE_MS * 2));
+};
+
+beforeEach(() => {
+  frames = new Map();
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    frameSeq += 1;
+    frames.set(frameSeq, cb);
+    return frameSeq;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => void frames.delete(id));
+  Element.prototype.scrollIntoView = vi.fn();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function mount(h: MemoryHistory, width = 390) {
+  installViewport(width);
+  const base = window.matchMedia;
+  window.matchMedia = ((query: string) =>
+    query === '(prefers-reduced-motion: reduce)' ? ({ matches: false } as MediaQueryList) : base(query)) as typeof window.matchMedia;
+  return render(<AppShell dataSource={source()} history={h} />);
+}
+
+describe('useEdgeSwipeGuard(push-edge-guard)', () => {
+  it('PEG-AC1 enabled: clientX 10 → 막음, 25 → 그대로, 2손가락 → 그대로(EDGE_GUARD_PX = 24)', () => {
+    expect(EDGE_GUARD_PX).toBe(24);
+    renderHook(() => useEdgeSwipeGuard(true));
+    expect(guarded(10)).toBe(true);
+    expect(guarded(EDGE_GUARD_PX)).toBe(true);
+    expect(guarded(25)).toBe(false);
+    const two = touch(5, 200);
+    document.body.dispatchEvent(two);
+    expect(two.defaultPrevented).toBe(false);
+  });
+
+  it('PEG-AC1 등록 옵션 passive:false·capture:true(문서 touchstart), 해제도 같은 옵션', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const { unmount } = renderHook(() => useEdgeSwipeGuard(true));
+    const calls = add.mock.calls.filter(([type]) => type === 'touchstart');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[2]).toEqual({ passive: false, capture: true });
+    unmount();
+    const removed = remove.mock.calls.filter(([type]) => type === 'touchstart');
+    expect(removed).toHaveLength(1);
+    expect(removed[0]?.[1]).toBe(calls[0]?.[1]);
+    expect(removed[0]?.[2]).toEqual({ passive: false, capture: true });
+  });
+
+  it('PEG-AC1 disabled → 리스너 0, enabled→disabled 전환·언마운트 → 해제', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const { rerender, unmount } = renderHook(({ on }) => useEdgeSwipeGuard(on), { initialProps: { on: false } });
+    expect(add.mock.calls.filter(([type]) => type === 'touchstart')).toHaveLength(0);
+    expect(guarded()).toBe(false);
+    rerender({ on: true });
+    expect(guarded()).toBe(true);
+    rerender({ on: false });
+    expect(guarded()).toBe(false);
+    rerender({ on: true });
+    unmount();
+    expect(guarded()).toBe(false);
+  });
+});
+
+describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
+  it('PEG-AC2 문서 1(/?open=…&n=…)은 POA와 같은 URL로 assign(표식 덧붙임 0) — 콜드 판정은 URL이 아닌 기존 신호로', async () => {
+    const h = fresh(DOC1_THREAD);
+    const assign = vi.spyOn(h, 'assign');
+    mount(h);
+    expect(guarded()).toBe(true);
+    await paint();
+    expect(assign.mock.calls).toEqual([[DOC2_THREAD]]);
+    cleanup();
+    const b = fresh(DOC1_BODY);
+    const assignBody = vi.spyOn(b, 'assign');
+    mount(b);
+    await paint();
+    expect(assignBody.mock.calls).toEqual([[DOC2_BODY]]);
+  });
+
+  it.each([390, 1280])('PEG-AC3 스레드(%ipx): 문서 1 on → 문서 2 첫 항목 on → 스레드 push off → 뒤로 on', async (width) => {
+    mount(fresh(DOC1_THREAD), width);
+    expect(guarded()).toBe(true);
+    cleanup();
+    const h = fresh(DOC2_THREAD);
+    const navigate = vi.spyOn(h, 'navigate');
+    mount(h, width);
+    expect(guarded()).toBe(true);
+    await paint();
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.thread-panel')).not.toBeNull();
+    expect(guarded()).toBe(false);
+    await act(async () => h.back());
+    expect(h.pathname() + (h.search?.() ?? '')).toBe(DOC2_THREAD);
+    expect(guarded()).toBe(true);
+  });
+
+  it('PEG-AC3 문서 1에서 대화를 열면 off, 뒤로(pop) 목록 문서 → on', async () => {
+    const h = fresh('/?open=' + encodeURIComponent('/c/nope') + '&n=' + N);
+    mount(h, 1280);
+    expect(guarded()).toBe(true);
+    await act(async () => h.navigate(`/c/${C2}`));
+    expect(guarded()).toBe(false);
+    await act(async () => h.back());
+    expect(guarded()).toBe(true);
+  });
+
+  it('PEG-AC3 문서 2 첫 항목에서 사용자가 스레드를 열면 off(1번째 스와이프 = 스레드 닫기 유지)', async () => {
+    const h = fresh(DOC2_BODY);
+    mount(h, 1280);
+    expect(guarded()).toBe(true);
+    const reply = document.querySelector<HTMLElement>(`[data-reply-for="${M1}"]`);
+    expect(reply).not.toBeNull();
+    await act(async () => reply!.click());
+    expect(document.querySelector('.thread-panel')).not.toBeNull();
+    expect(guarded()).toBe(false);
+    await act(async () => h.back());
+    expect(guarded()).toBe(true);
+  });
+
+  it.each([
+    ['표식 없는 대화', `/c/${C1}`],
+    ['open 없는 목록', '/'],
+    ['스레드 주소', `/c/${C1}?thread=${M1}`],
+    ['다른 화면 쿼리가 붙은 본문 앵커', `/c/${C1}?thread=${M1}#message-${R1}`],
+  ])('PEG-AC3 %s → off(리스너 0)', (_name, entry) => {
+    const add = vi.spyOn(document, 'addEventListener');
+    mount(fresh(entry), 390);
+    expect(guarded()).toBe(false);
+    expect(add.mock.calls.filter(([type]) => type === 'touchstart')).toHaveLength(0);
+  });
+
+  it('PEG-AC3 웜 경로(#223): 떠 있는 문서 안 navigate로 본문 앵커 → off', async () => {
+    const h = fresh(`/c/${C2}`);
+    mount(h, 390);
+    await act(async () => h.navigate(`/c/${C1}#message-${M2}`));
+    expect(guarded()).toBe(false);
+  });
+
+  it('PEG-AC4 본문: 앵커 처리(해시 제거 replace) 뒤에도 문서 2 첫 항목 on', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const h = fresh(DOC2_BODY);
+    const replace = vi.spyOn(h, 'replace');
+    mount(h, 390);
+    expect(guarded()).toBe(true);
+    await paint();
+    await settleAnchor();
+    expect(replace.mock.calls).toEqual([[`/c/${C1}`]]);
+    expect(h.hash?.()).toBe('');
+    expect(h.entries()).toEqual([`/c/${C1}`]);
+    expect(guarded()).toBe(true);
+  });
+
+  it('PEG-AC4 스레드: 스레드 항목 앵커 처리 뒤 뒤로 → 첫 항목 URL·가드 유지', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const h = fresh(DOC2_THREAD);
+    mount(h, 390);
+    await paint();
+    await settleAnchor();
+    expect(guarded()).toBe(false);
+    await act(async () => h.back());
+    await settleAnchor();
+    expect(h.entries()[0]).toBe(DOC2_THREAD);
+    expect(guarded()).toBe(true);
+  });
+});
