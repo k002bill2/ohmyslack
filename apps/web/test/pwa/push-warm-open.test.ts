@@ -20,12 +20,13 @@ type Reply = 'ok' | 'no' | 'silent';
 function setup(reply: Reply | null) {
   let onReply: ((data: unknown) => void) | null = null;
   const port2 = { fake: 'port2' } as unknown as Transferable;
-  const channel: OpenChannel & { close: ReturnType<typeof vi.fn> } = {
+  const close = vi.fn((): void => undefined);
+  const channel: OpenChannel = {
     port2,
     listen: (fn) => {
       onReply = fn;
     },
-    close: vi.fn(),
+    close,
   };
   const postMessage = vi.fn((_message: unknown, _transfer: Transferable[]) => {
     if (reply === 'ok') onReply?.({ ok: true });
@@ -47,7 +48,7 @@ function setup(reply: Reply | null) {
   });
   const waits: Promise<unknown>[] = [];
   const click = () => h.onNotificationClick({ notification: { data: { url: PATH }, close: () => undefined }, waitUntil: (p) => void waits.push(p) });
-  return { win, clients, postMessage, channel, port2, click, waits };
+  return { win, clients, postMessage, close, port2, click, waits };
 }
 
 afterEach(() => {
@@ -78,7 +79,7 @@ describe('알림 탭 — 떠 있는 창에는 앱 안 이동 메시지, 응답 �
   it('PWO-AC2 무응답 → 1499ms엔 navigate 0, 1500ms에 navigate 1회(OPEN_ACK_TIMEOUT_MS)', async () => {
     vi.useFakeTimers();
     expect(OPEN_ACK_TIMEOUT_MS).toBe(1500);
-    const { win, postMessage, channel, click, waits } = setup('silent');
+    const { win, postMessage, close, click, waits } = setup('silent');
     click();
     await vi.advanceTimersByTimeAsync(OPEN_ACK_TIMEOUT_MS - 1);
     expect(postMessage).toHaveBeenCalledTimes(1);
@@ -86,7 +87,7 @@ describe('알림 탭 — 떠 있는 창에는 앱 안 이동 메시지, 응답 �
     await vi.advanceTimersByTimeAsync(1);
     await Promise.all(waits);
     expect(win.navigate.mock.calls).toEqual([[`${ORIGIN}${PATH}`]]);
-    expect(channel.close).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
   });
 
   it('PWO-AC2 응답 형식 이상({ok:"yes"}·null)은 실패로 보고 navigate 폴백', async () => {
