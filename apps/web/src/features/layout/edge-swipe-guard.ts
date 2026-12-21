@@ -35,6 +35,9 @@ export function useEdgeSwipeGuard(enabled: boolean): void {
   }, [enabled]);
 }
 
+/** 앱 안 가장자리 스와이프 뒤로: 놓은 뒤 밀려나기·되돌아오기 시간(ms) — `--motion-base`와 같은 값. */
+export const EDGE_BACK_SETTLE_MS = 200;
+
 /** 홈 화면 앱(standalone 표시 모드) 쿼리 — 가드는 이 모드에서만(일반 브라우저·데스크톱은 0). */
 export const STANDALONE_QUERY = '(display-mode: standalone)';
 

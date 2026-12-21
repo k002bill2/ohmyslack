@@ -108,6 +108,10 @@ export interface RouteHistory {
   replaceDocument?(url: string): void;
   /** 이번 문서의 탐색 종류(`PerformanceNavigationTiming.type`: navigate·reload·back_forward). 모르면 null — 호출자는 이동하지 않는다(T7). */
   navigationType?(): string | null;
+  /** 이 문서에 시스템 뒤로 항목이 있는가(T7 콜드 창 — 앱 안 가장자리 스와이프 판정). 없으면 모른다 = 있다고 본다. */
+  canSystemBack?(): boolean;
+  /** `canSystemBack` 값이 바뀔 때 호출. 해제 함수를 돌려준다. */
+  subscribeSystemBack?(onChange: () => void): () => void;
 }
 
 /** `window.history` 배선. */
@@ -160,7 +164,10 @@ export function trustedActivation(target: ActivationTarget): ActivationSource {
  * `replace`로 바꿔 창 기록을 늘리지 않는다 — iOS는 조작 없이 만든 기록을 뒤로 스와이프에서 건너뛰어 창이 닫히기 때문.
  * `navigate`는 replace 뒤에도 `popstate` 구독자에게 알린다(상태 반영 경로 유지). 활성화 후·콜드 아님은 바탕 그대로.
  */
-export function withColdEntryPolicy(base: RouteHistory, options: { readonly cold: boolean; readonly activation: ActivationSource }): RouteHistory {
+export function withColdEntryPolicy(
+  base: RouteHistory,
+  options: { readonly cold: boolean; readonly activation: ActivationSource; readonly startLength?: number },
+): RouteHistory {
   if (!options.cold) return base;
   let activated = false;
   options.activation(() => {
