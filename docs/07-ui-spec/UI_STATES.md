@@ -3083,7 +3083,8 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
 - **포커스:** STF1–3 그대로. 프레임 교체에서 같은 id가 칸을 옮겨도 그 링크로, 항목이 빠지면 칸반 보기 렌더 순서(`stageOrder`: 요청 → 레인 → 완료 → 실패 → 요청 미연결)의 다음 항목(종결된 요청 행 포함), 보기 전환 뒤 = 누른 버튼. 모두 `body` 금지.
 - **토큰:** 새 색·크기 토큰 0, 새 글리프 0(`StateGlyph` 재사용). 대비는 §2-24-10 값 그대로(글리프 ≥ 3:1, 텍스트 `--text-muted` ≥ 4.5:1) — 카드 면 `--bg-elevated` 위 실측은 아래 「실측」.
 - **실측(stgantt-kanban, 픽스처 사용):** 1280(카드 768px, 칸반 container 766px ≥ 44rem = 704px — 카드 최대 폭 변경 0) = 4열·행 간 열 x 편차 0/0/0/0·링크 항목 최소 41px(≥ 32)·`(pointer: coarse)` 44px·전환 coarse 44px. 900(카드 554px)·390(366px) = 쌓기, 빈 칸 8/8 숨김·「레인 없음」 1/1 보임·링크 항목 최소 44px. 전 폭·테마 문서·본문 가로 넘침 0, 인접 항목 겹침 0. 카드 computed: 테두리 1px solid·radius 8px·여백 8px·카드 사이 8px. 카드 면 위 대비: 메타 라이트 5.22·다크 9.06, label 14.41·16.25(≥ 4.5).
-- 수용 기준: STSTAGE-AC-01–12(stgantt 브리프, 4열 의미로 갱신) · STKANBAN-AC-01–06(stgantt-kanban 브리프), 테스트 `apps/web/test/status-board/stages.test.ts`·`status-stages.test.tsx`.
+- **실측(stgantt-wide, 픽스처 사용):** 1280(본문 스크롤바 있음) 카드 912px·칸반 container 910px = 4열(열 폭 251/209/209/209, 행 간 열 x 편차 0)·링크 항목 최소 41px·라벨 말줄임 0, 목록 보기 카드 923px. 1920 카드 **1536px(= 96rem 상한)**·4열(429/358/358/358)·목록 행 시각 열 오른쪽 끝 1832(전 행 같음)·label 글자 끝~시각 거리 274–1343px(허용). 900 카드 543px(container 541 < 44rem) = 쌓기 유지(기준값 불변), 390 카드 355px = 쌓기. 전 폭 문서·본문 가로 넘침 0. 1280에서 전환 버튼 오른쪽 끝이 카드보다 11px 오른쪽인 것은 본문 스크롤바 거터(전환 줄은 스크롤 밖)이며 상한 도달(1920)에서는 1845로 일치.
+- 수용 기준: STSTAGE-AC-01–12(stgantt 브리프, 4열 의미로 갱신) · STKANBAN-AC-01–06(stgantt-kanban 브리프) · STWIDE-AC-01–04(stgantt-wide 브리프, `status-wide.test.ts`), 테스트 `apps/web/test/status-board/stages.test.ts`·`status-stages.test.tsx`.
 
 
 ---
