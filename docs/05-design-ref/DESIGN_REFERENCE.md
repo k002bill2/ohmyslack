@@ -161,7 +161,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 검색 2단계 필터·최근 검색(CMP-44 — 필터 칩 꺾쇠·칩 해제 ×·최근 검색 행·최근 항목 삭제 ×) | `chevron-right`(90° 회전) · `plus`(45° 회전 = ×) · `clock` (모두 재사용) | ✅ 새 아이콘 0 — 기존 `ChevronRightIcon`(폴더 접기와 같은 회전 규칙)·`PlusIcon`·`ClockIcon` 12–16px. 날짜 칩은 글리프 없음(텍스트만). 대안: Lucide `x`·`calendar` 새 글리프 — 재사용 우선으로 제외. 2026-12-13 search2-spec, UI_STATES §2-23-17·18 |
 | 멤버·관리자 | `users` (`shield` 미사용) | ✅ 16 격자 인라인 SVG(Lucide `users` 형태, 선 1.5), `features/sidebar/icons.tsx` `UsersIcon` — 환경설정 「멤버 관리」 탭(2026-12-13 prefs-modal-design) |
 | 기기(세션 목록 진입·행) | `smartphone` / `laptop` | ✅ / ✅ (`laptop` raw 200, Claude-Fable §5-3 2026-11-10) |
-| 환경설정 섹션 탭(CMP-34) | `user` · `bell` · `smartphone` · `users` (`user`만 신규 인라인, 나머지 재사용) | ✅ 16px, 실선 1.5px로 통일 — 24 격자 글리프(`ui/icons.tsx` `UserIcon`·`BellIcon`)는 탭 안에서 `stroke-width 2.25`, 16 격자 글리프(`SmartphoneIcon`·`UsersIcon`)는 선 1.5 그대로. 선택 탭 막대 `--accent-strong` 3px. 2026-12-13 영환님 지시, U CMP-34 |
+| 환경설정 섹션 탭(CMP-34) | `user` · `bell` · `smartphone` · `users` (`user`만 신규 인라인, 나머지 재사용) | ✅ 16px, 실선 1.5px로 통일 — 24 격자 글리프(`ui/icons.tsx` `UserIcon`·`BellIcon`)는 탭 안에서 `stroke-width 2.25`, 16 격자 글리프(`SmartphoneIcon`·`UsersIcon`)는 선 1.5 그대로. 선택 탭 = `--bg-active` 면 + 굵기 700(막대 없음). 2026-12-13 영환님 지시, U CMP-34 |
 | 코드 복사 / 복사됨 / 복사 실패 | `copy` / `check` / `x` | ✅ raw SVG 200 (2026-11-22) |
 | 저장된 항목(사이드바 행, FR-MSG-12) | `bookmark` | ✅ 16 격자에 직접 그린 인라인 SVG(Lucide `bookmark` 형태, 선 1.5), `ui/BookmarkIcon.tsx` 공용 — 사이드바·반응 칩 줄 「저장됨」 표시(2026-12-03 saved-icon·saved-chip, U §2-16-3·§2-16-4·ASSETS §8) |
 | 스레드 알림 켜짐 / 꺼짐(FR-MSG-15) | `bell` / `bell-off` | ✅ Lucide 24 격자 경로 그대로 인라인 SVG(선 2), `ui/icons.tsx` — 스레드 패널 헤더 토글 16px·스레드 요약 꺼짐 표지 12px(2026-12-07 thread-mute-web, U §2-19-2·§2-19-3·ASSETS §10) |
@@ -169,7 +169,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 진행 현황 사이드바 행(CMP-45, 「새 글」 아래) | `activity` | ⚠️ 빌드 시 확인 — 16 격자 인라인 SVG(Lucide 형태, `features/sidebar/icons.tsx` 규칙 선 1.5), `features/status-board/icons.tsx` `ActivityIcon`. 접힘 레일 실패 점은 아이콘 아님(`--danger-solid` 6px 원). 2026-12-13 stboard-spec, U §2-24-2 |
 | 진행 현황 항목 상태 6종(CMP-45 — `running`·`queued`·`waiting`·`failed`·`attention`·`done`) | `circle-play` · `circle-dashed` · `clock`(재사용) · `circle-x` · `triangle-alert` · `circle-check` | ⚠️ 빌드 시 확인 — Lucide 24 격자 경로 그대로 인라인 SVG(선 2) 16px, `features/status-board/icons.tsx`(`clock`은 `ui/icons.tsx` `ClockIcon` 재사용). 모양으로 6종 구분(색만 금지) + 숨김 상태 이름. 회전 애니메이션 0. `triangle-alert`는 끊김 줄 경고에도 재사용. 옛 이름 `alert-triangle`·`check-circle`·`x-circle`·`play-circle`은 쓰지 않는다. 2026-12-13 stboard-spec, U §2-24-10 |
 | 파일 첨부 / 문서 / 받기 | `paperclip` / `file-text` / `download` | ✅ 200 (Claude-Fable §5-3 2026-11-10) |
-| 문서 미리보기 머리 「받기」(CMP-42) | `download` (재사용) | ✅ 새 아이콘 0 — 카드와 같은 인라인 SVG, 「닫기」는 X 아이콘 버튼(접근 이름·title 「닫기」), 새 아이콘 0, 진행 원은 CSS 테두리(아이콘 아님). UI_STATES §2-21 |
+| 문서 미리보기 머리 「받기」(CMP-42) | `download` (재사용) | ✅ 새 아이콘 0 — 카드와 같은 인라인 SVG, 「닫기」는 X 아이콘 버튼(접근 이름·title 「닫기」), 진행 원은 CSS 테두리(아이콘 아님). UI_STATES §2-21 |
 | 음성 입력 / 정지(듣는 중) | `mic` / `square` | ✅ raw SVG 200 (2026-12-03 voice-input-spec). 경로 원문은 ASSETS §9 인용, 듣는 중 `square`는 채움. `mic-off`는 「음소거」로 오해돼 미채택(U §2-17-2) |
 | 사이드바 폴더 펼침 화살표(CMP-43) | `chevron-right` (펼침이면 90° 회전, 아이콘 1개) | ⚠️ 빌드 시 확인 — 16 격자 인라인 SVG(선 1.5, `features/sidebar/icons.tsx` 규칙)로 Lucide 형태를 다시 그림. 2026-12-12 sidebar-folders-design, U §2-22-12 |
 | 새 폴더(CMP-43, 사이드바 상단 동작 줄 맨 오른쪽) | `folder-plus` | ⚠️ 빌드 시 확인 — 같은 16 격자 인라인 SVG(Lucide 형태, 24 격자 경로의 2/3). 영환님 2026-12-13 지시로 folder-plus 복원·상단 동작 줄로 이동 — 같은 줄 「채널 만들기」 `+`와 글리프로 구분. U §2-22-2 |
