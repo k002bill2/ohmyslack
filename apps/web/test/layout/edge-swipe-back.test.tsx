@@ -396,3 +396,221 @@ describe('withColdEntryPolicy 시스템 뒤로 판정(edge-swipe-back)', () => {
     expect(cold(2).history.canSystemBack?.()).toBe(true);
   });
 });
+
+type Finger = readonly [x: number, y: number];
+
+/** 손가락 목록을 직접 지정한 터치 이벤트(두 번째 손가락·늦은 touchend 재현용). */
+function fingers(type: string, list: readonly Finger[], t: number, changed: readonly Finger[] = list): Event {
+  const event = new Event(type, { cancelable: true, bubbles: true });
+  Object.defineProperty(event, 'touches', { value: list.map(([x, y]) => ({ clientX: x, clientY: y })) });
+  Object.defineProperty(event, 'changedTouches', { value: changed.map(([x, y]) => ({ clientX: x, clientY: y })) });
+  Object.defineProperty(event, 'timeStamp', { value: t });
+  return event;
+}
+const fire = (target: Element, event: Event) => {
+  act(() => void target.dispatchEvent(event));
+  return event;
+};
+/** 가장자리에서 수평 드래그를 시작해 x=110까지 끈다(아직 놓지 않음). */
+function dragTo110(target: Element) {
+  fire(target, fingers('touchstart', [[10, 300]], 0));
+  fire(target, fingers('touchmove', [[20, 300]], 16));
+  fire(target, fingers('touchmove', [[110, 300]], 100));
+}
+
+describe('리뷰 반영(edge-swipe-back-fix1)', () => {
+  it('ESB-AC6 드래그 중 두 번째 손가락 touchstart → 끌던 화면 즉시 원위치, 놓아도 처리기 0', async () => {
+    const { push, replace } = mount();
+    await settle();
+    push.mockClear();
+    replace.mockClear();
+    const list = document.querySelector('.message-list')!;
+    dragTo110(list);
+    expect(pane()!.style.transform).toBe('translateX(100px)');
+    fire(list, fingers('touchstart', [[110, 300], [200, 400]], 120, [[200, 400]]));
+    expect(pane()!.style.transform).toBe('');
+    expect(pane()!.dataset.edgeSwipe).toBeUndefined();
+    fire(list, fingers('touchend', [], 200, [[110, 300]]));
+    await finish();
+    await settle();
+    expect(pane()!.style.transform).toBe('');
+    expect(listShown()).toBe(false);
+    expect(historyLog(push, replace)).toEqual([]);
+  });
+
+  it('ESB-AC6 드래그 중 가장자리 밖 새 touchstart → 끌던 화면 즉시 원위치', async () => {
+    mount();
+    await settle();
+    const list = document.querySelector('.message-list')!;
+    dragTo110(list);
+    fire(list, fingers('touchstart', [[200, 300]], 120));
+    expect(pane()!.style.transform).toBe('');
+    expect(pane()!.dataset.edgeSwipe).toBeUndefined();
+  });
+
+  it('ESB-AC6 드래그 중 touchcancel → 처리기 0, 원위치', async () => {
+    const { push, replace } = mount();
+    await settle();
+    push.mockClear();
+    replace.mockClear();
+    const list = document.querySelector('.message-list')!;
+    dragTo110(list);
+    fire(list, fingers('touchcancel', [], 120, [[110, 300]]));
+    await finish();
+    await settle();
+    expect(pane()!.style.transform).toBe('');
+    expect(pane()!.dataset.edgeSwipe).toBeUndefined();
+    expect(historyLog(push, replace)).toEqual([]);
+  });
+
+  it.each([
+    ['모달 Dialog 안에서 시작', 'dialog', true],
+    ['dialog-backdrop 위에서 시작', 'backdrop', true],
+    ['모달이 열린 채 대화 본문에서 시작', 'dialog', false],
+  ] as const)('ESB-AC7 끌리는 화면 안 %s → 제스처 없음(preventDefault 0, 처리기 0)', async (_name, kind, fromLayer) => {
+    const { push, replace } = mount();
+    await settle();
+    push.mockClear();
+    replace.mockClear();
+    const layer = document.createElement('div');
+    if (kind === 'dialog') {
+      layer.setAttribute('role', 'dialog');
+      layer.setAttribute('aria-modal', 'true');
+    } else layer.className = 'dialog-backdrop';
+    layer.append(document.createElement('p'));
+    pane()!.append(layer);
+    const from = fromLayer ? layer.firstElementChild! : document.querySelector('.message-list')!;
+    const { moves } = swipe(from, FAR);
+    expect(moves.some((m) => m.defaultPrevented)).toBe(false);
+    expect(pane()!.style.transform).toBe('');
+    await finish();
+    await settle();
+    expect(historyLog(push, replace)).toEqual([]);
+  });
+
+  it('ESB-AC7 터치 대기 중 배경이 inert가 되면(포털 시트 열림) 끌기로 넘어가지 않음', async () => {
+    const { push, replace } = mount({ entry: THREAD_DOC2 });
+    await settle();
+    push.mockClear();
+    replace.mockClear();
+    const panel = threadPanel()!;
+    fire(panel, fingers('touchstart', [[10, 300]], 0));
+    panel.parentElement!.setAttribute('inert', '');
+    const move = fire(panel, fingers('touchmove', [[40, 300]], 16));
+    fire(panel, fingers('touchmove', [[200, 300]], 100));
+    fire(panel, fingers('touchend', [], 120, [[200, 300]]));
+    expect(move.defaultPrevented).toBe(false);
+    expect(panel.style.transform).toBe('');
+    await finish();
+    await settle();
+    expect(historyLog(push, replace)).toEqual([]);
+  });
+
+  it('ESB-AC7 끄는 중 모달이 열리면 제스처 중단·원위치, 놓아도 처리기 0', async () => {
+    const { push, replace } = mount();
+    await settle();
+    push.mockClear();
+    replace.mockClear();
+    const list = document.querySelector('.message-list')!;
+    dragTo110(list);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    pane()!.append(dialog);
+    const move = fire(list, fingers('touchmove', [[200, 300]], 150));
+    expect(move.defaultPrevented).toBe(false);
+    expect(pane()!.style.transform).toBe('');
+    fire(list, fingers('touchend', [], 200, [[200, 300]]));
+    await finish();
+    await settle();
+    expect(historyLog(push, replace)).toEqual([]);
+  });
+
+  it('ESB-AC8 빠른 플릭 뒤 touchend가 마지막 이동과 같은 x로 +8ms 늦게 와도 통과', async () => {
+    mount();
+    await settle();
+    const list = document.querySelector('.message-list')!;
+    fire(list, fingers('touchstart', [[10, 300]], 0));
+    fire(list, fingers('touchmove', [[20, 300]], 10));
+    fire(list, fingers('touchmove', [[60, 300]], 40));
+    fire(list, fingers('touchend', [], 48, [[60, 300]]));
+    await finish();
+    await settle();
+    expect(listShown()).toBe(true);
+  });
+
+  it('ESB-AC8 빠르게 끈 뒤 100ms 넘게 멈췄다 놓으면 속도 0 → 원위치', async () => {
+    mount();
+    await settle();
+    const list = document.querySelector('.message-list')!;
+    fire(list, fingers('touchstart', [[10, 300]], 0));
+    fire(list, fingers('touchmove', [[20, 300]], 10));
+    fire(list, fingers('touchmove', [[60, 300]], 40));
+    fire(list, fingers('touchend', [], 160, [[60, 300]]));
+    await finish();
+    await settle();
+    expect(listShown()).toBe(false);
+    expect(pane()!.style.transform).toBe('');
+  });
+
+  it('ESB-AC9 뒤로 확정 settle 중 새 스와이프는 무시 → 처리기 1회', async () => {
+    const { push, replace } = mount();
+    await settle();
+    push.mockClear();
+    replace.mockClear();
+    const list = document.querySelector('.message-list')!;
+    swipe(list, FAR);
+    expect(pane()!.style.transform).toBe(`translateX(${WIDTH}px)`);
+    const again = swipe(list, FAR);
+    expect(again.moves.some((m) => m.defaultPrevented)).toBe(false);
+    await finish();
+    await settle();
+    expect(listShown()).toBe(true);
+    expect(historyLog(push, replace)).toEqual(['replace /']);
+  });
+
+  it('ESB-AC9 되돌아오기 settle 중 새 드래그 → 이전 타이머가 끌던 화면을 원위치로 튕기지 않음', async () => {
+    mount();
+    await settle();
+    const list = document.querySelector('.message-list')!;
+    swipe(list, [[10, 300, 0], [20, 300, 100], [60, 300, 600], [70, 300, 900]]);
+    dragTo110(list);
+    expect(pane()!.style.transform).toBe('translateX(100px)');
+    await finish();
+    expect(pane()!.style.transform).toBe('translateX(100px)');
+    expect(pane()!.dataset.edgeSwipe).toBe('drag');
+  });
+
+  it('ESB-AC9 뒤로 settle 중 대상 화면이 바뀌면(버튼으로 스레드 닫힘) 지연 처리기 0', async () => {
+    const byButton = mount({ entry: THREAD_DOC2 });
+    await settle();
+    byButton.push.mockClear();
+    byButton.replace.mockClear();
+    await act(async () => document.querySelector<HTMLElement>('.thread-close')!.click());
+    await settle();
+    const expected = historyLog(byButton.push, byButton.replace);
+    cleanup();
+
+    const { push, replace } = mount({ entry: THREAD_DOC2 });
+    await settle();
+    push.mockClear();
+    replace.mockClear();
+    swipe(threadPanel()!, FAR);
+    await act(async () => document.querySelector<HTMLElement>('.thread-close')!.click());
+    await finish();
+    await settle();
+    expect(threadPanel()).toBeNull();
+    expect(historyLog(push, replace)).toEqual(expected);
+  });
+
+  it('ESB-AC9 뒤로 settle 중 언마운트 → 타이머 해제, 처리기 0', async () => {
+    const { push, replace } = mount();
+    await settle();
+    push.mockClear();
+    replace.mockClear();
+    swipe(document.querySelector('.message-list')!, FAR);
+    cleanup();
+    await act(async () => void vi.advanceTimersByTime(EDGE_BACK_SETTLE_MS * 2));
+    expect(historyLog(push, replace)).toEqual([]);
+  });
+});
