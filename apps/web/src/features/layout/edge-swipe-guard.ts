@@ -76,13 +76,24 @@ function place(el: HTMLElement, x: number | null, mode: 'drag' | 'settle' | null
   else el.dataset.edgeSwipe = mode;
 }
 
-/** 놓은 지점·마지막 구간 속도로 뒤로 여부. */
+/** 플릭 속도를 재는 최근 시간 창(ms) — 마지막 이동 뒤 이보다 오래 멈췄다 놓으면 속도 0. */
+const FLICK_WINDOW_MS = 100;
+
+/** 끌리는 화면을 가리는 모달 층(UI_STATES §2-8·§4-2 모달 격리·busy 닫기 잠금) — 포털 없이 화면 안에 그려지는 Dialog 포함. */
+const MODAL_SELECTOR = '[role="dialog"][aria-modal="true"], .dialog-backdrop';
+
+/** 모달이 열려 있거나(화면 안·inert 배경) 모달 층에서 시작한 터치면 제스처 금지. */
+const blockedByModal = (surface: HTMLElement, from: Element | null): boolean =>
+  surface.closest('[inert]') !== null || (from?.closest(MODAL_SELECTOR) ?? null) !== null || surface.querySelector(MODAL_SELECTOR) !== null;
+
+/** 놓은 지점·최근 `FLICK_WINDOW_MS` 창 속도로 뒤로 여부(놓은 touchend가 마지막 이동보다 늦게·같은 x로 와도 창 안 가장 이른 점 기준). */
 function passes(drag: Drag, end: Sample, width: number): boolean {
   const dx = end.x - drag.startX;
   if (dx > width * EDGE_BACK_DISTANCE_RATIO) return true;
-  const ref = [...drag.samples].reverse().find((s) => s.t < end.t);
-  if (ref === undefined || dx <= EDGE_BACK_FLICK_MIN_PX) return false;
-  return (end.x - ref.x) / (end.t - ref.t) > EDGE_BACK_FLICK_PX_PER_MS;
+  const last = drag.samples[drag.samples.length - 1];
+  if (last === undefined || dx <= EDGE_BACK_FLICK_MIN_PX || end.t - last.t > FLICK_WINDOW_MS) return false;
+  const ref = drag.samples.find((s) => s.t >= end.t - FLICK_WINDOW_MS && s.t < end.t);
+  return ref !== undefined && (end.x - ref.x) / (end.t - ref.t) > EDGE_BACK_FLICK_PX_PER_MS;
 }
 
 /**
@@ -99,16 +110,27 @@ export function useEdgeSwipeBack(target: EdgeBackTarget | null): void {
     let drag: Drag | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let settling: HTMLElement | null = null;
+    /** 뒤로 확정 settle 중 — 끝날 때까지 새 터치 무시. */
+    let committing = false;
+    const clearSettle = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      if (settling !== null) place(settling, null, null);
+      settling = null;
+    };
     const sample = (event: TouchEvent, list: TouchList): Sample | null => {
       const touch = list[0];
       return touch === undefined ? null : { x: touch.clientX, t: event.timeStamp };
     };
     const onStart = (event: TouchEvent) => {
+      if (committing) return;
+      if (drag?.phase === 'drag') place(drag.surface, null, null);
       drag = null;
       const first = event.touches.length === 1 ? event.touches[0] : undefined;
       const surface = latest.current?.surface() ?? null;
       const from = elementOf(event.target);
       if (first === undefined || first.clientX > EDGE_GUARD_PX || surface === null || from === null || !surface.contains(from)) return;
+      if (blockedByModal(surface, from)) return;
       drag = { surface, startX: first.clientX, startY: first.clientY, phase: 'pending', motion: false, samples: [{ x: first.clientX, t: event.timeStamp }] };
     };
     const onMove = (event: TouchEvent) => {
@@ -121,18 +143,20 @@ export function useEdgeSwipeBack(target: EdgeBackTarget | null): void {
       }
       const dx = touch.clientX - drag.startX;
       const dy = touch.clientY - drag.startY;
+      if (drag.phase === 'pending' && Math.abs(dx) <= EDGE_BACK_SLOP_PX && Math.abs(dy) <= EDGE_BACK_SLOP_PX) return;
+      if ((drag.phase === 'pending' && (dx <= EDGE_BACK_SLOP_PX || dx <= Math.abs(dy))) || blockedByModal(drag.surface, null)) {
+        if (drag.phase === 'drag') place(drag.surface, null, null);
+        drag.phase = 'off';
+        return;
+      }
       if (drag.phase === 'pending') {
-        if (Math.abs(dx) <= EDGE_BACK_SLOP_PX && Math.abs(dy) <= EDGE_BACK_SLOP_PX) return;
-        if (dx <= EDGE_BACK_SLOP_PX || dx <= Math.abs(dy)) {
-          drag.phase = 'off';
-          return;
-        }
+        clearSettle();
         drag.phase = 'drag';
         drag.motion = !reducedMotion();
       }
       event.preventDefault();
       const point = sample(event, event.touches);
-      if (point !== null) drag.samples = [...drag.samples.slice(-1), point];
+      if (point !== null) drag.samples = [...drag.samples, point].filter((s) => s.t >= point.t - FLICK_WINDOW_MS);
       if (drag.motion) place(drag.surface, Math.min(Math.max(dx, 0), surfaceWidth(drag.surface)), 'drag');
     };
     const onEnd = (event: TouchEvent) => {
@@ -143,18 +167,21 @@ export function useEdgeSwipeBack(target: EdgeBackTarget | null): void {
       const end = sample(event, event.changedTouches) ?? current.samples[current.samples.length - 1]!;
       const width = surfaceWidth(current.surface);
       const back = event.type === 'touchend' && passes(current, end, width);
-      const onBack = latest.current?.onBack;
       if (!current.motion) {
-        if (back) onBack?.();
+        if (back) latest.current?.onBack();
         return;
       }
+      clearSettle();
       place(current.surface, back ? width : 0, 'settle');
       settling = current.surface;
+      committing = back;
       timer = setTimeout(() => {
         timer = undefined;
         settling = null;
+        committing = false;
         place(current.surface, null, null);
-        if (back) onBack?.();
+        const now = latest.current;
+        if (back && current.surface.isConnected && now?.surface() === current.surface) now.onBack();
       }, EDGE_BACK_SETTLE_MS);
     };
     document.addEventListener('touchstart', onStart, PASSIVE_CAPTURE);
@@ -166,8 +193,7 @@ export function useEdgeSwipeBack(target: EdgeBackTarget | null): void {
       document.removeEventListener('touchmove', onMove, MOVE_OPTIONS);
       document.removeEventListener('touchend', onEnd, MOVE_OPTIONS);
       document.removeEventListener('touchcancel', onEnd, MOVE_OPTIONS);
-      if (timer !== undefined) clearTimeout(timer);
-      if (settling !== null) place(settling, null, null);
+      clearSettle();
       if (drag?.phase === 'drag') place(drag.surface, null, null);
     };
   }, [enabled]);
