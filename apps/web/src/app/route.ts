@@ -108,6 +108,10 @@ export interface RouteHistory {
   replaceDocument?(url: string): void;
   /** 이번 문서의 탐색 종류(`PerformanceNavigationTiming.type`: navigate·reload·back_forward). 모르면 null — 호출자는 이동하지 않는다(T7). */
   navigationType?(): string | null;
+  /** 이 문서에 시스템 뒤로 항목이 있는가(T7 콜드 창 — 앱 안 가장자리 스와이프 판정). 없으면 모른다 = 있다고 본다. */
+  canSystemBack?(): boolean;
+  /** `canSystemBack` 값이 바뀔 때 호출. 해제 함수를 돌려준다. */
+  subscribeSystemBack?(onChange: () => void): () => void;
 }
 
 /** `window.history` 배선. */
@@ -159,28 +163,50 @@ export function trustedActivation(target: ActivationTarget): ActivationSource {
  * 콜드 창 기록 정책(UI_STATES §3-3 T7): 알림으로 연 종료 앱 문서(`cold`)는 첫 신뢰 사용자 활성화 전까지 `push`·`navigate`를
  * `replace`로 바꿔 창 기록을 늘리지 않는다 — iOS는 조작 없이 만든 기록을 뒤로 스와이프에서 건너뛰어 창이 닫히기 때문.
  * `navigate`는 replace 뒤에도 `popstate` 구독자에게 알린다(상태 반영 경로 유지). 활성화 후·콜드 아님은 바탕 그대로.
+ * 콜드 창은 `canSystemBack`(시작 길이 `startLength` > 1 또는 실제 push 1회 이상)도 내놓는다 — 앱 안 가장자리 스와이프 판정의 한 곳.
  */
-export function withColdEntryPolicy(base: RouteHistory, options: { readonly cold: boolean; readonly activation: ActivationSource }): RouteHistory {
+export function withColdEntryPolicy(
+  base: RouteHistory,
+  options: { readonly cold: boolean; readonly activation: ActivationSource; readonly startLength?: number },
+): RouteHistory {
   if (!options.cold) return base;
   let activated = false;
   options.activation(() => {
     activated = true;
   });
   const listeners = new Set<() => void>();
+  /** 시스템 뒤로 항목: 시작 길이를 모르면 있다고 본다. 실제 push(활성화 뒤)가 한 번이라도 있으면 생긴다. */
+  let systemBack = options.startLength === undefined || options.startLength > 1;
+  const systemBackListeners = new Set<() => void>();
+  const pushed = () => {
+    if (systemBack) return;
+    systemBack = true;
+    systemBackListeners.forEach((l) => l());
+  };
   return Object.freeze({
     ...base,
     push(path: string) {
-      if (activated) base.push(path);
-      else base.replace(path);
+      if (activated) {
+        base.push(path);
+        pushed();
+      } else base.replace(path);
     },
     navigate(path: string) {
       if (activated && base.navigate !== undefined) {
         base.navigate(path);
+        pushed();
         return;
       }
-      if (activated) base.push(path);
-      else base.replace(path);
+      if (activated) {
+        base.push(path);
+        pushed();
+      } else base.replace(path);
       listeners.forEach((l) => l());
+    },
+    canSystemBack: () => systemBack,
+    subscribeSystemBack(onChange: () => void) {
+      systemBackListeners.add(onChange);
+      return () => void systemBackListeners.delete(onChange);
     },
     listen(onPop: () => void) {
       const off = base.listen(onPop);
