@@ -43,7 +43,7 @@
 .status-boards,
 .status-board-body > .status-empty,
 .status-board-body > .status-skeleton {
-  max-inline-size: 48rem;
+  max-inline-size: 96rem;
 }
 .status-boards {
   display: flex;

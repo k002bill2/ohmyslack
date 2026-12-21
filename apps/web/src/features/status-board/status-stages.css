@@ -11,7 +11,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   box-sizing: border-box;
-  max-inline-size: calc(48rem + 2 * var(--space-6));
+  max-inline-size: calc(96rem + 2 * var(--space-6));
   padding: var(--space-2) var(--space-6) 0;
 }
 .status-view-bar > .status-summary {
