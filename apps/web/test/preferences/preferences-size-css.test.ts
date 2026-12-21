@@ -52,10 +52,8 @@ describe('CMP-34 환경설정 Dialog 크기', () => {
     expect(css).not.toMatch(/min\(22rem, 60vh\)/);
   });
 
-  it('선택 탭 막대 3px --accent-strong: 세로 탭은 왼쪽, compact는 아래', () => {
-    const top = css.slice(0, css.indexOf('@media'));
-    expect(top).toMatch(/\.preferences-tab\[aria-selected='true'\] \{ box-shadow: inset 3px 0 0 var\(--accent-strong\); \}/);
-    expect(compact).toMatch(/\.preferences-tab\[aria-selected='true'\] \{ box-shadow: inset 0 -3px 0 var\(--accent-strong\); \}/);
+  it('선택 탭 막대 없음(2026-12-21 영환님 지시): wide·compact 모두 box-shadow 선언 없음 — 선택 = --bg-active 면 + 굵기 700', () => {
+    expect(css).not.toMatch(/box-shadow/);
   });
 
   it('탭 아이콘 16px, 24 격자 글리프는 stroke-width 2.25(16px에서 1.5px)', () => {

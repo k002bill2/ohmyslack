@@ -143,3 +143,24 @@ describe('닫기 X 아이콘 버튼 CSS(스레드 X와 같은 규칙)', () => {
     expect(cascaded(button, rules, 'width', { media })).toBe('36px');
   });
 });
+
+describe('환경설정 선택 탭: 측면·아래 막대 없음(면 + 굵기 700)', () => {
+  for (const env of [WIDE_FINE, COMPACT_TOUCH]) {
+    it(`폭 ${env.width}: 선택 탭 box-shadow 선언 없음`, () => {
+      const tab = document.createElement('button');
+      tab.className = 'preferences-tab';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', 'true');
+      const tabs = document.createElement('div');
+      tabs.className = 'preferences-tabs';
+      tabs.append(tab);
+      const dialog = document.createElement('div');
+      dialog.className = 'dialog';
+      dialog.append(tabs);
+      shell(env.width > 640 ? 'wide' : 'compact').append(dialog);
+      expect(cascaded(tab, rules, 'box-shadow', { media: mediaFor(env) })).toBeUndefined();
+      expect(cascaded(tab, rules, 'background', { media: mediaFor(env) })).toBe('var(--bg-active)');
+      expect(cascaded(tab, rules, 'font-weight', { media: mediaFor(env) })).toBe('700');
+    });
+  }
+});
