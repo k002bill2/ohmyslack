@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { DataSource } from '../../data';
 import { DIALOG_CLOSE_LABEL, DIALOG_TITLES } from '../../ui/copy.js';
 import { Dialog } from '../../ui/Dialog.js';
+import { CloseIcon } from '../../ui/icons.js';
 import { ChannelBrowser, CreateChannelForm, DmStarter } from '../spaces';
 import type { Breakpoint } from './viewport.js';
 
@@ -49,8 +50,8 @@ export function SpacePanel(props: SpacePanelProps) {
   return (
     <section className="space-screen" aria-labelledby={screenTitleId}>
       <header className="space-screen-header">
-        <button type="button" onClick={props.onClose}>
-          {DIALOG_CLOSE_LABEL}
+        <button type="button" className="screen-close" aria-label={DIALOG_CLOSE_LABEL} title={DIALOG_CLOSE_LABEL} onClick={props.onClose}>
+          <CloseIcon />
         </button>
         <h1 id={screenTitleId}>{TITLES[props.kind]}</h1>
       </header>

@@ -4,6 +4,7 @@ import { ATTACHMENT_FILENAME_FALLBACK_STEM, PREVIEW_HTML_MAX_BYTES, PREVIEW_HTML
 import type { ActionFailure } from '../../../data/index.js';
 import { ATTACHMENT_COPY, DIALOG_CLOSE_LABEL, DOCUMENT_PREVIEW_COPY, documentOriginalName } from '../../../ui/copy.js';
 import { Dialog, DialogFrame } from '../../../ui/Dialog.js';
+import { CloseIcon } from '../../../ui/icons.js';
 import { isRetryable, prefixedFailureText } from '../../spaces/index.js';
 import { formatBytes } from './composer-upload.js';
 import type { CsvTable } from './csv-parse.js';
@@ -506,8 +507,8 @@ function SplitFrame({ title, onClose, initialFocus, headerStart, headerActions, 
           {title}
         </h2>
         {headerActions}
-        <button type="button" className="dialog-close" onClick={(e) => onClose(e.detail > 0)}>
-          {DIALOG_CLOSE_LABEL}
+        <button type="button" className="dialog-close" aria-label={DIALOG_CLOSE_LABEL} title={DIALOG_CLOSE_LABEL} onClick={(e) => onClose(e.detail > 0)}>
+          <CloseIcon />
         </button>
       </div>
       {children}
