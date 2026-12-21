@@ -569,6 +569,18 @@ describe('STFIX1 교차 리뷰 수정(UI_STATES §2-24-23 · stgantt-fix1)', () 
     expect(cascaded(reqChip, rules, 'background', wide)).toBe('var(--bg-elevated)');
   });
 
+  it('STFIX1-P2-3b 레인 카드 번호 칩은 본문 열 폭을 넘지 않음(max-inline-size 100% · 줄바꿈 허용), 요청 항목 칩은 기존 한 줄 그대로', () => {
+    renderStages([board({ items: [request({ copy: 'MMMMMMMMMMMMMMMM' }), lane('f', { state: 'failed', copy: 'WWWWWWWWWWWWWWWW', started_at: minutesAgo(9) })] })]);
+    const rules = loadRules();
+    const chip = within(item('f')).getByRole('button', { name: c.copyLabel('WWWWWWWWWWWWWWWW') });
+    for (const ctx of [wide, stacked]) {
+      expect([cascaded(chip, rules, 'max-inline-size', ctx), cascaded(chip, rules, 'white-space', ctx), cascaded(chip, rules, 'overflow-wrap', ctx)]).toEqual(['100%', 'normal', 'anywhere']);
+      for (const face of chip.querySelectorAll('.status-row-copy-face')) expect(cascaded(face, rules, 'min-inline-size', ctx)).toBe('0');
+    }
+    const reqChip = within(item(`%${ROOT}`)).getByRole('button', { name: c.copyLabel('MMMMMMMMMMMMMMMM') });
+    expect([cascaded(reqChip, rules, 'max-inline-size', wide), cascaded(reqChip, rules, 'white-space', wide)]).toEqual([undefined, 'nowrap']);
+  });
+
   describe('STFIX1-P3-2 칸반 항목 404 dismiss → 포커스 같은 항목 링크 → 번호 칩 → 상태판 h2(≠ body)', () => {
     type Pending = { resolve: (r: { ok: false; status: 404 }) => void };
     function renderDismiss(items: StatusBoardItem[]) {

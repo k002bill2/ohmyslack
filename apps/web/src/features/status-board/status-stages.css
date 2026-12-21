@@ -222,7 +222,14 @@
 }
 /* 레인 카드 면(--bg-elevated) 위 번호 칩은 카드와 같은 면이면 버튼 경계가 사라진다 → 상태판 면 --bg-app, hover는 기존 칩 hover 토큰. */
 .status-stage-item.is-lane .status-row-copy {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   background: var(--bg-app);
+}
+/* 4열 최소 폭(레인 칸 본문 ≈ 119px)에서 16자 번호(≈ 130px)가 카드를 넘지 않게 — 접기(번호는 잘라 숨기지 않는다, 이름·title은 전체). */
+.status-stage-item.is-lane .status-row-copy-face {
+  min-inline-size: 0;
 }
 .status-stage-item.is-lane .status-row-copy[data-state='idle']:hover {
   background: var(--bg-hover-strong);
