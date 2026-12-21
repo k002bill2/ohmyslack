@@ -1,0 +1,196 @@
+import { useId, useRef, type ReactElement } from 'react';
+import type { StatusBoardItemView, StatusBoardView } from '../../data';
+import { STATUS_BOARD_COPY } from '../../ui/copy.js';
+import { StateGlyph } from './icons.js';
+import { hasCopy, itemHref, rowFocusTarget } from './StatusBoardRow.js';
+import { StatusRowCopyChip } from './StatusRowCopyChip.js';
+import { StatusRowDismissButton, StatusRowNote, useRowDismiss, type StatusDismissHandler } from './StatusRowDismiss.js';
+import { groupStages, laneMeta, requestMeta, type StageRequest } from './stages.js';
+import './status-stages.css';
+
+type ItemState = StatusBoardItemView['state'];
+type OpenHandler = (href: string, item: { readonly botUserId: string; readonly itemId: string }) => void;
+
+export interface StatusStagesProps {
+  readonly board: StatusBoardView;
+  /** 경과 계산 시계 — 화면 표시 시계(`useStatusLiveness`), 끊김이면 updated_at(경과가 멈춤). */
+  readonly clock: number;
+  readonly reachable: (conversationId: string) => boolean;
+  readonly onOpen: OpenHandler;
+  readonly onDismiss?: StatusDismissHandler;
+  readonly onDismissGone?: () => void;
+}
+
+interface EntryProps {
+  readonly botUserId: string;
+  readonly entryKey: string;
+  readonly kind: 'request' | 'lane';
+  readonly state: ItemState;
+  readonly label: string;
+  readonly meta: string;
+  /** 실제 항목(번호 칩·detail·「확인」). 종결된 요청(항목 없음)은 null. */
+  readonly item: StatusBoardItemView | null;
+  readonly href: string | null;
+  readonly onOpen: OpenHandler;
+  readonly onDismiss?: StatusDismissHandler;
+  readonly onDismissGone?: () => void;
+}
+
+/**
+ * 단계 보기 항목 1개(요청 또는 레인). 목록 행(§2-24-3)과 같은 상호작용: stretched link(`<a>`는 상태 이름 + label만, `::after`가 항목 전체),
+ * 번호 칩·「확인」은 링크 밖 형제(z-index 1). 링크 이름 = 「{상태}: {label}」, 설명(aria-describedby) = 메타 줄 + detail.
+ */
+function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href, onOpen, onDismiss, onDismissGone }: EntryProps) {
+  const baseId = useId();
+  const li = useRef<HTMLLIElement>(null);
+  const dismissable = item?.dismiss === true && onDismiss !== undefined;
+  const dismiss = useRowDismiss(onDismiss, dismissable, botUserId, entryKey, () => {
+    // 404로 버튼이 사라지기 전: 버튼에 있던 포커스를 같은 항목 링크 → 번호 칩 → 상태판 h2로(STF3, body 금지).
+    const el = li.current;
+    const active = document.activeElement;
+    if (el !== null && active instanceof HTMLElement && active.matches('.status-row-dismiss') && el.contains(active)) {
+      const target = rowFocusTarget(el.parentElement ?? el, { botUserId, itemId: entryKey }) ?? el.closest('[data-status-board]')?.querySelector<HTMLElement>('h2');
+      target?.focus({ preventScroll: true });
+    }
+    onDismissGone?.();
+  });
+  const withButton = dismissable && dismiss.state.kind !== 'gone';
+  const detail = item?.detail ?? '';
+  const metaId = `${baseId}-meta`;
+  const detailId = `${baseId}-detail`;
+  const noteId = `${baseId}-note`;
+  const describedBy = detail === '' ? metaId : `${metaId} ${detailId}`;
+  const title = (
+    <>
+      <span className="visually-hidden">{`${STATUS_BOARD_COPY.state[state]}${STATUS_BOARD_COPY.stateSeparator}`}</span>
+      <span className="status-row-label">{label}</span>
+    </>
+  );
+  return (
+    <li ref={li} className={`status-stage-item is-${kind}`} data-status-item={entryKey} data-status-bot={botUserId} data-state={state}>
+      <span className={`status-row-glyph is-${state}`}>
+        <StateGlyph state={state} />
+      </span>
+      <span className="status-stage-main">
+        {href === null ? (
+          <span className="status-stage-title">{title}</span>
+        ) : (
+          <a
+            className="status-row-link"
+            href={href}
+            aria-describedby={describedBy}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              onOpen(href, { botUserId, itemId: entryKey });
+            }}
+          >
+            {title}
+          </a>
+        )}
+        <span className="status-stage-sub">
+          <span className="status-stage-meta" id={metaId}>
+            {meta}
+          </span>
+          {item !== null && hasCopy(item) && <StatusRowCopyChip code={item.copy ?? ''} />}
+        </span>
+        {detail !== '' && (
+          <span className="status-stage-detail" id={detailId} title={detail}>
+            {detail}
+          </span>
+        )}
+        {dismissable && <StatusRowNote id={noteId} state={dismiss.state} />}
+      </span>
+      {withButton && (
+        <span className="status-stage-end">
+          <StatusRowDismissButton label={label} state={dismiss.state} noteId={noteId} onClick={dismiss.start} />
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** 칸 1개: 단계 이름(항상 DOM — 넓은 배치는 시각적으로만 숨김) + 그 이름으로 labelled된 목록, 비면 「—」·「레인 없음」. */
+function StageCell({ stage, nameId, name, empty, children }: { readonly stage: 'intake' | 'run' | 'end'; readonly nameId: string; readonly name: string; readonly empty: string; readonly children: readonly ReactElement[] }) {
+  return (
+    <div className={`status-stage-cell is-${stage}`}>
+      <span className="status-stage-name" id={nameId}>
+        {name}
+      </span>
+      {children.length > 0 ? (
+        <ul className="status-stage-items" role="list" aria-labelledby={nameId}>
+          {children}
+        </ul>
+      ) : (
+        <p className="status-stage-none">{empty}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 진행 현황 「단계」 보기(UI_STATES §2-24-23, 영환님 선택 C): 상태판 카드 안 요청 행마다 접수 → 실행 중 → 종결 칸.
+ * 열 배치는 카드 container query(`stgstage`, < 40rem이면 1열 쌓기 + 칸마다 단계 이름). 표(table) 아님 — 요청 li > 칸 ul.
+ */
+export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDismissGone }: StatusStagesProps) {
+  const baseId = useId();
+  const c = STATUS_BOARD_COPY;
+  const { requests, unlinked } = groupStages(board.items);
+  const shared = { botUserId: board.botUserId, onOpen, ...(onDismiss === undefined ? {} : { onDismiss }), ...(onDismissGone === undefined ? {} : { onDismissGone }) };
+  const lane = (l: StatusBoardItemView) => (
+    <StageEntry key={l.id} {...shared} entryKey={l.id} kind="lane" state={l.state} label={l.label} meta={laneMeta(l, clock)} item={l} href={itemHref(l, reachable)} />
+  );
+  const requestHref = (r: StageRequest) => (r.item !== null ? itemHref(r.item, reachable) : itemHref({ id: r.key, state: r.state, group: '', label: '', link: r.link }, reachable));
+  const row = (r: StageRequest, i: number) => {
+    const id = (stage: string) => `${baseId}-${i}-${stage}`;
+    return (
+      <li key={r.key} className="status-stage-row" data-stage-kind={r.kind}>
+        <StageCell stage="intake" nameId={id('intake')} name={c.stageIntake} empty={c.stageEmptyCell}>
+          {[
+            <StageEntry
+              key={r.key}
+              {...shared}
+              entryKey={r.key}
+              kind="request"
+              state={r.state}
+              label={r.item?.label ?? c.stageClosedRequest}
+              meta={requestMeta(r, clock)}
+              item={r.item}
+              href={requestHref(r)}
+            />,
+          ]}
+        </StageCell>
+        <StageCell stage="run" nameId={id('run')} name={c.stageRunning} empty={r.lanes.length === 0 ? c.stageNoLanes : c.stageEmptyCell}>
+          {r.running.map(lane)}
+        </StageCell>
+        <StageCell stage="end" nameId={id('end')} name={c.stageEnded} empty={c.stageEmptyCell}>
+          {r.ended.map(lane)}
+        </StageCell>
+      </li>
+    );
+  };
+  return (
+    <div className="status-stage">
+      {requests.length > 0 && (
+        <>
+          <div className="status-stage-head" aria-hidden="true">
+            <span>{c.stageIntake}</span>
+            <span>{c.stageRunning}</span>
+            <span>{c.stageEnded}</span>
+          </div>
+          <ul className="status-stage-list" role="list">
+            {requests.map(row)}
+          </ul>
+        </>
+      )}
+      {unlinked.length > 0 && (
+        <div className="status-stage-unlinked">
+          <h3 className="status-group-title">{c.stageUnlinked}</h3>
+          <ul className="status-stage-items status-stage-flat" role="list">
+            {unlinked.map(lane)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -10,6 +10,8 @@ import { StatusBoardRow, isFocusableItem, itemHref, rowFocusTarget } from './Sta
 import type { StatusDismissHandler } from './StatusRowDismiss.js';
 import { fullTime, groupItems, sortBoards, staleMinutes, summarize, updatedText } from './summarize.js';
 import { useStatusLiveness } from './use-status-liveness.js';
+import { StatusStages } from './StatusStages.js';
+import { groupStages, stageOrder } from './stages.js';
 import './status-board.css';
 
 /** 방금 연(또는 포커스가 있던) 행 = 상태판 + 항목 id(STF2·STF3). */
@@ -35,7 +37,15 @@ export interface StatusBoardScreenProps {
   readonly restoreFocus?: StatusFocusKey | null;
   /** 항목 「확인」(dismiss, UI_STATES §2-24-22). 없으면 버튼 없음. 404 뒤 재조회는 `refresh` 1회. */
   readonly onDismiss?: StatusDismissHandler;
+  /** 보기(UI_STATES §2-24-23 G-282). 없으면 목록. */
+  readonly display?: StatusDisplay;
+  /** 보기 전환(「목록 | 단계」). 없으면 전환 버튼 0. 상태는 호출부 메모리(저장소·URL 0). */
+  readonly onDisplayChange?: (display: StatusDisplay) => void;
 }
+
+/** /status 보기: 목록(§2-24-3) | 단계(접수 → 실행 중 → 종결, §2-24-23). */
+export type StatusDisplay = 'list' | 'stages';
+const DISPLAYS: readonly StatusDisplay[] = ['list', 'stages'];
 
 type ScreenState = 'loading' | 'failed' | 'contract' | 'no_boards' | 'empty' | 'ready';
 
@@ -65,14 +75,20 @@ function restoreTarget(el: HTMLElement, key: StatusFocusKey): HTMLElement | null
   return sibling ?? el.querySelector<HTMLElement>(boardHeading(key.botUserId));
 }
 
-/** 상태판별 포커스 가능한 행(링크 또는 번호 칩) id(STF3 대체 대상 판정용). */
-function focusableOrder(boards: readonly StatusBoardView[], reachable: (id: string) => boolean): ReadonlyMap<string, readonly string[]> {
-  return new Map(boards.map((b) => [b.botUserId, b.items.filter((i) => isFocusableItem(i, reachable)).map((i) => i.id)]));
+/** 상태판별 포커스 가능한 행(링크 또는 번호 칩) id(STF3 대체 대상 판정용). 단계 보기는 종결된 요청 행(합성 키, 링크만)도 포함. */
+function focusableOrder(boards: readonly StatusBoardView[], reachable: (id: string) => boolean, display: StatusDisplay): ReadonlyMap<string, readonly string[]> {
+  return new Map(
+    boards.map((b) => {
+      const items = b.items.filter((i) => isFocusableItem(i, reachable)).map((i) => i.id);
+      const closed = display === 'stages' ? groupStages(b.items).requests.filter((r) => r.item === null && reachable(r.link.conversationId)).map((r) => r.key) : [];
+      return [b.botUserId, [...items, ...closed]];
+    }),
+  );
 }
 
-/** 상태판별 전체 항목 id의 렌더 순서(group 섹션 순) — 포커스 대상이 없던 행(「확인」만 있는 행)도 위치를 찾는다(STF3). */
-function renderOrder(boards: readonly StatusBoardView[]): ReadonlyMap<string, readonly string[]> {
-  return new Map(boards.map((b) => [b.botUserId, groupItems(b.items).flatMap((g) => g.items.map((i) => i.id))]));
+/** 상태판별 전체 항목 id의 렌더 순서(group 섹션 순, 단계 보기는 요청 → 실행 중 → 종결 순) — 포커스 대상이 없던 행(「확인」만 있는 행)도 위치를 찾는다(STF3). */
+function renderOrder(boards: readonly StatusBoardView[], display: StatusDisplay): ReadonlyMap<string, readonly string[]> {
+  return new Map(boards.map((b) => [b.botUserId, display === 'stages' ? stageOrder(b.items) : groupItems(b.items).flatMap((g) => g.items.map((i) => i.id))]));
 }
 
 /**
@@ -81,6 +97,7 @@ function renderOrder(boards: readonly StatusBoardView[]): ReadonlyMap<string, re
  */
 export function StatusBoardScreen(props: StatusBoardScreenProps) {
   const { view, refresh, spaces } = props;
+  const display = props.display ?? 'list';
   const titleId = useId();
   const root = useRef<HTMLDivElement>(null);
   const boards = view.boards === undefined ? undefined : sortBoards(view.boards);
@@ -118,7 +135,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
   useLayoutEffect(() => {
     const el = root.current;
     if (el === null) return;
-    const links = focusableOrder(boards ?? [], reachable);
+    const links = focusableOrder(boards ?? [], reachable, display);
     const order = (boards ?? []).map((b) => b.botUserId);
     const pending = restorePending.current;
     if (pending !== null && boards !== undefined) {
@@ -162,7 +179,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
           ? { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' }
           : null;
     }
-    prevItems.current = renderOrder(boards ?? []);
+    prevItems.current = renderOrder(boards ?? [], display);
     prevBoards.current = order;
   });
 
@@ -210,7 +227,16 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
             )}
           </div>
         )}
-        {groupItems(board.items).map((g) => (
+        {display === 'stages' ? (
+          <StatusStages
+            board={board}
+            clock={minutes === undefined ? now : Math.min(now, Date.parse(board.updatedAt))}
+            reachable={reachable}
+            onOpen={open}
+            {...(props.onDismiss === undefined ? {} : { onDismiss: props.onDismiss, onDismissGone: () => void refresh() })}
+          />
+        ) : (
+          groupItems(board.items).map((g) => (
           <div key={g.group} className="status-group" data-status-group={g.group}>
             <h3 className="status-group-title" title={g.group}>
               {g.group}
@@ -229,7 +255,8 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
               ))}
             </ul>
           </div>
-        ))}
+          ))
+        )}
       </section>
     );
   };
@@ -239,11 +266,28 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
   const refreshMessage =
     view.error === null ? null : STATUS_BOARD_COPY.refreshFailed(view.error.kind === 'contract' ? STATUS_BOARD_COPY.contract : loadFailureCause(view.error.failure));
 
+  const summaryLine = (state === 'ready' || (boards !== undefined && summary.open > 0)) && (
+    <p className="status-summary">{summary.alert > 0 ? STATUS_BOARD_COPY.summaryAlert(summary.open, summary.alert) : STATUS_BOARD_COPY.summary(summary.open)}</p>
+  );
+  const onDisplayChange = props.onDisplayChange;
+  // 전환은 바꿀 내용이 있을 때만(ready·empty). 두 보기에서 같은 자리라 누른 뒤 포커스가 그 버튼에 남는다(aria-pressed만 바뀜).
+  const toggle =
+    onDisplayChange === undefined || (state !== 'ready' && state !== 'empty') ? null : (
+      <div className="status-view-toggle" role="group" aria-label={STATUS_BOARD_COPY.viewGroup}>
+        {DISPLAYS.map((d) => (
+          <button key={d} type="button" aria-pressed={display === d} onClick={() => onDisplayChange(d)}>
+            {d === 'list' ? STATUS_BOARD_COPY.viewList : STATUS_BOARD_COPY.viewStages}
+          </button>
+        ))}
+      </div>
+    );
+
   return (
     <div
       ref={root}
       className="saved-screen status-board"
       data-state={state}
+      {...(onDisplayChange === undefined ? {} : { 'data-view': display })}
       onFocus={(ev) => {
         const t = ev.target instanceof HTMLElement ? ev.target : null;
         // 「확인」 버튼도 추적한다 — 204로 행이 사라지면 STF3 대체 순서(다음 행 링크 → 칩, 다음 행 「확인」 아님)로 옮긴다.
@@ -263,8 +307,13 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
           {STATUS_BOARD_COPY.title}
         </h1>
       </header>
-      {(state === 'ready' || (boards !== undefined && summary.open > 0)) && (
-        <p className="status-summary">{summary.alert > 0 ? STATUS_BOARD_COPY.summaryAlert(summary.open, summary.alert) : STATUS_BOARD_COPY.summary(summary.open)}</p>
+      {toggle === null ? (
+        summaryLine
+      ) : (
+        <div className="status-view-bar">
+          {summaryLine}
+          {toggle}
+        </div>
       )}
       {boards !== undefined && refreshMessage !== null && (
         <p className="status-refresh-note" role="status">

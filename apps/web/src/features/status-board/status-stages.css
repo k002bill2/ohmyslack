@@ -1,0 +1,239 @@
+/*
+ * 진행 현황 「단계」 보기(UI_STATES §2-24-23, 영환님 선택 C) + 보기 전환. 새 색·크기 토큰 0, 글리프 = StateGlyph 재사용.
+ * 열 배치는 viewport가 아니라 카드 container query(stgstage): 카드 < 40rem(900의 552px 카드·390)이면 1열 쌓기 + 칸마다 단계 이름.
+ */
+
+/* 보기 전환(G-282): 머리 요약 줄 오른쪽. 요약 줄이 없으면(미완료 0) 전환만. 높이 28(정밀)·44(compact·coarse). */
+.status-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  max-inline-size: calc(48rem + 2 * var(--space-6));
+  padding: var(--space-2) var(--space-6) 0;
+}
+.status-view-bar > .status-summary {
+  padding: 0;
+}
+[data-layout='compact'] .status-view-bar {
+  max-inline-size: none;
+  padding-inline: var(--space-3);
+}
+.status-view-toggle {
+  display: inline-flex;
+  gap: 2px;
+  margin-inline-start: auto;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+}
+.status-view-toggle button {
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.status-view-toggle button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.status-view-toggle button[aria-pressed='true'] {
+  background: var(--bg-active);
+  color: var(--text);
+  font-weight: 600;
+}
+.status-view-toggle button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+[data-layout='compact'] .status-view-toggle button {
+  min-height: 44px;
+  min-width: 44px;
+}
+@media (pointer: coarse) {
+  .status-view-toggle button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* 단계 보기 본문 */
+.status-stage {
+  container: stgstage / inline-size;
+  padding-bottom: var(--space-1);
+}
+.status-stage-head,
+.status-stage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--space-2);
+  padding-inline: var(--space-1);
+}
+.status-stage-head {
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.status-stage-head > span {
+  padding-inline: var(--space-2);
+}
+.status-stage-head > span + span::before {
+  content: '→ ';
+}
+.status-stage-list,
+.status-stage-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.status-stage-row {
+  align-items: start;
+  padding-block: var(--space-1);
+}
+.status-stage-row + .status-stage-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.status-stage-cell {
+  min-width: 0;
+}
+/* 단계 이름: 넓은 배치는 시각적으로만 숨김(.visually-hidden과 같은 방식 — 칸 목록 aria-labelledby 대상), 쌓기 배치는 보임. */
+.status-stage-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.status-stage-none {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+  line-height: 15px;
+  color: var(--text-muted);
+}
+
+/* 항목(요청·레인): stretched link의 기준 상자. 넓은 정밀 배치 ≥ 32px, 쌓기·coarse 44px(인접 항목 히트 영역은 상자 경계라 겹침 0). */
+.status-stage-item {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: start;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text);
+}
+.status-stage-item:has(.status-stage-end) {
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+}
+.status-stage-item:has(.status-row-link:hover),
+.status-stage-item:has(.status-row-link):has(.status-row-copy:hover),
+.status-stage-item:has(.status-row-link):has(.status-row-dismiss:hover) {
+  background: var(--bg-hover);
+}
+.status-stage-item:has(.status-row-link:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.status-stage-item.is-request .status-row-label {
+  font-weight: 600;
+}
+.status-stage-main,
+.status-stage-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.status-stage-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+.status-stage-meta {
+  font-size: var(--text-xs);
+  line-height: 15px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.status-stage-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+  font-size: var(--text-xs);
+  line-height: 15px;
+  color: var(--text-muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* 요청 detail은 보조 정보 — 1줄 말줄임 + title 전체. */
+.status-stage-item.is-request .status-stage-detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-stage-end {
+  display: flex;
+  align-items: flex-start;
+}
+.status-stage-unlinked {
+  padding: 0 var(--space-1) var(--space-1);
+}
+.status-stage-head + .status-stage-list + .status-stage-unlinked {
+  border-top: 1px solid var(--border-subtle);
+}
+@media (pointer: coarse) {
+  .status-stage-item {
+    min-height: 44px;
+  }
+}
+
+/* 쌓기 배치: 열 머리 숨김, 칸마다 단계 이름 보임, 실행 중·종결 칸 들여쓰기 1.5rem, 항목 44px. */
+@container stgstage (width < 40rem) {
+  .status-stage-head {
+    display: none;
+  }
+  .status-stage-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-1);
+  }
+  .status-stage-name {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    padding: var(--space-1) var(--space-2) 0;
+  }
+  .status-stage-cell.is-run,
+  .status-stage-cell.is-end {
+    padding-inline-start: 1.5rem;
+  }
+  .status-stage-item {
+    min-height: 44px;
+  }
+}

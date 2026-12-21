@@ -15,7 +15,7 @@ import { SavedItems } from '../saved';
 import { createSearchSession, SearchResults } from '../search';
 import { createUnreadLoader, UnreadsScreen } from '../unreads';
 import { Reminders } from '../reminders';
-import { StatusBoardHeaderChip, StatusBoardLayer, StatusBoardScreen, summarize, useStatusBoardAnnouncer, useStatusLayerState, type StatusFocusKey } from '../status-board';
+import { StatusBoardHeaderChip, StatusBoardLayer, StatusBoardScreen, summarize, useStatusBoardAnnouncer, useStatusLayerState, type StatusDisplay, type StatusFocusKey } from '../status-board';
 import { ThreadPanel } from '../thread';
 import { browserPushEnv, InstallCard, PushDialog, PushSettings, usePushResync, useInstallPrompt, type PushEnv } from '../pwa';
 import { AccountPanel, PreferencesDialog, type PreferencesSection } from '../preferences';
@@ -599,6 +599,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const openedFromScreen = useRef<'saved' | 'unreads' | 'reminders' | 'search' | 'status'>('saved');
   /** 진행 현황에서 방금 연 행(STF2). 메모리만. */
   const statusOpened = useRef<StatusFocusKey | null>(null);
+  /** `/status` 보기(§2-24-23 G-282): 메모리만(저장소·URL 0) — 대화에 갔다 돌아와도 유지, 새로고침이면 기본 「단계」. */
+  const [statusDisplay, setStatusDisplay] = useState<StatusDisplay>('stages');
   /** compact 대화 머리 칩으로 `/status`에 들어온 대화(§2-24-21) — `/status` 「뒤로」가 그 대화로 돌아간다. 다른 진입은 null. */
   const statusChipOrigin = useRef<string | null>(null);
   /** compact 검색 머리 「뒤로」가 돌아갈 곳(search2-back) — `/search`로 새로 진입할 때만 기록. null = 「공간」. 메모리만. */
@@ -1526,6 +1528,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         refresh={() => refreshStatusBoards.call(dataSource)}
         spaces={(snap.listState ?? 'ready') === 'ready' ? snap.spaces : []}
         restoreFocus={statusOpened.current}
+        display={statusDisplay}
+        onDisplayChange={setStatusDisplay}
         {...(dataSource.dismissStatusItem === undefined
           ? {}
           : { onDismiss: (botUserId: string, itemId: string) => dataSource.dismissStatusItem?.(botUserId, itemId) ?? Promise.resolve({ ok: false, status: 'network' } as const) })}
