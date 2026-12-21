@@ -398,6 +398,8 @@
 | 오류 | 네트워크 오류·5xx | `ErrorState` + 「다시 시도」 | 「다시 시도」 | 2xx |
 | 표현(구간별) | wide / medium / compact | wide: `aside aria-label="스레드"` 우측 패널 / medium: `role="dialog" aria-modal="true" aria-label="스레드"` 오버레이(본문 `inert`) / compact: 별도 라우트 화면 | 닫기(§3, §4-2) | URL에서 `thread` 제거 |
 
+- **머리 고정(2026-12-21 thread-header-sticky, 모든 구간):** 스레드 머리(제목·부제·🔔·닫기/compact 「뒤로」)는 패널을 스크롤해도 상단 고정(sticky, 불투명 `--bg-app`, 작성기 도크와 같은 층). 대상 답글 스크롤·「대상 없음」 안내·답글 도구 막대는 머리 아래(`--thread-header-h` = 2 × `--space-3` + 44px)를 기준으로 맞춘다. compact 상단 안전 영역은 셸 패딩이 이미 처리해 머리에 여백을 더하지 않는다. 회귀 테스트 `apps/web/test/thread/thread-header-sticky-css.test.ts`.
+
 **ThreadSummary** (데이터원 `root_reply_count`, `unread_threads[]` — T §3:99, §4)
 
 | 상태 | 진입 조건 | 표시 | 가능한 동작 | 탈출 조건 |

@@ -2,13 +2,36 @@
  * W-11b CMP-13 ThreadPanel 시안 반영(01·06). 토큰만. layout.css의 패널 배치(폭·오버레이)는 그대로 두고
  * `.thread-panel` 하위 복합 선택자로 헤더·원문 상자만 덮는다.
  */
+/*
+ * 머리 높이 상한(세로 여백 2 × --space-3 + 44px 버튼 — 분할 미리보기 머리 refresh.css와 같은 식). 머리 높이를 정하지는 않고
+ * 머리 아래 기준선(스크롤 여백·안내 sticky 위치·도구 막대 고정)으로만 쓴다.
+ */
+.thread-panel {
+  --thread-header-h: calc(2 * var(--space-3) + 44px);
+  scroll-padding-top: var(--thread-header-h);
+}
+/* 머리는 패널 스크롤과 무관하게 위에 고정(「뒤로」·닫기가 늘 보이게). 불투명 면 + 작성기 도크와 같은 z-index 2(답글 hover 도구 막대 1 위). */
 .thread-panel .thread-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-bottom: 0;
+  background: var(--bg-app);
+}
+/* 알림 대상 없음 안내(layout.css sticky top 0)는 고정된 머리 바로 아래에 붙는다 — 머리 밑에 가려지지 않게. */
+.thread-panel .thread-header ~ .message-anchor-notice {
+  top: var(--thread-header-h);
+}
+/* 답글 hover 도구 막대 고정(use-toolbar-pin)의 보이는 위쪽 = 머리 아래. */
+@media (hover: hover) and (width > 640px) {
+  .thread-panel .msg-item .msg-toolbar {
+    scroll-margin-top: calc(var(--thread-header-h) + var(--space-1));
+  }
 }
 .thread-heading {
   flex: 1 1 auto;
