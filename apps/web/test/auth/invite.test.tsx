@@ -23,6 +23,7 @@ const UNUSABLE_HINT = '이미 계정을 만들었다면 로그인해 주세요.'
 const ALLOWED = [
   '이메일', '비밀번호', '수락', UNUSABLE, LIMITED,
   TITLE, INTRO, DN_HINT, PW_HINT, PW_POLICY, INVALID, NETWORK, SERVER, UNUSABLE_HINT, '로그인', '다시 시도',
+  'ohmyslack', // 워드마크(ADR-009)
 ];
 
 function stripAllowed(text: string): string {

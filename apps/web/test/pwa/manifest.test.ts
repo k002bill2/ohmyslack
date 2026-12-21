@@ -53,14 +53,15 @@ describe('FR-CLIENT-03 PWA manifest', () => {
   it('FR-CLIENT-03 manifest가 standalone·start_url·scope와 정본 아이콘 세트를 갖고 일반 웹 접근과 설치 안내가 동작한다', async () => {
     // manifest 필드(TRD §6, 디자인 §9-3)
     expect(manifest).toMatchObject({ start_url: '/', scope: '/', display: 'standalone', lang: 'ko' });
-    // G-17(UI_STATES §9): 임시 앱 이름 「메신저」 — name·short_name·<title>·apple meta.
-    expect(manifest.name).toBe('메신저');
-    expect(manifest.short_name).toBe('메신저');
-    expect(html).toContain('<title>메신저</title>');
-    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="메신저" />');
+    // ADR-009(2026-12-21): 앱 이름 「ohmyslack」 — name·short_name·<title>·apple meta(G-17 임시 이름 폐기).
+    expect(manifest.name).toBe('ohmyslack');
+    expect(manifest.short_name).toBe('ohmyslack');
+    expect(html).toContain('<title>ohmyslack</title>');
+    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="ohmyslack" />');
     expect(JSON.stringify(manifest) + html).not.toMatch(/Workspace|워크스페이스/);
     expect(manifest.short_name.length).toBeLessThanOrEqual(12);
-    for (const name of [manifest.name, manifest.short_name]) expect(name).not.toMatch(/slack/i);
+    // "slack"을 포함한 이름은 자체 이름 「ohmyslack」 정확히 일치만 허용(ADR-009, CLEANROOM §1).
+    for (const name of [manifest.name, manifest.short_name]) if (/slack/i.test(name)) expect(name).toBe('ohmyslack');
     expect(manifest.background_color).toBe(radixScales.light.slate[0]);
     expect(manifest.theme_color).toBe(radixScales.light.slate[1]);
 

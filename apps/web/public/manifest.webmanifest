@@ -1,6 +1,6 @@
 {
-  "name": "메신저",
-  "short_name": "메신저",
+  "name": "ohmyslack",
+  "short_name": "ohmyslack",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

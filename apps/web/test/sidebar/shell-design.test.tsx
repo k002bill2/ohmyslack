@@ -48,6 +48,17 @@ describe('사이드바 셸(시안 01·04)', () => {
     expect(container.querySelector('.account-avatar')).toBeNull();
   });
 
+  it('앱 심볼(ADR-009): .app-mark 안 <picture> — 다크 source symbol-dark, img symbol-light 높이 20, 장식', () => {
+    const { container } = render(<Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} />);
+    const picture = container.querySelector('.sidebar-header .app-mark > picture');
+    expect(picture?.querySelector('source')?.getAttribute('media')).toBe('(prefers-color-scheme: dark)');
+    expect(picture?.querySelector('source')?.getAttribute('srcset')).toBe('/icons/symbol-dark.svg');
+    const img = picture?.querySelector('img');
+    expect(img?.getAttribute('src')).toBe('/icons/symbol-light.svg');
+    expect(img?.getAttribute('alt')).toBe('');
+    expect(img?.getAttribute('height')).toBe('20');
+  });
+
   it('compact는 헤더 제목 「공간」(시안 04)', () => {
     render(<Sidebar spaces={spaces} selectedId={null} collapsed={false} compact onSelect={() => {}} />);
     expect(screen.getByRole('heading', { level: 1, name: '공간' })).toBeTruthy();

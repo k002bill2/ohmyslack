@@ -6,8 +6,8 @@
 /** 한국어 천 단위 구분(「4,000」 형식). */
 const fmt = (n: number): string => n.toLocaleString('ko-KR');
 
-/** G-17 임시 앱 이름(manifest `name`·`short_name`, `<title>`, apple meta). */
-export const APP_NAME = '메신저';
+/** 앱 이름(ADR-009, 2026-12-21 — G-17 임시 이름 「메신저」 대체): manifest `name`·`short_name`, `<title>`, apple meta, 사이드바, 로그인 워드마크. */
+export const APP_NAME = 'ohmyslack';
 
 /** 공통 행동 버튼(D §6-1, G-02·G-03·G-11·G-12·G-19·G-35). */
 export const RETRY_LABEL = '다시 시도';

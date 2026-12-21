@@ -29,6 +29,8 @@ export const MIN_CONTRAST_TEXT = 4.5;
 export const MIN_CONTRAST_NONTEXT = 3;
 /** §2-3 5항. */
 export const FORBIDDEN_NAME = 'slack';
+/** ADR-009: 자체 앱 이름 — 정확히 이 값만 FORBIDDEN_NAME 예외(대소문자·접두·접미 변형은 계속 실패). */
+export const OWN_APP_NAME = 'ohmyslack';
 export const SCHEMES = ['light', 'dark'] as const;
 
 /** §3-1 표 "확인한 원문" URL(스킴 제외 host+path). 저장소 약칭 행은 raw.githubusercontent.com 호스트로 확장. */
@@ -211,7 +213,7 @@ export function checkManifest(root: string): string[] {
   const data: unknown = JSON.parse(readFileSync(file, 'utf8'));
   if (!isRecord(data)) throw new Error(`${MANIFEST_REL}: JSON 객체가 아님`);
   return (['name', 'short_name'] as const)
-    .filter((k) => str(data[k]).toLowerCase().includes(FORBIDDEN_NAME))
+    .filter((k) => str(data[k]) !== OWN_APP_NAME && str(data[k]).toLowerCase().includes(FORBIDDEN_NAME))
     .map((k) => `${MANIFEST_REL}: ${k}에 금지 문자열 포함 (${str(data[k])})`);
 }
 

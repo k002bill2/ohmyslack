@@ -16,6 +16,7 @@ const INVITE_ONLY = '계정은 관리자가 보낸 초대 링크로만 만들 �
 const ALLOWED = [
   '이메일', '비밀번호', '로그인', '세션이 종료되었습니다. 다시 로그인해 주세요.', '잠시 후 다시 시도해 주세요',
   INTRO, INVITE_ONLY, CREDENTIALS, NETWORK, SERVER, INVALID, '다시 시도',
+  'ohmyslack', // 워드마크(ADR-009)
 ];
 const EMAIL = 'a@b.c';
 const PASS_INPUT = 'p1';

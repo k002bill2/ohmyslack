@@ -15,13 +15,13 @@ const BASE = {
   focusable: false,
 } as const;
 
-/** 앱 심볼: 둥근 사각 안 두 개의 엇갈린 반원(시안 01 로고 자리 — 앱 이름·로고 확정 전 임시 도형). */
+/** 앱 심볼(ADR-009, 영환님 Figma 원본): 20px, 라이트/다크는 OS 색 구성표를 따른다. 장식 — 이름은 옆 앱 이름 텍스트가 가진다. */
 export function AppMark() {
   return (
-    <svg {...BASE} className="app-mark-glyph">
-      <path d="M5 9.5a3 3 0 0 1 3-5" />
-      <path d="M11 6.5a3 3 0 0 1-3 5" />
-    </svg>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcSet="/icons/symbol-dark.svg" />
+      <img src="/icons/symbol-light.svg" alt="" width={21} height={20} />
+    </picture>
   );
 }
 
