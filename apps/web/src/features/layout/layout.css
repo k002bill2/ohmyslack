@@ -966,9 +966,13 @@ body {
   font-size: var(--text-xs);
 }
 
-/* medium(09): 2단 + 스레드 시트 — 위치·폭 규칙은 그대로(UI_STATES), 모양만 떠 있는 카드 + 뒤 대화 흐림. */
+/*
+ * medium(09): 2단 + 스레드 시트 — 위치·폭 규칙은 그대로(UI_STATES), 모양만 떠 있는 카드 + 뒤 대화 흐림. 상단 안전 영역은 카드 위치로 —
+ * 스크롤러 padding이면 sticky 머리(top 0, scrollport 기준)가 그 위로 올라가 상태 표시줄 밑에 들어간다(thread-header-sticky-fix1).
+ */
 .app-shell[data-layout='medium'] > .thread-medium {
-  inset-block: var(--space-3);
+  inset-block: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-3);
+  padding-top: 0;
   inset-inline-end: var(--space-3);
   max-width: calc(100% - 2 * var(--space-3));
   border: 1px solid var(--border-subtle);

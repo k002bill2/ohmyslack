@@ -170,11 +170,16 @@ function watchReveal(scope: HTMLElement, again: () => void, onUserScroll: () => 
   return stop;
 }
 
-/** 대상 위쪽 끝이 마지막 화면(맨 아래로 내렸을 때 보이는 범위) 안인가. 레이아웃이 없으면(보이는 높이 0) 아니다. */
+/**
+ * 대상 위쪽 끝이 마지막 화면(맨 아래로 내렸을 때 보이는 범위) 안인가. 레이아웃이 없으면(보이는 높이 0) 아니다.
+ * 위쪽 scroll-padding(스레드 패널의 고정 머리 높이)은 보이는 범위에서 뺀다 — 맨 아래 착지(scrollTop 직접 대입)는 scroll-padding을
+ * 따르지 않아 그 띠의 대상이 고정 머리 밑에 가려진다(thread-header-sticky-fix1). 그 대상은 가운데 정렬로 보낸다.
+ */
 function inLastScreen(scope: HTMLElement, el: HTMLElement): boolean {
   if (scope.clientHeight <= 0) return false;
+  const padTop = Number.parseFloat(getComputedStyle(scope).scrollPaddingTop) || 0;
   const top = el.getBoundingClientRect().top - scope.getBoundingClientRect().top + scope.scrollTop;
-  return top >= scope.scrollHeight - scope.clientHeight;
+  return top >= scope.scrollHeight - scope.clientHeight + padTop;
 }
 
 /** 강조를 건 자리 — 대화를 옮기거나 그 스레드를 닫거나 바꾸면 강조를 끝낸다. 본문 대상은 `threadRootId`가 null. */
