@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-ohmyslack(내부 코드명) — 개인 전용 팀 메신저 웹앱(채널·DM·스레드·멘션·읽음). 단일 Fastify 프로세스(HTTP+WS) + React/Vite PWA + Postgres.
+ohmyslack(앱 이름, ADR-009) — 개인 전용 팀 메신저 웹앱(채널·DM·스레드·멘션·읽음). 단일 Fastify 프로세스(HTTP+WS) + React/Vite PWA + Postgres.
 정본 문서: `docs/02-prd/PRD.md`(FR-*), `docs/03-trd/TRD.md`(API·WS 계약), `docs/04-dev-design/DEV_DESIGN.md`(구조·경계 규칙·게이트·WBS), `docs/07-ui-spec/`(UI 상태·카피).
 설계 수치·문구는 이 문서들과 상수 모듈이 정본이다 — 코드·테스트 이름에 새로 정하지 않는다(DEV_DESIGN §8-9).
 

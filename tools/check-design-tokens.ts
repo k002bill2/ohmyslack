@@ -29,6 +29,8 @@ export const MIN_CONTRAST_TEXT = 4.5;
 export const MIN_CONTRAST_NONTEXT = 3;
 /** §2-3 5항. */
 export const FORBIDDEN_NAME = 'slack';
+/** ADR-009: 자체 앱 이름 — 정확히 이 값만 FORBIDDEN_NAME 예외(대소문자·접두·접미 변형은 계속 실패). */
+export const OWN_APP_NAME = 'ohmyslack';
 export const SCHEMES = ['light', 'dark'] as const;
 
 /** §3-1 표 "확인한 원문" URL(스킴 제외 host+path). 저장소 약칭 행은 raw.githubusercontent.com 호스트로 확장. */
@@ -204,6 +206,11 @@ export function checkAssets(root: string): string[] {
       : `${rel}: 허용 경로(public/icons·favicon.ico·public/fonts/*.woff2·docs·qa/manual) 밖의 에셋`));
 }
 
+/** 금지 판정용 정규화: NFKC → 서식문자(Cf)·결합표시(Mn) 제거 → 소문자. */
+function normalizeName(raw: string): string {
+  return raw.normalize('NFKC').replace(/[\p{Cf}\p{Mn}]/gu, '').toLowerCase();
+}
+
 /** manifest JSON 파싱 실패는 예외(실행 오류)로 던진다. */
 export function checkManifest(root: string): string[] {
   const file = join(root, MANIFEST_REL);
@@ -211,8 +218,12 @@ export function checkManifest(root: string): string[] {
   const data: unknown = JSON.parse(readFileSync(file, 'utf8'));
   if (!isRecord(data)) throw new Error(`${MANIFEST_REL}: JSON 객체가 아님`);
   return (['name', 'short_name'] as const)
-    .filter((k) => str(data[k]).toLowerCase().includes(FORBIDDEN_NAME))
-    .map((k) => `${MANIFEST_REL}: ${k}에 금지 문자열 포함 (${str(data[k])})`);
+    .filter((k) => {
+      const v = data[k];
+      const raw = typeof v === 'string' ? v : '';
+      return raw !== OWN_APP_NAME && normalizeName(raw).includes(FORBIDDEN_NAME);
+    })
+    .map((k) => `${MANIFEST_REL}: ${k}에 금지 문자열 포함 (${JSON.stringify(data[k])})`);
 }
 
 async function loadTokens(root: string, ctx: RunContext): Promise<string[]> {

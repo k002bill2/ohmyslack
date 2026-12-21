@@ -29,7 +29,7 @@
   box-shadow: var(--shadow-overlay);
   line-height: var(--leading-body);
 }
-/* 카드 머리: 심볼 56px + 제목 + 보조 문구 가운데 정렬(시안 03). */
+/* 카드 머리: 심볼 56px + 워드마크 + 제목 + 보조 문구 가운데 정렬(시안 03, ADR-009). */
 .auth-brand {
   display: flex;
   flex-direction: column;
@@ -40,9 +40,16 @@
 }
 .auth-symbol {
   display: block;
-  width: 56px;
+  width: auto;
   height: 56px;
   margin-bottom: var(--space-3);
+}
+/* 워드마크(ADR-009): .auth-card p(보조 문구)보다 구체적으로 — 장식 아님, 그대로 읽힌다. */
+.auth-brand .auth-wordmark {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  line-height: var(--leading-tight);
+  color: var(--text);
 }
 .auth-card h1 {
   margin: 0;

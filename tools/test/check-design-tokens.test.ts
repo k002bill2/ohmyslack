@@ -125,6 +125,16 @@ describe('check-design-tokens', () => {
     ['woff outside woff2 rule', (root) => writeFile(root, 'apps/web/public/fonts/a.woff'), 'a.woff'],
     ['mp3 anywhere', (root) => writeFile(root, 'docs/ping.mp3'), 'ping.mp3'],
     ['manifest forbidden name', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'My SLACK clone', short_name: 'ok' })), 'manifest'],
+    ['manifest name ohmyslack with suffix', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'ohmyslack clone', short_name: 'ohmyslack' })), 'ohmyslack clone'],
+    ['manifest name case variant', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'ohmyslack', short_name: 'OhMySlack' })), 'OhMySlack'],
+    ['manifest name other slack name', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'myslack', short_name: 'ok' })), 'myslack'],
+    ['manifest rejects padded space', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: ' ohmyslack ', short_name: 'ok' })), 'manifest'],
+    ['manifest rejects nbsp prefix', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: '\u00a0ohmyslack', short_name: 'ok' })), 'manifest'],
+    ['manifest rejects bom prefix', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: '\ufeffohmyslack', short_name: 'ok' })), 'manifest'],
+    ['manifest rejects fullwidth', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'ｏｈｍｙｓｌａｃｋ', short_name: 'ok' })), 'manifest'],
+    ['manifest rejects zero-width split', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'sl\u200back', short_name: 'ok' })), 'manifest'],
+    ['manifest rejects suffix digit', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'ohmyslack2', short_name: 'ok' })), 'manifest'],
+    ['manifest rejects bare slack', (root) => writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'slack', short_name: 'ok' })), 'manifest'],
   ];
 
   for (const [label, setup, needle] of violations) {
@@ -136,6 +146,21 @@ describe('check-design-tokens', () => {
       expect(r.text).toContain(needle);
     });
   }
+
+  it('manifest name·short_name이 정확히 자체 이름 ohmyslack이면 통과(ADR-009)', async () => {
+    const root = makeRoot();
+    writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: 'ohmyslack', short_name: 'ohmyslack' }));
+    const r = await exec(root);
+    expect(r.text).toContain('OK');
+    expect(r.code).toBe(0);
+  });
+
+  it('manifest 허용: 메신저', async () => {
+    const root = makeRoot();
+    writeFile(root, 'apps/web/public/manifest.webmanifest', JSON.stringify({ name: '메신저', short_name: '메신저' }));
+    const r = await exec(root);
+    expect(r.code).toBe(0);
+  });
 
   it('ignores untracked agent worktree copies under .claude/', async () => {
     const root = makeRoot();

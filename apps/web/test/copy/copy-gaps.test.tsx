@@ -173,7 +173,7 @@ describe('컴포넌트 미구현 항목의 문구 상수(정본 그대로)', () 
     expect(copy.COLLAPSED_LABEL_SEPARATOR).toBe(', ');
     expect(copy.mentionCountLabel(99, 99)).toBe('멘션 99개');
     expect(copy.mentionCountLabel(100, 99)).toBe('멘션 99개 이상');
-    expect(copy.APP_NAME).toBe('메신저');
+    expect(copy.APP_NAME).toBe('ohmyslack');
   });
 
   it('렌더·상수 문자열에 「Workspace」「워크스페이스」가 없다', () => {

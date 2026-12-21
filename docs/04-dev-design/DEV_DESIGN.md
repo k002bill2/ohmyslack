@@ -1,6 +1,6 @@
 상태: R3 최종안(개정 R3.3, 2026-11-08 ADR-001 채택) / 작성자: Claude-Opus 5.5 (pubkey `7484092c…`) / 입력: `docs/00-research/BUZZ_ROUND3_FINAL.md` §1–3, `docs/02-prd/PRD.md`(GPT-Sol R3, v1.2), `docs/03-trd/TRD.md`(GPT-Luna R3), `docs/05-design-ref/DESIGN_REFERENCE.md`(작성 시점 R1 v0.1 — Claude-Fable R3 병렬 작성 중), R2 리뷰 `docs/06-reviews/{GPT-Sol,GPT-Luna,Claude-Fable}.md`, `CLEANROOM.md`, `~/.claude/rules/verification.md`(브라우저 도구 지시), `~/Work/shared-infra/README.md`(PostgreSQL·`backup.sh`)
 
-# 개발설계서 — ohmyslack (내부 코드명)
+# 개발설계서 — ohmyslack (앱 이름, ADR-009)
 
 - 최종 채택: 영환님. 이 문서는 개발 방법의 제안입니다. 코드 작성·설치·Git·DB 접속·테스트 실행은 하지 않았습니다.
 - **정본 범위(R3 브리프 §2):** 이 문서는 저장소 구조·단계 게이트·WBS·FR→테스트 매핑·CI 명령·테스트 DB의 정본입니다. FR ID·수용 기준은 PRD, 테이블·API·WS·커서·인증·상태 코드·TR-SEC·수치는 TRD, 토큰·브레이크포인트·폭·컴포넌트명·상태 문구·키맵·IME·아이콘은 디자인 레퍼런스가 정본입니다. 이 문서는 그 값을 새로 정하지 않고 "정본: <문서> §절"로 인용합니다.

@@ -1,84 +1,71 @@
 # 앱 심볼·PWA 아이콘 에셋 (W-04b)
 
-> 정본: DESIGN_REFERENCE §9-1(심볼 원칙)·§9-2(산출물 세트)·§2-2/§2-3(금지·경로 규칙)·§3-3(색 토큰), CLEANROOM 4-1.
+> 정본: DESIGN_REFERENCE §9-1(심볼 원칙)·§9-2(산출물 세트)·§2-2/§2-3(금지·경로 규칙), ADR-009(앱 이름·로고, 2026-12-21), CLEANROOM 4-1.
 > manifest·HTML `<link>` 연결은 W-11 범위이며 이 문서는 파일 자체만 다룬다.
 
 ## 1. 제작 방식
 
-- **참고 출처: 독자 제작, 참고 출처 없음.** 다른 메신저 앱의 로고·아이콘을 보거나 참고하지 않았다.
-- SVG는 `path`(원호 `A` 명령·직선)와 `rect`만으로 직접 작성했다. 외부 아이콘 세트·폰트 글리프·트레이싱은 쓰지 않았다.
-- 배제 모티프(§9-1): `#`·말풍선·격자·4색 바람개비·모노그램 S — 모두 해당 없음.
-- PNG·ICO는 macOS `sips`로 SVG에서 래스터화했다(npm 의존성 없음).
+- **참고 출처: 영환님 Figma 원본(독자 제작).** 2026-12-21 채택(ADR-009). 다른 메신저 앱의 로고·아이콘을 보거나 참고하지 않았다.
+- 심볼은 Figma에서 내보낸 `path`(곡선)만으로 된 SVG를 도형·색 변경 없이 쓴다. 정사각 타일·maskable 배치는 Designer 캡처 레인(logo-brand-cap)이 심볼을 `transform`으로 배치한 것이다.
+- 배제 모티프(DESIGN_REFERENCE §9-1): `#`·격자·4색 바람개비·모노그램 S — 해당 없음. 말풍선은 영환님 결정으로 허용(단일 teal + 흰 날개).
+- PNG·ICO는 macOS `sips`로 SVG에서 래스터화했다(npm 의존성 없음, 2026-12-21 재생성).
   - `sips -s format png <svg> --resampleHeightWidth N N --out <png>`
-  - favicon.ico: 32px PNG → `sips -s format ico` (실제 ICO 컨테이너, `file` 결과 "MS Windows icon resource - 1 icon, 32x32, 32 bits/pixel").
+  - favicon.ico: 32px PNG → `sips -s format ico` (`file` 결과 "MS Windows icon resource - 1 icon, 32x32, 32 bits/pixel").
 
-## 2. 사용 색 토큰
+## 2. 사용 색 (로고 전용 — UI 색 토큰 아님)
 
-| 용도 | 토큰 | 값 | 출처 |
-|---|---|---|---|
-| 배경 | accent `teal` step 9 (라이트) | `#12a594` | Radix Colors `src/light.ts` `teal9` (MIT, https://raw.githubusercontent.com/radix-ui/colors/main/LICENSE) |
-| 심볼 | 흰색 | `#ffffff` | — (§9-1-2 "액센트 step 9 위에 흰 심볼") |
-| mono 심볼 | 검정(알파만 의미) | `#000000` | — (monochrome 아이콘은 알파 채널만 사용) |
+| 용도 | 값 | 출처 |
+|---|---|---|
+| 말풍선 | `#02BDAE` | 영환님 Figma 원본 |
+| 날개(다크 심볼·아이콘) | `#F4F8FA` | 영환님 Figma 원본 |
+| 깃 선 | `#022331` | 영환님 Figma 원본 |
+| 앱 아이콘 타일 배경 | `#10182A` | 영환님 Figma 원본(앱 아이콘 시안) |
+| mono 심볼 | `#000000`(알파만 의미) | — (monochrome 아이콘은 알파 채널만 사용) |
 
-- 그라데이션·그림자·투명도 효과 없음(§9-1-2).
-- 참고: 흰색 대 `#12a594` 대비 3.07:1(WCAG 상대 휘도 계산, 비텍스트 기준 3:1 충족). 아이콘 심볼은 텍스트가 아니라 장식 그래픽이므로 §7-1 텍스트 기준 대상이 아니다.
+- 라이트 심볼(`symbol-light.svg`)은 Figma 라이트 변형 그대로(외곽선 포함 여러 색) — 값은 파일이 정본이다.
+- 그라데이션·그림자 없음. `check:design-tokens`는 `public/icons/*`의 경로만 검사하고 SVG 안 색은 스캔하지 않는다(토큰 추가 0).
+- 다크 탭 바탕에서 `#10182A` 타일 가장자리 대비가 낮아 파비콘 타일 경계가 흐리다(심볼 자체는 선명, logo-brand-cap 관찰).
 
 ## 3. 파일 목록
 
 | 파일 (`apps/web/public/` 기준) | 크기(px) | 바이트 | `purpose` / 용도 | sha256 |
 |---|---|---|---|---|
-| `icons/source.svg` | viewBox 512 | 515 | 1안 심볼 원본(둥근 사각 배경 rx 112) | `5d7e7740e364ec691ac56c561a0959506d3019bbddb6fe20100c147bf83757f1` |
-| `icons/maskable-source.svg` | viewBox 512 | 575 | maskable·apple-touch 원본(전면 배경, 심볼 0.85배) | `49dec01d0a154c1fbf5b4099a66e9c8bb10069a0957873c10a8bfc24374aef41` |
-| `icons/alt-source.svg` | viewBox 512 | 468 | 2안 비교용(**manifest 미사용**) | `9d6bfd9832bde24cae083805d1736e4d73edfe76807e6711ad446322448f0685` |
-| `icons/icon-192.png` | 192×192 | 7150 | `any` (모서리 투명) | `e0101391767f94654f9d984b14893f431605bbd455580502deaae701b78e5ca2` |
-| `icons/icon-512.png` | 512×512 | 23914 | `any` (모서리 투명) | `8afdb346cb05d7d384ace31dfaece572a4df6e2c4c14a4b5237655dfe101fec0` |
-| `icons/icon-maskable-512.png` | 512×512 | 17539 | `maskable` (전면 불투명) | `d7e359f92dd4088aa4ff206888fa14b9a763aff9a51c9d913a26bea9876af81d` |
-| `icons/icon-mono.svg` | viewBox 512 | 394 | `monochrome` (투명 배경 단색) | `ca2765e6e1d8fe012155d2ec05cc2af3bcf598bd1ef8c06a63aef9eb3ba09f08` |
-| `icons/apple-touch-icon.png` | 180×180 | 4673 | apple-touch (불투명, 최소 알파 255 실측) | `41a1cb478ecfad473c42152053bd09d7883ace141468d9be8d28d2e82fccc500` |
-| `icons/favicon.svg` | viewBox 512 | 515 | `<link rel="icon" type="image/svg+xml">` (source.svg와 동일 내용) | `5d7e7740e364ec691ac56c561a0959506d3019bbddb6fe20100c147bf83757f1` |
-| `favicon.ico` | 32×32 | 4414 | 브라우저 기본 요청 경로(§2-3-2 예외 1개) | `10a092bad5dc96dcbdcb8498213f13d96916eea0c38491bd91f6df7af1b25bde` |
+| `icons/source.svg` | viewBox 512 | 2115 | any 타일 원본(rx 116, 심볼 scale 2.475) | `deb394fd5b737f936be6b552616aad468cf9a52fc6b302d168b2beb4b19ab1b1` |
+| `icons/maskable-source.svg` | viewBox 512 | 2061 | maskable·apple-touch 원본(전면 배경, 심볼 scale 2.3) | `7772c0d46ba77f08e2579151644de45bf747c9404e80d8e460c4c28641fd257a` |
+| `icons/symbol-light.svg` | viewBox 289×271 | 3649 | 로그인·사이드바 심볼(라이트) | `51948faa6e0bf6d8d34fb7e47a3ef9c4095d244d21654fee1dde65fabe4b8405` |
+| `icons/symbol-dark.svg` | viewBox 138×128 | 1754 | 로그인·사이드바 심볼(다크, `prefers-color-scheme: dark`) | `605227fb020c4a7fd1e75bdd99eb7b9968c33483bdc0538a208396ae02a36021` |
+| `icons/icon-192.png` | 192×192 | 8890 | `any` (모서리 투명) | `b309b840314448d6e5de0d1839ca791df8ba8ab29a94fbefa1c36d326c661353` |
+| `icons/icon-512.png` | 512×512 | 28418 | `any` (모서리 투명) | `abcce3a5f8f266cd84492693477aeb64ad19e3ec72a863ab61c24da87fc91c26` |
+| `icons/icon-maskable-512.png` | 512×512 | 22139 | `maskable` (전면 불투명) | `5926a97f104db178aeb9aa9862f6f9284a5d43d692e6ae9738a753927b346400` |
+| `icons/icon-mono.svg` | viewBox 512 | 1580 | `monochrome` (투명 배경 단색 실루엣, scale 2.3) | `06e979ebaf05a6cfc48678b893e4c4876abe4b28cc324b7deb574ee88630d55b` |
+| `icons/apple-touch-icon.png` | 180×180 | 6260 | apple-touch (maskable-source에서, 전면 불투명 — iOS가 라운드 처리) | `50296f5a00f6ad84341b16a845eada09b1d067cf2154fbbcb50a7f608a4261a2` |
+| `icons/favicon.svg` | viewBox 512 | 2002 | `<link rel="icon" type="image/svg+xml">` (source.svg와 같은 도형, 주석만 다름) | `3ce505016ac260d28db81c759b4be90c23d6691cb5c39493a29d587fb3d5cec6` |
+| `favicon.ico` | 32×32 | 4414 | 브라우저 기본 요청 경로(§2-3-2 예외 1개) | `9e647d70ae57080b5a1f77c0c67c31b16a630538f8b1e468b0f6865ae3da4bda` |
 
-크기 증명: `sips -g pixelWidth -g pixelHeight apps/web/public/icons/*.png apps/web/public/favicon.ico` → 180/192/512/512/32 (2026-11-07 실행).
+- 2안 비교용 `icons/alt-source.svg`는 2026-12-21 삭제했다(manifest·코드 미사용, 참조는 이 문서와 `vite.config.ts` 주석뿐이었음).
+- 크기 증명: `sips -g pixelWidth -g pixelHeight apps/web/public/icons/*.png apps/web/public/favicon.ico` → 180/192/512/512/32 (2026-12-21 실행).
+- SW precache(`vite.config.ts` `PUBLIC_SHELL`): 래스터·favicon·mono·심볼 2종. 원본 `source.svg`·`maskable-source.svg`는 제외.
 
-## 4. 심볼 기하 (1안)
+## 4. 심볼 기하 (logo-brand-cap 실측)
 
-- 모티프: §9-1 1안 "두 개의 겹친 원호(대화의 왕복)". 반지름 104인 원호 두 개, 획 40, 둥근 캡.
-  - 위 원호: 중심 (232, 236), 각도 170°→370°(y-down 좌표, 위쪽 반원보다 10°씩 길게).
-  - 아래 원호: 중심 (280, 276), 각도 −10°→190°.
-  - 두 중심은 (256, 256)에 대해 대칭이라 심볼 전체가 캔버스 중앙에 놓인다.
-- "겹친"의 해석: 두 원호는 획이 교차하지 않고, 양 끝이 서로 엇갈려 지나가며 x 범위가 겹친다. 즉 "서로 엇갈려 지나가는 왕복"으로 해석했다.
-- 기각한 배치(작업 중 렌더 비교):
-  - 마주 보는 두 C자가 위·아래에서 맞물리는 배치는 유명 패션 브랜드의 맞물린 이니셜 로고처럼 읽혀 상표 위험이 있어 버렸다.
-  - 대각으로 맞물린 270° 원호 두 개는 interlock·S자 형태로 읽혀 모노그램 S 금지(§9-1)에 걸릴 위험이 있어 버렸다.
+- 원본 앱 아이콘 207×203(비정사각, rx 47 = 22.7%). 심볼 bbox x 38.25–167.75, y 40.75–162.0 → 129.5×121.25, 중심 (103, 101.375).
+- **any 타일**(`source.svg`·`favicon.svg`): viewBox 512, rx 116(22.7%), 배경 `#10182A`, `translate(256 256) scale(2.475) translate(-103 -101.375)`. 렌더 bbox x 96–416, y 106–406 → 폭 62.5%·높이 58.6%.
+- **maskable**(`maskable-source.svg`): rx 0(전면 채움), scale 2.3(폭 58%).
+- **mono**(`icon-mono.svg`): maskable과 같은 배치(scale 2.3), 말풍선·날개 2개 경로만 `#000000`(깃 선은 실루엣에 묻혀 생략).
+- 16px 파비콘에서 깃 선은 식별 불가 — 실루엣(말풍선 + 날개)만 읽힌다.
+- 화면 사용: 로그인·초대 카드 높이 56px(폭 auto, 비율 유지), 사이드바 머리 20px(28px `.app-mark` 박스 안, 타일 배경 없음).
 
-## 5. 1안 vs 2안 비교 렌더
+## 5. 이전 심볼(이력)
 
-비교 렌더는 `sips`로 `source.svg`·`alt-source.svg`를 각각 512px PNG로 만들어 나란히 놓고 눈으로 확인했다(시트는 작업 폴더에만 두고 커밋하지 않음).
+- 2026-11-07 W-04b의 1안 "두 개의 겹친 원호"(Radix teal 9 `#12a594` 위 흰 원호)와 2안 "오프셋된 두 사각 모서리"는 ADR-009로 폐기했다. 기하·비교 기록은 git 이력(`git show d26b8d25:docs/07-ui-spec/ASSETS.md`)에 있다.
 
-| 항목 | 1안 `source.svg` (두 원호) | 2안 `alt-source.svg` (오프셋 두 사각 모서리) |
-|---|---|---|
-| 의미 | 대화의 왕복 | 동기화된 두 기기 |
-| 형태 | 곡선 2개, 중앙 원형 | ㄱ·ㄴ 모서리 2개(획 40, 둥근 캡·조인) |
-| 원형 크롭(maskable) 적합성 | 원형 실루엣이라 원형 마스크와 잘 맞음 | 사각 실루엣이라 원형 마스크에서 모서리 여백이 불균형 |
-| 32px 가독성 | 두 원호 사이 틈이 구분됨(미리보기 확인) | 구분됨 |
-| 혼동 위험 | 일반적인 "새로고침/동기화" 글리프와 닮을 수 있음(화살촉 없음으로 구분) | 자르기(crop) 도구 글리프와 닮을 수 있음 |
+## 6. maskable 안전 영역 확인
 
-결론: 1안을 기본으로 manifest 세트에 쓰고, 2안은 비교용으로만 둔다(영환님 번복 가능).
+기준: 심볼이 중심 (256, 256) 기준 반지름 0.4 × 512 = **204.8** 원 안(지름 80% 원).
 
-## 6. maskable 안전 영역 확인 (계산 근거)
-
-기준: 심볼 경계 박스가 중심 (256, 256) 기준 반지름 0.4 × 512 = **204.8** 원 안(지름 80% 원).
-경계 박스의 네 꼭짓점이 원 안이면 박스 안의 모든 점도 원 안이다.
-
-1. **해석 계산** — 원호 중심선을 2000점 샘플링하고 각 점 주위에 반지름 20(획 절반, 둥근 캡 포함) 원을 둘러 경계를 구했다.
-   - 축소 전(배율 1.0, `any` 아이콘): 박스 x[108.0, 404.0] y[112.0, 400.0] → 꼭짓점 거리 √(148² + 144²) ≈ **206.5 > 204.8 (불통과)**.
-   - 그래서 `maskable-source.svg`에만 중심 기준 축소 `translate(256 256) scale(0.85) translate(-256 -256)`를 적용했다.
-   - 축소 후(배율 0.85): 박스 x[130.2, 381.8] y[133.6, 378.4] → 꼭짓점 거리 √(125.8² + 122.4²) ≈ **175.5 < 204.8 (통과, 여유 29.3)**.
-2. **픽셀 실측** — `icon-maskable-512.png`를 디코드해 흰 픽셀(R,G,B,A > 200)을 셌다.
-   - 흰 픽셀 박스 x[130, 381] y[134, 377] → 꼭짓점 거리 √(126² + 122²) ≈ 175.4 < 204.8.
-   - 흰 픽셀의 중심 거리 최대값 131.7 (실제 획까지의 거리).
-   - 최소 알파 255(전면 불투명) — `apple-touch-icon.png`도 최소 알파 255.
-3. 수동 확인(권장, W-11 이후): manifest 연결 뒤 Chrome DevTools → Application → Manifest → "Show only the minimum safe area for maskable icons".
+1. **픽셀 스캔(logo-brand-cap)** — scale 2.3 배치의 심볼 최대 반경 **200.2px ≤ 204.8 → 통과**(여유 4.6px).
+2. any 타일 배치(scale 2.475)는 최대 반경 215.1px > 204.8 이라 maskable로 재사용할 수 없다 — 날개 끝이 원 밖으로 나간다. 그래서 maskable·mono·apple-touch는 scale 2.3을 쓴다.
+3. 수동 확인(권장): Chrome DevTools → Application → Manifest → "Show only the minimum safe area for maskable icons".
 
 ## 7. 재생성 방법
 

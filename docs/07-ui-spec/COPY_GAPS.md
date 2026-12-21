@@ -176,7 +176,7 @@ D에는 톤·문체 절이 없다. 그래서 아래 규칙은 D §4-3·§6-1·§
 - 대안: macOS 분기를 두지 않고, `beforeinstallprompt` 버튼(G-14)만 쓴다.
 - ★: 없음. QA-FR-CLIENT-03 실기기 확인 뒤에 확정한다.
 
-### G-17 임시 앱 이름 (개명 전 내부 빌드용) ★
+### G-17 임시 앱 이름 (개명 전 내부 빌드용) — 폐기(2026-12-21, G-18 결정으로 대체)
 - 위치: `apps/web/public/manifest.webmanifest:2-3` `name`·`short_name`, `apps/web/index.html:6` `<title>`, `index.html:14` `apple-mobile-web-app-title`. 지금 값은 「Workspace」다.
 - 확정안: 네 곳 모두 「메신저」. `short_name`도 같다(3자, 12자 이내).
 - 근거:
@@ -187,7 +187,9 @@ D에는 톤·문체 절이 없다. 그래서 아래 규칙은 D §4-3·§6-1·§
 - 대안: 「팀 대화」(4자)
 - ★: 권장(임시값만).
 
-### G-18 최종 배포 이름 (결정 필요)
+### G-18 최종 배포 이름 — 결정(2026-12-21): 「ohmyslack」
+- 결정: 네 곳(+ 사이드바 앱 이름·로그인/초대 워드마크) 모두 「ohmyslack」(9자, 12자 이내). 영환님 결정 보드 2번, `docs/decisions/ADR-009-app-name-and-logo.md`. 구현 상수 `apps/web/src/ui/copy.ts` `APP_NAME`.
+- 아래는 결정 전 기록(이력).
 - 위치: G-17과 같은 네 곳 + 개명 ADR(`docs/decisions/`, CLEANROOM 4-3).
 - 확정안: 이 문서에서는 정하지 않는다.
   - 조건 1: 이름에 상표 요소가 없어야 한다(CLEANROOM 1절·D §2-3-5).
@@ -491,7 +493,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 
 - G-13 「사용할 수 없는 초대」 보조 안내
 - G-16 `/install` macOS 분기 문장
-- G-18 최종 배포 이름
+- ~~G-18 최종 배포 이름~~ → 결정(2026-12-21 「ohmyslack」, ADR-009)
 - G-38 클라이언트 측 heartbeat 감지
 - (2026-11-13 p2s1-ui-spec) G-53–G-72는 모두 ★ 권장이라 이 목록에 추가하지 않는다. 남는 결정은 `dev/active/p2s1-ui-spec/REPORT.md` ① ★결정 표(UI-D1–)에 있다.
 

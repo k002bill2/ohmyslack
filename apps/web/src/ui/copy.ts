@@ -1,13 +1,13 @@
 /**
  * 화면 문구 단일 모듈 — 정본: `docs/07-ui-spec/UI_STATES.md` §9 채택분(`COPY_GAPS.md` G-n 확정안).
- * 컴포넌트는 여기 상수만 참조한다. 보류 항목(G-16 macOS 분기 문장, G-18 최종 이름, G-38 heartbeat)은 두지 않는다.
+ * 컴포넌트는 여기 상수만 참조한다. 보류 항목(G-16 macOS 분기 문장, G-38 heartbeat)은 두지 않는다. G-18 최종 이름은 2026-12-21 결정(ADR-009) — `APP_NAME`.
  */
 
 /** 한국어 천 단위 구분(「4,000」 형식). */
 const fmt = (n: number): string => n.toLocaleString('ko-KR');
 
-/** G-17 임시 앱 이름(manifest `name`·`short_name`, `<title>`, apple meta). */
-export const APP_NAME = '메신저';
+/** 앱 이름(ADR-009, 2026-12-21 — G-17 임시 이름 「메신저」 대체): manifest `name`·`short_name`, `<title>`, apple meta, 사이드바, 로그인 워드마크. */
+export const APP_NAME = 'ohmyslack';
 
 /** 공통 행동 버튼(D §6-1, G-02·G-03·G-11·G-12·G-19·G-35). */
 export const RETRY_LABEL = '다시 시도';

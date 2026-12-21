@@ -105,6 +105,41 @@ describe('auth.css 글자 대비(§7-1 1.4.3, 두 스킴)', () => {
   });
 });
 
+describe('로고 심볼 CSS(ADR-009)', () => {
+  const rule = (css: string, selector: string): string => {
+    const start = css.indexOf(`\n${selector} {`);
+    expect(start, selector).toBeGreaterThanOrEqual(0);
+    return css.slice(start, css.indexOf('}', start));
+  };
+
+  it('사이드바 .app-mark: 28px(1.75rem) 박스 유지·타일 배경 없음 → 머리 높이 불변', () => {
+    const mark = rule(src('features/layout/layout.css'), '.app-mark');
+    expect(mark).toContain('width: 1.75rem;');
+    expect(mark).toContain('height: 1.75rem;');
+    expect(mark).not.toMatch(/background/);
+    expect(rule(src('features/layout/layout.css'), '.app-mark img')).toContain('height: 20px;');
+  });
+
+  it('로그인 심볼은 높이 56px·폭 auto(비율 유지), 워드마크는 Pretendard 700 --text-xl --text 색', () => {
+    const css = src('features/auth/auth.css');
+    const symbol = rule(css, '.auth-symbol');
+    expect(symbol).toContain('height: 56px;');
+    expect(symbol).toContain('width: auto;');
+    const wordmark = rule(css, '.auth-brand .auth-wordmark');
+    expect(wordmark).toContain('font-size: var(--text-xl);');
+    expect(wordmark).toContain('font-weight: 700;');
+    expect(wordmark).toContain('color: var(--text);');
+  });
+});
+
+describe('PUBLIC_SHELL precache 목록', () => {
+  it('PUBLIC_SHELL에 로그인·사이드바 심볼 2종이 있고 원본 SVG(source·maskable-source)는 없다(ADR-009)', () => {
+    expect(PUBLIC_SHELL).toContain('icons/symbol-light.svg');
+    expect(PUBLIC_SHELL).toContain('icons/symbol-dark.svg');
+    expect(PUBLIC_SHELL.filter((name) => /source\.svg$/.test(name))).toEqual([]);
+  });
+});
+
 describe('폰트는 SW precache 대상이 아니다', () => {
   it('PUBLIC_SHELL에 fonts/ 항목이 없다', () => {
     expect(PUBLIC_SHELL.filter((name) => name.startsWith('fonts/'))).toEqual([]);
