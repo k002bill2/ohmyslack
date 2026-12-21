@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { browserHistory, type RouteHistory } from './app/route.js';
+import { browserHistory, trustedActivation, withColdEntryPolicy, type RouteHistory } from './app/route.js';
 import { createHttpDataSource, type HttpDataSource, type HttpDataSourceDeps } from './data/http-source.js';
 import type { FetchLike } from './data/api.js';
 import type { SocketLike } from './data/realtime.js';
 import { InviteAccept, LoginForm, parseInviteHash, type InviteAcceptRequest, type InviteResult, type LoginResult } from './features/auth';
 import { useFileDropGuard } from './features/conversation';
-import { AppShell } from './features/layout';
+import { AppShell, isColdEntry } from './features/layout';
 import { resetPushMemory } from './features/pwa';
 import { createSessionBus, type SessionBus } from './features/sync';
 import { INVITE_COPY, LOGIN_PATH } from './ui/copy.js';
@@ -50,6 +50,11 @@ async function errorCode(res: Response): Promise<string | undefined> {
 const browserReadHash = () => location.hash;
 const browserClearHash = () => history.replaceState(null, '', location.pathname + location.search);
 const browserReplacePath = (path: string) => history.replaceState(null, '', path);
+/** 기본 히스토리: 모듈 로드 시 최초 주소(문서 1 또는 콜드 표식 문서 2)로 콜드 창 기록 정책을 고정한다(UI_STATES §3-3 T7). */
+const defaultHistory = withColdEntryPolicy(browserHistory, {
+  cold: isColdEntry(location.pathname, location.search),
+  activation: trustedActivation(window),
+});
 
 /**
  * 운영 앱 루트(W-10c): 세션 확인 → 로그인(CMP-19) → HttpDataSource(REST + WS).
@@ -63,7 +68,7 @@ export function LiveApp({
   readHash = browserReadHash,
   clearHash = browserClearHash,
   replacePath = browserReplacePath,
-  history = browserHistory,
+  history = defaultHistory,
 }: LiveAppProps) {
   const [session] = useState(() => injected ?? createSessionBus());
   // 로그인·초대 화면 포함 앱 전체에서 작성기 밖 파일 드롭으로 브라우저가 이동하지 않게(composer-dnd 사양 5).

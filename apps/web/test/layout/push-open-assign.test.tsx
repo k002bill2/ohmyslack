@@ -98,7 +98,7 @@ function mount(width: number, h: MemoryHistory, source: DataSource = controlled(
   const replace = vi.spyOn(h, 'replace');
   const push = vi.spyOn(h, 'push');
   const navigate = vi.spyOn(h, 'navigate');
-  const assign = vi.spyOn(h, 'assign');
+  const assign = vi.spyOn(h, 'replaceDocument');
   const shell = <AppShell dataSource={source} history={h} />;
   const view = render(strict ? <StrictMode>{shell}</StrictMode> : shell);
   return { view, replace, push, navigate, assign };
@@ -366,7 +366,7 @@ describe('알림으로 연 종료 앱: 목록 문서 → 실제 문서 이동(pu
     const server = new FakeServer();
     server.on('GET /api/me', () => ({ status: 401 }));
     const h = fresh(THREAD);
-    const assign = vi.spyOn(h, 'assign');
+    const assign = vi.spyOn(h, 'replaceDocument');
     render(
       <LiveApp
         fetch={server.fetch}
