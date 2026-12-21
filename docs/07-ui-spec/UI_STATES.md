@@ -3067,20 +3067,22 @@ CMP-32 문서 카드에서 여는 **읽기 전용 미리보기**. 원본 받기(
   - **한 줄 행(390, 통합 QA 2026-12-19 실측):** 라벨·detail이 각각 한 줄이면 오른쪽 열(시각 + 버튼 32px)이 본문보다 높아 행이 53→66.5(+13.5)로 커진다. 넘침·겹침은 0이며 이 증가는 허용한다 — 「390 Δ0」 기준은 여러 줄 행에만 적용한다.
 - 수용 기준: SBD-AC-07a–j(stbd-design REPORT §5).
 
-#### 2-24-23. 단계 보기 — 접수 → 실행 중 → 종결 (stgantt 2026-12-21, 참고 출처: 일반 관념(칸반식 단계 열). 상용 앱 화면·수치 참고 없음)
-- **목적:** 「요청 > 레인 > 완료 혹은 실패」 흐름을 요청마다 한 행에서 읽는다(영환님 요청 2026-12-21). 대안: A 공통 시간축·B 카드별 축 렌더 후 영환님 선택 C(렌더 비교 `dev/active/stgantt-design/REPORT.md`).
-- **보기 전환(G-282):** `/status` 머리 요약 줄 오른쪽 `div.status-view-toggle[role=group][aria-label="보기"]` 버튼 「목록」「단계」(`aria-pressed`, 누른 뒤 포커스 = 그 버튼). **기본 = 단계.** 상태는 AppShell 메모리(저장소·URL 0) — 대화에 갔다 「뒤로」로 돌아와도 유지, 새로고침이면 단계. 요약 줄과 함께 `.status-view-bar`에 둔다(요약 줄 없으면 전환만). 높이 28(정밀)·44(compact·coarse). loading·failed·contract·no_boards에는 전환 없음.
+#### 2-24-23. 칸반 보기 — 요청 → 레인 → 완료 → 실패 (stgantt 2026-12-21, stgantt-kanban 2026-12-21 4열·카드로 개정. 참고 출처: 일반 관념(칸반 보드·스윔레인). 상용 앱 화면·수치 참고 없음)
+- **목적:** 「요청 > 레인 > 완료 혹은 실패」 흐름을 요청마다 한 행(스윔레인)에서 읽는다(영환님 요청 2026-12-21, 「간트차트」 → 칸반 보드로 정정). 대안: A 공통 시간축·B 카드별 축 렌더 후 영환님 선택 C(렌더 비교 `dev/active/stgantt-design/REPORT.md`), C의 3열(접수 → 실행 중 → 종결)을 칸반 4열로 개정.
+- **보기 전환(G-282):** `/status` 머리 요약 줄 오른쪽 `div.status-view-toggle[role=group][aria-label="보기"]` 버튼 「목록」「칸반」(`aria-pressed`, 누른 뒤 포커스 = 그 버튼). **기본 = 칸반.** 상태는 AppShell 메모리(저장소·URL 0) — 대화에 갔다 「뒤로」로 돌아와도 유지, 새로고침이면 칸반. 요약 줄과 함께 `.status-view-bar`에 둔다(요약 줄 없으면 전환만). 높이 28(정밀)·44(compact·coarse). loading·failed·contract·no_boards에는 전환 없음.
 - **묶기(웹 전용, 계약 변경 0):** 요청 = id가 `'%' + link.message_id`인 항목, 레인 = 나머지(link.message_id로 요청에 붙임). 요청 항목이 없는 루트 → 「종결된 요청」 행(G-283, 링크 = 레인의 link), link.message_id 없는 레인 → 마지막 `h3` 「요청 미연결」 평목록. 행 순서 = 열린 요청(items 첫 등장) → 종결된 요청.
-- **칸 배정:** 접수 = 요청 항목 자체 · 실행 중 = running·queued·waiting·attention · 종결 = done·failed(끝 시각 유무 무관). 칸 안 레인 순서 = `started_at` 오름차순(없으면 뒤) — **단계 보기에서만**, 목록 보기는 계약 순서 그대로(§2-24-1). 빈 칸 「—」, 레인 0개 요청은 실행 중 칸 「레인 없음」. 요청 행 글리프 = 요청 state, 종결된 요청은 롤업 failed > attention > running > done.
+- **칸 배정(4열, 순서 고정):** 요청 = 요청 항목 자체 · 레인 = running·queued·waiting·attention · 완료 = done · 실패 = failed(끝 시각 유무 무관). 칸 안 레인 순서 = `started_at` 오름차순(없으면 뒤) — **칸반 보기에서만**, 목록 보기는 계약 순서 그대로(§2-24-1). 빈 칸 「—」, 레인 0개 요청은 레인 칸 「레인 없음」. 요청 행 글리프 = 요청 state, 종결된 요청은 롤업 failed > attention > running > done.
 - **메타 문구(G-284·G-285, 보이는 텍스트 = 링크 설명):** running·waiting·attention 「{시작} 시작 · {d} 경과」, done·failed 「{시작}–{끝} · {d}」(오전/오후가 같으면 끝에서 뗌), queued 「시작 전」, 시각이 빠지면 아는 것만(끝만 「{t} 종료」 G-259, 시작만 「{t} 시작」, 둘 다 없음 「시작 시각 없음」). 요청 = `started_at` 있으면 「{t} 접수 · {d} 경과」, 없으면 「첫 레인 {t} 기준」, 둘 다 없음 「시작 시각 없음」. 1분마다 갱신은 기존 표시 시계(`STATUS_BOARD_TICK_MS`, 새 타이머·요청 0). **끊김(stale)이면 경과 끝 = `updated_at`**(끊김 줄은 기존 그대로).
-- **배치:** 카드 container query `container: stgstage / inline-size`. 넓은 카드(≥ 40rem): 열 머리 줄 「접수 / → 실행 중 / → 종결」(`aria-hidden`) + 행 그리드 `minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr)`(행끼리 열 x 같음). 좁은 카드(< 40rem — 900의 552px 카드·390): 1열 쌓기, 열 머리 숨김, 칸마다 단계 이름 보임, 실행 중·종결 칸 들여쓰기 1.5rem. 가로 스크롤 0.
-- **의미 구조(표 금지 — stretched link와 충돌):** `ul.status-stage-list > li.status-stage-row` > 칸 `.status-stage-cell` 3개. 칸마다 단계 이름 `.status-stage-name`을 **항상 DOM에** 두고(넓은 배치는 시각적으로만 숨김, 쌓기는 보임) 칸 목록 `ul`을 `aria-labelledby`로 그 이름에 연결 — 넓은 배치에서도 SR이 칸의 단계를 안다.
+- **배치:** 카드 container query `container: stgstage / inline-size`. 넓은 카드(≥ 44rem): 열 머리 줄 「요청 / → 레인 / → 완료 / → 실패」(`aria-hidden`) + 행 그리드 `minmax(0,1.2fr) repeat(3, minmax(0,1fr))`(행끼리 열 x 같음). 좁은 카드(< 44rem — 900의 552px 카드·390): 1열 쌓기, 열 머리 숨김, 칸마다 단계 이름 보임, 레인·완료·실패 칸 들여쓰기 1.5rem, **빈 칸(「—」, `.is-empty`)은 단계 이름째 숨김**(모바일 세로 길이 절약 — 「레인 없음」 칸은 보임). 넓은 배치는 빈 칸도 자리·「—」 유지. 가로 스크롤 0. 실측(1280·900·390 × 라이트·다크)은 아래 「실측」.
+- **레인 카드:** 레인 항목(요청 미연결 포함) = 표면 `--bg-elevated`(상태판 카드 `--bg-app`보다 한 단계) + `1px solid var(--border-subtle)` + `--radius-md` + 여백 `--space-2`, 칸 안 카드 간격 `--space-2`(칸 `ul` flex column gap). hover = 기존 `--bg-hover`. 실패 카드는 색이 아니라 failed 글리프 + 링크 이름 「실패: …」로 구분(기존). 요청 항목은 카드 아님(행 머리 — 굵은 label).
+- **의미 구조(표 금지 — stretched link와 충돌):** `ul.status-stage-list > li.status-stage-row` > 칸 `.status-stage-cell` 4개(`is-intake·is-run·is-done·is-fail`). 칸마다 단계 이름 `.status-stage-name`을 **항상 DOM에** 두고(넓은 배치는 시각적으로만 숨김, 쌓기는 보임 — 빈 칸은 쌓기에서 칸째 숨김) 칸 목록 `ul`을 `aria-labelledby`로 그 이름에 연결 — 넓은 배치에서도 SR이 칸의 단계를 안다.
 - **항목(요청·레인 `li.status-stage-item`, `data-status-item`):** 목록 행과 같은 상호작용 — stretched link(`<a class="status-row-link">`는 상태 이름 + label만, `::after inset:0`, 기준 상자 = 항목 li), 번호 칩·「확인」은 링크 밖 `z-index:1`, 중첩 인터랙티브 0. 이름 「{상태}: {label}」, `aria-describedby` = 메타 + detail(평문 그대로, ⚠️ 포함). 링크 대상 없으면 `a` 0.
-- **글자:** label = 목록과 같은 `.status-row-label`(`--text-md`, 줄 제한·말줄임 0 — 서버 120자 상한, 전체 표시), 요청 label 600. 메타·detail·단계 이름·열 머리 `--text-xs`(이름·머리 600). 레인 detail 2줄 말줄임 + `title`, 요청 detail 1줄 말줄임 + `title`.
-- **히트 높이:** 항목 `min-height` 넓은 정밀 32px, 쌓기·`(pointer: coarse)` 44px(항목 상자 = 히트 영역이라 인접 항목 겹침 0).
-- **포커스:** STF1–3 그대로. 프레임 교체에서 같은 id가 칸을 옮겨도 그 링크로, 항목이 빠지면 단계 보기 렌더 순서(요청 → 실행 중 → 종결 → 요청 미연결)의 다음 항목(종결된 요청 행 포함), 보기 전환 뒤 = 누른 버튼. 모두 `body` 금지.
-- **토큰:** 새 색·크기 토큰 0, 새 글리프 0(`StateGlyph` 재사용). 대비는 §2-24-10 값 그대로(글리프 ≥ 3:1, 텍스트 `--text-muted` ≥ 4.5:1).
-- 수용 기준: STSTAGE-AC-01–12(stgantt 브리프), 테스트 `apps/web/test/status-board/stages.test.ts`·`status-stages.test.tsx`.
+- **글자:** label = 목록과 같은 `.status-row-label`(`--text-md`, 줄 제한·말줄임 0 — 서버 120자 상한, 전체 표시, 4열이라 줄바꿈이 늘 수 있음), 요청 label 600. 메타·detail·단계 이름·열 머리 `--text-xs`(이름·머리 600). 레인 detail 2줄 말줄임 + `title`, 요청 detail 1줄 말줄임 + `title`.
+- **히트 높이:** 항목 `min-height` 넓은 정밀 32px, 쌓기·`(pointer: coarse)` 44px(항목 상자 = 히트 영역, 카드 사이 `--space-2` 간격이라 인접 항목 겹침 0).
+- **포커스:** STF1–3 그대로. 프레임 교체에서 같은 id가 칸을 옮겨도 그 링크로, 항목이 빠지면 칸반 보기 렌더 순서(`stageOrder`: 요청 → 레인 → 완료 → 실패 → 요청 미연결)의 다음 항목(종결된 요청 행 포함), 보기 전환 뒤 = 누른 버튼. 모두 `body` 금지.
+- **토큰:** 새 색·크기 토큰 0, 새 글리프 0(`StateGlyph` 재사용). 대비는 §2-24-10 값 그대로(글리프 ≥ 3:1, 텍스트 `--text-muted` ≥ 4.5:1) — 카드 면 `--bg-elevated` 위 실측은 아래 「실측」.
+- **실측(stgantt-kanban, 픽스처 사용):** 1280(카드 768px, 칸반 container 766px ≥ 44rem = 704px — 카드 최대 폭 변경 0) = 4열·행 간 열 x 편차 0/0/0/0·링크 항목 최소 41px(≥ 32)·`(pointer: coarse)` 44px·전환 coarse 44px. 900(카드 554px)·390(366px) = 쌓기, 빈 칸 8/8 숨김·「레인 없음」 1/1 보임·링크 항목 최소 44px. 전 폭·테마 문서·본문 가로 넘침 0, 인접 항목 겹침 0. 카드 computed: 테두리 1px solid·radius 8px·여백 8px·카드 사이 8px. 카드 면 위 대비: 메타 라이트 5.22·다크 9.06, label 14.41·16.25(≥ 4.5).
+- 수용 기준: STSTAGE-AC-01–12(stgantt 브리프, 4열 의미로 갱신) · STKANBAN-AC-01–06(stgantt-kanban 브리프), 테스트 `apps/web/test/status-board/stages.test.ts`·`status-stages.test.tsx`.
 
 
 ---
