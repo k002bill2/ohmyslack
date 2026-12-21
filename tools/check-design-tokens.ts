@@ -206,6 +206,11 @@ export function checkAssets(root: string): string[] {
       : `${rel}: 허용 경로(public/icons·favicon.ico·public/fonts/*.woff2·docs·qa/manual) 밖의 에셋`));
 }
 
+/** 금지 판정용 정규화: NFKC → 서식문자(Cf)·결합표시(Mn) 제거 → 소문자. */
+function normalizeName(raw: string): string {
+  return raw.normalize('NFKC').replace(/[\p{Cf}\p{Mn}]/gu, '').toLowerCase();
+}
+
 /** manifest JSON 파싱 실패는 예외(실행 오류)로 던진다. */
 export function checkManifest(root: string): string[] {
   const file = join(root, MANIFEST_REL);
@@ -213,8 +218,12 @@ export function checkManifest(root: string): string[] {
   const data: unknown = JSON.parse(readFileSync(file, 'utf8'));
   if (!isRecord(data)) throw new Error(`${MANIFEST_REL}: JSON 객체가 아님`);
   return (['name', 'short_name'] as const)
-    .filter((k) => str(data[k]) !== OWN_APP_NAME && str(data[k]).toLowerCase().includes(FORBIDDEN_NAME))
-    .map((k) => `${MANIFEST_REL}: ${k}에 금지 문자열 포함 (${str(data[k])})`);
+    .filter((k) => {
+      const v = data[k];
+      const raw = typeof v === 'string' ? v : '';
+      return raw !== OWN_APP_NAME && normalizeName(raw).includes(FORBIDDEN_NAME);
+    })
+    .map((k) => `${MANIFEST_REL}: ${k}에 금지 문자열 포함 (${JSON.stringify(data[k])})`);
 }
 
 async function loadTokens(root: string, ctx: RunContext): Promise<string[]> {
