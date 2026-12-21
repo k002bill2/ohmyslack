@@ -6,6 +6,7 @@ import { hasCopy, itemHref, rowFocusTarget } from './StatusBoardRow.js';
 import { StatusRowCopyChip } from './StatusRowCopyChip.js';
 import { StatusRowDismissButton, StatusRowNote, useRowDismiss, type StatusDismissHandler } from './StatusRowDismiss.js';
 import { groupStages, laneMeta, requestMeta, type StageRequest } from './stages.js';
+import './status-board.css';
 import './status-stages.css';
 
 type ItemState = StatusBoardItemView['state'];
