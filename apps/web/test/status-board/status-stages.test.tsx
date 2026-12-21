@@ -542,7 +542,7 @@ describe('STFIX1 교차 리뷰 수정(UI_STATES §2-24-23 · stgantt-fix1)', () 
     });
   });
 
-  it('STFIX1-P2-3 레인 카드 「확인」 = 2열 유지 + end 2행(grid-column 2·시작 정렬·margin-top --space-1), 요청 항목은 3열 그대로', () => {
+  it('STFIX1-P2-3 레인 카드 「확인」 = 2열 유지 + end 2행(grid-column 2·시작 정렬·margin-top --space-2 — stgantt-fix2), 요청 항목도 같은 2행(stgantt-fix2)', () => {
     const onDismiss = vi.fn(async () => ({ ok: true as const, value: null }));
     renderStages([board({ items: [request({ dismiss: true }), lane('f', { state: 'failed', dismiss: true, copy: 'ABCDEFGHIJKLMNOP', started_at: minutesAgo(9) })] })], { onDismiss });
     const rules = loadRules();
@@ -550,12 +550,12 @@ describe('STFIX1 교차 리뷰 수정(UI_STATES §2-24-23 · stgantt-fix1)', () 
     const end = f.querySelector('.status-stage-end')!;
     for (const ctx of [wide, stacked]) {
       expect(cascaded(f, rules, 'grid-template-columns', ctx)).toBe('1rem minmax(0, 1fr)');
-      expect([cascaded(end, rules, 'grid-column', ctx), cascaded(end, rules, 'justify-self', ctx), cascaded(end, rules, 'margin-top', ctx)]).toEqual(['2', 'start', 'var(--space-1)']);
+      expect([cascaded(end, rules, 'grid-column', ctx), cascaded(end, rules, 'justify-self', ctx), cascaded(end, rules, 'margin-top', ctx)]).toEqual(['2', 'start', 'var(--space-2)']);
     }
     const req = item(`%${ROOT}`);
     expect(req.querySelector('.status-stage-end')).not.toBeNull();
-    expect(cascaded(req, rules, 'grid-template-columns', wide)).toBe('1rem minmax(0, 1fr) auto');
-    expect(cascaded(req.querySelector('.status-stage-end')!, rules, 'grid-column', wide)).toBeUndefined();
+    expect(cascaded(req, rules, 'grid-template-columns', wide)).toBe('1rem minmax(0, 1fr)');
+    expect(cascaded(req.querySelector('.status-stage-end')!, rules, 'grid-column', wide)).toBe('2');
   });
 
   it('STFIX1-P3-1 레인 카드 번호 칩 면 = --bg-app(카드 --bg-elevated와 구분), hover --bg-hover-strong, 요청 항목 칩은 기존 --bg-elevated', () => {
@@ -569,7 +569,7 @@ describe('STFIX1 교차 리뷰 수정(UI_STATES §2-24-23 · stgantt-fix1)', () 
     expect(cascaded(reqChip, rules, 'background', wide)).toBe('var(--bg-elevated)');
   });
 
-  it('STFIX1-P2-3b 레인 카드 번호 칩은 본문 열 폭을 넘지 않음(max-inline-size 100% · 줄바꿈 허용), 요청 항목 칩은 기존 한 줄 그대로', () => {
+  it('STFIX1-P2-3b 레인 카드 번호 칩은 본문 열 폭을 넘지 않음(max-inline-size 100% · 줄바꿈 허용), 요청 항목 칩도 같은 상한(stgantt-fix2)', () => {
     renderStages([board({ items: [request({ copy: 'MMMMMMMMMMMMMMMM' }), lane('f', { state: 'failed', copy: 'WWWWWWWWWWWWWWWW', started_at: minutesAgo(9) })] })]);
     const rules = loadRules();
     const chip = within(item('f')).getByRole('button', { name: c.copyLabel('WWWWWWWWWWWWWWWW') });
@@ -578,7 +578,7 @@ describe('STFIX1 교차 리뷰 수정(UI_STATES §2-24-23 · stgantt-fix1)', () 
       for (const face of chip.querySelectorAll('.status-row-copy-face')) expect(cascaded(face, rules, 'min-inline-size', ctx)).toBe('0');
     }
     const reqChip = within(item(`%${ROOT}`)).getByRole('button', { name: c.copyLabel('MMMMMMMMMMMMMMMM') });
-    expect([cascaded(reqChip, rules, 'max-inline-size', wide), cascaded(reqChip, rules, 'white-space', wide)]).toEqual([undefined, 'nowrap']);
+    expect([cascaded(reqChip, rules, 'max-inline-size', wide), cascaded(reqChip, rules, 'white-space', wide)]).toEqual(['100%', 'normal']);
   });
 
   describe('STFIX1-P3-2 칸반 항목 404 dismiss → 포커스 같은 항목 링크 → 번호 칩 → 상태판 h2(≠ body)', () => {
@@ -617,5 +617,89 @@ describe('STFIX1 교차 리뷰 수정(UI_STATES §2-24-23 · stgantt-fix1)', () 
       await dismiss404('f', pending);
       expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Jarvis 진행 현황' }));
     });
+  });
+});
+
+describe('STFIX2 재리뷰·QA2 수정(UI_STATES §2-24-23 · stgantt-fix2)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+  });
+  afterEach(() => {
+    cleanup();
+    document.documentElement.removeAttribute('data-layout');
+    vi.useRealTimers();
+  });
+  const wide = { media: (m: string) => !/stgstage|pointer: coarse/u.test(m) };
+  const stacked = { media: (m: string) => /stgstage/u.test(m) || !/pointer: coarse/u.test(m) };
+  const coarse = { media: (m: string) => !/stgstage/u.test(m) };
+  const rem = 16;
+  const SPACE: Readonly<Record<string, number>> = { 'var(--space-1)': 4, 'var(--space-2)': 8, 'var(--space-4)': 16 };
+  /** 'a b' 축약 inset/margin의 세로 값(px). */
+  const blockPx = (v: string | undefined) => Number.parseFloat((v ?? '').split(' ')[0] ?? '');
+  /** 칩 아래 끝 ~ 「확인」 위 끝 시각 간격 − (칩 ::after 아래 확장 + 「확인」 ::after 위 확장). > 0 이면 두 히트 영역이 겹치지 않는다. */
+  function hitClearance(it: HTMLElement, rules: ReturnType<typeof loadRules>, ctx: { media: (m: string) => boolean }) {
+    const chip = it.querySelector('.status-row-copy')!;
+    const btn = it.querySelector('.status-row-dismiss')!;
+    const end = it.querySelector('.status-stage-end')!;
+    const margin = SPACE[cascaded(end, rules, 'margin-top', ctx) ?? ''];
+    const overhang = -blockPx(cascaded(chip, rules, 'margin', ctx));
+    const chipExt = -blockPx(cascaded(chip, rules, 'inset', { ...ctx, pseudo: '::after' }));
+    const btnExt = -blockPx(cascaded(btn, rules, 'inset', { ...ctx, pseudo: '::after' }));
+    expect([margin, overhang, chipExt, btnExt].every(Number.isFinite)).toBe(true);
+    return (margin ?? 0) - overhang - chipExt - btnExt;
+  }
+
+  it('STFIX2-P2-1 레인·요청 「확인」 위 여백 = 정밀 --space-2, compact·coarse --space-4 → 칩·「확인」 ::after 히트 영역 겹침 0', () => {
+    const onDismiss = vi.fn(async () => ({ ok: true as const, value: null }));
+    renderStages([board({ items: [request({ dismiss: true, copy: 'R-1' }), lane('f', { state: 'failed', dismiss: true, copy: 'F-1', started_at: minutesAgo(9) })] })], { onDismiss });
+    const rules = loadRules();
+    for (const id of ['f', `%${ROOT}`]) {
+      const it = item(id);
+      const end = it.querySelector('.status-stage-end')!;
+      expect(cascaded(end, rules, 'margin-top', wide)).toBe('var(--space-2)');
+      expect(cascaded(end, rules, 'margin-top', coarse)).toBe('var(--space-4)');
+      expect(hitClearance(it, rules, wide)).toBeGreaterThan(0);
+      expect(hitClearance(it, rules, coarse)).toBeGreaterThan(0);
+      document.documentElement.setAttribute('data-layout', 'compact');
+      expect(cascaded(end, rules, 'margin-top', stacked)).toBe('var(--space-4)');
+      expect(hitClearance(it, rules, stacked)).toBeGreaterThan(0);
+      document.documentElement.removeAttribute('data-layout');
+    }
+    expect(rem * 0.5).toBe(SPACE['var(--space-2)']);
+  });
+
+  it('STFIX2-P3-1 요청 항목도 칩 상한·줄바꿈(본문 열 100%) + 「확인」 2행(2열 유지·grid-column 2), 목록 행·하단 레이어 칩은 한 줄 그대로', () => {
+    const onDismiss = vi.fn(async () => ({ ok: true as const, value: null }));
+    renderStages([board({ items: [request({ dismiss: true, copy: 'MMMMMMMMMMMMMMMM' }), lane('f', { state: 'failed', copy: 'WWWWWWWWWWWWWWWW', started_at: minutesAgo(9) })] })], { onDismiss });
+    const rules = loadRules();
+    const req = item(`%${ROOT}`);
+    const chip = within(req).getByRole('button', { name: c.copyLabel('MMMMMMMMMMMMMMMM') });
+    const end = req.querySelector('.status-stage-end')!;
+    for (const ctx of [wide, stacked]) {
+      expect([cascaded(chip, rules, 'max-inline-size', ctx), cascaded(chip, rules, 'white-space', ctx), cascaded(chip, rules, 'overflow-wrap', ctx)]).toEqual(['100%', 'normal', 'anywhere']);
+      for (const face of chip.querySelectorAll('.status-row-copy-face')) expect(cascaded(face, rules, 'min-inline-size', ctx)).toBe('0');
+      expect(cascaded(req, rules, 'grid-template-columns', ctx)).toBe('1rem minmax(0, 1fr)');
+      expect([cascaded(end, rules, 'grid-column', ctx), cascaded(end, rules, 'justify-self', ctx)]).toEqual(['2', 'start']);
+    }
+    expect(cascaded(chip, rules, 'background', wide)).toBe('var(--bg-elevated)');
+    const host = document.createElement('div');
+    host.innerHTML = '<div class="status-row"><button class="status-row-copy"><span class="status-row-copy-face"></span></button></div><div class="status-layer"><button class="status-row-copy"><span class="status-row-copy-face"></span></button></div>';
+    document.body.append(host);
+    for (const other of host.querySelectorAll('.status-row-copy')) {
+      expect([cascaded(other, rules, 'max-inline-size', wide), cascaded(other, rules, 'white-space', wide)]).toEqual([undefined, 'nowrap']);
+      expect(cascaded(other.querySelector('.status-row-copy-face')!, rules, 'min-inline-size', wide)).toBeUndefined();
+    }
+    host.remove();
+  });
+
+  it('STFIX2-QA-P2-1 넓은 배치 숨긴 단계 이름의 포함 블록 = 칸(.status-stage-cell position: relative) — 본문 스크롤 영역 밖 문서 높이에 더해지지 않음', () => {
+    renderStages([board({ items: ITEMS })]);
+    const rules = loadRules();
+    const cell = cellOf('run');
+    expect(cascaded(cell, rules, 'position', wide)).toBe('relative');
+    expect(cascaded(cell, rules, 'position', stacked)).toBe('relative');
+    expect(cascaded(cell.querySelector('.status-stage-name')!, rules, 'position', wide)).toBe('absolute');
   });
 });

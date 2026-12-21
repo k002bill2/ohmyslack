@@ -109,7 +109,9 @@
 .status-stage-row + .status-stage-row {
   border-top: 1px solid var(--border-subtle);
 }
+/* 칸 = 숨긴 단계 이름(position: absolute)의 포함 블록 — 없으면 초기 포함 블록(body) 기준이라 본문 스크롤 영역 밖 문서 높이를 늘린다(stgantt-fix2). */
 .status-stage-cell {
+  position: relative;
   min-width: 0;
 }
 /* 단계 이름: 넓은 배치는 시각적으로만 숨김(.visually-hidden과 같은 방식 — 칸 목록 aria-labelledby 대상), 쌓기 배치는 보임. */
@@ -144,9 +146,6 @@
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-md);
   color: var(--text);
-}
-.status-stage-item:has(.status-stage-end) {
-  grid-template-columns: 1rem minmax(0, 1fr) auto;
 }
 .status-stage-item:has(.status-row-link:hover),
 .status-stage-item:has(.status-row-link):has(.status-row-copy:hover),
@@ -207,29 +206,40 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/*
+ * 칸반 항목(요청·레인)은 4열 칸(넓은 배치 ≈ 142–200px)이라 「확인」을 오른쪽 열로 두면 본문이 짓눌려 번호 칩과 겹친다 → 2열 유지, 「확인」은 본문 열 2행.
+ * 위 여백 > 칩 아래 삐져나옴(1.5px) + 칩 ::after 아래 확장 + 「확인」 ::after 위 확장: 정밀 3+2 → --space-2, compact·coarse 7+6 → --space-4(히트 영역 겹침 0).
+ */
+.status-stage-item:has(.status-stage-end) {
+  grid-template-columns: 1rem minmax(0, 1fr);
+}
 .status-stage-end {
   display: flex;
   align-items: flex-start;
-}
-/* 레인 카드는 4열 칸(넓은 배치 ≈ 142–200px)이라 「확인」을 오른쪽 열로 두면 본문이 짓눌려 번호 칩과 겹친다 → 2열 유지, 「확인」은 본문 열 2행. */
-.status-stage-item.is-lane:has(.status-stage-end) {
-  grid-template-columns: 1rem minmax(0, 1fr);
-}
-.status-stage-item.is-lane .status-stage-end {
   grid-column: 2;
   justify-self: start;
-  margin-top: var(--space-1);
+  margin-top: var(--space-2);
 }
-/* 레인 카드 면(--bg-elevated) 위 번호 칩은 카드와 같은 면이면 버튼 경계가 사라진다 → 상태판 면 --bg-app, hover는 기존 칩 hover 토큰. */
-.status-stage-item.is-lane .status-row-copy {
+[data-layout='compact'] .status-stage-end {
+  margin-top: var(--space-4);
+}
+@media (pointer: coarse) {
+  .status-stage-end {
+    margin-top: var(--space-4);
+  }
+}
+/* 4열 최소 폭(칸 본문 ≈ 119px)에서 16자 번호(≈ 130px)가 항목을 넘지 않게 — 본문 열 폭 상한 + 접기(번호는 잘라 숨기지 않는다, 이름·title은 전체). 요청·레인 공통. */
+.status-stage-item .status-row-copy {
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
-  background: var(--bg-app);
 }
-/* 4열 최소 폭(레인 칸 본문 ≈ 119px)에서 16자 번호(≈ 130px)가 카드를 넘지 않게 — 접기(번호는 잘라 숨기지 않는다, 이름·title은 전체). */
-.status-stage-item.is-lane .status-row-copy-face {
+.status-stage-item .status-row-copy-face {
   min-inline-size: 0;
+}
+/* 레인 카드 면(--bg-elevated) 위 번호 칩은 카드와 같은 면이면 버튼 경계가 사라진다 → 상태판 면 --bg-app, hover는 기존 칩 hover 토큰. */
+.status-stage-item.is-lane .status-row-copy {
+  background: var(--bg-app);
 }
 .status-stage-item.is-lane .status-row-copy[data-state='idle']:hover {
   background: var(--bg-hover-strong);
