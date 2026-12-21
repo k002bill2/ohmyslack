@@ -40,12 +40,12 @@
 | 영역 | 피하는 것 | 우리 선택 |
 |---|---|---|
 | 색 | 짙은 자주·포도색 계열(색상 280–330°, 저명도·고채도)을 **사이드바 전면 배경**으로 쓰는 조합. 밝은 본문 + 짙은 유채색 사이드바 구조 자체 | 사이드바와 본문을 **같은 중성 스케일**의 단계 차이(Radix step 2 vs step 1)로 구분. 액센트는 면이 아니라 선·텍스트·배지에만 |
-| 아이콘·로고 | `#`(옥토소프)·네모 안의 `#`·말풍선·격자·4색 바람개비 류의 심볼 로고 | 기하 심볼 독자 제작(§9-1). 채널 표시는 Lucide `hash` **아이콘을 UI 글리프**로만 쓰고 로고에는 쓰지 않음 |
+| 아이콘·로고 | `#`(옥토소프)·네모 안의 `#`·격자·4색 바람개비 류의 심볼 로고, 다색 조합 로고 | 독자 제작 심볼(§9-1, 2026-12-21 채택: 날개 달린 말풍선 — 단일 teal 말풍선 + 흰 날개, ADR-009). 채널 표시는 Lucide `hash` **아이콘을 UI 글리프**로만 쓰고 로고에는 쓰지 않음 |
 | 폰트 | Slack 전용 서체 및 그와 유사한 라운드 그로테스크 조합 | Pretendard(본문)·JetBrains Mono(코드) |
 | 사운드 | 모든 알림·전송·호출 사운드 파일 | **MVP 사운드 없음.** v1 이후 Web Audio로 자체 합성하거나 CC0 출처만 |
 | 이모지 | 타사 이모지 이미지 세트 동봉 | 시스템 네이티브 이모지(폰트 미동봉). v1 후보: Noto Color Emoji(OFL)·Fluent UI Emoji(MIT) |
 | 레이아웃 디테일 | 사이드바 섹션명·단축키 안내 문구·툴팁 문구를 특정 제품과 같은 표현으로 | 우리 용어(§4-3) |
-| 문구·명칭 | "slack"이 들어간 앱 이름·manifest `name`·`short_name`·도메인 | 승인된 배포 이름(TRD §6, 공개 전 개명 ADR). 그 전까지 임시 중립 이름 |
+| 문구·명칭 | "slack"이 들어간 앱 이름·manifest `name`·`short_name`·도메인(자체 이름 「ohmyslack」 정확히 일치만 예외, ADR-009) | 앱 이름 「ohmyslack」(2026-12-21 영환님 채택, ADR-009). 공개 배포·도메인 등록·상표 출원 전 별도 검토(CLEANROOM §1) |
 
 ### 2-3. 기계 검증 (개발설계서 `check:design-tokens` + QA-FR-OPS-04)
 
@@ -61,7 +61,7 @@
    - 위 밖의 `*.png|jpg|svg|ico|webp|woff|woff2|mp3|wav|ogg`는 실패.
 3. 토큰에 쓰인 색상 중 **색상 280–330°, 명도 ≤ 35%, 채도 ≥ 40%** 인 값이 `surface`(면) 역할 토큰에 없다. **라이트·다크 두 스킴 모두** 검사한다.
 4. 대비: 텍스트 역할 토큰은 대응 배경에서 4.5:1 이상, 비텍스트(보더·포커스 링·아이콘)는 3:1 이상 — 두 스킴 모두(§7-1). **예외(2026-11-16 영환님 결정 A1):** 컴포넌트를 식별하는 경계가 아닌 장식 구분선·패널 테두리(`--border-subtle`, `--danger-line`)는 WCAG 1.4.11 대상 밖이라 `surface` 역할로 두고 대비를 재지 않는다. 조작 대상의 유일한 시각 경계(입력란·분할 손잡이 등)는 3:1 토큰(`--border`)만 쓴다. **예외(2026-12-17 영환님 결정, composer-polish):** 작성기 카드 테두리는 `--border-subtle`(장식)을 허용한다 — 작성기는 placeholder(`--text-muted` ≥4.5:1)·도구 아이콘·전송 버튼으로 식별되고, 포커스 시 `--accent-solid` 테두리 + 2px `--focus-ring` 링으로 3:1을 넘는다. 다른 입력란(검색·다이얼로그 입력 등)은 계속 `--border`.
-5. `manifest.webmanifest`의 `name`·`short_name`에 `slack` 부분 문자열이 없다(대소문자 무시).
+5. `manifest.webmanifest`의 `name`·`short_name`에 `slack` 부분 문자열이 없다(대소문자 무시). **예외(ADR-009):** 값이 정확히 자체 이름 `ohmyslack`이면 통과 — 대소문자·접두·접미 변형(`OhMySlack`, `ohmyslack clone`, `myslack`)은 계속 실패(`tools/check-design-tokens.ts` `OWN_APP_NAME`).
 6. 디자인 산출물(Figma·이미지)이 저장소에 들어오면 PR 본문에 출처 한 줄이 있다(2항과 동일 규칙, 수동 QA-FR-OPS-04가 확인).
 
 ---
@@ -571,8 +571,8 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 ### 9-1. 심볼 원칙
 
-1. **독자 제작 기하 심볼** 1개. 후보 모티프: "두 개의 겹친 원호(대화의 왕복)", "오프셋된 두 사각 모서리(동기화된 기기)". `#`·말풍선·격자·4색 바람개비·모노그램 S는 **배제**.
-2. 단색 1 + 중성 배경 1로 구성(액센트 step 9 위에 흰 심볼, 또는 그 반전). 그라데이션·그림자 없음(maskable 원형 크롭에서 안전).
+1. **독자 제작 심볼** 1개(2026-12-21 채택: 말풍선 + 날개, 영환님 Figma, ADR-009). `#`·격자·4색 바람개비·모노그램 S는 배제. 말풍선 모티프는 영환님 결정으로 허용하되 Slack 로고(`#` 및 다색)와 구별되도록 단일 teal 말풍선 + 흰 날개를 유지한다. (이전 후보 "두 개의 겹친 원호"·"오프셋된 두 사각 모서리"는 폐기 — 이력.)
+2. 심볼 색은 로고 전용 값(teal `#02BDAE`, 흰 날개 `#F4F8FA`, 깃 선 `#022331`, 앱 아이콘 타일 `#10182A`)이며 UI 색 토큰이 아니다(`docs/07-ui-spec/ASSETS.md` §2). 그라데이션·그림자 없음(maskable 원형 크롭에서 안전).
 3. 심볼은 SVG 원본을 저장소 `apps/web/public/icons/source.svg`에 두고, PR 본문에 "독자 제작, 참고 출처 없음"을 기록(CLEANROOM 4-1, 개발설계서 W-04b).
 
 ### 9-2. 산출물 세트 (TRD §6 정본 인용 대상)
@@ -590,8 +590,8 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 ```json
 {
-  "name": "<승인된 배포 이름 — 그 전까지 임시 중립 이름>",
-  "short_name": "<12자 이내>",
+  "name": "ohmyslack",
+  "short_name": "ohmyslack",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -602,7 +602,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 }
 ```
 
-- `name`·`short_name`에 "slack" 금지(§2-3-5). 개명 전까지 내부 빌드는 임시 중립 이름을 씁니다(§14-5).
+- `name`·`short_name`에 "slack" 금지(§2-3-5) → 자체 이름 「ohmyslack」 정확히 일치만 예외(ADR-009, §14-5).
 - `theme_color`는 **유채색이 아닌 중성**. 다크 모드 대응은 `<meta name="theme-color" media="(prefers-color-scheme: dark)" content="<neutral step 2 다크 값>">` 추가(§3-3 다크 모드 MVP 포함과 일관).
 - iOS: `<meta name="apple-mobile-web-app-capable" content="yes">`, 상태 표시줄 `apple-mobile-web-app-status-bar-style`은 `default`.
 - 스플래시: iOS는 자동 생성하지 않을 수 있어 **MVP는 스플래시 이미지 미제공**(확인 필요).
@@ -723,7 +723,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 2. **다크 모드:** R3에서 **MVP 포함·OS 자동 추종**으로 확정했습니다(§3-3). P1로 미루려면 §3-3·§7-5·§11-7을 함께 되돌립니다.
 3. **본문 폰트:** 기본값 Pretendard 공식 웹 빌드 **무수정 자체 호스팅**(§3-1). 대안 시스템 폰트 스택만(에셋 0). 자체 서브셋은 RFN 때문에 별도 ADR 필요.
 4. **아이콘 세트:** 기본값 Lucide 단일. 대안 Phosphor.
-5. **앱 심볼 모티프와 임시 중립 이름:** §9-1 후보 2개 중 선택, 또는 개명 ADR(`docs/decisions/`)과 함께. manifest `name`은 지금 중립 이름으로.
+5. **앱 심볼·앱 이름:** 결정됨(2026-12-21, ADR-009). 앱 심볼 = 날개 달린 말풍선(영환님 Figma). 앱 이름 = 「ohmyslack」(G-17 임시 이름 「메신저」 폐기).
 
 ---
 
@@ -757,7 +757,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - ⚖️-D1 해소: TRD R3.1이 전송 응답과 `message.created` projection에 `client_message_id`를 추가했습니다. §6-3 전이 4의 "자동 접기"는 기본 경로입니다(상세: `docs/07-ui-spec/UI_STATES.md` §2-5). 본문의 "TRD R3에 없음" 서술은 이 항목으로 대체합니다.
-- §14 기본값(slate+teal, 다크 모드 MVP·OS 추종, Pretendard 무수정, Lucide) 영환님 채택(2026-11-07 "★로 P1 착수"). 앱 심볼(§14-5)은 미결정.
+- §14 기본값(slate+teal, 다크 모드 MVP·OS 추종, Pretendard 무수정, Lucide) 영환님 채택(2026-11-07 "★로 P1 착수"). 앱 심볼(§14-5)은 미결정 → 2026-12-21 결정(ADR-009).
 
 ### R3.2 Hermes 연동 컴포넌트 (2026-11-08, ADR-001 채택)
 - §6-2에 CMP-26 `BotBadge`·CMP-27 `AttachmentList`·CMP-28 `AudioAttachment`·CMP-29 `ImageAttachment`·CMP-30 `PushSettings`를 추가했습니다(ADR-001 D-1–D-7 ★ 영환님 채택). 상태별 진입·탈출은 `docs/07-ui-spec/UI_STATES.md`가 펼치며, 문구·모양은 UI_STATES §8-2 Q-H1–Q-H6 결정 전까지 정하지 않습니다.
@@ -773,6 +773,9 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 ### R3.6 좁은 화면 HTML 「전체 보기」 (2026-12-10, docprev-snap-impl — ADR-005 §7 D1-a)
 - §6-7 「HTML 맞춤 보기 기준 폭」 행을 「HTML 좁은 화면 「전체 보기」」 행으로 교체: 「화면 맞춤」(1280 iframe + `transform: scale`, `HTML_FIT_WIDTH`·`--doc-fit-width`·`--doc-scale`)은 폐기(이력), 「전체 보기」는 서버 페이지 PNG를 기존 페이지 이미지 규칙(`PreviewPages`)으로 그린다. 기준 폭 정본 = shared `PREVIEW_SNAPSHOT_PAGE_WIDTH_PX`(1280). 새 색·토큰 0. 문구 범위 G-179–G-204.
+
+### R3.7 앱 이름·로고 채택 (2026-12-21, logo-brand — ADR-009)
+- §2-2 아이콘·로고·문구·명칭 행, §2-3 5항(자체 이름 예외), §9-1 1·2항(말풍선 + 날개 심볼, 로고 전용 색), §9-3 manifest 이름, §14-5 결정 반영. 파일·기하는 `docs/07-ui-spec/ASSETS.md`. 참고 출처: 영환님 Figma 원본(독자 제작).
 
 ## 리뷰 반영 기록
 처리 합계: **Must-fix 9건 — 반영 9 · 거절 0 · 부분 0.** Should-fix 12건 반영. 자기 예고(`docs/06-reviews/Claude-Fable.md` §5) 4건 반영. R2 리뷰 원문은 수정하지 않았습니다. 아래 `file:line`은 이 문서(`docs/05-design-ref/DESIGN_REFERENCE.md`) R3 저장본 기준이며 저장 후 `grep -n`으로 대조했습니다.
