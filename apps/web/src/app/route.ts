@@ -104,8 +104,8 @@ export interface RouteHistory {
   navigate?(path: string): void;
   /** 뒤로·앞으로(`popstate`) 때 호출. 해제 함수를 돌려준다. */
   listen(onPop: () => void): () => void;
-  /** 실제 문서 이동(`location.assign`). 알림 진입 `/?open=` 목록 문서에서 대상 대화로 갈 때만 쓴다(UI_STATES §3-3 T7). */
-  assign?(url: string): void;
+  /** 실제 문서 교체(`location.replace`, 창 기록을 늘리지 않음). 알림 진입 `/?open=` 목록 문서에서 대상 대화로 갈 때만 쓴다(UI_STATES §3-3 T7). */
+  replaceDocument?(url: string): void;
   /** 이번 문서의 탐색 종류(`PerformanceNavigationTiming.type`: navigate·reload·back_forward). 모르면 null — 호출자는 이동하지 않는다(T7). */
   navigationType?(): string | null;
 }
@@ -125,12 +125,73 @@ export const browserHistory: RouteHistory = Object.freeze({
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   },
-  assign: (url: string) => location.assign(url),
+  replaceDocument: (url: string) => location.replace(url),
   navigationType() {
     const entry = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
     return entry?.type ?? null;
   },
 });
+
+/** 사용자 활성화로 치는 이벤트(capture). */
+export const ACTIVATION_EVENTS = Object.freeze(['pointerup', 'click', 'keydown'] as const);
+
+export type ActivationTarget = Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
+/** 첫 사용자 활성화 때 한 번 부른다. 해제 함수를 돌려준다. */
+export type ActivationSource = (onActivate: () => void) => () => void;
+
+const CAPTURE = Object.freeze({ capture: true });
+
+/** `target`의 첫 신뢰(`isTrusted`) `pointerup`·`click`·`keydown`에서 한 번 알리고 리스너를 모두 뗀다. 합성 이벤트는 치지 않는다. */
+export function trustedActivation(target: ActivationTarget): ActivationSource {
+  return (onActivate) => {
+    const off = () => ACTIVATION_EVENTS.forEach((type) => target.removeEventListener(type, onEvent, CAPTURE));
+    function onEvent(event: Event) {
+      if (!event.isTrusted) return;
+      off();
+      onActivate();
+    }
+    ACTIVATION_EVENTS.forEach((type) => target.addEventListener(type, onEvent, CAPTURE));
+    return off;
+  };
+}
+
+/**
+ * 콜드 창 기록 정책(UI_STATES §3-3 T7): 알림으로 연 종료 앱 문서(`cold`)는 첫 신뢰 사용자 활성화 전까지 `push`·`navigate`를
+ * `replace`로 바꿔 창 기록을 늘리지 않는다 — iOS는 조작 없이 만든 기록을 뒤로 스와이프에서 건너뛰어 창이 닫히기 때문.
+ * `navigate`는 replace 뒤에도 `popstate` 구독자에게 알린다(상태 반영 경로 유지). 활성화 후·콜드 아님은 바탕 그대로.
+ */
+export function withColdEntryPolicy(base: RouteHistory, options: { readonly cold: boolean; readonly activation: ActivationSource }): RouteHistory {
+  if (!options.cold) return base;
+  let activated = false;
+  options.activation(() => {
+    activated = true;
+  });
+  const listeners = new Set<() => void>();
+  return Object.freeze({
+    ...base,
+    push(path: string) {
+      if (activated) base.push(path);
+      else base.replace(path);
+    },
+    navigate(path: string) {
+      if (activated && base.navigate !== undefined) {
+        base.navigate(path);
+        return;
+      }
+      if (activated) base.push(path);
+      else base.replace(path);
+      listeners.forEach((l) => l());
+    },
+    listen(onPop: () => void) {
+      const off = base.listen(onPop);
+      listeners.add(onPop);
+      return () => {
+        off();
+        listeners.delete(onPop);
+      };
+    },
+  });
+}
 
 export interface MemoryHistory extends RouteHistory {
   /** 쌓인 항목(테스트 확인용 복사본). */
@@ -179,10 +240,9 @@ export function createMemoryHistory(initial = '/', options: { readonly navigatio
       listeners.add(onPop);
       return () => listeners.delete(onPop);
     },
-    /** 새 문서 이동 흉내: 항목만 쌓는다(이 문서의 popstate 구독자는 알리지 않는다). */
-    assign(url) {
-      stack = [...stack.slice(0, index + 1), url];
-      index = stack.length - 1;
+    /** 새 문서로 교체 흉내: 현재 항목만 바꾼다(이 문서의 popstate 구독자는 알리지 않는다). */
+    replaceDocument(url) {
+      stack = stack.map((p, i) => (i === index ? url : p));
     },
     ...(navigationType === undefined ? {} : { navigationType: () => navigationType }),
     entries: () => [...stack],

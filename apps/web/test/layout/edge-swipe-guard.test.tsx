@@ -144,14 +144,14 @@ describe('useEdgeSwipeGuard(push-edge-guard)', () => {
 describe('셸 가드 켜짐 판정(push-edge-guard)', () => {
   it('PEG-AC2 문서 1(/?open=…&n=…)은 문서 2 URL에 콜드 표식 cold=1을 붙여 assign(본문·스레드)', async () => {
     const h = fresh(DOC1_THREAD);
-    const assign = vi.spyOn(h, 'assign');
+    const assign = vi.spyOn(h, 'replaceDocument');
     mount(h);
     expect(guarded()).toBe(true);
     await paint();
     expect(assign.mock.calls).toEqual([[DOC2_THREAD]]);
     cleanup();
     const b = fresh(DOC1_BODY);
-    const assignBody = vi.spyOn(b, 'assign');
+    const assignBody = vi.spyOn(b, 'replaceDocument');
     mount(b);
     await paint();
     expect(assignBody.mock.calls).toEqual([[DOC2_BODY]]);

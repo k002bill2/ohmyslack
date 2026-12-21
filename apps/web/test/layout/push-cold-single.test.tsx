@@ -1,5 +1,5 @@
 /** push-cold-single: 알림으로 연 종료 앱 창의 기록을 첫 사용자 조작 전까지 1칸으로 유지(UI_STATES §3-3 T7). 참고 출처: WebKit WebBackForwardList.cpp(itemSkippingBackForwardItemsAddedByJSWithoutUserGesture). */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMemoryHistory,
@@ -102,7 +102,8 @@ const cold = (entry: string) => {
   return { base, act: act$, history: withColdEntryPolicy(base, { cold: true, activation: trustedActivation(act$.target) }) };
 };
 const threadPanel = () => document.querySelector('.thread-panel');
-const spaceLink = (name: string) => screen.getAllByRole('link').find((el) => el.textContent?.includes(name));
+/** 사이드바 공간 버튼 클릭(사용자 선택 → 주소 push 경로). */
+const pickSpace = (id: string) => act(async () => document.querySelector<HTMLElement>(`button[data-space-id="${id}"]`)!.click());
 
 describe('알림 콜드 창 기록 1칸(push-cold-single)', () => {
   it.each([390, 1280])('PCS-AC1 문서 1(%ipx): 목록 ready·rAF 2단 뒤 replaceDocument 1회, push·navigate 0, 기록 1칸', async (width) => {
@@ -143,7 +144,7 @@ describe('알림 콜드 창 기록 1칸(push-cold-single)', () => {
     a.fire('pointerup', false);
     a.fire('click', false);
     a.fire('keydown', false);
-    fireEvent.click(spaceLink('random')!);
+    await pickSpace(C2);
     expect(base.pathname()).toBe(`/c/${C2}`);
     expect(push).not.toHaveBeenCalled();
     expect(base.entries()).toHaveLength(1);
@@ -155,9 +156,9 @@ describe('알림 콜드 창 기록 1칸(push-cold-single)', () => {
     await paint();
     a.fire(type, true);
     expect(a.count()).toBe(0);
-    fireEvent.click(spaceLink('random')!);
+    await pickSpace(C2);
     expect(push.mock.calls).toEqual([[`/c/${C2}`]]);
-    fireEvent.click(spaceLink('general')!);
+    await pickSpace(C1);
     expect(push).toHaveBeenCalledTimes(2);
     await act(async () => history.navigate?.(`/c/${C1}?thread=${M1}`));
     expect(threadPanel()).not.toBeNull();
@@ -183,7 +184,7 @@ describe('알림 콜드 창 기록 1칸(push-cold-single)', () => {
     expect(history).toBe(base);
     expect(t.count()).toBe(0);
     const { push } = mount(1280, base, history);
-    fireEvent.click(spaceLink('random')!);
+    await pickSpace(C2);
     expect(push.mock.calls).toEqual([[`/c/${C2}`]]);
   });
 
@@ -200,10 +201,10 @@ describe('알림 콜드 창 기록 1칸(push-cold-single)', () => {
     mount(390, base, history);
     await paint();
     expect(threadPanel()).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '스레드 닫기' }));
+    await act(async () => document.querySelector<HTMLElement>('.thread-close')!.click());
     expect(threadPanel()).toBeNull();
     expect(base.pathname()).toBe(`/c/${C1}`);
-    fireEvent.click(screen.getByRole('button', { name: /뒤로|공간/ }));
+    await act(async () => document.querySelector<HTMLElement>('main.conversation-pane .conversation-back')!.click());
     expect(screen.queryByRole('navigation', { name: '공간' })).not.toBeNull();
     expect(base.entries()).toHaveLength(1);
     expect(base.pathname()).toBe('/');

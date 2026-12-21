@@ -31,7 +31,7 @@ export interface OpenThread {
   readonly message: string | null;
 }
 
-/** 목록 문서에서 실제 문서 이동할 대상(`url`로 assign). */
+/** 목록 문서에서 실제 문서 교체할 대상(`url`로 replaceDocument). */
 export interface OpenAssign {
   readonly url: string;
   readonly nonce: string;

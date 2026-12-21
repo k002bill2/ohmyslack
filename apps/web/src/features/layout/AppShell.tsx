@@ -607,7 +607,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const [freshDocument] = useState(() => history?.navigationType?.() === 'navigate');
   /** 알림으로 연 종료 앱의 목록 문서 `/?open=…&n=…`(UI_STATES §3-3 T7): 실제 문서 이동 대상. */
   const [openEntry] = useState(() => {
-    if (!freshDocument || history === undefined || history.assign === undefined || history.pathname() !== '/') return null;
+    if (!freshDocument || history === undefined || history.replaceDocument === undefined || history.pathname() !== '/') return null;
     const search = history.search?.() ?? '';
     const target = openAssignTarget(search);
     return target === null ? null : { target, search };
@@ -799,19 +799,19 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     else history.push(target);
   }, [history, state.conversationId, settings]);
 
-  // UI_STATES §3-3 T7 문서 1: 목록 확정 + 한 번 그려진 뒤(rAF 2단) 대상 대화로 실제 문서 이동 1회. 히스토리 API는 쓰지 않는다.
+  // UI_STATES §3-3 T7 문서 1: 목록 확정 + 한 번 그려진 뒤(rAF 2단) 대상 대화로 실제 문서 교체(replace) 1회 — 창 기록 1칸. 히스토리 API는 쓰지 않는다.
   // 뒤로 재로드(back_forward)·새로고침은 freshDocument=false, bfcache 복원은 effect가 다시 돌지 않고 ref가 막는다. 그 사이 이동·로그인 화면이면 버린다.
   const openReady = (snap.listState ?? 'ready') === 'ready';
   useEffect(() => {
-    const assign = history?.assign;
-    if (history === undefined || assign === undefined || openEntry === null || opened.current || !openReady) return undefined;
+    const replaceDocument = history?.replaceDocument;
+    if (history === undefined || replaceDocument === undefined || openEntry === null || opened.current || !openReady) return undefined;
     let inner = 0;
     const outer = requestAnimationFrame(() => {
       inner = requestAnimationFrame(() => {
         opened.current = true;
         const { target, search } = openEntry;
         if (history.pathname() !== '/' || (history.search?.() ?? '') !== search) return;
-        assign(target.url);
+        replaceDocument(target.url);
       });
     });
     return () => {
@@ -820,7 +820,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     };
   }, [history, openEntry, openReady]);
 
-  // T7 문서 2: 대화가 그려진 뒤(rAF 2단) 같은 문서 안에서 스레드를 연다(navigate = push + popstate 경로). 첫 항목 URL은 바꾸지 않는다.
+  // T7 문서 2: 대화가 그려진 뒤(rAF 2단) 같은 문서 안에서 스레드를 연다(navigate = push + popstate 경로 — 콜드 창 활성화 전에는 히스토리 정책이 replace로 바꾼다).
   // 대화가 목록에 없거나(삭제) 나간 채널이면 스레드가 열리지 않으므로 항목을 쌓지 않는다.
   useEffect(() => {
     if (history === undefined || openThread === null || threadOpened.current || !openReady) return undefined;
