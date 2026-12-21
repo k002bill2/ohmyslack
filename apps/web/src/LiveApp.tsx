@@ -54,6 +54,7 @@ const browserReplacePath = (path: string) => history.replaceState(null, '', path
 const defaultHistory = withColdEntryPolicy(browserHistory, {
   cold: isColdEntry(location.pathname, location.search),
   activation: trustedActivation(window),
+  startLength: window.history.length,
 });
 
 /**

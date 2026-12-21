@@ -1005,3 +1005,12 @@ body[data-dnd-cursor='no-drop'] * {
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-app);
 }
+
+/* T7 콜드 창 앱 안 가장자리 스와이프 뒤로: 끌리는 최상단 화면(스레드·대화) — 아래 화면이 없으므로 현재 배경 + 그림자만. 위치는 JS가 transform으로. */
+.app-shell[data-layout='compact'] > [data-edge-swipe] {
+  background: var(--bg-app);
+  box-shadow: var(--shadow-overlay);
+}
+.app-shell[data-layout='compact'] > [data-edge-swipe='settle'] {
+  transition: transform var(--motion-base) ease-out;
+}

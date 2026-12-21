@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { parseRoute } from '../../app/route.js';
 import { hasColdMark } from './cold-mark.js';
 import { isOpenEntry } from './cold-entry.js';
@@ -37,6 +37,141 @@ export function useEdgeSwipeGuard(enabled: boolean): void {
 
 /** 앱 안 가장자리 스와이프 뒤로: 놓은 뒤 밀려나기·되돌아오기 시간(ms) — `--motion-base`와 같은 값. */
 export const EDGE_BACK_SETTLE_MS = 200;
+/** 첫 판정 이동 거리(px): 수평(dx > 이 값, dx > |dy|)이면 제스처, 아니면 포기. */
+export const EDGE_BACK_SLOP_PX = 6;
+/** 놓을 때 화면 폭 대비 이 비율을 넘으면 뒤로. */
+export const EDGE_BACK_DISTANCE_RATIO = 0.33;
+/** 또는 마지막 구간 속도(px/ms)가 이 값을 넘고 dx가 `EDGE_BACK_FLICK_MIN_PX`를 넘으면 뒤로. */
+export const EDGE_BACK_FLICK_PX_PER_MS = 0.5;
+export const EDGE_BACK_FLICK_MIN_PX = 40;
+
+/** 앱 안 스와이프 뒤로의 대상: 움직일 최상단 화면과 그 화면 「뒤로」 버튼의 처리기. */
+export interface EdgeBackTarget {
+  readonly surface: () => HTMLElement | null;
+  readonly onBack: () => void;
+}
+
+const MOVE_OPTIONS = Object.freeze({ passive: false, capture: true });
+const PASSIVE_CAPTURE = Object.freeze({ passive: true, capture: true });
+
+interface Sample {
+  readonly x: number;
+  readonly t: number;
+}
+interface Drag {
+  readonly surface: HTMLElement;
+  readonly startX: number;
+  readonly startY: number;
+  phase: 'pending' | 'drag' | 'off';
+  motion: boolean;
+  samples: readonly Sample[];
+}
+
+const reducedMotion = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const surfaceWidth = (el: HTMLElement): number => el.getBoundingClientRect().width || window.innerWidth;
+
+function place(el: HTMLElement, x: number | null, mode: 'drag' | 'settle' | null): void {
+  el.style.transform = x === null ? '' : `translateX(${x}px)`;
+  if (mode === null) delete el.dataset.edgeSwipe;
+  else el.dataset.edgeSwipe = mode;
+}
+
+/** 놓은 지점·마지막 구간 속도로 뒤로 여부. */
+function passes(drag: Drag, end: Sample, width: number): boolean {
+  const dx = end.x - drag.startX;
+  if (dx > width * EDGE_BACK_DISTANCE_RATIO) return true;
+  const ref = [...drag.samples].reverse().find((s) => s.t < end.t);
+  if (ref === undefined || dx <= EDGE_BACK_FLICK_MIN_PX) return false;
+  return (end.x - ref.x) / (end.t - ref.t) > EDGE_BACK_FLICK_PX_PER_MS;
+}
+
+/**
+ * 시스템 뒤로 항목이 없는 콜드 창(UI_STATES §3-3 T7)에서 앱이 그리는 왼쪽 가장자리 스와이프 뒤로. target이 null이면 리스너 0.
+ * 가장자리 `EDGE_GUARD_PX` 안 한 손가락 시작 → 첫 이동이 수평이면 제스처(이후 touchmove 막음), 세로면 포기.
+ * touchstart는 막지 않는다 — 터치 시작 차단은 `useEdgeSwipeGuard` 한 곳. 이동 없이 끝난 탭은 아무것도 막지 않는다.
+ */
+export function useEdgeSwipeBack(target: EdgeBackTarget | null): void {
+  const latest = useRef(target);
+  latest.current = target;
+  const enabled = target !== null;
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let drag: Drag | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let settling: HTMLElement | null = null;
+    const sample = (event: TouchEvent, list: TouchList): Sample | null => {
+      const touch = list[0];
+      return touch === undefined ? null : { x: touch.clientX, t: event.timeStamp };
+    };
+    const onStart = (event: TouchEvent) => {
+      drag = null;
+      const first = event.touches.length === 1 ? event.touches[0] : undefined;
+      const surface = latest.current?.surface() ?? null;
+      const from = elementOf(event.target);
+      if (first === undefined || first.clientX > EDGE_GUARD_PX || surface === null || from === null || !surface.contains(from)) return;
+      drag = { surface, startX: first.clientX, startY: first.clientY, phase: 'pending', motion: false, samples: [{ x: first.clientX, t: event.timeStamp }] };
+    };
+    const onMove = (event: TouchEvent) => {
+      if (drag === null || drag.phase === 'off') return;
+      const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+      if (touch === undefined) {
+        if (drag.phase === 'drag') place(drag.surface, null, null);
+        drag.phase = 'off';
+        return;
+      }
+      const dx = touch.clientX - drag.startX;
+      const dy = touch.clientY - drag.startY;
+      if (drag.phase === 'pending') {
+        if (Math.abs(dx) <= EDGE_BACK_SLOP_PX && Math.abs(dy) <= EDGE_BACK_SLOP_PX) return;
+        if (dx <= EDGE_BACK_SLOP_PX || dx <= Math.abs(dy)) {
+          drag.phase = 'off';
+          return;
+        }
+        drag.phase = 'drag';
+        drag.motion = !reducedMotion();
+      }
+      event.preventDefault();
+      const point = sample(event, event.touches);
+      if (point !== null) drag.samples = [...drag.samples.slice(-1), point];
+      if (drag.motion) place(drag.surface, Math.min(Math.max(dx, 0), surfaceWidth(drag.surface)), 'drag');
+    };
+    const onEnd = (event: TouchEvent) => {
+      const current = drag;
+      drag = null;
+      if (current === null || current.phase !== 'drag') return;
+      event.preventDefault();
+      const end = sample(event, event.changedTouches) ?? current.samples[current.samples.length - 1]!;
+      const width = surfaceWidth(current.surface);
+      const back = event.type === 'touchend' && passes(current, end, width);
+      const onBack = latest.current?.onBack;
+      if (!current.motion) {
+        if (back) onBack?.();
+        return;
+      }
+      place(current.surface, back ? width : 0, 'settle');
+      settling = current.surface;
+      timer = setTimeout(() => {
+        timer = undefined;
+        settling = null;
+        place(current.surface, null, null);
+        if (back) onBack?.();
+      }, EDGE_BACK_SETTLE_MS);
+    };
+    document.addEventListener('touchstart', onStart, PASSIVE_CAPTURE);
+    document.addEventListener('touchmove', onMove, MOVE_OPTIONS);
+    document.addEventListener('touchend', onEnd, MOVE_OPTIONS);
+    document.addEventListener('touchcancel', onEnd, MOVE_OPTIONS);
+    return () => {
+      document.removeEventListener('touchstart', onStart, PASSIVE_CAPTURE);
+      document.removeEventListener('touchmove', onMove, MOVE_OPTIONS);
+      document.removeEventListener('touchend', onEnd, MOVE_OPTIONS);
+      document.removeEventListener('touchcancel', onEnd, MOVE_OPTIONS);
+      if (timer !== undefined) clearTimeout(timer);
+      if (settling !== null) place(settling, null, null);
+      if (drag?.phase === 'drag') place(drag.surface, null, null);
+    };
+  }, [enabled]);
+}
 
 /** 홈 화면 앱(standalone 표시 모드) 쿼리 — 가드는 이 모드에서만(일반 브라우저·데스크톱은 0). */
 export const STANDALONE_QUERY = '(display-mode: standalone)';

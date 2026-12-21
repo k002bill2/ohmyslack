@@ -38,7 +38,7 @@ import { initialShellState, shellReducer, adjacentSpace, type ShellState } from 
 import { useSplit } from './useSplit.js';
 import { hasOpenParam, openAssignTarget, openThreadTarget } from './open-target.js';
 import { usePushOpenMessage } from './push-open-message.js';
-import { edgeGuardOn, isStandalone, useEdgeSwipeGuard } from './edge-swipe-guard.js';
+import { edgeGuardOn, isStandalone, useEdgeSwipeBack, useEdgeSwipeGuard } from './edge-swipe-guard.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
@@ -64,6 +64,9 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
   const kind = history === undefined ? null : parseRoute(history.pathname()).kind;
   return kind === 'discover' ? 'browse' : kind === 'dm-new' ? 'dm' : null;
 }
+
+const noSystemBackChange = () => () => undefined;
+const systemBackUnknown = () => true;
 
 /** 설정 라우트 화면(`/settings/members`·`/settings/sessions`). */
 type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders' | 'search' | 'status';
@@ -622,6 +625,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const threadOpened = useRef(false);
   /** 홈 화면 앱으로 떠 있는가(문서 수명 동안 고정) — 가장자리 스와이프 가드 판정(T7). */
   const [standalone] = useState(isStandalone);
+  /** 이 문서에 시스템 뒤로 항목이 있는가(콜드 창 히스토리 정책이 판정, 모르면 있다고 본다 — T7). */
+  const canSystemBack = useSyncExternalStore(history?.subscribeSystemBack ?? noSystemBackChange, history?.canSystemBack ?? systemBackUnknown, systemBackUnknown);
   /** 뒤로·앞으로마다 다시 그려 주소 기반 판정(가드)을 새로 읽는다 — 셸 상태가 같아도(같은 대화 다른 항목). */
   const [, bumpRoute] = useReducer((n: number) => n + 1, 0);
   /** live 영역 낭독. 같은 문구가 연속이어도 `seq`가 바뀌어 span이 다시 만들어진다(DOM 변화 → 스크린리더 재낭독). */
@@ -1014,6 +1019,20 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   };
 
   const closeThread = () => dispatch({ type: 'close-thread' });
+  /** 대화 화면 ‹(compact 「뒤로」) — 버튼과 앱 안 가장자리 스와이프(T7)가 같은 처리기. */
+  const backFromConversation = () => {
+    if (state.threadRootId === null && state.conversationId !== null) {
+      if (openedFromSaved.current === state.conversationId) {
+        // 저장 목록·새 글에서 연 대화 → 한 번 = 그 목록(방금 연 링크 포커스는 목록이 restoreFocusId로).
+        openedFromSaved.current = null;
+        setSettings(openedFromScreen.current);
+        dispatch({ type: 'route', conversationId: null });
+        return;
+      }
+      if (bp === 'compact') sidebarFocus.current = { conversationId: state.conversationId };
+    }
+    dispatch({ type: 'back' });
+  };
   const messageActions = {
     ...(snap.account === undefined ? {} : { selfId: snap.account.id }),
     ...(dataSource.editMessage === undefined ? {} : { onEdit: (id: string, body: string) => dataSource.editMessage!(id, body) }),
@@ -1566,6 +1585,17 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       ? undefined
       : (file: File, options?: UploadAttachmentOptions) =>
           dataSource.uploadAttachment?.(space.id, file, options) ?? Promise.resolve({ ok: false as const, status: 'network' as const });
+  // T7 콜드 창 앱 안 가장자리 스와이프 뒤로: 홈 화면 앱·compact·시스템 뒤로 항목 없음, 스레드 또는 대화 화면만(설정·패널·오버레이·목록은 0).
+  const edgeBackScreen = standalone && bp === 'compact' && !canSystemBack && overlay === null && settings === null && panel === null && !missingShown;
+  useEdgeSwipeBack(
+    !edgeBackScreen
+      ? null
+      : threadOpen
+        ? { surface: () => shell.current?.querySelector<HTMLElement>(':scope > .thread-panel') ?? null, onBack: closeThread }
+        : space !== undefined
+          ? { surface: () => shell.current?.querySelector<HTMLElement>(':scope > main.conversation-pane') ?? null, onBack: backFromConversation }
+          : null,
+  );
   const pane = space && (
     <ConversationPane
       space={space}
@@ -1587,19 +1617,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         : { folderMove: { folders: snap.sidebarFolders.folders, api: dataSource.sidebarFolders, announce: setAnnouncement } })}
       drafts={drafts}
       attachmentDrafts={attachmentDrafts}
-      onBack={() => {
-        if (state.threadRootId === null && state.conversationId !== null) {
-          if (openedFromSaved.current === state.conversationId) {
-            // 저장 목록·새 글에서 연 대화 → 한 번 = 그 목록(방금 연 링크 포커스는 목록이 restoreFocusId로).
-            openedFromSaved.current = null;
-            setSettings(openedFromScreen.current);
-            dispatch({ type: 'route', conversationId: null });
-            return;
-          }
-          if (bp === 'compact') sidebarFocus.current = { conversationId: state.conversationId };
-        }
-        dispatch({ type: 'back' });
-      }}
+      onBack={backFromConversation}
       onReply={(id) => dispatch({ type: 'open-thread', rootId: id })}
       onSend={(body, mentionUserIds, attachmentIds) => dataSource.send({ conversationId: space.id }, body, mentionUserIds, attachmentIds)}
       {...(upload === undefined ? {} : { onUpload: upload })}
