@@ -1,9 +1,9 @@
 /** 진행 현황 「칸반」 보기(UI_STATES §2-24-23, STSTAGE-AC-01·03–07·09·11·12 + AC-08 CSS 계약 · STKANBAN-AC-01–06). 참고 출처: 일반 관념(칸반 보드·스윔레인). */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from '../../src/app/route.js';
 import { AppShell } from '../../src/features/layout/index.js';
-import { StatusBoardScreen, STATUS_BOARD_TICK_MS, type StatusBoardScreenProps, type StatusDisplay } from '../../src/features/status-board/index.js';
+import { StatusBoardScreen, STATUS_BOARD_TICK_MS, type StatusBoardScreenProps, type StatusDisplay, type StatusFocusKey } from '../../src/features/status-board/index.js';
 import { stageOrder } from '../../src/features/status-board/stages.js';
 import { toStatusBoardView } from '../../src/data/status-boards.js';
 import type { Space, StatusBoardsSnapshot } from '../../src/data/index.js';
@@ -17,6 +17,7 @@ import { BOT_A, BOT_DM, NOW, board, minutesAgo } from './fixtures.js';
 const c = STATUS_BOARD_COPY;
 const ROOT = U(301);
 const ROOT2 = U(302);
+const ROOT3 = U(303);
 const space = (id: string, extra: Partial<Space> = {}): Space => ({ id, kind: 'channel', name: '일반', unreadCount: 0, mentionCount: 0, unreadThreadCount: 0, ...extra });
 const SPACES: readonly Space[] = [space(CONV), space(BOT_DM, { kind: 'dm', name: 'Jarvis', bot: true, botUserId: BOT_A })];
 const link = (root: string | undefined = ROOT) => ({ conversation_id: CONV, ...(root === undefined ? {} : { message_id: root }) });
@@ -463,5 +464,146 @@ describe('STSTAGE 셸(AppShell 메모리 보기 상태)', () => {
     await settle();
     expect(pressed()).toBe(c.viewStages);
     expect(setItem.mock.calls.filter(([k]) => !/checkpoint|split/u.test(String(k)))).toEqual([]);
+  });
+});
+
+describe('STFIX1 교차 리뷰 수정(UI_STATES §2-24-23 · stgantt-fix1)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+  const wide = { media: (m: string) => !/stgstage|pointer: coarse/u.test(m) };
+  const stacked = { media: (m: string) => /stgstage/u.test(m) || !/pointer: coarse/u.test(m) };
+
+  it('STFIX1-P2-1 항목 있는 칸의 단계 이름 = aria-hidden(접근 트리 밖) · 칸 ul 이름은 그대로, 빈 칸 이름은 aria-hidden 0', () => {
+    renderStages([board({ items: [request(), lane('r', { started_at: minutesAgo(3) })] })]);
+    const row = item(`%${ROOT}`).closest('.status-stage-row') as HTMLElement;
+    const nameOf = (stage: string) => row.querySelector<HTMLElement>(`.status-stage-cell.is-${stage} .status-stage-name`)!;
+    expect(['intake', 'run', 'done', 'fail'].map((s) => nameOf(s).getAttribute('aria-hidden'))).toEqual(['true', 'true', null, null]);
+    expect(['intake', 'run', 'done', 'fail'].map((s) => isInaccessible(nameOf(s)))).toEqual([true, true, false, false]);
+    expect(within(row).getByRole('list', { name: c.stageIntake })).toBeTruthy();
+    expect(within(row).getByRole('list', { name: c.stageRunning })).toBeTruthy();
+    expect(within(row).getAllByRole('list')).toHaveLength(2);
+  });
+
+  describe('STFIX1-P2-2 칸반 STF2(뒤로 복귀, stageOrder 기준 다음 → 이전 → h2)', () => {
+    /** stageOrder: %R, run, done, fail, closed:R2, c1, closed:R3, c3, free(링크 없음). */
+    const BEFORE: StatusBoardItem[] = [
+      request(),
+      lane('run', { started_at: minutesAgo(21) }),
+      lane('done', { state: 'done', started_at: minutesAgo(62), ended_at: minutesAgo(47) }),
+      lane('fail', { state: 'failed', started_at: minutesAgo(22), ended_at: minutesAgo(10) }),
+      lane('c1', { state: 'done', link: link(ROOT2), started_at: minutesAgo(80), ended_at: minutesAgo(70) }),
+      lane('c3', { state: 'done', link: link(ROOT3), started_at: minutesAgo(90), ended_at: minutesAgo(85) }),
+      { id: 'free', state: 'waiting', group: '기타', label: '미연결 레인', started_at: minutesAgo(5) },
+    ];
+    const without = (...ids: string[]) => BEFORE.filter((i) => !ids.includes(i.id));
+    const linkOf = (id: string) => within(item(id)).getByRole('link');
+    function openThenBack(itemId: string, back: StatusBoardItem[]): StatusFocusKey {
+      const { onOpen } = renderStages([board({ items: BEFORE })]);
+      fireEvent.click(linkOf(itemId));
+      const key = onOpen.mock.calls[0]![1] as StatusFocusKey;
+      cleanup();
+      renderStages([board({ items: back })], { restoreFocus: key });
+      return key;
+    }
+
+    it('STFIX1-P2-2 연 항목이 남아 있으면 그 링크', () => {
+      openThenBack('done', BEFORE);
+      expect(document.activeElement).toBe(linkOf('done'));
+    });
+
+    it('STFIX1-P2-2 레인 소멸 → stageOrder 다음 링크(다른 칸이어도)', () => {
+      openThenBack('run', without('run'));
+      expect(document.activeElement).toBe(linkOf('done'));
+      expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it('STFIX1-P2-2 종결된 요청(closed:{root}) 소멸 → 다음 링크(다음 종결된 요청)', () => {
+      openThenBack(`closed:${ROOT2}`, without('c1'));
+      expect(document.querySelector(`[data-status-item="closed:${ROOT2}"]`)).toBeNull();
+      expect(document.activeElement).toBe(linkOf(`closed:${ROOT3}`));
+    });
+
+    it('STFIX1-P2-2 마지막 링크 항목 소멸 → 이전 링크(링크 없는 항목 건너뜀)', () => {
+      openThenBack('c3', without('c3'));
+      expect(document.activeElement).toBe(linkOf('c1'));
+    });
+
+    it('STFIX1-P2-2 링크 항목 전부 소멸 → 상태판 h2(≠ body)', () => {
+      openThenBack('run', BEFORE.filter((i) => i.id === 'free'));
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Jarvis 진행 현황' }));
+      expect(document.activeElement).not.toBe(document.body);
+    });
+  });
+
+  it('STFIX1-P2-3 레인 카드 「확인」 = 2열 유지 + end 2행(grid-column 2·시작 정렬·margin-top --space-1), 요청 항목은 3열 그대로', () => {
+    const onDismiss = vi.fn(async () => ({ ok: true as const, value: null }));
+    renderStages([board({ items: [request({ dismiss: true }), lane('f', { state: 'failed', dismiss: true, copy: 'ABCDEFGHIJKLMNOP', started_at: minutesAgo(9) })] })], { onDismiss });
+    const rules = loadRules();
+    const f = item('f');
+    const end = f.querySelector('.status-stage-end')!;
+    for (const ctx of [wide, stacked]) {
+      expect(cascaded(f, rules, 'grid-template-columns', ctx)).toBe('1rem minmax(0, 1fr)');
+      expect([cascaded(end, rules, 'grid-column', ctx), cascaded(end, rules, 'justify-self', ctx), cascaded(end, rules, 'margin-top', ctx)]).toEqual(['2', 'start', 'var(--space-1)']);
+    }
+    const req = item(`%${ROOT}`);
+    expect(req.querySelector('.status-stage-end')).not.toBeNull();
+    expect(cascaded(req, rules, 'grid-template-columns', wide)).toBe('1rem minmax(0, 1fr) auto');
+    expect(cascaded(req.querySelector('.status-stage-end')!, rules, 'grid-column', wide)).toBeUndefined();
+  });
+
+  it('STFIX1-P3-1 레인 카드 번호 칩 면 = --bg-app(카드 --bg-elevated와 구분), hover --bg-hover-strong, 요청 항목 칩은 기존 --bg-elevated', () => {
+    renderStages([board({ items: [request({ copy: 'R-1' }), lane('run', { started_at: minutesAgo(3), copy: 'L-7' })] })]);
+    const rules = loadRules();
+    const chip = within(item('run')).getByRole('button', { name: c.copyLabel('L-7') });
+    expect(cascaded(chip, rules, 'background', wide)).toBe('var(--bg-app)');
+    expect(cascaded(chip, rules, 'background', { ...wide, hover: [chip] })).toBe('var(--bg-hover-strong)');
+    expect(cascaded(item('run'), rules, 'background', wide)).toBe('var(--bg-elevated)');
+    const reqChip = within(item(`%${ROOT}`)).getByRole('button', { name: c.copyLabel('R-1') });
+    expect(cascaded(reqChip, rules, 'background', wide)).toBe('var(--bg-elevated)');
+  });
+
+  describe('STFIX1-P3-2 칸반 항목 404 dismiss → 포커스 같은 항목 링크 → 번호 칩 → 상태판 h2(≠ body)', () => {
+    type Pending = { resolve: (r: { ok: false; status: 404 }) => void };
+    function renderDismiss(items: StatusBoardItem[]) {
+      const pending: Pending[] = [];
+      const onDismiss = vi.fn(() => new Promise<{ ok: false; status: 404 }>((resolve) => pending.push({ resolve })));
+      const view = renderStages([board({ items })], { onDismiss });
+      return { ...view, pending };
+    }
+    async function dismiss404(id: string, pending: Pending[]) {
+      const button = within(item(id)).getByRole('button', { name: new RegExp(c.dismissLabel('').trim() + '$', 'u') });
+      button.focus();
+      fireEvent.click(button);
+      await act(async () => pending[0]!.resolve({ ok: false, status: 404 }));
+      expect(item(id).querySelector('.status-row-dismiss')).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+    }
+
+    it('STFIX1-P3-2 링크 있는 레인 → 같은 항목 링크, refresh 1회', async () => {
+      const { pending, refresh } = renderDismiss([request(), lane('f', { state: 'failed', dismiss: true, copy: 'F-1', started_at: minutesAgo(9) })]);
+      await dismiss404('f', pending);
+      expect(document.activeElement).toBe(within(item('f')).getByRole('link'));
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('STFIX1-P3-2 링크 없는 레인(번호 칩 있음) → 같은 항목 번호 칩', async () => {
+      const { pending } = renderDismiss([request(), lane('f', { state: 'failed', dismiss: true, copy: 'F-1', link: { conversation_id: U(99), message_id: ROOT } })]);
+      expect(item('f').querySelector('a')).toBeNull();
+      await dismiss404('f', pending);
+      expect(document.activeElement).toBe(within(item('f')).getByRole('button', { name: c.copyLabel('F-1') }));
+    });
+
+    it('STFIX1-P3-2 링크·번호 칩 모두 없음 → 상태판 h2', async () => {
+      const { pending } = renderDismiss([request(), lane('f', { state: 'failed', dismiss: true, link: { conversation_id: U(99), message_id: ROOT } })]);
+      await dismiss404('f', pending);
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Jarvis 진행 현황' }));
+    });
   });
 });

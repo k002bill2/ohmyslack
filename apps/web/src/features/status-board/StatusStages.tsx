@@ -111,12 +111,13 @@ function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href,
   );
 }
 
-/** 칸 1개: 단계 이름(항상 DOM — 넓은 배치는 시각적으로만 숨김) + 그 이름으로 labelled된 목록, 비면 「—」(is-empty — 쌓기 배치에서 칸째 숨김)·「레인 없음」. */
+/** 칸 1개: 단계 이름(항상 DOM — 넓은 배치는 시각적으로만 숨김, 항목 칸은 aria-hidden) + 그 이름으로 labelled된 목록, 비면 「—」(is-empty — 쌓기 배치에서 칸째 숨김)·「레인 없음」. */
 function StageCell({ stage, nameId, name, empty, children }: { readonly stage: 'intake' | 'run' | 'done' | 'fail'; readonly nameId: string; readonly name: string; readonly empty: string; readonly children: readonly ReactElement[] }) {
   const blank = children.length === 0 && empty === STATUS_BOARD_COPY.stageEmptyCell;
   return (
     <div className={`status-stage-cell is-${stage}${blank ? ' is-empty' : ''}`}>
-      <span className="status-stage-name" id={nameId}>
+      {/* 항목 칸은 ul이 aria-labelledby로 이 이름을 읽으므로 span은 접근 트리에서 뺀다(중복 낭독 0 — labelledby는 hidden 요소도 이름 계산). 빈 칸은 「—」·「레인 없음」 맥락으로 남긴다. */}
+      <span className="status-stage-name" id={nameId} {...(children.length > 0 ? { 'aria-hidden': true } : {})}>
         {name}
       </span>
       {children.length > 0 ? (

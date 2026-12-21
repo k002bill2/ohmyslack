@@ -21,6 +21,8 @@ export interface StatusFocusKey {
   /** STF2: 열 때 그 행의 group과 그 group 항목 id 순서 — 돌아오면 화면이 다시 마운트되므로 키에 싣는다(메모리만). */
   readonly group?: string;
   readonly groupItems?: readonly string[];
+  /** STF2 칸반 보기: 열 때 그 상태판 전체 항목의 렌더 순서(`stageOrder`, 종결된 요청 합성 키 포함, 메모리만). 있으면 group 대신 이 순서로 다음 → 이전. */
+  readonly stageItems?: readonly string[];
 }
 
 export interface StatusBoardScreenProps {
@@ -54,25 +56,36 @@ const boardHeading = (bot: string) => `[data-status-board="${CSS.escape(bot)}"] 
 const groupLinkSelector = (bot: string, group: string, itemId: string) =>
   `[data-status-board="${CSS.escape(bot)}"] [data-status-group="${CSS.escape(group)}"] ${linkSelector({ botUserId: bot, itemId })}`;
 
-/** 연 행 키에 그 행의 group·group 항목 id 순서를 싣는다(STF2). */
-function withGroup(key: StatusFocusKey, boards: readonly StatusBoardView[]): StatusFocusKey {
+/** 연 행 키에 그 행의 group·group 항목 id 순서(목록 보기) 또는 상태판 렌더 순서(칸반 보기)를 싣는다(STF2). */
+function withGroup(key: StatusFocusKey, boards: readonly StatusBoardView[], display: StatusDisplay): StatusFocusKey {
   const items = boards.find((b) => b.botUserId === key.botUserId)?.items ?? [];
+  if (display === 'stages') return Object.freeze({ ...key, stageItems: Object.freeze(stageOrder(items)) });
   const group = items.find((i) => i.id === key.itemId)?.group;
   return group === undefined ? key : Object.freeze({ ...key, group, groupItems: Object.freeze(items.filter((i) => i.group === group).map((i) => i.id)) });
 }
 
 /**
  * STF2 복귀 대상(현재 DOM): 연 행 링크 → 열 때 같은 group의 다음 링크 행 → 이전 링크 행(지금도 그 group에 있을 때만) → 상태판 h2.
+ * 칸반 보기에서 연 키(stageItems)면 group 대신 열 때 렌더 순서(stageOrder)의 다음 → 이전 링크 항목 → 상태판 h2.
  * 없으면 null(호출부가 h1). group이 없는 키면 연 행 링크 → 상태판 h2.
  */
 function restoreTarget(el: HTMLElement, key: StatusFocusKey): HTMLElement | null {
   const exact = el.querySelector<HTMLElement>(linkSelector(key));
   if (exact !== null) return exact;
+  if (key.stageItems !== undefined) return stageSibling(el, key, key.stageItems) ?? el.querySelector<HTMLElement>(boardHeading(key.botUserId));
   const { group, groupItems: order = [] } = key;
   const at = order.indexOf(key.itemId);
   const candidates = group === undefined || at < 0 ? [] : [...order.slice(at + 1), ...order.slice(0, at).reverse()];
   const sibling = candidates.map((id) => el.querySelector<HTMLElement>(groupLinkSelector(key.botUserId, group ?? '', id))).find((t) => t !== null);
   return sibling ?? el.querySelector<HTMLElement>(boardHeading(key.botUserId));
+}
+
+/** 칸반 보기 STF2: 열 때 순서에서 연 항목 다음 → 이전(가까운 순)으로 지금 DOM에 링크가 있는 첫 항목. */
+function stageSibling(el: HTMLElement, key: StatusFocusKey, order: readonly string[]): HTMLElement | null {
+  const at = order.indexOf(key.itemId);
+  if (at < 0) return null;
+  const candidates = [...order.slice(at + 1), ...order.slice(0, at).reverse()];
+  return candidates.map((id) => el.querySelector<HTMLElement>(linkSelector({ botUserId: key.botUserId, itemId: id }))).find((t) => t !== null) ?? null;
 }
 
 /** 상태판별 포커스 가능한 행(링크 또는 번호 칩) id(STF3 대체 대상 판정용). 단계 보기는 종결된 요청 행(합성 키, 링크만)도 포함. */
@@ -188,7 +201,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
     void refresh();
   };
 
-  const open = (href: string, key: StatusFocusKey | null) => props.onOpen(href, key === null ? null : withGroup(key, boards ?? []));
+  const open = (href: string, key: StatusFocusKey | null) => props.onOpen(href, key === null ? null : withGroup(key, boards ?? [], display));
 
   const renderBoard = (board: StatusBoardView) => {
     const headingId = `${titleId}-${board.botUserId}`;

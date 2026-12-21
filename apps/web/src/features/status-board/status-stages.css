@@ -211,6 +211,22 @@
   display: flex;
   align-items: flex-start;
 }
+/* 레인 카드는 4열 칸(넓은 배치 ≈ 142–200px)이라 「확인」을 오른쪽 열로 두면 본문이 짓눌려 번호 칩과 겹친다 → 2열 유지, 「확인」은 본문 열 2행. */
+.status-stage-item.is-lane:has(.status-stage-end) {
+  grid-template-columns: 1rem minmax(0, 1fr);
+}
+.status-stage-item.is-lane .status-stage-end {
+  grid-column: 2;
+  justify-self: start;
+  margin-top: var(--space-1);
+}
+/* 레인 카드 면(--bg-elevated) 위 번호 칩은 카드와 같은 면이면 버튼 경계가 사라진다 → 상태판 면 --bg-app, hover는 기존 칩 hover 토큰. */
+.status-stage-item.is-lane .status-row-copy {
+  background: var(--bg-app);
+}
+.status-stage-item.is-lane .status-row-copy[data-state='idle']:hover {
+  background: var(--bg-hover-strong);
+}
 .status-stage-unlinked {
   padding: 0 var(--space-1) var(--space-1);
 }

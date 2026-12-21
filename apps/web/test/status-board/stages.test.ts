@@ -155,3 +155,16 @@ describe('STKANBAN 칸 배정·렌더 순서', () => {
     expect(stageOrder(items)).toEqual(['%' + R, 'r', 'd', 'f', 'closed:' + R2, 'c-done', 'c-fail', 'free']);
   });
 });
+
+describe('STFIX1-P3-2 시각 이상값 경과 0 클램프(UI_STATES §2-24-5)', () => {
+  it('STFIX1-P3-2 ended_at < started_at → 범위 그대로 + 경과 「1분 미만」(음수 0)', () => {
+    expect(laneMeta(lane('d', R, { state: 'done', startedAt: ago(10), endedAt: ago(30) }), now)).toBe('오후 2:50–2:30 · 1분 미만');
+    expect(laneMeta(lane('f', R, { state: 'failed', startedAt: ago(5), endedAt: ago(65) }), now)).toBe('오후 2:55–1:55 · 1분 미만');
+  });
+
+  it('STFIX1-P3-2 미래 started_at(시계 < 시작) → 레인·요청 경과 「1분 미만」(음수 0)', () => {
+    expect(laneMeta(lane('r', R, { state: 'running', startedAt: ago(-30) }), now)).toBe('오후 3:30 시작 · 1분 미만 경과');
+    const own = groupStages([req({ startedAt: ago(-90) })]).requests[0]!;
+    expect(requestMeta(own, now)).toBe('오후 4:30 접수 · 1분 미만 경과');
+  });
+});
