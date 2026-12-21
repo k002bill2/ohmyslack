@@ -111,6 +111,16 @@ describe('닫기 X 아이콘 버튼 CSS(스레드 X와 같은 규칙)', () => {
     expect(cascaded(button, rules, 'height', { media: mediaFor(WIDE_COARSE) })).toBe('44px');
   });
 
+  it('정밀 포인터 wide 36×36을 밀어 올리는 최소 크기·테두리 선언이 이기지 않는다(공통 버튼 min-height 44 누수 방지)', () => {
+    const media = mediaFor(WIDE_FINE);
+    const targets = [dialogClose('wide').button, screenClose('space'), screenClose('member-admin')];
+    for (const el of targets) {
+      for (const prop of ['min-height', 'min-block-size', 'min-width', 'min-inline-size', 'border-width', 'border-style', 'background-color']) {
+        expect(cascaded(el, rules, prop, { media }), prop).toBeUndefined();
+      }
+    }
+  });
+
   it('hover: 글자 --text, Dialog 안 면 --bg-hover-strong, 화면 머리 면 --bg-hover', () => {
     const { button } = dialogClose('wide');
     const media = mediaFor(WIDE_FINE);
