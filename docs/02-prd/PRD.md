@@ -1,4 +1,4 @@
-# PRD — ohmyslack (내부 코드명) v1.4
+# PRD — ohmyslack (앱 이름, ADR-009) v1.4
 
 - 상태: R3 최종안 / 최종 채택: 영환님
 - 작성자: GPT-Sol / 작성일: 2026-11-07

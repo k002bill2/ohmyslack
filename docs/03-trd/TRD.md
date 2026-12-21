@@ -5,7 +5,7 @@ status: active
 created: 2026-11-07
 ---
 
-# TRD — ohmyslack (내부 코드명)
+# TRD — ohmyslack (앱 이름, ADR-009)
 
 - 상태: R3 최종안 (R3.3 개정, 2026-11-08 ADR-001 채택; R3.5 문서 첨부 계약 §6-1-1, 2026-11-13 — 구현 대기; R3.6 정본 정합 — 415 하위 코드·텍스트 계열 첨부·기기 세션 계약, 2026-11-13 — 구현 대기; R3.7 첨부 표시 순서 = 요청 `attachment_ids` 순서·`attachments.bind_order`, 2026-11-14)
 - 작성자: GPT-Luna

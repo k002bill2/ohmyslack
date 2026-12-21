@@ -29,8 +29,19 @@ describe('AuthBrand 심볼·워드마크(ADR-009)', () => {
     expect(wordmark?.textContent).toBe(APP_NAME);
     expect(APP_NAME).toBe('ohmyslack');
     expect(wordmark?.getAttribute('aria-hidden')).toBeNull();
-    const order = [...(container.querySelector('.auth-brand')?.children ?? [])].map((el) => el.tagName + (el.className ? `.${el.className}` : ''));
-    expect(order).toEqual(['PICTURE', 'P.auth-wordmark', 'H1', 'P']);
-    expect(screen.getByRole('heading', { level: 1, name: '로그인' })).toBeTruthy();
+    const symbol = container.querySelector('img');
+    const word = screen.getByText(APP_NAME);
+    const heading = screen.getByRole('heading', { level: 1, name: '로그인' });
+    const intro = screen.getByText('안내');
+    const follows = (a: Element | null, b: Element): boolean => ((a?.compareDocumentPosition(b) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(symbol, word)).toBe(true);
+    expect(follows(word, heading)).toBe(true);
+    expect(follows(heading, intro)).toBe(true);
+  });
+
+  it('title·intro 없는 <AuthBrand />(초대 화면 분기): 워드마크만 있고 h1 없음', () => {
+    render(<AuthBrand />);
+    expect(screen.getByText(APP_NAME)).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
   });
 });

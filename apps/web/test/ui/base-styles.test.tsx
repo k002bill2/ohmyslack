@@ -132,13 +132,15 @@ describe('로고 심볼 CSS(ADR-009)', () => {
   });
 });
 
-describe('폰트는 SW precache 대상이 아니다', () => {
+describe('PUBLIC_SHELL precache 목록', () => {
   it('PUBLIC_SHELL에 로그인·사이드바 심볼 2종이 있고 원본 SVG(source·maskable-source)는 없다(ADR-009)', () => {
     expect(PUBLIC_SHELL).toContain('icons/symbol-light.svg');
     expect(PUBLIC_SHELL).toContain('icons/symbol-dark.svg');
     expect(PUBLIC_SHELL.filter((name) => /source\.svg$/.test(name))).toEqual([]);
   });
+});
 
+describe('폰트는 SW precache 대상이 아니다', () => {
   it('PUBLIC_SHELL에 fonts/ 항목이 없다', () => {
     expect(PUBLIC_SHELL.filter((name) => name.startsWith('fonts/'))).toEqual([]);
   });

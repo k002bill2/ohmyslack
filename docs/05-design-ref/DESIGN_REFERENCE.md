@@ -1,4 +1,4 @@
-# 디자인 레퍼런스 — ohmyslack (내부 코드명) v1.0
+# 디자인 레퍼런스 — ohmyslack v1.0
 
 - 상태: **R3 최종안** / 작성자: Claude-Fable (pubkey `2f4fc939…`) / 작성일: 2026-11-07 / 최종 채택: 영환님
 - 입력: `docs/00-research/BUZZ_ROUND3_FINAL.md`(§1–3), `docs/00-research/BUZZ_ROUND2_DOCS.md`(0절 확정 결정), `CLEANROOM.md`, `docs/02-prd/PRD.md`(GPT-Sol **R3 v1.2**), `docs/03-trd/TRD.md`(GPT-Luna **R3**), `docs/04-dev-design/DEV_DESIGN.md`(Claude-Opus **R3**), R2 리뷰 `docs/06-reviews/{GPT-Sol,GPT-Luna,Claude-Opus}.md`의 디자인 항목, `docs/00-research/buzz/Claude-Fable.md`(1차 A, T8 트레이드 드레스 조항)
@@ -40,7 +40,7 @@
 | 영역 | 피하는 것 | 우리 선택 |
 |---|---|---|
 | 색 | 짙은 자주·포도색 계열(색상 280–330°, 저명도·고채도)을 **사이드바 전면 배경**으로 쓰는 조합. 밝은 본문 + 짙은 유채색 사이드바 구조 자체 | 사이드바와 본문을 **같은 중성 스케일**의 단계 차이(Radix step 2 vs step 1)로 구분. 액센트는 면이 아니라 선·텍스트·배지에만 |
-| 아이콘·로고 | `#`(옥토소프)·네모 안의 `#`·격자·4색 바람개비 류의 심볼 로고, 다색 조합 로고 | 독자 제작 심볼(§9-1, 2026-12-21 채택: 날개 달린 말풍선 — 단일 teal 말풍선 + 흰 날개, ADR-009). 채널 표시는 Lucide `hash` **아이콘을 UI 글리프**로만 쓰고 로고에는 쓰지 않음 |
+| 아이콘·로고 | `#`(옥토소프)·네모 안의 `#`·격자·4색 바람개비 류의 심볼 로고, 다색 조합 로고 | 독자 제작 심볼(§9-1, 2026-12-21 채택: 날개 달린 말풍선 — 라이트 = 검정 말풍선 + teal 날개, 다크·타일 = teal 말풍선 + 흰 날개, ADR-009). 채널 표시는 Lucide `hash` **아이콘을 UI 글리프**로만 쓰고 로고에는 쓰지 않음 |
 | 폰트 | Slack 전용 서체 및 그와 유사한 라운드 그로테스크 조합 | Pretendard(본문)·JetBrains Mono(코드) |
 | 사운드 | 모든 알림·전송·호출 사운드 파일 | **MVP 사운드 없음.** v1 이후 Web Audio로 자체 합성하거나 CC0 출처만 |
 | 이모지 | 타사 이모지 이미지 세트 동봉 | 시스템 네이티브 이모지(폰트 미동봉). v1 후보: Noto Color Emoji(OFL)·Fluent UI Emoji(MIT) |
@@ -61,7 +61,7 @@
    - 위 밖의 `*.png|jpg|svg|ico|webp|woff|woff2|mp3|wav|ogg`는 실패.
 3. 토큰에 쓰인 색상 중 **색상 280–330°, 명도 ≤ 35%, 채도 ≥ 40%** 인 값이 `surface`(면) 역할 토큰에 없다. **라이트·다크 두 스킴 모두** 검사한다.
 4. 대비: 텍스트 역할 토큰은 대응 배경에서 4.5:1 이상, 비텍스트(보더·포커스 링·아이콘)는 3:1 이상 — 두 스킴 모두(§7-1). **예외(2026-11-16 영환님 결정 A1):** 컴포넌트를 식별하는 경계가 아닌 장식 구분선·패널 테두리(`--border-subtle`, `--danger-line`)는 WCAG 1.4.11 대상 밖이라 `surface` 역할로 두고 대비를 재지 않는다. 조작 대상의 유일한 시각 경계(입력란·분할 손잡이 등)는 3:1 토큰(`--border`)만 쓴다. **예외(2026-12-17 영환님 결정, composer-polish):** 작성기 카드 테두리는 `--border-subtle`(장식)을 허용한다 — 작성기는 placeholder(`--text-muted` ≥4.5:1)·도구 아이콘·전송 버튼으로 식별되고, 포커스 시 `--accent-solid` 테두리 + 2px `--focus-ring` 링으로 3:1을 넘는다. 다른 입력란(검색·다이얼로그 입력 등)은 계속 `--border`.
-5. `manifest.webmanifest`의 `name`·`short_name`에 `slack` 부분 문자열이 없다(대소문자 무시). **예외(ADR-009):** 값이 정확히 자체 이름 `ohmyslack`이면 통과 — 대소문자·접두·접미 변형(`OhMySlack`, `ohmyslack clone`, `myslack`)은 계속 실패(`tools/check-design-tokens.ts` `OWN_APP_NAME`).
+5. `manifest.webmanifest`의 `name`·`short_name`에 `slack` 부분 문자열이 없다(대소문자 무시). **예외(ADR-009):** 값이 **정확히**(원문 일치 — 공백·유사문자·서식문자 변형 불허) 자체 이름 `ohmyslack`이면 통과 — 대소문자·접두·접미 변형(`OhMySlack`, `ohmyslack clone`, `myslack`)은 계속 실패(`tools/check-design-tokens.ts` `OWN_APP_NAME`).
 6. 디자인 산출물(Figma·이미지)이 저장소에 들어오면 PR 본문에 출처 한 줄이 있다(2항과 동일 규칙, 수동 QA-FR-OPS-04가 확인).
 
 ---
@@ -571,8 +571,8 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 
 ### 9-1. 심볼 원칙
 
-1. **독자 제작 심볼** 1개(2026-12-21 채택: 말풍선 + 날개, 영환님 Figma, ADR-009). `#`·격자·4색 바람개비·모노그램 S는 배제. 말풍선 모티프는 영환님 결정으로 허용하되 Slack 로고(`#` 및 다색)와 구별되도록 단일 teal 말풍선 + 흰 날개를 유지한다. (이전 후보 "두 개의 겹친 원호"·"오프셋된 두 사각 모서리"는 폐기 — 이력.)
-2. 심볼 색은 로고 전용 값(teal `#02BDAE`, 흰 날개 `#F4F8FA`, 깃 선 `#022331`, 앱 아이콘 타일 `#10182A`)이며 UI 색 토큰이 아니다(`docs/07-ui-spec/ASSETS.md` §2). 그라데이션·그림자 없음(maskable 원형 크롭에서 안전).
+1. **독자 제작 심볼** 1개(2026-12-21 채택: 말풍선 + 날개, 영환님 Figma, ADR-009). `#`·격자·4색 바람개비·모노그램 S는 배제. 말풍선 모티프는 영환님 결정으로 허용하되 Slack 로고(`#` 및 다색)와 구별되도록 단색 말풍선 + 단색 날개의 2색 구성을 유지한다. (이전 후보 "두 개의 겹친 원호"·"오프셋된 두 사각 모서리"는 폐기 — 이력.)
+2. 심볼 색은 로고 전용 값이며 — 라이트 `symbol-light.svg` = 검정 말풍선 + teal `#02BDAE` 날개 + `#10182A` 외곽, 다크·타일 `symbol-dark.svg`·`source.svg` = teal 말풍선 + `#F4F8FA` 날개 + `#022331` 깃 선 — UI 색 토큰이 아니다(`docs/07-ui-spec/ASSETS.md` §2). 그라데이션·그림자 없음(maskable 원형 크롭에서 안전).
 3. 심볼은 SVG 원본을 저장소 `apps/web/public/icons/source.svg`에 두고, PR 본문에 "독자 제작, 참고 출처 없음"을 기록(CLEANROOM 4-1, 개발설계서 W-04b).
 
 ### 9-2. 산출물 세트 (TRD §6 정본 인용 대상)
@@ -664,7 +664,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 6. **토큰 린트(`check:design-tokens`):** 두 스킴 모두 대비 4.5:1/3:1 통과, §2-3-3 색 규칙 위반 0, 모든 토큰에 `source`·`license`.
 7. **다크 모드:** `prefers-color-scheme: dark`에서 SCR-01~05 렌더, `theme-color` 다크 메타 적용.
 8. **IME:** §7-4 매트릭스 7항목 × 4환경 통과(수동).
-9. **PWA:** `manifest`·§9-2 아이콘 전부 존재, `short_name` 금지어 0, favicon 2종 경로 일치.
+9. **PWA:** `manifest`·§9-2 아이콘 전부 존재, `short_name` 금지어 0(§2-3-5 자체 이름 `ohmyslack` 예외, ADR-009), favicon 2종 경로 일치.
 10. **에셋 경로:** §2-3-2 허용 경로 밖 이미지·폰트·오디오 0개, `docs/**`·`qa/manual/**` 이미지에 출처 한 줄.
 11. **S1·S3 흐름(§10-2):** 합성 A/B/C로 화면 단위 끝까지 재현, 비참여자 404 화면에 멤버·이름 노출 0.
 
