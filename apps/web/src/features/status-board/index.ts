@@ -1,4 +1,4 @@
-export { StatusBoardScreen, type StatusBoardScreenProps, type StatusFocusKey } from './StatusBoardScreen.js';
+export { StatusBoardScreen, type StatusBoardScreenProps, type StatusDisplay, type StatusFocusKey } from './StatusBoardScreen.js';
 export { StatusBoardLink, type StatusBoardLinkProps } from './StatusBoardLink.js';
 export { StatusBoardRow, itemHref, type StatusBoardRowProps } from './StatusBoardRow.js';
 export type { StatusDismissHandler } from './StatusRowDismiss.js';

@@ -2089,6 +2089,11 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-279 | `RETRY_LABEL`(재사용) | 「다시 시도」 | 실패 상태 버튼 글자 — 새 문자열 아님 |
 | G-280 | `STATUS_BOARD_COPY.dismissGone` | 「이미 정리된 항목입니다」 | 404 행 안 안내(`role="status"`) 후 목록 재조회 |
 | G-281 | `STATUS_BOARD_COPY.dismissLabel(label)` · `dismissRetryLabel(label)` | 「{label} 확인」 · 「{label} 확인 다시 시도」 | 버튼 접근 이름·`title`(보이는 글자 포함 — 2.5.3) |
+| G-282 | `STATUS_BOARD_COPY.viewGroup` · `viewList` · `viewStages` | 「보기」 · 「목록」 · 「칸반」 | /status 보기 전환 role=group 이름 · 버튼(aria-pressed), U §2-24-23. 「단계」 → 「칸반」(stgantt-kanban, 영환님 용어). 참고 출처: 영환님 요청 2026-12-21 |
+| G-283 | `STATUS_BOARD_COPY.stageIntake` · `stageRunning` · `stageClosedRequest` · `stageUnlinked` · `stageNoLanes` · `stageEmptyCell` | 「요청」 · 「레인」 · 「종결된 요청」 · 「요청 미연결」 · 「레인 없음」 · 「—」 | 칸반 보기 열 머리·칸 단계 이름(칸 목록 aria-labelledby)·행·섹션 h3·빈 칸. 「접수」 → 「요청」, 「실행 중」 → 「레인」, `stageEnded` 「종결」은 G-286 두 키로 나눔(stgantt-kanban). 참고 출처: 일반 관념(칸반 보드·스윔레인) |
+| G-286 | `STATUS_BOARD_COPY.stageDone` · `stageFailed` | 「완료」 · 「실패」 | 칸반 보기 완료(done)·실패(failed) 칸 열 머리·단계 이름(칸 목록 aria-labelledby), U §2-24-23. 참고 출처: 영환님 요청 2026-12-21(요청 > 레인 > 완료 혹은 실패) |
+| G-284 | `STATUS_BOARD_COPY.laneRange(s, e, d)` · `laneStarted(s)` · `elapsed(d)` · `laneNotStarted` · `startUnknown` · `durationUnderMinute` · `durationMinutes(m)` · `durationHours(h, m)` · `metaSeparator` | 「{시작}–{끝} · {소요}」 · 「{시작} 시작」 · 「{소요} 경과」 · 「시작 전」 · 「시작 시각 없음」 · 「1분 미만」 · 「{m}분」 · 「{h}시간 {m}분」 · 「 · 」 | 레인 메타 줄 = 링크 설명(aria-describedby). 진행 = 시작 + 경과, 끝만 있으면 G-259 `endedAt` 재사용. 참고 출처: 일반 관념 |
+| G-285 | `STATUS_BOARD_COPY.requestReceived(t)` · `firstLaneFrom(t)` | 「{시각} 접수」 · 「첫 레인 {시각} 기준」 | 요청 메타 줄(started_at 있으면 접수 + G-284 경과, 없으면 첫 레인 기준). 참고 출처: 영환님 요청 2026-12-21 |
 
 - 3단계 compact 대화 머리 칩(U §2-24-21, stboard-mchip): **새 문자열 0 — 새 G 번호 없음.** 접근 이름 = G-253 `title` + 구분자 + G-254 `badgeLabel(n)`/`badgeLabelAlert(n, m)`(사이드바 행과 같은 문장), 강조 접두 = G-254 `alertMark`. 참고 출처: 일반 관념(헤더 상태 칩).
 

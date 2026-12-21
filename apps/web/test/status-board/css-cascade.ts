@@ -28,6 +28,7 @@ export const CSS_ORDER = [
   'features/members/members.css', // features/members/index.ts:2
   'features/search/search.css', // features/search/SearchBox.tsx:7(AppShell.tsx → ../search 경유)
   'features/status-board/status-board.css', // features/status-board/StatusBoardLink.tsx:5(sidebar/Sidebar.tsx → ../status-board 경유, refresh.css보다 앞)
+  'features/status-board/status-stages.css', // features/status-board/StatusStages.tsx(StatusBoardScreen.tsx → status-board.css 다음 import)
   'features/unreads/unreads.css', // features/unreads/UnreadsScreen.tsx:9
   'features/thread/thread.css', // features/thread/index.ts:2
   'features/pwa/pwa.css', // features/pwa/index.ts:2
@@ -170,14 +171,24 @@ function testable(sel: string, pseudo: string | undefined): string | null {
   if (pseudo === undefined) return /::/u.test(withState) ? null : withState;
   return withState.endsWith(pseudo) ? withState.slice(0, -pseudo.length) : null;
 }
-/** el에 걸리는 모든 규칙에서 prop의 승자 값: !important → 특이도 → 소스 순서 → 같은 본문 안 마지막 선언. */
-export function cascaded(el: Element, rules: readonly Rule[], prop: string, ctx: CascadeContext = {}): string | undefined {
+const declsCache = new WeakMap<Rule, [string, string][]>();
+const declsOfRule = (rule: Rule): [string, string][] => {
+  const hit = declsCache.get(rule);
+  if (hit !== undefined) return hit;
+  const parsed = declsOf(rule.body);
+  declsCache.set(rule, parsed);
+  return parsed;
+};
+/** el에 걸리는 모든 규칙에서 props 각각의 승자 값(없으면 undefined): !important → 특이도 → 소스 순서 → 같은 본문 안 마지막 선언. 속성을 선언하지 않는 규칙은 선택자 매칭(jsdom, 비쌈) 전에 건너뛰고, 한 번의 규칙 순회로 여러 속성을 구한다. */
+export function cascadedMany(el: Element, rules: readonly Rule[], props: readonly string[], ctx: CascadeContext = {}): Record<string, string | undefined> {
   const { media = () => true, pseudo, hover = [], focusVisible = [] } = ctx;
   hover.forEach((h) => h.setAttribute(HOVER_MARK, ''));
   focusVisible.forEach((f) => f.setAttribute(FOCUS_MARK, ''));
-  const found: Decl[] = [];
+  const found = new Map<string, Decl[]>(props.map((p) => [p, []]));
   try {
     for (const rule of rules) {
+      const wanted = declsOfRule(rule).flatMap(([p, v], index) => (found.has(p) ? [{ p, v, index }] : []));
+      if (wanted.length === 0) continue;
       if (!rule.media.every(media)) continue;
       const matched = rule.selectors
         .filter((sel) => {
@@ -192,23 +203,30 @@ export function cascaded(el: Element, rules: readonly Rule[], prop: string, ctx:
         .map(specificity)
         .reduce<Spec | undefined>((best, s) => (best === undefined || cmp(s, best) > 0 ? s : best), undefined);
       if (matched === undefined) continue;
-      declsOf(rule.body).forEach(([p, v], index) => {
-        if (p !== prop) return;
+      for (const { p, v, index } of wanted) {
         const important = /!important$/u.test(v);
-        found.push({ value: v.replace(/\s*!important$/u, ''), important, spec: matched, order: rule.order, index });
-      });
+        found.get(p)?.push({ value: v.replace(/\s*!important$/u, ''), important, spec: matched, order: rule.order, index });
+      }
     }
   } finally {
     hover.forEach((h) => h.removeAttribute(HOVER_MARK));
     focusVisible.forEach((f) => f.removeAttribute(FOCUS_MARK));
   }
-  const win = found.reduce<Decl | undefined>((best, d) => {
-    if (best === undefined) return d;
-    const byImportant = Number(d.important) - Number(best.important);
-    const order = byImportant || cmp(d.spec, best.spec) || d.order - best.order || d.index - best.index;
-    return order >= 0 ? d : best;
-  }, undefined);
-  return win?.value;
+  return Object.fromEntries(
+    props.map((p) => {
+      const win = (found.get(p) ?? []).reduce<Decl | undefined>((best, d) => {
+        if (best === undefined) return d;
+        const byImportant = Number(d.important) - Number(best.important);
+        const order = byImportant || cmp(d.spec, best.spec) || d.order - best.order || d.index - best.index;
+        return order >= 0 ? d : best;
+      }, undefined);
+      return [p, win?.value];
+    }),
+  );
+}
+/** el에 걸리는 모든 규칙에서 prop의 승자 값. */
+export function cascaded(el: Element, rules: readonly Rule[], prop: string, ctx: CascadeContext = {}): string | undefined {
+  return cascadedMany(el, rules, [prop], ctx)[prop];
 }
 
 export const loadRules = () => rulesOf(CSS_ORDER.map((f) => readFileSync(join(SRC, f), 'utf8')));

@@ -883,4 +883,31 @@ export const STATUS_BOARD_COPY = Object.freeze({
   dismissGone: '이미 정리된 항목입니다',
   dismissLabel: (label: string) => `${label} 확인`,
   dismissRetryLabel: (label: string) => `${label} 확인 다시 시도`,
+  /** G-282 /status 보기 전환(role=group 이름 · 버튼, aria-pressed) */
+  viewGroup: '보기',
+  viewList: '목록',
+  viewStages: '칸반',
+  /** G-283 칸반 보기 열 머리·칸 단계 이름 · 행·섹션 · 빈 칸(완료·실패 칸 이름은 G-286) */
+  stageIntake: '요청',
+  stageRunning: '레인',
+  /** G-286 칸반 보기 완료·실패 칸 이름 */
+  stageDone: '완료',
+  stageFailed: '실패',
+  stageClosedRequest: '종결된 요청',
+  stageUnlinked: '요청 미연결',
+  stageNoLanes: '레인 없음',
+  stageEmptyCell: '—',
+  /** G-284 레인 메타 줄(소요 표기 포함) */
+  laneRange: (start: string, end: string, dur: string) => `${start}–${end} · ${dur}`,
+  laneStarted: (start: string) => `${start} 시작`,
+  laneNotStarted: '시작 전',
+  startUnknown: '시작 시각 없음',
+  elapsed: (dur: string) => `${dur} 경과`,
+  durationUnderMinute: '1분 미만',
+  durationMinutes: (m: number) => `${m}분`,
+  durationHours: (h: number, m: number) => `${h}시간 ${m}분`,
+  metaSeparator: ' · ',
+  /** G-285 요청 메타 줄 */
+  requestReceived: (time: string) => `${time} 접수`,
+  firstLaneFrom: (time: string) => `첫 레인 ${time} 기준`,
 });
