@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { DIALOG_CLOSE_LABEL } from './copy.js';
+import { CloseIcon } from './icons.js';
 
 export interface DialogProps {
   /** 제목(G-26). `aria-labelledby`로 연결된다. */
@@ -277,8 +278,8 @@ export function Dialog({ title, onClose, busy = false, children, size = 'default
             {title}
           </h2>
           {headerActions}
-          <button type="button" className="dialog-close" disabled={busy} onClick={onClose}>
-            {DIALOG_CLOSE_LABEL}
+          <button type="button" className="dialog-close" aria-label={DIALOG_CLOSE_LABEL} title={DIALOG_CLOSE_LABEL} disabled={busy} onClick={onClose}>
+            <CloseIcon />
           </button>
         </div>
         <ParentDialog.Provider value={entry}>{typeof children === 'function' ? children({ titleId }) : children}</ParentDialog.Provider>

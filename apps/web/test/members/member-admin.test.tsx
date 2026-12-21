@@ -10,6 +10,7 @@ import { LiveApp } from '../../src/LiveApp.js';
 import { createHttpDataSource } from '../../src/data/http-source.js';
 import { formatExpiry, inviteLink, MemberAdmin } from '../../src/features/members';
 import { installViewport } from '../helpers/viewport.js';
+import { expectCloseIcon } from '../ui/close-icon-assert.js';
 import { FakeServer, ME, MemoryStorage, PEER, U, flush } from '../sync/fake-server.js';
 
 afterEach(() => {
@@ -383,6 +384,7 @@ describe('사이드바 진입점·경로(D §4-2)', () => {
     mount(adminServer());
     await settle();
     expect(page()).toBeTruthy();
+    expectCloseIcon(screen.getByRole('button', { name: '닫기' }));
     fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     await settle();
     expect(screen.queryByRole('main', { name: '멤버 관리' })).toBeNull();

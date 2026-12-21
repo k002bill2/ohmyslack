@@ -297,6 +297,7 @@ body {
 }
 .dialog-header {
   display: flex;
+  min-block-size: 44px;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-3);
@@ -313,9 +314,7 @@ body {
  * auth.css(.auth-card 범위)는 그대로 둔다 — 같은 값을 쓰되 로그인 화면 테스트 기대값을 바꾸지 않기 위해.
  */
 .btn,
-.dialog-close,
 .error-state button,
-.space-screen-header button,
 .channel-browser button,
 .create-channel button,
 .dm-starter button {
@@ -334,9 +333,40 @@ body {
   cursor: pointer;
 }
 .btn-secondary:hover,
-.dialog-close:hover,
 .error-state button:hover {
   background: var(--bg-hover);
+}
+/*
+ * 닫기 X 아이콘 버튼(Dialog·문서 미리보기 머리 .dialog-close, compact 화면 머리 .screen-close) — 스레드 X(refresh.css
+ * .thread-close-icon)와 같은 규칙: 테두리 0·투명 면·--text-muted, 터치·compact 44×44, 정밀 포인터 wide 36×36.
+ * Dialog 안 hover 면은 refresh.css `.dialog .dialog-close:hover`(--bg-hover-strong).
+ */
+.dialog-close,
+.screen-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dialog-close:hover,
+.screen-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+@media (pointer: fine) and (width > 640px) {
+  .dialog-close,
+  .screen-close {
+    width: 36px;
+    height: 36px;
+  }
 }
 /* 시안 R5: 기본 버튼은 채운 teal(auth.css 제출 버튼과 같은 역할 토큰), 위험 확인 버튼은 채운 red. */
 .btn-primary,

@@ -241,7 +241,7 @@ export const SHORTCUT_ROWS: readonly { readonly keys: string; readonly action: s
   { keys: '+ / = · - · 0 — 이미지 뷰어(본문 포커스)', action: '확대 · 축소 · 폭 맞춤 — 본문 위 Ctrl/⌘ + 휠도 확대/축소' },
 ]);
 
-/** CMP-18 Dialog 닫기 버튼(D §6 아이콘 표 「닫기 / 뒤로」 `x`, UI_STATES §2-8 「Esc·닫기(`x`)」). 아이콘 없이 텍스트로. */
+/** CMP-18 Dialog 닫기 버튼 접근 이름·title(D §6 아이콘 표 「닫기 / 뒤로」 `x`, UI_STATES §2-8 「Esc·닫기(`x`)」). 화면에는 X 아이콘만 그린다. */
 export const DIALOG_CLOSE_LABEL = '닫기';
 
 /** CMP-02 Sidebar(UI_STATES §2-3, D §6-2 CMP-02 버튼명·§10-1 SCR-03, D §4-2 설정 「로그아웃」). */

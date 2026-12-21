@@ -5,7 +5,7 @@ import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisible
 import { BADGE_CAP, PanelRightIcon, Sidebar, UsersIcon, cycleOrder } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
-import { BellIcon, UserIcon } from '../../ui/icons.js';
+import { BellIcon, CloseIcon, UserIcon } from '../../ui/icons.js';
 import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, ERROR_COPY, HISTORY_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
@@ -1553,8 +1553,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const memberAdmin = settings !== null && settings !== 'saved' && settings !== 'unreads' && settings !== 'reminders' && settings !== 'search' && settings !== 'status' && (
     <div className="member-admin-screen">
       {bp === 'compact' && (
-        <button type="button" className="btn btn-secondary" onClick={() => setSettings(null)}>
-          {DIALOG_CLOSE_LABEL}
+        <button type="button" className="screen-close" aria-label={DIALOG_CLOSE_LABEL} title={DIALOG_CLOSE_LABEL} onClick={() => setSettings(null)}>
+          <CloseIcon />
         </button>
       )}
       {settings === 'members' ? <MemberAdmin account={snap.account} {...memberApi} /> : <SessionList {...sessionApi} />}

@@ -99,7 +99,6 @@
 }
 .dialog-viewer > .dialog-header > .dialog-close {
   grid-area: close;
-  white-space: nowrap;
 }
 .doc-preview {
   display: flex;

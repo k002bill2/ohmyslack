@@ -161,7 +161,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 검색 2단계 필터·최근 검색(CMP-44 — 필터 칩 꺾쇠·칩 해제 ×·최근 검색 행·최근 항목 삭제 ×) | `chevron-right`(90° 회전) · `plus`(45° 회전 = ×) · `clock` (모두 재사용) | ✅ 새 아이콘 0 — 기존 `ChevronRightIcon`(폴더 접기와 같은 회전 규칙)·`PlusIcon`·`ClockIcon` 12–16px. 날짜 칩은 글리프 없음(텍스트만). 대안: Lucide `x`·`calendar` 새 글리프 — 재사용 우선으로 제외. 2026-12-13 search2-spec, UI_STATES §2-23-17·18 |
 | 멤버·관리자 | `users` (`shield` 미사용) | ✅ 16 격자 인라인 SVG(Lucide `users` 형태, 선 1.5), `features/sidebar/icons.tsx` `UsersIcon` — 환경설정 「멤버 관리」 탭(2026-12-13 prefs-modal-design) |
 | 기기(세션 목록 진입·행) | `smartphone` / `laptop` | ✅ / ✅ (`laptop` raw 200, Claude-Fable §5-3 2026-11-10) |
-| 환경설정 섹션 탭(CMP-34) | `user` · `bell` · `smartphone` · `users` (`user`만 신규 인라인, 나머지 재사용) | ✅ 16px, 실선 1.5px로 통일 — 24 격자 글리프(`ui/icons.tsx` `UserIcon`·`BellIcon`)는 탭 안에서 `stroke-width 2.25`, 16 격자 글리프(`SmartphoneIcon`·`UsersIcon`)는 선 1.5 그대로. 선택 탭 막대 `--accent-strong` 3px. 2026-12-13 영환님 지시, U CMP-34 |
+| 환경설정 섹션 탭(CMP-34) | `user` · `bell` · `smartphone` · `users` (`user`만 신규 인라인, 나머지 재사용) | ✅ 16px, 실선 1.5px로 통일 — 24 격자 글리프(`ui/icons.tsx` `UserIcon`·`BellIcon`)는 탭 안에서 `stroke-width 2.25`, 16 격자 글리프(`SmartphoneIcon`·`UsersIcon`)는 선 1.5 그대로. 선택 탭 = `--bg-active` 면 + 굵기 700(막대 없음). 2026-12-13 영환님 지시, U CMP-34 |
 | 코드 복사 / 복사됨 / 복사 실패 | `copy` / `check` / `x` | ✅ raw SVG 200 (2026-11-22) |
 | 저장된 항목(사이드바 행, FR-MSG-12) | `bookmark` | ✅ 16 격자에 직접 그린 인라인 SVG(Lucide `bookmark` 형태, 선 1.5), `ui/BookmarkIcon.tsx` 공용 — 사이드바·반응 칩 줄 「저장됨」 표시(2026-12-03 saved-icon·saved-chip, U §2-16-3·§2-16-4·ASSETS §8) |
 | 스레드 알림 켜짐 / 꺼짐(FR-MSG-15) | `bell` / `bell-off` | ✅ Lucide 24 격자 경로 그대로 인라인 SVG(선 2), `ui/icons.tsx` — 스레드 패널 헤더 토글 16px·스레드 요약 꺼짐 표지 12px(2026-12-07 thread-mute-web, U §2-19-2·§2-19-3·ASSETS §10) |
@@ -169,7 +169,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 진행 현황 사이드바 행(CMP-45, 「새 글」 아래) | `activity` | ⚠️ 빌드 시 확인 — 16 격자 인라인 SVG(Lucide 형태, `features/sidebar/icons.tsx` 규칙 선 1.5), `features/status-board/icons.tsx` `ActivityIcon`. 접힘 레일 실패 점은 아이콘 아님(`--danger-solid` 6px 원). 2026-12-13 stboard-spec, U §2-24-2 |
 | 진행 현황 항목 상태 6종(CMP-45 — `running`·`queued`·`waiting`·`failed`·`attention`·`done`) | `circle-play` · `circle-dashed` · `clock`(재사용) · `circle-x` · `triangle-alert` · `circle-check` | ⚠️ 빌드 시 확인 — Lucide 24 격자 경로 그대로 인라인 SVG(선 2) 16px, `features/status-board/icons.tsx`(`clock`은 `ui/icons.tsx` `ClockIcon` 재사용). 모양으로 6종 구분(색만 금지) + 숨김 상태 이름. 회전 애니메이션 0. `triangle-alert`는 끊김 줄 경고에도 재사용. 옛 이름 `alert-triangle`·`check-circle`·`x-circle`·`play-circle`은 쓰지 않는다. 2026-12-13 stboard-spec, U §2-24-10 |
 | 파일 첨부 / 문서 / 받기 | `paperclip` / `file-text` / `download` | ✅ 200 (Claude-Fable §5-3 2026-11-10) |
-| 문서 미리보기 머리 「받기」(CMP-42) | `download` (재사용) | ✅ 새 아이콘 0 — 카드와 같은 인라인 SVG, 「닫기」는 기존 Dialog 텍스트 버튼, 진행 원은 CSS 테두리(아이콘 아님). UI_STATES §2-21 |
+| 문서 미리보기 머리 「받기」(CMP-42) | `download` (재사용) | ✅ 새 아이콘 0 — 카드와 같은 인라인 SVG, 「닫기」는 X 아이콘 버튼(접근 이름·title 「닫기」), 진행 원은 CSS 테두리(아이콘 아님). UI_STATES §2-21 |
 | 음성 입력 / 정지(듣는 중) | `mic` / `square` | ✅ raw SVG 200 (2026-12-03 voice-input-spec). 경로 원문은 ASSETS §9 인용, 듣는 중 `square`는 채움. `mic-off`는 「음소거」로 오해돼 미채택(U §2-17-2) |
 | 사이드바 폴더 펼침 화살표(CMP-43) | `chevron-right` (펼침이면 90° 회전, 아이콘 1개) | ⚠️ 빌드 시 확인 — 16 격자 인라인 SVG(선 1.5, `features/sidebar/icons.tsx` 규칙)로 Lucide 형태를 다시 그림. 2026-12-12 sidebar-folders-design, U §2-22-12 |
 | 새 폴더(CMP-43, 사이드바 상단 동작 줄 맨 오른쪽) | `folder-plus` | ⚠️ 빌드 시 확인 — 같은 16 격자 인라인 SVG(Lucide 형태, 24 격자 경로의 2/3). 영환님 2026-12-13 지시로 folder-plus 복원·상단 동작 줄로 이동 — 같은 줄 「채널 만들기」 `+`와 글리프로 구분. U §2-22-2 |
@@ -462,7 +462,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 텍스트 뷰어 | `--font-mono` `--text-sm` `--leading-body`, `--bg-app` + 1px `--border-subtle` `--radius-md`, 안쪽 `--space-4` | `white-space: pre`, 가로 스크롤 |
 | CSV 머리글 | 바탕 `--bg-sidebar`, 아래 1px `--border`, 셀 안쪽 `--space-2`·`--space-3`, 행 구분 1px `--border-subtle` | sticky, 숫자 열 오른쪽 정렬 `tabular-nums` |
 | 진행 원(변환 중) | 20px, 2px `--border-subtle` + 위쪽 `--accent-solid` | 장식(`aria-hidden`), `prefers-reduced-motion`에서 회전 0 |
-| 「받기」·「닫기」 | 정밀 포인터 32px 이상, 터치·compact 44×44 이상, 「닫기」 `white-space: nowrap` | §6-5 「받기」 규칙과 같음 |
+| 「받기」·「닫기」 | 「받기」 정밀 포인터 32px 이상·터치·compact 44×44 이상, 「닫기」 X 아이콘 36/44 | §6-5 「받기」 규칙과 같음 |
 | 포커스 | 본문 영역 2px `--focus-ring`, `outline-offset: -2px` | 모달 가장자리에서 잘리지 않게 안쪽 |
 | 문서 페이지형 확대(CMP-42, docprev-pages 2026-12-17) | 이미지 뷰어 확대 행과 같은 컨트롤·크기·위치(보조 줄 맨 끝, 그룹 이름 G-275) | 상한 = min(300%, 1.5 × 원본 폭 / 폭 맞춤 폭), 쪽 폭 = min(본문, 원본) × 배율(사용자 정의 속성 `--doc-zoom`·`--doc-body-w`·`--doc-page-w`, `transform` 금지), 확대 중 목록 `max-content`(왼쪽 잘림 0)·끝 안내 sticky. 새 토큰·색·아이콘 0 (UI_STATES §2-21-13) |
 | 이미지 뷰어 확대(CMP-29, docprev-zoom 2026-12-16) | 컨테이너·머리 = 위 「모달 크기」·「머리」 행(머리 3열: 제목·메타 / 받기 / 닫기 — 형식 타일 없음). 보조 줄 = `.doc-preview-bar`(바탕 `--bg-app`, 아래 1px `--border-subtle`, 안쪽 `--space-2` `--space-4`). 컨트롤 간격 `--space-1`, 버튼 테두리 1px `--border` `--radius-sm`, 정밀 포인터 32×32, 터치·≤640 44×44(−/+는 coarse에서도 유지 — 본문 핀치·두 번 탭은 추가 수단, WCAG 2.5.1), 배율 텍스트 `--text-sm` `tabular-nums` 최소 5ch. 이미지 1px `--border-subtle` `--radius-sm` | 배율 50–300%(100% = 폭 맞춤, 기본 업스케일 0), 확대 = img CSS 폭(사용자 정의 속성 `--image-zoom-width`, `transform` 금지 — iOS 메모리), 가운데 정렬은 `margin-inline:auto`(flex 가운데 금지 — 넘친 왼쪽 잘림). 터치: 본문 `touch-action: pan-x pan-y`, 두 손가락 핀치(50–300%)·두 번 탭(100↔200%) — 같은 img CSS 폭. 새 토큰·색·아이콘 0 |

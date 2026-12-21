@@ -13,6 +13,18 @@ const BASE = {
   focusable: false,
 } as const;
 
+/**
+ * 닫기 X(D §6 아이콘 표 「닫기 / 뒤로」 `x`) — 16 격자 선 1.5. 스레드·Dialog·문서 미리보기·compact 화면 머리 닫기 공통.
+ * 접근 이름·title 「닫기」는 감싼 버튼이 가진다.
+ */
+export function CloseIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+      <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** 종(Lucide `bell`) — 스레드 알림 켜짐(CMP-40). */
 export function BellIcon({ size = 16 }: { readonly size?: number }) {
   return (

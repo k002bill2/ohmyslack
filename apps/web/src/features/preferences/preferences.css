@@ -55,8 +55,6 @@
 /* R-1 아이콘: 4탭 모두 16px. 24 격자(ui/icons) 글리프는 굵기 2.25 → 16px에서 1.5px로, 16 격자(선 1.5) 글리프와 같게. */
 .preferences-tab svg { flex: none; width: 16px; height: 16px; }
 .preferences-tab svg[viewBox='0 0 24 24'] { stroke-width: 2.25; }
-/* R-2 선택 탭: 면 + 굵기 + 막대(색만으로 구분하지 않음). */
-.preferences-tab[aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent-strong); }
 /* R-3 패널 머리: h3(내 계정·알림)와 컴포넌트 h1(기기·멤버)을 같은 상자로. 높이 44 = 탭 높이 → 첫 탭과 상단·중심 일치. */
 .preferences-panel-title,
 .preferences-panel h1.member-admin-title {
@@ -102,7 +100,6 @@
   .preferences-body { block-size: min(32rem, calc(90vh - 6rem)); }
   .preferences-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); overflow: visible; flex: none; }
   .preferences-tab { white-space: normal; padding: 0 var(--space-2); }
-  .preferences-tab[aria-selected='true'] { box-shadow: inset 0 -3px 0 var(--accent-strong); }
   .preferences-panel { flex: 1 1 auto; min-block-size: 0; max-block-size: none; }
   .preferences-panel .member-row .btn-secondary { min-block-size: 44px; } /* 터치 44px */
 }

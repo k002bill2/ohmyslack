@@ -37,9 +37,6 @@ body {
   font-size: var(--text-xl);
   font-weight: 700;
 }
-.dialog-close {
-  border-color: var(--border-subtle);
-}
 .btn-primary,
 .create-channel button[type='submit'],
 .dm-starter button[type='submit'] {

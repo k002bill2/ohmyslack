@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { COMPOSER_COPY, THREAD_EMPTY_TEXT, THREAD_MUTE_COPY, THREAD_SUMMARY_COPY } from '../../ui/copy.js';
 import { ThreadMuteButton } from '../thread-mute/index.js';
+import { CloseIcon } from '../../ui/icons.js';
 import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
 import { useTouchActions } from '../../ui/touch-actions.js';
 import { Composer, ComposerNotice, MessageItem, lastServerSeq, scrolledToBottom, useFocusOnLock, usePinBottom, withDiscardFocus, THREAD_DISCARD_FOCUS, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
@@ -189,9 +190,7 @@ export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload,
       </button>
     ) : (
       <button type="button" className="thread-close thread-close-icon" aria-label="닫기" title="닫기" onClick={onClose}>
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-          <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
+        <CloseIcon />
       </button>
     );
   return (
