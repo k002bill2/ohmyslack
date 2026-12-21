@@ -755,3 +755,96 @@ describe('스레드 앵커 hold는 대상 강조가 끝날 때까지(agy r2 #2)'
     expect(observers.every((o) => !o.targets.has(target.closest('.thread-replies') ?? target))).toBe(true);
   });
 });
+
+/**
+ * THS-AC3(thread-header-sticky-fix1, Codex 리뷰 P2-1): 스레드 패널은 고정 머리 높이만큼 scroll-padding-top을 둔다.
+ * 마지막 화면 상단의 머리 높이 띠(maxScroll ≤ top < maxScroll + padTop)에 있는 대상을 맨 아래 착지(pinToBottom — scrollTop 직접 대입,
+ * scroll-padding 무시)로 보내면 대상이 고정 머리 밑에 가려진다 → 그 띠의 대상은 가운데 정렬(scrollIntoView)로.
+ */
+describe('THS-AC3 마지막 화면 판정은 패널 scroll-padding-top(고정 머리)을 뺀다', () => {
+  const ITEM = 100;
+  const VIEW = 300;
+  const PAD = 68;
+  const descriptors = ['scrollHeight', 'clientHeight', 'scrollTop', 'getBoundingClientRect'].map(
+    (k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const,
+  );
+  const tops = new WeakMap<Element, number>();
+  let pad = '';
+  const isPanel = (el: Element) => el.classList.contains('thread-panel');
+  const height = (el: Element) => (isPanel(el) ? el.querySelectorAll('.msg-item').length * ITEM : 0);
+  const REPLIES = Array.from({ length: 10 }, (_, i) => `f0000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+
+  beforeEach(() => {
+    pad = '';
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get(this: Element) { return height(this); } });
+    Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get(this: Element) { return isPanel(this) ? VIEW : 0; } });
+    Object.defineProperty(Element.prototype, 'scrollTop', {
+      configurable: true,
+      get(this: Element) { return tops.get(this) ?? 0; },
+      set(this: Element, v: number) { tops.set(this, Math.max(0, Math.min(v, height(this) - VIEW))); },
+    });
+    // 패널 위쪽 = 0, 항목 위쪽 = (순번 × ITEM) − 패널 scrollTop.
+    Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value(this: Element) {
+        const panel = this.closest('.thread-panel');
+        const row = this.closest('.msg-item');
+        const top = panel === null || row === null || isPanel(this) ? 0 : Array.from(panel.querySelectorAll('.msg-item')).indexOf(row) * ITEM - panel.scrollTop;
+        return { top, bottom: top + ITEM, left: 0, right: 0, width: 0, height: ITEM, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      },
+    });
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+      const style = real(el, pseudo);
+      if (!isPanel(el)) return style;
+      return new Proxy(style, {
+        get(target, key) {
+          if (key === 'scrollPaddingTop') return pad;
+          const v: unknown = Reflect.get(target, key, target);
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+        },
+      });
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const [k, d] of descriptors) {
+      if (d === undefined) delete (Element.prototype as unknown as Record<string, unknown>)[k];
+      else Object.defineProperty(Element.prototype, k, d);
+    }
+  });
+
+  function longThread(): DataSource {
+    const base = seed();
+    const replies = REPLIES.map((id, i) => ({ id, conversationId: C1, rootId: M1, author: '김철수', createdAt: T0, body: `답글 ${i}`, replyCount: 0, seq: i + 2 }));
+    return createMemoryDataSource({ ...base, messages: [...base.messages.filter((m) => m.rootId === undefined).map((m) => ({ ...m, seq: 1 })), ...replies] });
+  }
+  /** 원문 + 답글 10 = 11항목, 최대 스크롤 800. REPLIES[7]은 위쪽 800(머리 띠 안), REPLIES[8]은 900(띠 밖). */
+  function openAt(id: string) {
+    const view = render(<AppShell dataSource={longThread()} history={createMemoryHistory(`/c/${C1}?thread=${M1}#message-${id}`)} />);
+    const panel = view.container.querySelector<HTMLElement>('.thread-panel')!;
+    return { panel, target: item(panel, id)! };
+  }
+
+  it('THS-AC3: 머리 띠 안 대상(위쪽 = 최대 스크롤)은 맨 아래 착지 대신 가운데 정렬 — 고정 머리에 가려지지 않는다', () => {
+    pad = `${PAD}px`;
+    const { target } = openAt(REPLIES[7]!);
+    expect(target.getAttribute('data-highlighted')).toBe('true');
+    expect(target.hasAttribute('data-anchor-bottom')).toBe(false);
+    expect(scrollIntoView.mock.contexts[0]).toBe(target);
+  });
+
+  it('THS-AC3 대조: 머리 띠 아래 대상은 그대로 맨 아래 착지(하단 고정 유지)', () => {
+    pad = `${PAD}px`;
+    const { panel, target } = openAt(REPLIES[8]!);
+    expect(target.getAttribute('data-anchor-bottom')).toBe('true');
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(panel.scrollTop).toBe(panel.scrollHeight - VIEW);
+  });
+
+  it('THS-AC3 대조: scroll-padding-top이 없으면(본문 목록 등) 위쪽 = 최대 스크롤 대상도 맨 아래 착지(기존 동작)', () => {
+    const { target } = openAt(REPLIES[7]!);
+    expect(target.getAttribute('data-anchor-bottom')).toBe('true');
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+});
