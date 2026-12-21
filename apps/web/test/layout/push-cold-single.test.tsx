@@ -1,5 +1,5 @@
 /** push-cold-single: 알림으로 연 종료 앱 창의 기록을 첫 사용자 조작 전까지 1칸으로 유지(UI_STATES §3-3 T7). 참고 출처: WebKit WebBackForwardList.cpp(itemSkippingBackForwardItemsAddedByJSWithoutUserGesture). */
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMemoryHistory,
@@ -10,7 +10,8 @@ import {
   type RouteHistory,
 } from '../../src/app/route.js';
 import { createMemoryDataSource, type DataSource } from '../../src/data';
-import { AppShell } from '../../src/features/layout/index.js';
+import { AppShell, isColdEntry } from '../../src/features/layout/index.js';
+import { PUSH_OPEN_MESSAGE_TYPE, usePushOpenMessage, type SwMessageSource } from '../../src/features/layout/push-open-message.js';
 import { T0 } from '../helpers/fixtures.js';
 import { installViewport } from '../helpers/viewport.js';
 
@@ -38,20 +39,35 @@ const source = (): DataSource =>
     connection: 'connected',
   });
 
-/** 가짜 이벤트 대상 — 실제 브라우저처럼 isTrusted를 가진 이벤트를 흘려 본다(jsdom 이벤트는 항상 isTrusted=false). */
+type Options = boolean | AddEventListenerOptions | EventListenerOptions | undefined;
+const captureOf = (options: Options): boolean => (typeof options === 'boolean' ? options : options?.capture === true);
+
+/**
+ * 가짜 이벤트 대상 — 실제 브라우저처럼 isTrusted를 가진 이벤트를 흘려 본다(jsdom 이벤트는 항상 isTrusted=false).
+ * 브라우저처럼 (type, listener, capture)가 같아야 해제되고, 등록·해제 옵션의 capture를 기록한다.
+ */
 function fakeTarget() {
-  const listeners = new Map<string, Set<(event: Event) => void>>();
+  const listeners = new Map<string, Map<(event: Event) => void, boolean>>();
+  const added: boolean[] = [];
+  const removed: boolean[] = [];
   const target: ActivationTarget = {
-    addEventListener: (type: string, l: EventListenerOrEventListenerObject) => {
-      const set = listeners.get(type) ?? new Set();
-      set.add(l as (event: Event) => void);
-      listeners.set(type, set);
+    addEventListener: (type: string, l: EventListenerOrEventListenerObject | null, options?: Options) => {
+      const capture = captureOf(options);
+      added.push(capture);
+      const map = listeners.get(type) ?? new Map();
+      map.set(l as (event: Event) => void, capture);
+      listeners.set(type, map);
     },
-    removeEventListener: (type: string, l: EventListenerOrEventListenerObject) => void listeners.get(type)?.delete(l as (event: Event) => void),
+    removeEventListener: (type: string, l: EventListenerOrEventListenerObject | null, options?: Options) => {
+      const capture = captureOf(options);
+      removed.push(capture);
+      const map = listeners.get(type);
+      if (map?.get(l as (event: Event) => void) === capture) map.delete(l as (event: Event) => void);
+    },
   };
-  const fire = (type: string, isTrusted: boolean) => act(() => [...(listeners.get(type) ?? [])].forEach((l) => l({ type, isTrusted } as Event)));
-  const count = () => [...listeners.values()].reduce((n, s) => n + s.size, 0);
-  return { target, fire, count };
+  const fire = (type: string, isTrusted: boolean) => act(() => [...(listeners.get(type)?.keys() ?? [])].forEach((l) => l({ type, isTrusted } as Event)));
+  const count = () => [...listeners.values()].reduce((n, m) => n + m.size, 0);
+  return { target, fire, count, added, removed };
 }
 
 let frames = new Map<number, FrameRequestCallback>();
@@ -170,10 +186,20 @@ describe('알림 콜드 창 기록 1칸(push-cold-single)', () => {
     const on = vi.fn();
     trustedActivation(t.target)(on);
     expect(t.count()).toBe(3);
+    expect(t.added).toEqual([true, true, true]);
     t.fire('click', false);
     expect(on).not.toHaveBeenCalled();
     t.fire('keydown', true);
     expect(on).toHaveBeenCalledTimes(1);
+    expect(t.count()).toBe(0);
+    expect(t.removed).toEqual([true, true, true]);
+  });
+
+  it('PCS-AC3 trustedActivation: 해제 함수도 capture로 떼어 리스너 0', () => {
+    const t = fakeTarget();
+    const off = trustedActivation(t.target)(vi.fn());
+    off();
+    expect(t.removed).toEqual([true, true, true]);
     expect(t.count()).toBe(0);
   });
 
@@ -208,5 +234,78 @@ describe('알림 콜드 창 기록 1칸(push-cold-single)', () => {
     expect(screen.queryByRole('navigation', { name: '공간' })).not.toBeNull();
     expect(base.entries()).toHaveLength(1);
     expect(base.pathname()).toBe('/');
+  });
+});
+
+
+/** SW 메시지 가짜 수신원 — 응답 포트 포함. */
+function fakeSw() {
+  const listeners = new Set<(event: { readonly data: unknown; readonly ports: readonly { postMessage(message: unknown): void }[] }) => void>();
+  const source: SwMessageSource = {
+    addEventListener: (_type, l) => void listeners.add(l),
+    removeEventListener: (_type, l) => void listeners.delete(l),
+  };
+  const send = (path: string) => {
+    const replies: unknown[] = [];
+    act(() => listeners.forEach((l) => l({ data: { type: PUSH_OPEN_MESSAGE_TYPE, path }, ports: [{ postMessage: (m: unknown) => void replies.push(m) }] })));
+    return replies;
+  };
+  return { source, send };
+}
+
+/** LiveApp과 같은 판정: 최초 주소로 콜드 여부를 정해 정책을 고정한다. */
+const fromEntry = (entry: string) => {
+  const base = createMemoryHistory(entry, { navigationType: 'navigate' });
+  const a = fakeTarget();
+  const cold = isColdEntry(base.pathname(), base.search?.() ?? '');
+  return { base, cold, act: a, history: withColdEntryPolicy(base, { cold, activation: trustedActivation(a.target) }) };
+};
+
+describe('문서 1도 콜드 창(push-cold-single-fix1)', () => {
+  it.each([
+    ['문서 1', BODY_DOC1, true],
+    ['문서 2(cold=1)', BODY_DOC2, true],
+    ['일반 /', '/', false],
+    ['/ + 다른 쿼리', '/?n=ab12cd34', false],
+    ['대화 경로 + open', `/c/${C1}?open=x`, false],
+    ['웜 #223 대화', `/c/${C1}`, false],
+  ])('PCS-AC6 isColdEntry %s → %s', (_name, entry, expected) => {
+    expect(fromEntry(entry).cold).toBe(expected);
+  });
+
+  it('PCS-AC6 문서 1, 활성화 전 oms:open 수신 → push·navigate 0, replace만 — 기록 1칸', () => {
+    const { base, history, cold } = fromEntry(BODY_DOC1);
+    expect(cold).toBe(true);
+    const push = vi.spyOn(base, 'push');
+    const navigate = vi.spyOn(base, 'navigate');
+    const replace = vi.spyOn(base, 'replace');
+    const sw = fakeSw();
+    renderHook(() => usePushOpenMessage({ history, signedIn: true, source: sw.source }));
+    expect(sw.send(`/c/${C2}`)).toEqual([{ ok: true }]);
+    expect(push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(replace.mock.calls).toEqual([[`/c/${C2}`]]);
+    expect(base.entries()).toEqual([`/c/${C2}`]);
+  });
+
+  it('PCS-AC6 문서 1을 콜드 정책으로 감싸도 목록 ready·rAF 2단 뒤 replaceDocument 1회(기존 T7 그대로)', async () => {
+    const { base, history } = fromEntry(BODY_DOC1);
+    const { replaceDocument, push } = mount(390, base, history);
+    await paint();
+    expect(replaceDocument.mock.calls).toEqual([[BODY_DOC2]]);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('PCS-AC6 일반 / (open 없음): 정책 없음 — oms:open은 navigate(push) 그대로, 리스너 0', () => {
+    const { base, history, cold, act: a } = fromEntry('/');
+    expect(cold).toBe(false);
+    expect(history).toBe(base);
+    expect(a.count()).toBe(0);
+    const navigate = vi.spyOn(base, 'navigate');
+    const sw = fakeSw();
+    renderHook(() => usePushOpenMessage({ history, signedIn: true, source: sw.source }));
+    sw.send(`/c/${C2}`);
+    expect(navigate.mock.calls).toEqual([[`/c/${C2}`]]);
+    expect(base.entries()).toEqual(['/', `/c/${C2}`]);
   });
 });
