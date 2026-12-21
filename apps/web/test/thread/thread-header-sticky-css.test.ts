@@ -107,6 +107,16 @@ describe('스레드 머리 상단 고정(thread-header-sticky)', () => {
     }
   });
 
+  it('THS-AC4 medium: 상단 안전 영역은 카드 위치(inset)로 — 스크롤러 padding-top 0이라 sticky 머리(top 0)가 상태 표시줄 안전 영역으로 올라가지 않는다', () => {
+    const { panel, header } = mount('medium');
+    const rules = loadRules();
+    const ctx = { media: mediaFor(ENV.medium) };
+    // 안전 영역 0이면 카드 위·아래 = --space-3 그대로(기존 위치 불변).
+    expect(cascaded(panel, rules, 'inset-block', ctx)).toBe('calc(var(--space-3) + env(safe-area-inset-top)) var(--space-3)');
+    expect(cascaded(panel, rules, 'padding-top', ctx)).toBe('0');
+    expect(cascaded(header, rules, 'top', ctx)).toBe('0');
+  });
+
   it('THS-AC2: 답글 hover 도구 막대 고정(use-toolbar-pin)의 보이는 위쪽 = 머리 아래 + --space-1', () => {
     for (const variant of ['medium', 'wide'] as const) {
       const { toolbar } = mount(variant);
