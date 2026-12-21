@@ -13,7 +13,7 @@
 1. **앱 이름 = 「ohmyslack」.** manifest `name`·`short_name`, `<title>`, `apple-mobile-web-app-title`, 사이드바 앱 이름, 로그인·초대 카드 워드마크(`APP_NAME` 단일 상수).
 2. **로고 = 날개 달린 말풍선**(영환님 Figma 원본 그대로, 도형·색 변경 없음). 심볼 SVG 2종: 라이트(`symbol-light.svg`)·다크(`symbol-dark.svg` — teal `#02BDAE` 말풍선 + `#F4F8FA` 날개 + `#022331` 깃 선). 화면은 OS 색 구성표를 따른다(앱 자체 테마 설정 없음 → `<picture>` + `prefers-color-scheme`). PWA 아이콘은 `#10182A` 타일 위 심볼(ASSETS.md §4).
 3. **"slack" 금지 규칙 개정:** 목적은 *제3자 상표·에셋을 복제하지 않는다*이다. manifest 이름 검사는 값이 **정확히** `ohmyslack`일 때만 통과하고, 대소문자·접두·접미 변형이나 다른 "slack" 포함 이름은 계속 실패한다(`OWN_APP_NAME`). "정확히" = 원문(공백 포함) 일치이며, 금지 판정은 NFKC 정규화·서식문자(Cf)·결합표시(Mn) 제거 후 소문자 `includes("slack")`로 한다. `CLEANROOM.md` §5 grep 패턴은 그대로다(이 결정과 무관).
-4. **유지하는 금지:** 로고·아이콘은 독자 제작 기하만, Slack 로고·`#` 심볼·다색 바람개비·시그니처 색 조합 사용 금지. 말풍선은 단일 teal + 흰 날개로 Slack 로고와 구별한다.
+4. **유지하는 금지:** 로고·아이콘은 독자 제작 기하만, Slack 로고·`#` 심볼·다색 바람개비·시그니처 색 조합 사용 금지. 심볼은 단색 말풍선(라이트 검정 · 다크 teal) + 날개(라이트 teal · 다크 흰색)의 2색 구성으로 Slack 로고(`#`·다색)와 구별한다.
 
 ## 3. 영향
 - 코드: `apps/web/src/ui/copy.ts` `APP_NAME`, `index.html`, `public/manifest.webmanifest`, `features/auth/AuthBrand.tsx`·`auth.css`(워드마크, 카드 +30px), `features/sidebar/icons.tsx` `AppMark`·`features/layout/layout.css` `.app-mark`(타일 배경 제거, 28px 박스 유지), `vite.config.ts` `PUBLIC_SHELL`(심볼 2종 precache).
