@@ -86,7 +86,7 @@ function focusableOrder(boards: readonly StatusBoardView[], reachable: (id: stri
   );
 }
 
-/** 상태판별 전체 항목 id의 렌더 순서(group 섹션 순, 단계 보기는 요청 → 실행 중 → 종결 순) — 포커스 대상이 없던 행(「확인」만 있는 행)도 위치를 찾는다(STF3). */
+/** 상태판별 전체 항목 id의 렌더 순서(group 섹션 순, 칸반 보기는 요청 → 레인 → 완료 → 실패 순) — 포커스 대상이 없던 행(「확인」만 있는 행)도 위치를 찾는다(STF3). */
 function renderOrder(boards: readonly StatusBoardView[], display: StatusDisplay): ReadonlyMap<string, readonly string[]> {
   return new Map(boards.map((b) => [b.botUserId, display === 'stages' ? stageOrder(b.items) : groupItems(b.items).flatMap((g) => g.items.map((i) => i.id))]));
 }

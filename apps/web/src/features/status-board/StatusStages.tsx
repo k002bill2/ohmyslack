@@ -111,10 +111,11 @@ function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href,
   );
 }
 
-/** 칸 1개: 단계 이름(항상 DOM — 넓은 배치는 시각적으로만 숨김) + 그 이름으로 labelled된 목록, 비면 「—」·「레인 없음」. */
-function StageCell({ stage, nameId, name, empty, children }: { readonly stage: 'intake' | 'run' | 'end'; readonly nameId: string; readonly name: string; readonly empty: string; readonly children: readonly ReactElement[] }) {
+/** 칸 1개: 단계 이름(항상 DOM — 넓은 배치는 시각적으로만 숨김) + 그 이름으로 labelled된 목록, 비면 「—」(is-empty — 쌓기 배치에서 칸째 숨김)·「레인 없음」. */
+function StageCell({ stage, nameId, name, empty, children }: { readonly stage: 'intake' | 'run' | 'done' | 'fail'; readonly nameId: string; readonly name: string; readonly empty: string; readonly children: readonly ReactElement[] }) {
+  const blank = children.length === 0 && empty === STATUS_BOARD_COPY.stageEmptyCell;
   return (
-    <div className={`status-stage-cell is-${stage}`}>
+    <div className={`status-stage-cell is-${stage}${blank ? ' is-empty' : ''}`}>
       <span className="status-stage-name" id={nameId}>
         {name}
       </span>
@@ -130,8 +131,8 @@ function StageCell({ stage, nameId, name, empty, children }: { readonly stage: '
 }
 
 /**
- * 진행 현황 「단계」 보기(UI_STATES §2-24-23, 영환님 선택 C): 상태판 카드 안 요청 행마다 접수 → 실행 중 → 종결 칸.
- * 열 배치는 카드 container query(`stgstage`, < 40rem이면 1열 쌓기 + 칸마다 단계 이름). 표(table) 아님 — 요청 li > 칸 ul.
+ * 진행 현황 「칸반」 보기(UI_STATES §2-24-23): 상태판 카드 안 요청 행(스윔레인)마다 요청 → 레인 → 완료 → 실패 칸, 레인 항목 = 카드.
+ * 열 배치는 카드 container query(`stgstage`, < 44rem이면 1열 쌓기 + 칸마다 단계 이름, 빈 칸 숨김). 표(table) 아님 — 요청 li > 칸 ul.
  */
 export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDismissGone }: StatusStagesProps) {
   const baseId = useId();
@@ -164,8 +165,11 @@ export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDis
         <StageCell stage="run" nameId={id('run')} name={c.stageRunning} empty={r.lanes.length === 0 ? c.stageNoLanes : c.stageEmptyCell}>
           {r.running.map(lane)}
         </StageCell>
-        <StageCell stage="end" nameId={id('end')} name={c.stageEnded} empty={c.stageEmptyCell}>
-          {r.ended.map(lane)}
+        <StageCell stage="done" nameId={id('done')} name={c.stageDone} empty={c.stageEmptyCell}>
+          {r.done.map(lane)}
+        </StageCell>
+        <StageCell stage="fail" nameId={id('fail')} name={c.stageFailed} empty={c.stageEmptyCell}>
+          {r.failed.map(lane)}
         </StageCell>
       </li>
     );
@@ -177,7 +181,8 @@ export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDis
           <div className="status-stage-head" aria-hidden="true">
             <span>{c.stageIntake}</span>
             <span>{c.stageRunning}</span>
-            <span>{c.stageEnded}</span>
+            <span>{c.stageDone}</span>
+            <span>{c.stageFailed}</span>
           </div>
           <ul className="status-stage-list" role="list">
             {requests.map(row)}

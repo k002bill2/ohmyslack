@@ -1,9 +1,10 @@
-/** 진행 현황 「단계」 보기(UI_STATES §2-24-23, STSTAGE-AC-01·03–07·09·11·12 + AC-08 CSS 계약). 참고 출처: 일반 관념(칸반식 단계 열). */
+/** 진행 현황 「칸반」 보기(UI_STATES §2-24-23, STSTAGE-AC-01·03–07·09·11·12 + AC-08 CSS 계약 · STKANBAN-AC-01–06). 참고 출처: 일반 관념(칸반 보드·스윔레인). */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from '../../src/app/route.js';
 import { AppShell } from '../../src/features/layout/index.js';
 import { StatusBoardScreen, STATUS_BOARD_TICK_MS, type StatusBoardScreenProps, type StatusDisplay } from '../../src/features/status-board/index.js';
+import { stageOrder } from '../../src/features/status-board/stages.js';
 import { toStatusBoardView } from '../../src/data/status-boards.js';
 import type { Space, StatusBoardsSnapshot } from '../../src/data/index.js';
 import type { StatusBoard, StatusBoardItem } from '../../../../packages/shared/src/status-board.js';
@@ -65,7 +66,7 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     vi.useRealTimers();
   });
 
-  it('STSTAGE-AC-03 칸 배정: 요청 행 1개 = 접수·실행 중·종결 칸, queued·waiting·attention → 실행 중(시작 순), 빈 칸 「—」, 레인 0개 → 「레인 없음」', () => {
+  it('STSTAGE-AC-03 칸 배정: 요청 행 1개 = 요청·레인·완료·실패 칸, queued·waiting·attention → 레인 칸(시작 순), 빈 칸 「—」, 레인 0개 → 「레인 없음」', () => {
     renderStages([
       board({
         items: [
@@ -82,17 +83,20 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     const ids = (row: Element, cell: string) => [...row.querySelectorAll(`.status-stage-cell.is-${cell} [data-status-item]`)].map((li) => li.getAttribute('data-status-item'));
     expect(ids(rows[0]!, 'intake')).toEqual([`%${ROOT}`]);
     expect(ids(rows[0]!, 'run')).toEqual(['a', 'w', 'q']);
-    expect(rows[0]!.querySelector('.status-stage-cell.is-end .status-stage-none')!.textContent).toBe(c.stageEmptyCell);
+    expect(rows[0]!.querySelector('.status-stage-cell.is-done .status-stage-none')!.textContent).toBe(c.stageEmptyCell);
+    expect(rows[0]!.querySelector('.status-stage-cell.is-fail .status-stage-none')!.textContent).toBe(c.stageEmptyCell);
     expect(rows[1]!.querySelector('.status-stage-cell.is-run .status-stage-none')!.textContent).toBe(c.stageNoLanes);
-    expect(rows[1]!.querySelector('.status-stage-cell.is-end .status-stage-none')!.textContent).toBe(c.stageEmptyCell);
+    expect(rows[1]!.querySelector('.status-stage-cell.is-done .status-stage-none')!.textContent).toBe(c.stageEmptyCell);
+    expect(rows[1]!.querySelector('.status-stage-cell.is-fail .status-stage-none')!.textContent).toBe(c.stageEmptyCell);
     expect(rows[0]!.closest('ul')!.className).toBe('status-stage-list');
     expect(document.querySelector('table')).toBeNull();
   });
 
-  it('STSTAGE-AC-02 화면 묶기: %R 행 = 실행 중 1·종결 2(시작 순), 요청 없는 루트 → 「종결된 요청」 행(롤업 글리프), link 없는 레인 → 「요청 미연결」 h3 섹션', () => {
+  it('STSTAGE-AC-02 화면 묶기: %R 행 = 레인 1·완료 1·실패 1, 요청 없는 루트 → 「종결된 요청」 행(롤업 글리프), link 없는 레인 → 「요청 미연결」 h3 섹션', () => {
     renderStages([board({ items: ITEMS })]);
     expect([...cellOf('run').querySelectorAll('[data-status-item]')].map((n) => n.getAttribute('data-status-item'))).toEqual(['run']);
-    expect([...cellOf('done').querySelectorAll('[data-status-item]')].map((n) => n.getAttribute('data-status-item'))).toEqual(['done', 'fail']);
+    expect([...cellOf('done').querySelectorAll('[data-status-item]')].map((n) => n.getAttribute('data-status-item'))).toEqual(['done']);
+    expect([...cellOf('fail').querySelectorAll('[data-status-item]')].map((n) => n.getAttribute('data-status-item'))).toEqual(['fail']);
     const closed = item(`closed:${ROOT2}`);
     expect(closed.querySelector('.status-row-label')!.textContent).toBe(c.stageClosedRequest);
     expect(closed.getAttribute('data-state')).toBe('done');
@@ -152,11 +156,12 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     expect(within(row as HTMLElement).getAllByRole('list').map((ul) => ul.getAttribute('aria-labelledby') && document.getElementById(ul.getAttribute('aria-labelledby')!)!.textContent)).toEqual([
       c.stageIntake,
       c.stageRunning,
-      c.stageEnded,
+      c.stageDone,
+      c.stageFailed,
     ]);
     expect(within(row as HTMLElement).getByRole('list', { name: c.stageRunning })).toBeTruthy();
     expect(document.querySelector('.status-stage-head')!.getAttribute('aria-hidden')).toBe('true');
-    expect(row.querySelectorAll('.status-stage-name')).toHaveLength(3);
+    expect(row.querySelectorAll('.status-stage-name')).toHaveLength(4);
   });
 
   it('STSTAGE-AC-06 stretched link: 칩·「확인」 클릭 → 이동 0, 링크(행) → 이동, 링크 대상 없는 항목 → a 0, 중첩 인터랙티브 0', () => {
@@ -187,9 +192,12 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     expect(document.activeElement).toBe(within(item('run')).getByRole('link'));
     rerender({ view: viewOf([board({ items: ITEMS.map((i) => (i.id === 'run' ? { ...i, state: 'done' as const, ended_at: minutesAgo(1) } : i)) })]) });
     expect(document.activeElement).toBe(within(item('run')).getByRole('link'));
-    expect(cellOf('run').classList.contains('is-end')).toBe(true);
-    // run은 종결 칸 마지막(시작 순) → 빠지면 STF3 다음 = 다음 행 「종결된 요청」(합성 키 closed:R2).
+    expect(cellOf('run').classList.contains('is-done')).toBe(true);
+    // run은 완료 칸 마지막(시작 순) → 빠지면 STF3 다음 = 같은 행 실패 칸 「fail」.
     rerender({ view: viewOf([board({ items: ITEMS.filter((i) => i.id !== 'run') })]) });
+    expect(document.activeElement).toBe(within(item('fail')).getByRole('link'));
+    // fail은 그 행 마지막 칸의 마지막 → 빠지면 다음 행 「종결된 요청」(합성 키 closed:R2).
+    rerender({ view: viewOf([board({ items: ITEMS.filter((i) => i.id !== 'run' && i.id !== 'fail') })]) });
     expect(document.activeElement).toBe(within(item(`closed:${ROOT2}`)).getByRole('link'));
     const list = screen.getByRole('button', { name: c.viewList });
     list.focus();
@@ -219,7 +227,7 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     expect([cascaded(head, rules, 'font-size'), cascaded(head, rules, 'font-weight')]).toEqual(['var(--text-xs)', '600']);
   });
 
-  it('STSTAGE-AC-08 CSS 계약: 카드 container query 쌓기(< 40rem) — 1열·단계 이름 보임·머리 숨김·항목 44, 넓은 배치 3열·이름 시각 숨김·항목 32, coarse 44, 전환 compact 44, stretched link 기준 = 항목', () => {
+  it('STSTAGE-AC-08 CSS 계약: 카드 container query 쌓기(< 44rem) — 1열·단계 이름 보임·머리 숨김·항목 44, 넓은 배치 4열·이름 시각 숨김·항목 32, coarse 44, 전환 compact 44, stretched link 기준 = 항목', () => {
     renderStages([board({ items: ITEMS })]);
     const rules = loadRules();
     const stacked = { media: (m: string) => /stgstage/u.test(m) || !/pointer: coarse/u.test(m) };
@@ -230,14 +238,15 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     const name = cellOf('run').querySelector('.status-stage-name')!;
     const head = document.querySelector('.status-stage-head')!;
     const runItem = item('run');
-    expect(cascaded(row, rules, 'grid-template-columns', wide)).toBe('minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)');
+    expect(cascaded(row, rules, 'grid-template-columns', wide)).toBe('minmax(0, 1.2fr) repeat(3, minmax(0, 1fr))');
+    expect(rules.some((r) => r.media.some((m) => /stgstage \(width < 44rem\)/u.test(m)))).toBe(true);
     expect([cascaded(name, rules, 'position', wide), cascaded(name, rules, 'clip-path', wide)]).toEqual(['absolute', 'inset(50%)']);
     expect(cascaded(runItem, rules, 'min-height', wide)).toBe('32px');
     expect(cascaded(row, rules, 'grid-template-columns', stacked)).toBe('minmax(0, 1fr)');
     expect([cascaded(name, rules, 'position', stacked), cascaded(name, rules, 'clip-path', stacked)]).toEqual(['static', 'none']);
     expect(cascaded(head, rules, 'display', stacked)).toBe('none');
     expect(cascaded(runItem, rules, 'min-height', stacked)).toBe('44px');
-    expect(cascaded(cellOf('run'), rules, 'padding-inline-start', stacked)).toBe('1.5rem');
+    for (const id of ['run', 'done', 'fail']) expect(cascaded(cellOf(id), rules, 'padding-inline-start', stacked)).toBe('1.5rem');
     expect(cascaded(runItem, rules, 'min-height', coarse)).toBe('44px');
     expect(cascaded(row, rules, 'position', wide)).toBeUndefined();
     expect(cascaded(runItem, rules, 'position', wide)).toBe('relative');
@@ -269,7 +278,7 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     expect(document.querySelector('.status-summary')).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: c.emptyTitle })).toBeTruthy();
     expect(item(`closed:${ROOT2}`).getAttribute('data-state')).toBe('done');
-    expect(cellOf('d').classList.contains('is-end')).toBe(true);
+    expect(cellOf('d').classList.contains('is-done')).toBe(true);
   });
 
   it('STSTAGE-AC-11 stale(갱신 끊김) → 끊김 줄 그대로, 단계 보기 경과 끝 = updated_at(시계가 가도 멈춤)', async () => {
@@ -284,6 +293,109 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     expect(meta(`%${ROOT}`)).toBe('오후 2:10 접수 · 39분 경과');
     await act(async () => void vi.advanceTimersByTime(3 * STATUS_BOARD_TICK_MS));
     expect(meta('r')).toBe('오후 2:39 시작 · 10분 경과');
+  });
+});
+
+describe('STKANBAN 칸반 4열(StatusBoardScreen display=stages)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+  const cells = (row: Element) => [...row.querySelectorAll(':scope > .status-stage-cell')];
+
+  it('STKANBAN-AC-01 열 머리 4개 순서 「요청」 → 「레인」 → 「완료」 → 「실패」, 행마다 같은 순서의 칸 4개·단계 이름', () => {
+    renderStages([board({ items: ITEMS })]);
+    expect([c.stageIntake, c.stageRunning, c.stageDone, c.stageFailed]).toEqual(['요청', '레인', '완료', '실패']);
+    expect([...document.querySelectorAll('.status-stage-head > span')].map((s) => s.textContent)).toEqual(['요청', '레인', '완료', '실패']);
+    for (const row of document.querySelectorAll('.status-stage-row')) {
+      expect(cells(row).map((cell) => cell.className)).toEqual(['status-stage-cell is-intake', expect.stringMatching(/^status-stage-cell is-run/u), expect.stringMatching(/^status-stage-cell is-done/u), expect.stringMatching(/^status-stage-cell is-fail/u)]);
+      expect(cells(row).map((cell) => cell.querySelector('.status-stage-name')!.textContent)).toEqual(['요청', '레인', '완료', '실패']);
+    }
+  });
+
+  it('STKANBAN-AC-02 같은 요청의 done → 완료 칸·failed(끝 시각 없음 포함) → 실패 칸, 한 행(스윔레인)', () => {
+    renderStages([
+      board({
+        items: [
+          request(),
+          lane('d', { state: 'done', started_at: minutesAgo(40), ended_at: minutesAgo(30) }),
+          lane('f', { state: 'failed', started_at: minutesAgo(20), ended_at: minutesAgo(15) }),
+          lane('f0', { state: 'failed', started_at: minutesAgo(9) }),
+          lane('r', { started_at: minutesAgo(3) }),
+        ],
+      }),
+    ]);
+    expect(document.querySelectorAll('.status-stage-row')).toHaveLength(1);
+    const row = item(`%${ROOT}`).closest('.status-stage-row')!;
+    for (const id of ['d', 'f', 'f0', 'r']) expect(item(id).closest('.status-stage-row')).toBe(row);
+    const ids = (cell: string) => [...row.querySelectorAll(`.status-stage-cell.is-${cell} [data-status-item]`)].map((li) => li.getAttribute('data-status-item'));
+    expect([ids('run'), ids('done'), ids('fail')]).toEqual([['r'], ['d'], ['f', 'f0']]);
+    expect(within(cellOf('f') as HTMLElement).getByRole('list', { name: c.stageFailed })).toBeTruthy();
+    expect(within(item('f')).getByRole('link').textContent).toBe(`${c.state.failed}${c.stateSeparator}레인 f`);
+  });
+
+  it('STKANBAN-AC-03 쌓기 배치: 빈 칸(「—」)은 단계 이름째 숨김, 「레인 없음」 칸은 보임, 넓은 배치는 숨기지 않음', () => {
+    renderStages([board({ items: [request(), lane('r', { started_at: minutesAgo(3) }), request({ id: `%${ROOT2}`, label: '요청 R2', link: link(ROOT2) })] })]);
+    const rules = loadRules();
+    const stacked = { media: (m: string) => /stgstage/u.test(m) || !/pointer: coarse/u.test(m) };
+    const wide = { media: (m: string) => !/stgstage|pointer: coarse/u.test(m) };
+    const [first, second] = [...document.querySelectorAll('.status-stage-row')];
+    const cell = (row: Element | undefined, stage: string) => row!.querySelector(`.status-stage-cell.is-${stage}`)!;
+    expect([cell(first, 'done'), cell(first, 'fail'), cell(second, 'done'), cell(second, 'fail')].map((el) => el.classList.contains('is-empty'))).toEqual([true, true, true, true]);
+    expect(cell(second, 'run').querySelector('.status-stage-none')!.textContent).toBe(c.stageNoLanes);
+    expect([cell(first, 'run'), cell(second, 'run'), cell(first, 'intake')].map((el) => el.classList.contains('is-empty'))).toEqual([false, false, false]);
+    expect(cascaded(cell(first, 'done'), rules, 'display', stacked)).toBe('none');
+    expect(cascaded(cell(second, 'fail'), rules, 'display', stacked)).toBe('none');
+    expect(cascaded(cell(second, 'run'), rules, 'display', stacked)).toBeUndefined();
+    expect(cascaded(cell(first, 'run'), rules, 'display', stacked)).toBeUndefined();
+    expect(cascaded(cell(first, 'done'), rules, 'display', wide)).toBeUndefined();
+    expect(cell(first, 'done').querySelector('.status-stage-none')!.textContent).toBe(c.stageEmptyCell);
+  });
+
+  it('STKANBAN-AC-04 화면 항목 순서 = stageOrder(요청 → 레인 → 완료 → 실패 → 요청 미연결)', () => {
+    renderStages([board({ items: ITEMS })]);
+    const dom = [...document.querySelectorAll('[data-status-item]')].map((li) => li.getAttribute('data-status-item'));
+    const order = stageOrder(toStatusBoardView(board({ items: ITEMS })).items);
+    expect(dom).toEqual(order);
+    expect(dom).toEqual([`%${ROOT}`, 'run', 'done', 'fail', `closed:${ROOT2}`, 'c1', 'free']);
+  });
+
+  it('STKANBAN-AC-05 레인 카드 CSS 캐스케이드: 레인 항목 = 표면 --bg-elevated + 1px --border-subtle + --radius-md + 여백 --space-2, 카드 간격 --space-2, 요청 항목은 카드 아님', () => {
+    renderStages([board({ items: ITEMS })]);
+    const rules = loadRules();
+    const wide = { media: (m: string) => !/stgstage|pointer: coarse/u.test(m) };
+    const stacked = { media: (m: string) => /stgstage/u.test(m) || !/pointer: coarse/u.test(m) };
+    for (const ctx of [wide, stacked]) {
+      for (const id of ['run', 'done', 'fail', 'free']) {
+        const el = item(id);
+        expect([cascaded(el, rules, 'border', ctx), cascaded(el, rules, 'padding', ctx), cascaded(el, rules, 'border-radius', ctx), cascaded(el, rules, 'background', ctx)]).toEqual([
+          '1px solid var(--border-subtle)',
+          'var(--space-2)',
+          'var(--radius-md)',
+          'var(--bg-elevated)',
+        ]);
+      }
+      expect(cascaded(cellOf('run').querySelector('ul')!, rules, 'row-gap', ctx)).toBe('var(--space-2)');
+    }
+    const req = item(`%${ROOT}`);
+    expect([cascaded(req, rules, 'border', wide), cascaded(req, rules, 'background', wide)]).toEqual([undefined, undefined]);
+    expect(cascaded(item('run'), rules, 'background', { ...wide, hover: [within(item('run')).getByRole('link')] })).toBe('var(--bg-hover)');
+    expect(item('fail').querySelector('.status-row-glyph.is-failed svg')).not.toBeNull();
+  });
+
+  it('STKANBAN-AC-06 보기 전환 버튼 이름 「칸반」(그룹 「보기」: 「목록」·「칸반」)', () => {
+    renderStages([board({ items: ITEMS })]);
+    expect(c.viewStages).toBe('칸반');
+    const group = screen.getByRole('group', { name: c.viewGroup });
+    expect(within(group).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+      ['목록', 'false'],
+      ['칸반', 'true'],
+    ]);
   });
 });
 

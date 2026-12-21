@@ -1,6 +1,6 @@
 /*
- * 진행 현황 「단계」 보기(UI_STATES §2-24-23, 영환님 선택 C) + 보기 전환. 새 색·크기 토큰 0, 글리프 = StateGlyph 재사용.
- * 열 배치는 viewport가 아니라 카드 container query(stgstage): 카드 < 40rem(900의 552px 카드·390)이면 1열 쌓기 + 칸마다 단계 이름.
+ * 진행 현황 「칸반」 보기(UI_STATES §2-24-23) + 보기 전환. 새 색·크기 토큰 0, 글리프 = StateGlyph 재사용.
+ * 열 배치는 viewport가 아니라 카드 container query(stgstage): 카드 < 44rem(900의 552px 카드·390)이면 1열 쌓기 + 칸마다 단계 이름.
  */
 
 /* 보기 전환(G-282): 머리 요약 줄 오른쪽. 요약 줄이 없으면(미완료 0) 전환만. 높이 28(정밀)·44(compact·coarse). */
@@ -65,7 +65,7 @@
   }
 }
 
-/* 단계 보기 본문 */
+/* 칸반 보기 본문 */
 .status-stage {
   container: stgstage / inline-size;
   padding-bottom: var(--space-1);
@@ -73,7 +73,7 @@
 .status-stage-head,
 .status-stage-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.2fr) repeat(3, minmax(0, 1fr));
   column-gap: var(--space-2);
   padding-inline: var(--space-1);
 }
@@ -95,6 +95,12 @@
   list-style: none;
   margin: 0;
   padding: 0;
+}
+/* 칸 안 항목 세로 쌓기, 카드 사이 간격 --space-2. */
+.status-stage-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 .status-stage-row {
   align-items: start;
@@ -150,6 +156,13 @@
 .status-stage-item:has(.status-row-link:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+/* 레인 항목 = 카드(표면 한 단계 + 1px 경계 + 여백 --space-2). 요청 항목은 행 머리라 카드 아님. hover는 위 :has 규칙(특이도 높음)이 이긴다. */
+.status-stage-item.is-lane {
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
 }
 .status-stage-item.is-request .status-row-label {
   font-weight: 600;
@@ -210,8 +223,8 @@
   }
 }
 
-/* 쌓기 배치: 열 머리 숨김, 칸마다 단계 이름 보임, 실행 중·종결 칸 들여쓰기 1.5rem, 항목 44px. */
-@container stgstage (width < 40rem) {
+/* 쌓기 배치: 열 머리 숨김, 칸마다 단계 이름 보임, 레인·완료·실패 칸 들여쓰기 1.5rem, 빈 칸(「—」)은 단계 이름째 숨김, 항목 44px. */
+@container stgstage (width < 44rem) {
   .status-stage-head {
     display: none;
   }
@@ -230,8 +243,12 @@
     padding: var(--space-1) var(--space-2) 0;
   }
   .status-stage-cell.is-run,
-  .status-stage-cell.is-end {
+  .status-stage-cell.is-done,
+  .status-stage-cell.is-fail {
     padding-inline-start: 1.5rem;
+  }
+  .status-stage-cell.is-empty {
+    display: none;
   }
   .status-stage-item {
     min-height: 44px;

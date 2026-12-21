@@ -886,11 +886,13 @@ export const STATUS_BOARD_COPY = Object.freeze({
   /** G-282 /status 보기 전환(role=group 이름 · 버튼, aria-pressed) */
   viewGroup: '보기',
   viewList: '목록',
-  viewStages: '단계',
-  /** G-283 단계 보기 열 머리·칸 단계 이름 · 행·섹션 · 빈 칸 */
-  stageIntake: '접수',
-  stageRunning: '실행 중',
-  stageEnded: '종결',
+  viewStages: '칸반',
+  /** G-283 칸반 보기 열 머리·칸 단계 이름 · 행·섹션 · 빈 칸(완료·실패 칸 이름은 G-286) */
+  stageIntake: '요청',
+  stageRunning: '레인',
+  /** G-286 칸반 보기 완료·실패 칸 이름 */
+  stageDone: '완료',
+  stageFailed: '실패',
   stageClosedRequest: '종결된 요청',
   stageUnlinked: '요청 미연결',
   stageNoLanes: '레인 없음',

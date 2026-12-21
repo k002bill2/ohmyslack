@@ -1,4 +1,4 @@
-/** 진행 현황 단계 보기 순수 함수(UI_STATES §2-24-23, STSTAGE-AC-02–04). 참고 출처: 일반 관념(칸반식 단계 열). */
+/** 진행 현황 칸반 보기 순수 함수(UI_STATES §2-24-23, STSTAGE-AC-02–04 · STKANBAN-AC-02·04). 참고 출처: 일반 관념(칸반 보드·스윔레인). */
 import { describe, expect, it } from 'vitest';
 import type { StatusBoardItemView } from '../../src/data/index.js';
 import { groupStages, isRequestItem, laneMeta, requestMeta, rollup, stageOrder } from '../../src/features/status-board/stages.js';
@@ -15,7 +15,7 @@ const lane = (id: string, root: string | undefined, extra: Partial<StatusBoardIt
 const req = (extra: Partial<StatusBoardItemView> = {}) => item('%' + R, { link: { conversationId: 'c1', messageId: R }, label: '요청', ...extra });
 
 describe('STSTAGE-AC-02 묶기', () => {
-  it('STSTAGE-AC-02 %R 요청 + 레인 3(running·done·failed) → 한 행, 실행 중 칸 1, 종결 칸 2(시작 순)', () => {
+  it('STSTAGE-AC-02 %R 요청 + 레인 3(running·done·failed) → 한 행, 레인 칸 1, 완료 칸 1, 실패 칸 1', () => {
     const items = [
       lane('l-fail', R, { state: 'failed', startedAt: ago(20), endedAt: ago(10) }),
       req(),
@@ -27,7 +27,8 @@ describe('STSTAGE-AC-02 묶기', () => {
     const r = g.requests[0]!;
     expect([r.kind, r.key, r.state]).toEqual(['open', '%' + R, 'running']);
     expect(r.running.map((l) => l.id)).toEqual(['l-run']);
-    expect(r.ended.map((l) => l.id)).toEqual(['l-done', 'l-fail']);
+    expect(r.done.map((l) => l.id)).toEqual(['l-done']);
+    expect(r.failed.map((l) => l.id)).toEqual(['l-fail']);
     expect(g.unlinked).toEqual([]);
   });
 
@@ -65,7 +66,7 @@ describe('STSTAGE-AC-02 묶기', () => {
 });
 
 describe('STSTAGE-AC-03 칸 배정', () => {
-  it('STSTAGE-AC-03 queued·waiting·attention → 실행 중, failed(끝 시각 없음 포함)·done → 종결, 시작 없음은 칸 안 뒤', () => {
+  it('STSTAGE-AC-03 queued·waiting·attention → 레인 칸, failed(끝 시각 없음 포함) → 실패 칸, done → 완료 칸, 시작 없음은 칸 안 뒤', () => {
     const items = [
       req(),
       lane('q', R, { state: 'queued' }),
@@ -76,12 +77,13 @@ describe('STSTAGE-AC-03 칸 배정', () => {
     ];
     const r = groupStages(items).requests[0]!;
     expect(r.running.map((l) => l.id)).toEqual(['a', 'w', 'q']);
-    expect(r.ended.map((l) => l.id)).toEqual(['f', 'd']);
+    expect(r.done.map((l) => l.id)).toEqual(['d']);
+    expect(r.failed.map((l) => l.id)).toEqual(['f']);
   });
 
-  it('STSTAGE-AC-03 레인 0개 요청 → 실행 중·종결 칸 모두 빈 배열, 열린 요청 글리프 = 요청 state', () => {
+  it('STSTAGE-AC-03 레인 0개 요청 → 레인·완료·실패 칸 모두 빈 배열, 열린 요청 글리프 = 요청 state', () => {
     const r = groupStages([req({ state: 'waiting' })]).requests[0]!;
-    expect([r.lanes.length, r.running.length, r.ended.length, r.state]).toEqual([0, 0, 0, 'waiting']);
+    expect([r.lanes.length, r.running.length, r.done.length, r.failed.length, r.state]).toEqual([0, 0, 0, 0, 'waiting']);
   });
 });
 
@@ -119,5 +121,37 @@ describe('STSTAGE-AC-04 메타 문구', () => {
     expect(laneMeta(r, now + 60_000)).toBe('오후 2:39 시작 · 22분 경과');
     const own = groupStages([req({ startedAt: ago(50) })]).requests[0]!;
     expect(requestMeta(own, now - 10 * MIN)).toBe('오후 2:10 접수 · 40분 경과');
+  });
+});
+
+describe('STKANBAN 칸 배정·렌더 순서', () => {
+  it('STKANBAN-AC-02 같은 요청의 done → 완료 칸, failed(끝 시각 있음·없음) → 실패 칸, 칸 안 started_at 오름차순', () => {
+    const items = [
+      req(),
+      lane('f2', R, { state: 'failed', startedAt: ago(8) }),
+      lane('d2', R, { state: 'done', startedAt: ago(12), endedAt: ago(9) }),
+      lane('f1', R, { state: 'failed', startedAt: ago(30), endedAt: ago(25) }),
+      lane('d1', R, { state: 'done', startedAt: ago(50), endedAt: ago(40) }),
+      lane('r1', R, { state: 'running', startedAt: ago(4) }),
+    ];
+    const g = groupStages(items);
+    expect(g.requests).toHaveLength(1);
+    const r = g.requests[0]!;
+    expect(r.running.map((l) => l.id)).toEqual(['r1']);
+    expect(r.done.map((l) => l.id)).toEqual(['d1', 'd2']);
+    expect(r.failed.map((l) => l.id)).toEqual(['f1', 'f2']);
+  });
+
+  it('STKANBAN-AC-04 stageOrder = 요청 → 레인 칸 → 완료 칸 → 실패 칸(행마다) → 요청 미연결', () => {
+    const items = [
+      lane('free', undefined, { startedAt: ago(1) }),
+      lane('f', R, { state: 'failed', startedAt: ago(30), endedAt: ago(20) }),
+      lane('d', R, { state: 'done', startedAt: ago(40), endedAt: ago(35) }),
+      req(),
+      lane('r', R, { startedAt: ago(5) }),
+      lane('c-fail', R2, { state: 'failed', startedAt: ago(60) }),
+      lane('c-done', R2, { state: 'done', startedAt: ago(70), endedAt: ago(65) }),
+    ];
+    expect(stageOrder(items)).toEqual(['%' + R, 'r', 'd', 'f', 'closed:' + R2, 'c-done', 'c-fail', 'free']);
   });
 });
