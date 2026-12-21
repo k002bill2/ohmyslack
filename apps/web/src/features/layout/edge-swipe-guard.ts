@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { parseRoute } from '../../app/route.js';
 import { hasColdMark } from './cold-mark.js';
-import { hasOpenParam } from './open-target.js';
+import { isOpenEntry } from './cold-entry.js';
 
 /** 왼쪽 가장자리에서 터치 시작을 막는 폭(px) — iOS 뒤로 스와이프 시작 영역(UI_STATES §3-3 T7). */
 export const EDGE_GUARD_PX = 24;
@@ -63,7 +63,7 @@ export interface EdgeGuardInput {
  */
 export function edgeGuardOn(input: EdgeGuardInput): boolean {
   if (!input.standalone || input.covered || input.threadRootId !== null) return false;
-  if (input.conversationId === null) return input.pathname === '/' && hasOpenParam(input.search);
+  if (input.conversationId === null) return isOpenEntry(input.pathname, input.search);
   const route = parseRoute(input.pathname);
   return route.kind === 'conversation' && route.conversationId === input.conversationId && hasColdMark(input.search);
 }

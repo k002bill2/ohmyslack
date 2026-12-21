@@ -290,10 +290,12 @@ describe('문서 1도 콜드 창(push-cold-single-fix1)', () => {
 
   it('PCS-AC6 문서 1을 콜드 정책으로 감싸도 목록 ready·rAF 2단 뒤 replaceDocument 1회(기존 T7 그대로)', async () => {
     const { base, history } = fromEntry(BODY_DOC1);
-    const { replaceDocument, push } = mount(390, base, history);
+    const replaceDocument = vi.fn(history.replaceDocument);
+    const { push } = mount(390, base, { ...history, replaceDocument });
     await paint();
     expect(replaceDocument.mock.calls).toEqual([[BODY_DOC2]]);
     expect(push).not.toHaveBeenCalled();
+    expect(base.entries()).toEqual([BODY_DOC2]);
   });
 
   it('PCS-AC6 일반 / (open 없음): 정책 없음 — oms:open은 navigate(push) 그대로, 리스너 0', () => {
