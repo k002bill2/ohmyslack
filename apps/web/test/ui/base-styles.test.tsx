@@ -106,6 +106,12 @@ describe('auth.css 글자 대비(§7-1 1.4.3, 두 스킴)', () => {
 });
 
 describe('폰트는 SW precache 대상이 아니다', () => {
+  it('PUBLIC_SHELL에 로그인·사이드바 심볼 2종이 있고 원본 SVG(source·maskable-source)는 없다(ADR-009)', () => {
+    expect(PUBLIC_SHELL).toContain('icons/symbol-light.svg');
+    expect(PUBLIC_SHELL).toContain('icons/symbol-dark.svg');
+    expect(PUBLIC_SHELL.filter((name) => /source\.svg$/.test(name))).toEqual([]);
+  });
+
   it('PUBLIC_SHELL에 fonts/ 항목이 없다', () => {
     expect(PUBLIC_SHELL.filter((name) => name.startsWith('fonts/'))).toEqual([]);
   });
