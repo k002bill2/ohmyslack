@@ -481,7 +481,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 2.1.1 / 2.1.2 Keyboard, No Trap | 모든 기능 키보드 조작, 트랩 없음 | §7-3 키맵, 오버레이·다이얼로그는 항상 Esc 탈출(초안 보존) |
 | 2.4.3 Focus Order | 논리 순서 | DOM 순서 = 시각 순서. 사이드바 → 헤더 → 목록 → 작성기 → 스레드 |
 | 2.4.7 / 2.4.11 Focus Visible / Not Obscured | 가시 포커스, 가려지지 않음 | 2px 링 + 2px 오프셋. 고정 배너·작성기가 포커스 요소를 가리면 `scroll-margin` |
-| 2.5.8 Target Size (Minimum) | **24×24 CSS px** 이상 | 터치(`pointer: coarse`)·compact 목표 **44×44px**(Apple HIG 권장값으로 기억, 원문 미확인 → 추정). **R4:** 정밀 포인터(`pointer: fine`) 데스크톱의 밀집 목록·툴바는 시안 밀도(공간 행 32px, 툴바 버튼 32px)를 쓴다. 최소 24px는 하드 룰 |
+| 2.5.8 Target Size (Minimum) | **24×24 CSS px** 이상 | 터치(`pointer: coarse`)·compact 목표 **44×44px**(Apple HIG 권장값으로 기억, 원문 미확인 → 추정). **R4:** 정밀 포인터(`pointer: fine`) 데스크톱의 밀집 목록·툴바는 시안 밀도(공간 행 32px, 툴바 버튼 32px)를 쓴다. 최소 24px는 하드 룰. compact 사이드바 이동 칸은 57.6px(320px 폭) 이상 × 55.6px, 머리 작업 버튼은 44×44px. 칸 사이 간격은 0이며 히트 영역은 겹치지 않는다 |
 | 4.1.3 Status Messages | 상태 변화는 포커스 이동 없이 전달 | StatusRegion(`aria-live="polite"`), 실패는 `role="alert"`, 저장 여부 확인 중은 `role="status"` |
 
 ### 7-2. ARIA 구조
