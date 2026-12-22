@@ -7,6 +7,8 @@ import { createMemoryHistory, trustedActivation, withColdEntryPolicy } from '../
 import { createMemoryDataSource, type DataSource, type Message } from '../../src/data';
 import { AppShell } from '../../src/features/layout/index.js';
 import { EDGE_BACK_SETTLE_MS } from '../../src/features/layout/edge-swipe-guard.js';
+import type { PushEnv } from '../../src/features/pwa/PushSettings.js';
+import { HEADER_MENU_COPY, PREFERENCES_COPY } from '../../src/ui/copy.js';
 import { T0 } from '../helpers/fixtures.js';
 import { installViewport, setStandalone } from '../helpers/viewport.js';
 
@@ -103,7 +105,7 @@ const settle = async () => {
     await act(async () => void vi.advanceTimersByTime(5000));
   }
 };
-async function mount(entry: string, width = 390, dataSource = source()) {
+async function mount(entry: string, width = 390, dataSource = source(), pushEnv?: PushEnv) {
   installViewport(width);
   setStandalone(true);
   const media = window.matchMedia;
@@ -111,7 +113,7 @@ async function mount(entry: string, width = 390, dataSource = source()) {
     query === '(prefers-reduced-motion: reduce)' ? ({ matches: reduced } as MediaQueryList) : media(query)) as typeof window.matchMedia;
   const none = { addEventListener: () => undefined, removeEventListener: () => undefined };
   const history = withColdEntryPolicy(createMemoryHistory(entry, { navigationType: 'navigate' }), { cold: true, activation: trustedActivation(none), startLength: 1 });
-  render(<AppShell dataSource={dataSource} history={history} />);
+  render(<AppShell dataSource={dataSource} history={history} {...(pushEnv === undefined ? {} : { pushEnv })} />);
   await settle();
   vi.clearAllMocks();
   return history;
@@ -281,6 +283,66 @@ describe('확정 뒤 착지(ESU-AC4·7)', () => {
     await mount(THREAD);
     await act(async () => $('.thread-close')!.click());
     expect(list().scrollTop).toBe(COUNT * ITEM - VIEW);
+  });
+});
+
+describe('하층 경계 — 열리는 Dialog·목록 출처 대화(fix1)', () => {
+  const pushEnv: PushEnv = {
+    userAgent: 'test', standalone: () => true, supported: true, permission: () => 'default', requestPermission: async () => 'default',
+    pushManager: async () => ({ getSubscription: async () => null, subscribe: vi.fn() }),
+  };
+  /** 머리 「알림 설정…」이 있는 봇 대화 + 「환경설정」이 있는 목록. */
+  const withDialogs = (): DataSource => {
+    const base = source();
+    const snap = base.getSnapshot();
+    const account = { id: 'u1', displayName: '나', role: 'member' as const };
+    const bot = { ...snap, account, spaces: snap.spaces.map((s) => (s.id === C1 ? { ...s, bot: true } : s)) };
+    return { ...base, getSnapshot: () => bot, push: { vapidPublicKey: async () => 'k', register: async () => 'id', unregister: async () => undefined } };
+  };
+  const press = (el: HTMLElement) => act(async () => el.click());
+  const button = (scope: ParentNode, name: string) =>
+    [...scope.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find((b) => (b.getAttribute('aria-label') ?? b.textContent)?.includes(name) === true)!;
+  const openNotifications = () => press(button(document, HEADER_MENU_COPY.notifications));
+  const openPreferences = () => press(button(underlay()!, PREFERENCES_COPY.title));
+
+  it.each([
+    ['알림', '후보', openNotifications],
+    ['알림', '끄는 중', openNotifications],
+    ['환경설정', '후보', openPreferences],
+    ['환경설정', '끄는 중', openPreferences],
+  ])('%s Dialog가 %s에 열림 → 하층·막 즉시 해제, 화면 원위치, 이어 놓아도 대화 그대로', async (_dialog, phase, open) => {
+    await mount(BODY, 390, withDialogs(), pushEnv);
+    await press(button($('main.conversation-pane')!, HEADER_MENU_COPY.more));
+    if (phase === '후보') touch(list(), 'touchstart', 10, 0);
+    else drag(list());
+    expect(underlay()).not.toBeNull();
+    await open();
+    expect($('[role="dialog"][aria-modal="true"]')).not.toBeNull();
+    expect(underlay()).toBeNull();
+    expect(scrim()).toBeNull();
+    const pane = $('.app-shell > main.conversation-pane')!;
+    expect(pane.style.transform).toBe('');
+    expect(pane.dataset.edgeSwipe).toBeUndefined();
+    touch(list(), 'touchmove', 200, 210);
+    touch(list(), 'touchend', 200, 220);
+    await finish();
+    expect($('.app-shell > main.conversation-pane')).toBe(pane);
+  });
+
+  it('저장 목록에서 연 대화 → 스와이프는 되지만 하층·막 0, 착지는 저장 목록', async () => {
+    const base = source();
+    await base.save!(ROOT);
+    const history = await mount('/saved', 390, base);
+    await press($(`a[href*="${C1}"]`)!);
+    await settle();
+    expect(history.pathname()).toBe(`/c/${C1}`);
+    drag(list());
+    expect($('.app-shell > main.conversation-pane')!.style.transform).toBe('translateX(148px)');
+    expect(underlay()).toBeNull();
+    expect(scrim()).toBeNull();
+    touch(list(), 'touchend', 200, 220);
+    await finish();
+    expect(history.pathname()).toBe('/saved');
   });
 });
 
