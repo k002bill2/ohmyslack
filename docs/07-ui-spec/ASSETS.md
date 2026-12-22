@@ -32,13 +32,13 @@
 | 파일 (`apps/web/public/` 기준) | 크기(px) | 바이트 | `purpose` / 용도 | sha256 |
 |---|---|---|---|---|
 | `icons/source.svg` | viewBox 512 | 4154 | any 타일 원본(흰 타일 rx 116 + `#E4E7EC` 외곽선, 라이트 심볼 scale 1.382) | `1c036710eea901421eb12a92ae922c1c9bf8f5a6c4b3b47690db38347311dbe7` |
-| `icons/maskable-source.svg` | viewBox 512 | 3985 | maskable 원본(흰 전면, 라이트 심볼 scale 1.05) | `a2b3015fb41c0e4eb01c4736c709144280f2f14d6ea8bf275e03a9b7f52e6255` |
+| `icons/maskable-source.svg` | viewBox 512 | 4101 | maskable 원본(흰 전면, 라이트 심볼 scale 1.382) | `32f89c3c49ff1556a6ca21eb979c495cd7dc8dc682ab9104f609a3fbe76b78b0` |
 | `icons/apple-touch-source.svg` | viewBox 512 | 4027 | apple-touch 원본(흰 전면, 외곽선 없음, 라이트 심볼 scale 1.382) | `061dd2f83f0d73e263e1d8f7f7b5a777ab3eb784afa863c1a9ced0fabe492009` |
 | `icons/symbol-light.svg` | viewBox 289×271 | 3649 | 로그인·사이드바 심볼(라이트) | `51948faa6e0bf6d8d34fb7e47a3ef9c4095d244d21654fee1dde65fabe4b8405` |
 | `icons/symbol-dark.svg` | viewBox 138×128 | 1754 | 로그인·사이드바 심볼(다크, `prefers-color-scheme: dark`) | `605227fb020c4a7fd1e75bdd99eb7b9968c33483bdc0538a208396ae02a36021` |
-| `icons/icon-192.png` | 192×192 | 12425 | `any` (모서리 투명) | `70d27b575dc6e34f4687908e00d7900ad84c9f87c2da9763e582c7715e859ab8` |
-| `icons/icon-512.png` | 512×512 | 38388 | `any` (모서리 투명) | `323e681c6399f2e57f5c7f216b34d4f72b5ed1e25aa6ce0708cf1fae479ad951` |
-| `icons/icon-maskable-512.png` | 512×512 | 25302 | `maskable` (전면 불투명) | `6fd725acc11df62214f4226e9181b00e345a9075450f77f6f1edfe0675d53ba0` |
+| `icons/icon-192-v2.png` | 192×192 | 12425 | `any` (모서리 투명) | `70d27b575dc6e34f4687908e00d7900ad84c9f87c2da9763e582c7715e859ab8` |
+| `icons/icon-512-v2.png` | 512×512 | 38388 | `any` (모서리 투명) | `323e681c6399f2e57f5c7f216b34d4f72b5ed1e25aa6ce0708cf1fae479ad951` |
+| `icons/icon-maskable-512-v2.png` | 512×512 | 30058 | `maskable` (전면 불투명) | `e5157ded2efaf96e805de547def2937ee32173d9395a5738b5a2fdb46dc5d0c3` |
 | `icons/icon-mono.svg` | viewBox 512 | 1580 | `monochrome` (투명 배경 단색 실루엣, scale 2.3) | `06e979ebaf05a6cfc48678b893e4c4876abe4b28cc324b7deb574ee88630d55b` |
 | `icons/apple-touch-icon.png` | 180×180 | 8811 | apple-touch (apple-touch-source에서, 전면 불투명 — iOS가 라운드 처리) | `5c2e09cc149b73d683f789a41360595a6615b5bb82d48d2762815e99f2f746cc` |
 | `icons/favicon.svg` | viewBox 512 | 3982 | `<link rel="icon" type="image/svg+xml">` (source.svg와 같은 도형, 주석만 다름) | `340193e1e144ad756a6864e26bf616e76a892f0e4e7fa463ec53563571f6a52b` |
@@ -46,13 +46,16 @@
 
 - 2안 비교용 `icons/alt-source.svg`는 2026-12-21 삭제했다(manifest·코드 미사용, 참조는 이 문서와 `vite.config.ts` 주석뿐이었음).
 - 크기 증명: `sips -g pixelWidth -g pixelHeight apps/web/public/icons/*.png apps/web/public/favicon.ico` → 180/192/512/512/32 (2026-12-22 재실행).
+- **URL 변경 규칙:** 설치 아이콘(manifest `icons`)의 그림을 바꾸면 파일명도 바꾼다(`-v2`, `-v3` …). Chromium `manifest_silent_update_command.h`는 아이콘 **URL 비교**로 갱신 여부를 판단한다. 같은 이름으로 내용만 바꾸면 설치된 앱이 갱신되지 않을 수 있다. URL을 바꿔도 자동 갱신이 보장되지는 않는다: 같은 헤더 주석에 따르면 이미지 차이가 10% 미만이면 조용히 갱신하고, 10% 초과면 보류 업데이트(`PendingUpdateInfo`)로 저장한다. `any` 192/512는 내용이 그대로이고 이름만 바꿨다(#234에서 같은 URL로 그림이 바뀌었기 때문).
 - SW precache(`vite.config.ts` `PUBLIC_SHELL`): 래스터·favicon·mono·심볼 2종. 원본 `source.svg`·`maskable-source.svg`·`apple-touch-source.svg`는 제외.
 
 ## 4. 심볼 기하 (logo-brand-cap 실측)
 
 - 원본 앱 아이콘 207×203(비정사각, rx 47 = 22.7%). 심볼 bbox x 38.25–167.75, y 40.75–162.0 → 129.5×121.25, 중심 (103, 101.375).
 - **any 타일**(`source.svg`·`favicon.svg`): viewBox 512, rx 116(22.7%), 배경 `#FFFFFF` + `#E4E7EC` 안쪽 외곽선(rect x=8 w=496 rx=108 stroke 16), 심볼 = `symbol-light.svg` 도형·색 그대로(`translate(256 256) scale(1.382) translate(-144.5 -135.5)`). 4배 래스터 픽셀 스캔(2026-12-22, 심볼만·알파>8) 렌더 bbox x 56.25–455.75, y 68.5–442.75 → 폭 78.0%·높이 73.1%, 좌우 여백 56.25/56.25, 상하 68.5/69.25. 심볼과 외곽선 안쪽 경계(16px 안, 반경 100) 사이 최소 간격 29.75px(닿지 않음). 2026-12-22 영환님 지시로 확대(이전 scale 1.107·62.5%).
-- **maskable**(`maskable-source.svg`): rx 0(전면 흰색), scale 1.05. 렌더 bbox x 104.25–407.75, y 113.5–398.0(폭 59.3%), 외곽선 없음.
+- **maskable**(`maskable-source.svg`): rx 0(전면 흰색), scale 1.382. 렌더 bbox x 56.25–455.75, y 68.5–442.75(폭 78.0%), 외곽선 없음 — apple-touch와 같은 배치(512 래스터 픽셀 차이 0). 지름 80% 안전영역을 의도적으로 벗어난다(§6). 2026-12-22 영환님 보고(Mac 설치 아이콘이 작음)로 확대(이전 scale 1.05·59.3%).
+  - Mac Chrome이 maskable을 쓰는 근거: Chromium `web_app_shortcut_creator.mm` `UpdateIcon`은 maskable 아이콘이 있으면 `any`보다 먼저 쓴다(`kWebAppMaskableIconsOnMac` 기본 켜짐). macOS 26 이상은 시스템이 모서리를 자르고 배율은 바꾸지 않는다.
+  - Safari 「Dock에 추가」: 영환님 캡처의 심볼 폭(타일의 약 60%)이 이전 maskable(59%)과 비슷해 Safari도 maskable을 고른다고 **추정**한다(소스 미확인, 예전 아이콘 캐시일 수도 있음).
 - **apple-touch**(`apple-touch-source.svg`): rx 0(전면 흰색), scale 1.382. 렌더 bbox x 56.25–455.75, y 68.5–442.75(폭 78.0%), 외곽선 없음. iOS 모서리 마스크(반경 22.5% = 115.2px) 밖 심볼 픽셀 0개. iOS는 둥근 사각형으로만 자르므로 §6의 원형 안전영역을 적용하지 않는다.
 - **mono**(`icon-mono.svg`): maskable과 같은 가운데 정렬, 별도 배율(scale 2.3), 말풍선·날개 2개 경로만 `#000000`(깃 선은 실루엣에 묻혀 생략).
 - 16px 파비콘에서 깃 선은 식별 불가 — 실루엣(말풍선 + 날개)만 읽힌다.
@@ -62,13 +65,14 @@
 
 - 2026-11-07 W-04b의 1안 "두 개의 겹친 원호"(Radix teal 9 `#12a594` 위 흰 원호)와 2안 "오프셋된 두 사각 모서리"는 ADR-009로 폐기했다. 기하·비교 기록은 git 이력(`git show d26b8d25:docs/07-ui-spec/ASSETS.md`)에 있다.
 
-## 6. maskable 안전 영역 확인
+## 6. maskable 안전 영역 — 의도적으로 벗어남
 
-기준: 심볼이 중심 (256, 256) 기준 반지름 0.4 × 512 = **204.8** 원 안(지름 80% 원).
+기준: 지름 80% 원(중심 (256, 256), 반지름 0.4 × 512 = 204.8). **현재 maskable은 이 기준을 지키지 않는다.** Mac에서 심볼 폭 78%를 얻기 위한 결정이다(2026-12-22).
 
-1. **픽셀 스캔(2026-12-22, 2048px 래스터·알파>8)** — 라이트 심볼 scale 1.05 배치의 심볼 최대 반경 **203.69px ≤ 204.8 → 통과**(여유 1.1px). 더 키우면 넘는다(이 배치의 사실상 상한).
-2. any·apple-touch 배치(scale 1.382)는 최대 반경 268.06px > 204.8 이라 maskable로 재사용할 수 없다(mono는 별도 배치 scale 2.3, 변경 없음).
-3. 수동 확인(권장): Chrome DevTools → Application → Manifest → "Show only the minimum safe area for maskable icons".
+1. **픽셀 스캔(2026-12-22, 512px PNG, RGB 최솟값 250 미만을 심볼로 셈)** — 심볼 최대 반경 268.09px. 심볼 픽셀 중 80% 원 밖 9.67%, 지름 87% 원 밖 5.55%, 타일 내접원(반지름 256) 밖 0.48%.
+2. **영향:** Android 원형 런처(이미지 폭의 약 87%만 보인다고 본 근사)에서는 날개 끝과 말풍선 꼬리가 잘린다. 사용 기기는 iPhone·iPad·Mac이고 Android는 테스트 기기뿐이라 감수한다.
+3. `any`로 대체(maskable 삭제)하지 않는 이유: 모서리가 투명한 타일은 macOS가 다시 감쌀 수 있다(추정).
+4. mono는 별도 배치(scale 2.3)이며 변경 없다.
 
 ## 7. 재생성 방법
 
@@ -76,8 +80,9 @@ SVG를 바꾸면 아래 순서로 다시 만들고 §3의 sha256을 갱신한다
 
 ```bash
 cd apps/web/public/icons
-for s in 192 512; do sips -s format png source.svg --resampleHeightWidth $s $s --out icon-$s.png; done
-sips -s format png maskable-source.svg --resampleHeightWidth 512 512 --out icon-maskable-512.png
+# 그림이 바뀌면 파일명 접미사를 올린다(§3 URL 변경 규칙)
+for s in 192 512; do sips -s format png source.svg --resampleHeightWidth $s $s --out icon-$s-v2.png; done
+sips -s format png maskable-source.svg --resampleHeightWidth 512 512 --out icon-maskable-512-v2.png
 sips -s format png apple-touch-source.svg --resampleHeightWidth 180 180 --out apple-touch-icon.png
 sips -s format png source.svg --resampleHeightWidth 32 32 --out /tmp/fav32.png
 sips -s format ico /tmp/fav32.png --out ../favicon.ico

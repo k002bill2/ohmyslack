@@ -39,9 +39,9 @@ function pngSize(file: string): string {
 
 /** 디자인 §9-2 산출물 세트(정본). */
 const CANON_ICONS = [
-  { src: '/icons/icon-192.png', sizes: '192x192', purpose: 'any' },
-  { src: '/icons/icon-512.png', sizes: '512x512', purpose: 'any' },
-  { src: '/icons/icon-maskable-512.png', sizes: '512x512', purpose: 'maskable' },
+  { src: '/icons/icon-192-v2.png', sizes: '192x192', purpose: 'any' },
+  { src: '/icons/icon-512-v2.png', sizes: '512x512', purpose: 'any' },
+  { src: '/icons/icon-maskable-512-v2.png', sizes: '512x512', purpose: 'maskable' },
   { src: '/icons/icon-mono.svg', sizes: '512x512', purpose: 'monochrome' },
 ] as const;
 
