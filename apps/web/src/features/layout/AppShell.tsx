@@ -652,6 +652,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     !freshDocument || history === undefined ? null : openThreadTarget(history.pathname(), history.search?.() ?? ''),
   );
   const threadOpened = useRef(false);
+  /** 위 스레드를 여는 이동이 아직인가 — 그동안 compact 대화 화면은 열람이 아니다(`enteringThread`). */
+  const [threadEntryPending, setThreadEntryPending] = useState(openThread !== null);
   /** 홈 화면 앱으로 떠 있는가(문서 수명 동안 고정) — 가장자리 스와이프 가드 판정(T7). */
   const [standalone] = useState(isStandalone);
   /** 이 문서에 시스템 뒤로 항목이 있는가(콜드 창 히스토리 정책이 판정, 모르면 있다고 본다 — T7). */
@@ -801,6 +803,14 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     ...(anchorOlder === undefined ? {} : { olderState: anchorOlder }),
     ...(anchorReach === undefined ? {} : { reachOlder: anchorReach }),
   });
+  /**
+   * 스레드를 열려는 진입이 끝나지 않았다(FR-SYNC-03): 자동 열기 전이거나, 원문을 아직 못 받아(답글 조회·앵커의 이전 이력 연쇄 중)
+   * 스레드 대신 대화가 그려진 동안. compact는 곧 스레드가 덮으므로 이때의 대화 화면은 열람으로 보지 않는다.
+   * 조회가 실패로 끝나고 앵커도 포기하면(상한 있음) 풀린다.
+   */
+  const enteringThread =
+    (threadEntryPending && openThread?.conv === state.conversationId) ||
+    (state.threadRootId !== null && root === undefined && space?.left !== true && (!repliesReady || pendingThreadRoot === state.threadRootId));
   const anchorNoticeEl = (inThread: boolean) =>
     anchorNotice !== null && anchorNotice.inThread === inThread && (
       <p className="message-anchor-notice" role="status">
@@ -864,6 +874,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     const outer = requestAnimationFrame(() => {
       inner = requestAnimationFrame(() => {
         threadOpened.current = true;
+        setThreadEntryPending(false);
         const path = formatRoute({ kind: 'conversation', conversationId: openThread.conv });
         if (history.pathname() !== path || threadFrom(history) !== null) return;
         if (!spacesRef.current.some((s) => s.id === openThread.conv && s.left !== true)) return;
@@ -1683,7 +1694,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       }}
       {...(membership === undefined ? {} : { membership })}
       {...(botControl === undefined ? {} : { botControl })}
-      {...(displayOnly ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq) })}
+      {...(displayOnly || (bp === 'compact' && enteringThread) ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq) })}
       {...(bp === 'wide' && threadOpen ? { onCloseThread: closeThread } : {})}
       {...(threadOpen && state.threadRootId !== null && !displayOnly ? { openThreadRootId: state.threadRootId } : {})}
       holding={snap.connection === 'catching-up'}
