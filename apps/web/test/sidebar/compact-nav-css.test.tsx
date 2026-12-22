@@ -128,6 +128,7 @@ describe('compact 이동 줄 CSS', () => {
     const badges = [...document.querySelectorAll('.sidebar-actions .unread-badge')];
     expect(badges).toHaveLength(2);
     for (const badge of badges) {
+      expect(winner(badge.parentElement!.querySelector(':scope > :is(svg, .sidebar-search-glyph, .sidebar-status-glyph)')!, ['grid-area'])).toBe('1 / 2');
       expect(winner(badge, ['grid-area'])).toBe('1 / 3');
       expect(winner(badge, ['margin-left', 'margin'])).toBe('2px');
       expect(winner(badge, ['font-size'])).toBe('var(--text-xs)');
@@ -142,6 +143,35 @@ describe('compact 이동 줄 CSS', () => {
     expect(winner(one('.sidebar-tools'), ['margin-inline-start'])).toBe('auto');
     expect(winner(one('.sidebar-tools button'), ['width'])).toBe('44px');
     expect(winner(one('.sidebar-tools button'), ['height'])).toBe('44px');
+  });
+
+  it.each(['compact', 'underlay'] as const)('%s: 포커스 링은 칸 안쪽, 자체 배지는 링 두께만큼 물러난다(총 여백 2px 유지)', (where) => {
+    const { links, preferences, one } = mount(where);
+    for (const link of links) {
+      (link as HTMLElement).focus();
+      expect(link.matches(':focus-visible')).toBe(true);
+      expect(winner(link, ['outline-offset'])).toBe('-2px');
+      expect(winner(link, ['outline', 'outline-width', 'outline-color'])).toBe('2px solid var(--focus-ring)');
+      const badge = link.querySelector('.unread-badge');
+      if (badge !== null) {
+        expect(winner(badge, ['margin-left', 'margin'])).toBe('0');
+        expect(winner(badge, ['margin-right', 'margin'])).toBe('2px');
+      }
+    }
+    for (const other of [preferences, one('.sidebar-tools button')]) {
+      (other as HTMLElement).focus();
+      expect(other.matches(':focus-visible')).toBe(true);
+      expect(winner(other, ['outline-offset'])).not.toBe('-2px');
+    }
+  });
+
+  it('wide: 포커스 링 규칙이 적용되지 않는다', () => {
+    const { links } = mount('wide');
+    for (const link of links) {
+      (link as HTMLElement).focus();
+      expect(link.matches(':focus-visible')).toBe(true);
+      expect(winner(link, ['outline-offset'], true)).not.toBe('-2px');
+    }
   });
 
   it('폴더 버튼 자리 44×44', () => {

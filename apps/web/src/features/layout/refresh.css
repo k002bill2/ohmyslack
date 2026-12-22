@@ -193,6 +193,14 @@
   margin-left: 2px;
   font-size: var(--text-xs);
 }
+/* 칸 간격이 0이라 바깥 링은 옆 칸 배지를 덮는다. 안쪽 링에 자기 배지가 깔리지 않게 여백을 총량 그대로 오른쪽으로 옮긴다. */
+[data-layout='compact'] .sidebar-actions > .sidebar-saved:focus-visible {
+  outline-offset: -2px;
+}
+[data-layout='compact'] .sidebar-actions > .sidebar-saved:focus-visible > .unread-badge {
+  margin-left: 0;
+  margin-right: 2px;
+}
 .sidebar-search-glyph {
   display: inline-flex;
   flex: none;
