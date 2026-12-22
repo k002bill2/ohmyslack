@@ -1631,9 +1631,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     !edgeBackScreen
       ? null
       : threadOpen
-        ? { surface: inShell('.thread-panel'), onBack: closeThread, underlay: underlayFor(root.id, true) }
+        ? { key: `thread:${root.id}`, surface: inShell('.thread-panel'), onBack: closeThread, underlay: underlayFor(root.id, true) }
         : space !== undefined
-          ? { surface: inShell('main.conversation-pane'), onBack: backFromConversation, ...(backToList ? { underlay: underlayFor(space.id, false) } : {}) }
+          ? { key: `conv:${space.id}`, surface: inShell('main.conversation-pane'), onBack: backFromConversation, ...(backToList ? { underlay: underlayFor(space.id, false) } : {}) }
           : null,
   );
   /** `displayOnly` = 스와이프 하층(T7): 읽음 보고·이전 페이지 요청·열린 스레드 강조 없음. */

@@ -12,6 +12,7 @@ const el = (id: string) => document.getElementById(id)!;
 
 function Harness() {
   useEdgeSwipeBack({
+    key: 'surface',
     surface: () => document.getElementById('surface'),
     onBack,
     underlay: { show, hide, layer: () => document.getElementById('layer'), scrim: () => document.getElementById('scrim') },

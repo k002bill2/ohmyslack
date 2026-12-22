@@ -103,7 +103,7 @@ const settle = async () => {
     await act(async () => void vi.advanceTimersByTime(5000));
   }
 };
-async function mount(entry: string, width = 390) {
+async function mount(entry: string, width = 390, dataSource = source()) {
   installViewport(width);
   setStandalone(true);
   const media = window.matchMedia;
@@ -111,9 +111,10 @@ async function mount(entry: string, width = 390) {
     query === '(prefers-reduced-motion: reduce)' ? ({ matches: reduced } as MediaQueryList) : media(query)) as typeof window.matchMedia;
   const none = { addEventListener: () => undefined, removeEventListener: () => undefined };
   const history = withColdEntryPolicy(createMemoryHistory(entry, { navigationType: 'navigate' }), { cold: true, activation: trustedActivation(none), startLength: 1 });
-  render(<AppShell dataSource={source()} history={history} />);
+  render(<AppShell dataSource={dataSource} history={history} />);
   await settle();
   vi.clearAllMocks();
+  return history;
 }
 
 function touch(target: Element, type: string, x: number, t: number, y = 300) {
@@ -280,6 +281,52 @@ describe('확정 뒤 착지(ESU-AC4·7)', () => {
     await mount(THREAD);
     await act(async () => $('.thread-close')!.click());
     expect(list().scrollTop).toBe(COUNT * ITEM - VIEW);
+  });
+});
+
+describe('settle 중 대상 화면이 바뀌면 옛 화면의 하층·settle을 버린다(fix1)', () => {
+  const click = (el: HTMLElement) => act(async () => el.click());
+
+  it('취소 settle 중 스레드가 버튼으로 닫힘 → 이어 끈 대화의 하층은 공간 목록, 대화 재진입은 맨 아래', async () => {
+    installLayout();
+    await mount(THREAD);
+    drag(threadText());
+    touch(threadText(), 'touchcancel', 158, 220);
+    await click($('.thread-close')!);
+    drag(list());
+    expect(underlay()!.querySelector(`[data-space-id="${C1}"]`)).not.toBeNull();
+    expect(underlay()!.style.transform).toMatch(/^translateX\(-72\.6/);
+    touch(list(), 'touchend', 200, 220);
+    await finish();
+    expect($('.app-shell > main.conversation-pane')).toBeNull();
+    await click($(`.space-item[data-space-id="${C1}"]`)!);
+    expect(list().scrollTop).toBe(COUNT * ITEM - VIEW);
+  });
+
+  it('취소 settle 중 대화가 C1 → C2로 바뀜 → C2는 원위치에서 시작하고 하층은 공간 목록', async () => {
+    const history = await mount(BODY);
+    drag(list());
+    touch(list(), 'touchcancel', 158, 220);
+    await act(async () => history.navigate!(`/c/${C2}`));
+    const pane = $('.app-shell > main.conversation-pane')!;
+    expect(pane.querySelector('.conversation-title')?.textContent).toBe('random');
+    expect(pane.style.transform).toBe('');
+    expect(underlay()).toBeNull();
+    drag(pane);
+    expect(underlay()!.querySelector(`[data-space-id="${C2}"]`)).not.toBeNull();
+  });
+
+  it('확정 settle 중 스레드가 버튼으로 닫힘 → 대화의 첫 스와이프가 바로 동작', async () => {
+    await mount(THREAD);
+    drag(threadText());
+    touch(threadText(), 'touchend', 200, 220);
+    await click($('.thread-close')!);
+    drag(list());
+    expect($('.app-shell > main.conversation-pane')!.style.transform).toBe('translateX(148px)');
+    touch(list(), 'touchend', 200, 220);
+    await finish();
+    expect($('.app-shell > main.conversation-pane')).toBeNull();
+    expect(document.activeElement?.classList.contains('space-item')).toBe(true);
   });
 });
 

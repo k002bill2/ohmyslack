@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { parseRoute } from '../../app/route.js';
 import { hasColdMark } from './cold-mark.js';
@@ -67,6 +67,8 @@ export interface EdgeUnderlay {
 
 /** 앱 안 스와이프 뒤로의 대상: 움직일 최상단 화면과 그 화면 「뒤로」 버튼의 처리기. */
 export interface EdgeBackTarget {
+  /** 화면 식별(스레드·대화별로 다름) — 바뀌면 진행 중 끌기·settle·하층을 버리고 새 화면으로 다시 시작한다. */
+  readonly key: string;
   readonly surface: () => HTMLElement | null;
   readonly onBack: () => void;
   readonly underlay?: EdgeUnderlay;
@@ -140,9 +142,10 @@ function passes(drag: Drag, end: Sample, width: number): boolean {
 export function useEdgeSwipeBack(target: EdgeBackTarget | null): void {
   const latest = useRef(target);
   latest.current = target;
-  const enabled = target !== null;
-  useEffect(() => {
-    if (!enabled) return undefined;
+  const key = target?.key ?? null;
+  // layout effect: 다음 화면이 같은 DOM을 이어 쓰므로(대화 C1 → C2) 옛 위치가 그려지기 전에 정리한다.
+  useLayoutEffect(() => {
+    if (key === null) return undefined;
     let drag: Drag | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let settling: HTMLElement | null = null;
@@ -272,7 +275,7 @@ export function useEdgeSwipeBack(target: EdgeBackTarget | null): void {
       clearSettle();
       abandon();
     };
-  }, [enabled]);
+  }, [key]);
 }
 
 /** 홈 화면 앱(standalone 표시 모드) 쿼리 — 가드는 이 모드에서만(일반 브라우저·데스크톱은 0). */
