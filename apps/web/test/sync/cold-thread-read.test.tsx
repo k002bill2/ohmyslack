@@ -271,6 +271,38 @@ describe('FR-SYNC-03 compact 알림 스레드 진입 중 대화 본문은 읽음
 });
 
 describe('FR-SYNC-03 스레드 진입 보류가 바꾸지 않는 것', () => {
+  it.each([
+    ['바로', false],
+    ['나가 있는 동안 410 재구성 뒤', true],
+  ])('스레드를 연 채 채널을 나갔다가 %s 다시 참여하면 대화 읽음을 보고한다', async (_name, rebuilt) => {
+    const w = await world({ entry: cold(OLD) });
+    await paint();
+    await settle();
+    expect(threadPanel()).not.toBeNull();
+    const listed = w.server.routes.get('GET /api/conversations')!;
+    w.server.on(`DELETE /api/conversations/${CONV}/membership`, () => ({ status: 204 }));
+    w.server.on(`POST /api/conversations/${CONV}/join`, () => ({ status: 200, body: { id: CONV } }));
+    w.server.on('GET /api/conversations', () => ({ status: 200, body: { conversations: [summary({ id: OTHER, name: 'random' })], next_cursor: null } }));
+    await act(async () => void (await w.ds.leaveChannel?.(CONV)));
+    if (rebuilt) {
+      w.server.on('GET /api/sync', (url) =>
+        url.searchParams.get('after') === '0'
+          ? { status: 200, body: { changes: [], through_cursor: 0, scanned_through: 0, has_more: false, next_cursor: 0 } }
+          : { status: 410 },
+      );
+      await act(async () => void (await w.ds.resume()));
+    }
+    await settle();
+    expect(threadPanel()).toBeNull();
+    expect((await w.reads()).conversation).toEqual([]);
+    w.server.on('GET /api/conversations', listed);
+    const rejoin = [...pane()!.querySelectorAll('button')].find((b) => b.textContent?.includes('다시 참여'));
+    await act(async () => rejoin!.click());
+    await settle();
+    expect(threadPanel()).toBeNull();
+    expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+  });
+
   it('compact 일반 대화 진입은 그대로 보고한다', async () => {
     const w = await world({ entry: `/c/${CONV}` });
     expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
