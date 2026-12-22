@@ -3,16 +3,19 @@
  * 열람이 아니다. 실제 데이터 소스와 셸을 묶어 서버에 도착한 `PUT /api/read-state`로 판정한다.
  */
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
 import type { FetchLike } from '../../src/data/api.js';
 import { READ_FLUSH_MS } from '../../src/data/http-source.js';
 import { AppShell } from '../../src/features/layout';
-import { ANCHOR_GRACE_MS } from '../../src/features/layout/message-anchor.js';
+import { ANCHOR_GRACE_MS, ANCHOR_HIGHLIGHT_MS } from '../../src/features/layout/message-anchor.js';
+import { PUSH_OPEN_MESSAGE_TYPE } from '../../src/features/layout/push-open-message.js';
 import { writeCheckpoint } from '../../src/features/sync';
 import { MESSAGE_ANCHOR_COPY } from '../../src/ui/copy.js';
 import { installViewport, resizeTo } from '../helpers/viewport.js';
 import { installFocusScroll, installLayout, ITEM, restoreLayout, VIEW } from '../layout/list-layout.js';
+import { board } from '../status-board/fixtures.js';
 import { CONV, ME, U, flush, message, setup, summary, type FakeServer, type Reply } from './fake-server.js';
 
 const OTHER = U(11);
@@ -29,8 +32,15 @@ const HISTORY = `/api/conversations/${CONV}/messages`;
 
 let frames = new Map<number, FrameRequestCallback>();
 let frameSeq = 0;
+type SwListener = (event: { readonly data: unknown; readonly ports: readonly { postMessage(message: unknown): void }[] }) => void;
+let swListeners = new Set<SwListener>();
 
 beforeEach(() => {
+  swListeners = new Set();
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: { addEventListener: (_type: string, l: SwListener) => void swListeners.add(l), removeEventListener: (_type: string, l: SwListener) => void swListeners.delete(l) },
+  });
   frames = new Map();
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
     frameSeq += 1;
@@ -42,6 +52,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(navigator, 'serviceWorker');
   restoreLayout();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -87,9 +98,13 @@ interface WorldOptions {
   readonly stillFocus?: boolean;
   /** 첫 이력 뒤에 이전 페이지가 더 있다고 답한다. */
   readonly more?: boolean;
+  /** 브라우저가 직접 낸 popstate처럼 구독자 하나가 끝날 때마다 렌더를 확정한다. */
+  readonly flushEachPop?: boolean;
+  /** 진행 현황이 있어 대화 머리에 `/status` 칩이 보인다. */
+  readonly boards?: boolean;
 }
 
-async function world({ width = 390, entry, hold, replies, long = false, stillFocus = false, more = !long }: WorldOptions) {
+async function world({ width = 390, entry, hold, replies, long = false, stillFocus = false, more = !long, flushEachPop = false, boards = false }: WorldOptions) {
   if (long) {
     installLayout();
     if (!stillFocus) installFocusScroll();
@@ -145,8 +160,10 @@ async function world({ width = 390, entry, hold, replies, long = false, stillFoc
     puts.push(body);
     return { status: 200, body: { ...body, updated_at: '2026-11-08T00:00:00Z' } };
   });
+  if (boards) ctx.server.on('GET /api/status-boards', () => ({ status: 200, body: { boards: [board()] } }));
   writeCheckpoint(ME, 3, ctx.storage);
-  const history: MemoryHistory = createMemoryHistory(entry, { navigationType: 'navigate' });
+  const memory = createMemoryHistory(entry, { navigationType: 'navigate' });
+  const history: MemoryHistory = flushEachPop ? { ...memory, listen: (onPop) => memory.listen(() => flushSync(onPop)) } : memory;
   render(<AppShell dataSource={ctx.ds} history={history} />);
   await act(async () => void (await ctx.ds.resume()));
   await settle();
@@ -170,9 +187,18 @@ async function world({ width = 390, entry, hold, replies, long = false, stillFoc
     await act(async () => history.navigate?.(href));
     await settle();
   };
+  /** 떠 있는 앱에서 알림을 탭한 것(`oms:open`) — 같은 주소면 앱은 `navigate`를 부르지 않는다. */
+  const tapPush = async (path: string) => {
+    const replies: unknown[] = [];
+    await act(async () => swListeners.forEach((l) => l({ data: { type: PUSH_OPEN_MESSAGE_TYPE, path }, ports: [{ postMessage: (m) => void replies.push(m) }] })));
+    await settle();
+    expect(replies).toEqual([{ ok: true }]);
+  };
+  /** 지금까지 보낸 그 스레드의 답글 요청 수. */
+  const replyRequests = (root: string) => ctx.server.log.filter((l) => l.includes(REPLIES(root))).length;
   /** 지금까지 보낸 이전 이력 요청 수. */
   const olderRequests = () => ctx.server.log.filter((l) => l.includes('before_seq')).length;
-  return { ...ctx, history, reads, arrive, go, olderRequests };
+  return { ...ctx, history, reads, arrive, go, tapPush, replyRequests, olderRequests };
 }
 
 const threadPanel = () => document.querySelector('.thread-panel');
@@ -305,6 +331,98 @@ describe('FR-SYNC-03 compact 알림 스레드 진입 중 대화 본문은 읽음
     await settle();
     expect(threadPanel()).not.toBeNull();
     expect((await w.reads()).conversation).toEqual(before);
+  });
+
+  describe('답글 조회가 실패한 스레드를 같은 주소로 다시 열기', () => {
+    const PATH = `/c/${CONV}?thread=${OLD}`;
+    type World = Awaited<ReturnType<typeof world>>;
+    /** 첫 답글 조회가 실패해 대화 화면이 보이고 읽음까지 보고된 상태. 다음 조회는 `again`을 풀 때까지 기다린다. */
+    const fail = async (entry: string, options: Partial<WorldOptions> = {}) => {
+      const first = gate();
+      const again = gate();
+      const reply: { now: Reply | undefined } = { now: { status: 404 } };
+      let tries = 0;
+      const w = await world({ entry, hold: (p) => (p.startsWith(REPLIES(OLD)) ? ((tries += 1) === 1 ? first.wait : again.wait) : undefined), ...options });
+      const ok = w.server.routes.get(`GET ${REPLIES(OLD)}`)!;
+      w.server.on(`GET ${REPLIES(OLD)}`, (url, init) => reply.now ?? ok(url, init));
+      first.open();
+      await settle();
+      expect(threadPanel()).toBeNull();
+      expect(w.ds.getSnapshot().failedReplies).toEqual([OLD]);
+      expect(w.replyRequests(OLD)).toBe(1);
+      const read = (await w.reads()).conversation;
+      expect(read).toEqual([CONVERSATION_READ]);
+      return { w, again, reply, read };
+    };
+    /** 재조회가 도는 동안 온 새 글도 읽음이 아니고, 끝나면 스레드가 열린다. */
+    const reopens = async (w: World, again: ReturnType<typeof gate>, read: readonly ReadBody[]) => {
+      await w.arrive(6);
+      expect((await w.reads()).conversation).toEqual(read);
+      // 붙잡아 둔 요청은 풀려야 서버에 도착한다 — 두 번 불렸으면 여기서 3회가 된다.
+      again.open();
+      await settle();
+      expect(threadPanel()).not.toBeNull();
+      expect(w.replyRequests(OLD)).toBe(2);
+      expect((await w.reads()).conversation).toEqual(read);
+    };
+
+    it.each<[string, string, (w: World) => Promise<void>]>([
+      ['알림 탭(oms:open)', PATH, (w) => w.tapPush(PATH)],
+      ['대상 답글이 있는 알림 탭', `${PATH}#message-${REPLY}`, (w) => w.tapPush(`${PATH}#message-${REPLY}`)],
+      ['대상 답글만 다른 알림 탭', PATH, (w) => w.tapPush(`${PATH}#message-${REPLY}`)],
+      ['앱 안 이동(navigate)', PATH, (w) => w.go(PATH)],
+    ])('%s: 답글 요청 1회로 스레드가 열리고, 여는 동안 대화 읽음 0', async (_name, entry, reopen) => {
+      const { w, again, reply, read } = await fail(entry);
+      reply.now = undefined;
+      await reopen(w);
+      await reopens(w, again, read);
+    });
+
+    it('다시 실패하면 요청을 반복하지 않고 대화 읽음 보류가 풀린다', async () => {
+      const { w, again, read } = await fail(PATH);
+      await w.tapPush(PATH);
+      await w.arrive(6);
+      expect((await w.reads()).conversation).toEqual(read);
+      again.open();
+      await settle();
+      await w.arrive(7);
+      expect(threadPanel()).toBeNull();
+      expect(w.replyRequests(OLD)).toBe(2);
+      expect((await w.reads()).conversation.at(-1)).toEqual({ ...CONVERSATION_READ, last_read_seq: 7 });
+    });
+
+    it('실패한 스레드에서 다른 스레드 알림을 탭하면 실패한 스레드는 다시 요청하지 않는다', async () => {
+      const { w, again } = await fail(PATH);
+      await w.tapPush(`/c/${CONV}?thread=${RECENT}`);
+      again.open();
+      await settle();
+      expect(threadPanel()).not.toBeNull();
+      expect(w.replyRequests(OLD)).toBe(1);
+      expect(w.replyRequests(RECENT)).toBe(1);
+    });
+
+    it('실패가 없는 스레드의 같은 주소 알림은 추가 요청 0', async () => {
+      const w = await world({ entry: PATH });
+      expect(threadPanel()).not.toBeNull();
+      await w.tapPush(PATH);
+      await w.go(PATH);
+      expect(w.replyRequests(OLD)).toBe(1);
+    });
+
+    it.each<[string, (w: World) => Promise<void>]>([
+      ['알림 탭', (w) => w.tapPush(PATH)],
+      ['시스템 뒤로', (w) => act(async () => w.history.back())],
+    ])('머리 칩으로 /status에 갔다가 돌아와도(%s) 스레드가 열린다', async (_name, back) => {
+      const { w, again, reply, read } = await fail(PATH, { boards: true });
+      reply.now = undefined;
+      await act(async () => document.querySelector<HTMLElement>('.conversation-status-chip')!.click());
+      await settle();
+      expect(w.history.pathname()).toBe('/status');
+      expect(w.replyRequests(OLD)).toBe(1);
+      await back(w);
+      await settle();
+      await reopens(w, again, read);
+    });
   });
 
   it('답글 조회가 실패한 스레드를 닫으면 실패 표시도 사라진다', async () => {
@@ -588,6 +706,70 @@ describe('FR-SYNC-03 스레드를 닫고 착지한 대화는 실제로 보이는
       expect((await w.reads()).conversation).toEqual([]);
     });
 
+    const focused = () => document.activeElement?.closest('[data-message-id]')?.getAttribute('data-message-id');
+    /** 가운데 정렬된 MIDDLE의 위치. */
+    const MIDDLE_TOP = 10 * ITEM + ITEM / 2 - VIEW / 2;
+    const WIDTHS = [390, 800, 1280];
+
+    it.each(WIDTHS.flatMap((width) => [false, true].map((flushEachPop) => ({ width, flushEachPop }))))(
+      '폭 $width(구독자마다 렌더 $flushEachPop): 스레드를 보다가 본문 링크로 옮기면 포커스와 위치가 링크 대상에 남는다',
+      async ({ width, flushEachPop }) => {
+        scrolls(true);
+        const w = await world({ width, entry: `/c/${CONV}?thread=${RECENT}`, long: true, flushEachPop });
+        expect(threadPanel()).not.toBeNull();
+        await w.go(target(MIDDLE));
+        expect(threadPanel()).toBeNull();
+        expect(highlighted()).toBe(MIDDLE);
+        expect(document.activeElement).toBe(document.querySelector('[data-highlighted="true"]'));
+        expect(list().scrollTop).toBe(MIDDLE_TOP);
+      },
+    );
+
+    it.each(WIDTHS)('폭 %i: 대상을 이전 이력에서 찾는 동안 포커스는 스크롤 없이 옛 원문에, 찾으면 대상에', async (width) => {
+      scrolls(true);
+      const older = gate();
+      const w = await world({ width, entry: `/c/${CONV}?thread=${RECENT}`, long: true, more: true, hold: (p) => (p.includes('before_seq') ? older.wait : undefined) });
+      w.server.on(`GET ${HISTORY}`, () => ({ status: 200, body: { messages: [message(1)], has_more: false } }));
+      expect(threadPanel()).not.toBeNull();
+      await w.go(target(OLD));
+      expect(threadPanel()).toBeNull();
+      expect(focused()).toBe(RECENT);
+      expect(list().scrollTop).toBe(BOTTOM);
+      older.open();
+      await settle();
+      expect(highlighted()).toBe(OLD);
+      expect(focused()).toBe(OLD);
+      expect(list().scrollTop).toBe(0);
+    });
+
+    it('wide: 대상을 찾는 동안 포커스가 사이드바에 있으면 옛 원문으로 옮기지 않는다', async () => {
+      const older = gate();
+      const w = await world({ width: 1280, entry: `/c/${CONV}?thread=${RECENT}`, long: true, more: true, hold: (p) => (p.includes('before_seq') ? older.wait : undefined) });
+      const row = document.querySelector<HTMLElement>(`.sidebar [data-space-id="${CONV}"]`)!;
+      await act(async () => row.focus());
+      expect(document.activeElement).toBe(row);
+      await w.go(target(OLD));
+      expect(threadPanel()).toBeNull();
+      expect(document.activeElement).toBe(row);
+    });
+
+    it(
+      '강조 중 맨 아래로 내리면 보류하고, 강조가 끝나면 추가 스크롤 없이 대화 읽음을 보고한다',
+      async () => {
+        scrolls(true);
+        const w = await world({ entry: target(MIDDLE), long: true });
+        await act(async () => {
+          list().scrollTop = BOTTOM;
+          list().dispatchEvent(new Event('scroll'));
+        });
+        expect(highlighted()).toBe(MIDDLE);
+        expect((await w.reads()).conversation).toEqual([]);
+        await waitFor(() => expect(highlighted()).toBeUndefined(), { timeout: ANCHOR_HIGHLIGHT_MS * 2 });
+        expect((await w.reads()).conversation).toEqual([READ_ALL]);
+      },
+      ANCHOR_HIGHLIGHT_MS * 3,
+    );
+
     it('대상이 마지막 화면이면 맨 아래 착지와 함께 보고한다', async () => {
       scrolls(true);
       const w = await coldThread(RECENT);
@@ -601,6 +783,7 @@ describe('FR-SYNC-03 스레드를 닫고 착지한 대화는 실제로 보이는
       await w.go(target(U(199)));
       expect((await w.reads()).conversation).toEqual([]);
       await waitFor(() => expect(document.querySelector('.message-anchor-notice')?.textContent).toBe(MESSAGE_ANCHOR_COPY.notFound), { timeout: ANCHOR_GRACE_MS * 2 });
+      expect(focused()).toBe(RECENT);
       expect((await w.reads()).conversation).toEqual([READ_ALL]);
     });
 

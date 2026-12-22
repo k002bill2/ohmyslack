@@ -121,6 +121,16 @@ function nextChannelAfterDelete(order: readonly string[], id: string, now: reado
   return pick(order.slice(at + 1)) ?? pick([...order.slice(0, at)].reverse());
 }
 
+/** 포커스를 가진 요소가 사라져 BODY로 떨어졌나. */
+function focusLost(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
+}
+
+/** 포커스가 메시지 링크가 방금 맞춘 대상(message-anchor.ts 강조)에 있나. */
+function focusOnLinkTarget(): boolean {
+  return document.activeElement?.matches('[data-highlighted="true"]') === true;
+}
+
 /** F1: 스레드를 닫은 뒤 포커스를 받을 원문의 요소. */
 function replyTargetIn(scope: HTMLElement | null, rootId: string): HTMLElement | null {
   const id = CSS.escape(rootId);
@@ -734,8 +744,21 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 앱 진입 시 기존 구독 조용히 재등록 — 환경설정 Dialog 열림·사이드바 접힘·compact와 무관(재로그인 기기 수신 끊김 방지).
   // account는 http-source가 `/api/me` 응답의 CSRF 토큰을 설정한 뒤에 생긴다 — 그 전에는 실행하지 않는다(Codex P1-1).
   usePushResync(pushEnv, dataSource.push, snap.account?.id);
-  // T7(앱이 떠 있을 때): SW 알림 탭 메시지 → 앱 안 이동(사용자 탭과 같은 히스토리).
-  usePushOpenMessage({ history, signedIn: snap.account !== undefined, onOpen: () => setOverlay(null) });
+  /**
+   * 답글 조회가 실패한 스레드로 사용자가 다시 이동하면 한 번 더 조회한다 — 선택이 그대로라 아래 `openThread` effect는 돌지 않는다.
+   * 렌더 전에 바로 불러 실패 표시를 비운다(그 사이 대화가 읽음으로 보고되지 않게, 이동·알림 양쪽에서 불려도 요청 1회).
+   */
+  const retryFailedThread = () => {
+    const route = history === undefined ? null : parseRoute(history.pathname());
+    const rootId = threadFrom(history);
+    const open = threadRef.current;
+    if (rootId === null || open.rootId !== rootId || route?.kind !== 'conversation' || route.conversationId !== open.conversationId) return;
+    if (dataSource.getSnapshot().failedReplies?.includes(rootId) === true) dataSource.openThread?.(rootId);
+  };
+  const retryFailedThreadRef = useRef(retryFailedThread);
+  retryFailedThreadRef.current = retryFailedThread;
+  // T7(앱이 떠 있을 때): SW 알림 탭 메시지 → 앱 안 이동(사용자 탭과 같은 히스토리). 같은 주소면 이동(popstate)이 없어 재조회를 직접 부른다.
+  usePushOpenMessage({ history, signedIn: snap.account !== undefined, onOpen: () => (setOverlay(null), retryFailedThread()) });
   // CMP-38 음성 입력 지원 판정(U §2-17-1): 계정 준비(CSRF) 뒤 1회 조회, 메모리에만.
   const voiceEngine = useVoiceSupport(dataSource, snap.account?.id);
   // 좁은 화면 HTML 「전체 보기」 스냅샷 요청(데이터 경계 — CSRF·shared 스키마, ADR-005 §7 D1-a). 메모리 구현이면 없음 → 그 기능 0.
@@ -841,8 +864,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     closedBySwipe.current = false;
     const target = prev !== null && state.threadRootId === null ? replyTargetIn(shell.current, prev) : null;
     if (target !== null && bySwipe) focusAfterSwipe(target);
-    // compact에서 본문 링크로 옮긴 것이면 링크 대상의 위치를 포커스가 덮지 않게.
-    else target?.focus({ preventScroll: bp === 'compact' && pendingBody });
+    // 본문 링크로 옮긴 것이면 앞선 앵커 effect가 대상에 둔 포커스·위치를 덮지 않는다. 아직 찾는 중이라 포커스가 BODY로 떨어졌을 때만 임시로 받는다.
+    // popstate 구독자마다 렌더가 확정되면 앵커는 앞 커밋에서 끝나 pendingBody가 이미 false다 — 강조된 대상의 포커스로 판정한다.
+    else if (!focusOnLinkTarget() && (!pendingBody || focusLost())) target?.focus({ preventScroll: pendingBody });
   }, [state.threadRootId]);
 
   useEffect(() => {
@@ -934,6 +958,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         // `?thread=` 복원·뒤로가기로 닫힘(W-10i).
         const thread = route.kind === 'conversation' ? threadFrom(history) : null;
         dispatch(thread === null ? { type: 'close-thread' } : { type: 'open-thread', rootId: thread });
+        retryFailedThreadRef.current();
         bumpRoute();
       }),
     [history],
