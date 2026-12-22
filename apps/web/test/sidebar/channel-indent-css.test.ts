@@ -79,19 +79,22 @@ function specificity(sel: string): number {
 interface Env { readonly fine: boolean; readonly width: number }
 function mediaMatches(media: string | null, env: Env): boolean {
   if (media === null) return true;
-  return media.split(/\s+and\s+/).every((cond) => {
+  return splitTop(media).some((query) => query.split(/\s+and\s+/).every((cond) => {
     const c = cond.trim();
     if (c === '(pointer: fine)') return env.fine;
     if (c === '(pointer: coarse)') return !env.fine;
     if (c === '(hover: hover)') return env.fine;
-    if (c === '(prefers-reduced-motion: reduce)' || c === '(forced-colors: active)') return false;
+    if (c === '(hover: none)') return !env.fine;
+    if (c === '(prefers-reduced-motion: reduce)' || c === '(prefers-reduced-transparency: reduce)' || c === '(forced-colors: active)') return false;
+    // 큰 글자 분기: 기본 글자 16px 기준.
+    if (c === '(width < 16rem)') return env.width < 256;
     const w = /^\(width\s*(<=|>|<|>=)\s*(\d+)px\)$/.exec(c);
     if (w !== null) {
       const n = Number(w[2]);
       return w[1] === '<=' ? env.width <= n : w[1] === '>' ? env.width > n : w[1] === '<' ? env.width < n : env.width >= n;
     }
     throw new Error('알 수 없는 미디어 조건: ' + c);
-  });
+  }));
 }
 
 /** prop을 정하는 선언 후보(약식 포함)를 계단식으로 골라 최종 값을 낸다. */

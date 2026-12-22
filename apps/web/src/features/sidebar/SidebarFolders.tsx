@@ -619,7 +619,8 @@ export function FolderedSpaceList(props: ListProps) {
         </section>
       )}
       {menuView}
-      {dialogView}
+      {/* compact는 하단 바가 사이드바 밖(셸)에 있다 — body로 옮겨 앱 전체를 inert로 막는다. */}
+      {props.compact === true && dialogView !== null ? createPortal(dialogView, document.body) : dialogView}
       {dragView !== null && <DragLayer view={dragView} fill={props.compact === true} />}
     </div>
   );

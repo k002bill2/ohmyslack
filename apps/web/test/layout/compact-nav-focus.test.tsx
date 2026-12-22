@@ -10,6 +10,8 @@ import { CONV, FakeServer, ME, MemoryStorage, flush, summary } from '../sync/fak
 afterEach(cleanup);
 
 const nav = () => screen.getByRole('navigation', { name: '공간' });
+/** compact 이동 링크는 사이드바 밖 하단 바에 있다. */
+const bar = () => screen.getByRole('navigation', { name: '이동' });
 const settle = async () => {
   for (let i = 0; i < 8; i += 1) await act(flush);
 };
@@ -83,10 +85,10 @@ describe('복귀 포커스 기본 대상', () => {
 
   it.each([SAVED_COPY.title, UNREADS_COPY.title])('compact 「%s」 화면 뒤로 = 「저장된 항목」', async (title) => {
     await open(390);
-    fireEvent.click(within(nav()).getByRole('link', { name: title }));
+    fireEvent.click(within(bar()).getByRole('link', { name: title }));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: '뒤로' }));
     await settle();
-    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: SAVED_COPY.title }));
+    expect(document.activeElement).toBe(within(bar()).getByRole('link', { name: SAVED_COPY.title }));
   });
 });

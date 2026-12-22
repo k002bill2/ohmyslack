@@ -51,14 +51,14 @@ function feature(f: string, c: Ctx): boolean {
   const [, name, op, value] = m as unknown as [string, string, string, string];
   if (name === 'pointer') return value === c.pointer;
   if (name === 'hover') return value === (c.pointer === 'fine' ? 'hover' : 'none');
-  if (name === 'forced-colors' || name === 'prefers-reduced-motion') return false;
+  if (name === 'forced-colors' || name === 'prefers-reduced-motion' || name === 'prefers-reduced-transparency') return false;
   if (name === 'width') {
-    const px = Number.parseFloat(value);
+    const px = Number.parseFloat(value) * (value.endsWith('rem') ? 16 : 1);
     return op === '>' ? c.width > px : op === '<=' ? c.width <= px : op === '>=' ? c.width >= px : op === '<' ? c.width < px : c.width === px;
   }
   throw new Error('unknown media feature: ' + f);
 }
-const mediaOk = (media: readonly string[], c: Ctx) => media.every((q) => q.split(/\s+and\s+/).every((f) => feature(f, c)));
+const mediaOk = (media: readonly string[], c: Ctx) => media.every((q) => q.split(',').some((one) => one.split(/\s+and\s+/).every((f) => feature(f, c))));
 
 /** (id, class·속성·의사 클래스, 타입) 명시도. :where = 0, :is·:not·:has = 인자 중 최대. */
 function specificity(sel: string): [number, number, number] {

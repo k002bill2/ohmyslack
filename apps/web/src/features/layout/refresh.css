@@ -136,8 +136,7 @@
   min-height: 44px;
 }
 /*
- * compact 「공간」 화면(UI_STATES §2-16-4): 머리(톱니) → 작업 버튼 줄 → 목록 → 하단 바. 하층(.edge-underlay) 안 사이드바도 같은 모양.
- * 바는 흐름 안에 둔다 — 고정 배치는 하층의 transform이 기준이 되어 목록이 바 밑으로 들어간다.
+ * compact 「공간」 화면(UI_STATES §2-16-4): 머리(톱니) → 작업 버튼 줄 → 목록. 하층(.edge-underlay) 안 사이드바도 같은 모양.
  */
 [data-layout='compact'] .sidebar .sidebar-header {
   padding: var(--space-2) var(--space-1) var(--space-1) var(--space-4);
@@ -155,26 +154,87 @@
   gap: var(--space-1);
   padding: 0 var(--space-1) var(--space-1);
 }
+/*
+ * 하단 바(UI_STATES §2-16-4): 셸의 직계 자식 1개가 화면 위에 떠 있다. 아래 안전 영역은 --bar-bottom에 한 번만.
+ * --bar-h는 TabBar가 잰 높이로 바꿔 쓴다(여기 값은 재기 전 초기값). --bar-reserve = 화면 끝이 비워 둘 자리.
+ */
+.app-shell[data-layout='compact'] {
+  position: relative;
+  --bar-h: 3.6rem;
+  --bar-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+  --bar-reserve: calc(var(--bar-h) + var(--bar-bottom) + var(--space-2));
+}
+.app-shell[data-layout='compact'] > .tab-bar {
+  position: absolute;
+  grid-row: 1 / -1;
+  grid-column: 1 / -1;
+  z-index: 3;
+  inset-inline: var(--space-2);
+  bottom: var(--bar-bottom);
+  box-sizing: border-box;
+  padding: var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+}
+/* 유리 면: 흐림을 지원할 때만 반투명, 투명도 줄이기·고대비에서는 다시 불투명. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .app-shell[data-layout='compact'] > .tab-bar {
+    background: color-mix(in srgb, var(--bg-elevated) 64%, transparent);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .app-shell[data-layout='compact'] > .tab-bar {
+    background: var(--bg-elevated);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* 바가 뜬 화면의 스크롤 상자: 마지막 항목과 포커스가 바 위로 올라온다. */
+.app-shell[data-layout='compact'] :is(.space-sections, .saved-body, .search-page-body, .space-screen, .member-admin-screen, .left-channel-notice, .sidebar > .empty-state) {
+  padding-bottom: calc(var(--bar-reserve) + var(--space-2));
+  scroll-padding-bottom: calc(var(--bar-reserve) + var(--space-2));
+}
 [data-layout='compact'] .sidebar-bar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(3.5rem, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0;
-  margin-top: auto;
-  padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
+  padding: 0;
 }
 /* 세 열: 배지가 짧으면 글리프가 정중앙, 길면 필요한 만큼만 왼쪽으로 밀린다. */
 [data-layout='compact'] .sidebar-bar > .sidebar-saved {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(min-content, 1fr);
   grid-template-rows: 1.25rem auto;
   align-content: center;
   gap: var(--space-1) 0;
   padding: var(--space-1) 0;
+  border-radius: calc(var(--radius-xl) - var(--space-1));
   font-size: var(--text-xs);
   line-height: var(--leading-tight);
   text-align: center;
+}
+/* 지금 칸: 면이 아니라 바 위쪽 가장자리의 선 + 굵은 라벨 — 반투명 면 위에서도 읽힌다. */
+[data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page'] {
+  background: none;
+}
+[data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  left: 50%;
+  width: var(--space-6);
+  height: 3px;
+  margin-left: calc(-1 * var(--space-3));
+  border-radius: 0 0 3px 3px;
+  background: var(--text);
+}
+[data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page'] > .sidebar-saved-text {
+  font-weight: 700;
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved > :is(svg, .sidebar-search-glyph, .sidebar-status-glyph) {
   grid-area: 1 / 2;
@@ -191,6 +251,9 @@
   grid-area: 2 / 1 / auto / -1;
   width: 0;
   min-width: 100%;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved > .unread-badge {
   grid-area: 1 / 3;
@@ -200,11 +263,27 @@
 }
 /* 칸 간격이 0이라 바깥 링은 옆 칸 배지를 덮는다. 안쪽 링에 자기 배지가 깔리지 않게 여백을 총량 그대로 오른쪽으로 옮긴다. */
 [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible {
+  outline-color: var(--text);
   outline-offset: -2px;
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible > .unread-badge {
   margin-left: 0;
   margin-right: 2px;
+}
+/* 큰 글자(기본 글자 200%의 390px): 글리프와 배지가 한 줄에 들어가지 않는다 — 배지가 있으면 글리프 자리를 배지가 쓴다. */
+@media (width < 16rem) {
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved {
+    align-content: start;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved:has(> .unread-badge) > :is(svg, .sidebar-search-glyph, .sidebar-status-glyph) {
+    display: none;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved > .unread-badge {
+    grid-area: 1 / 1 / auto / -1;
+    justify-self: center;
+    margin: 0;
+    padding-inline: 2px;
+  }
 }
 .sidebar-search-glyph {
   display: inline-flex;
@@ -1093,9 +1172,6 @@ body[data-dnd-cursor='no-drop'] * {
   transition: transform var(--motion-base) ease-out;
 }
 /* 하층·막은 패널 행(배너·안전 영역 제외)에 겹친다. 첫 판정(data-edge-layer) 전에는 숨긴다 — 끌리는 화면이 아직 위로 올라오지 않았다. */
-.app-shell[data-layout='compact']:has(> .edge-underlay) {
-  position: relative;
-}
 .edge-underlay,
 .edge-underlay-scrim {
   position: absolute;

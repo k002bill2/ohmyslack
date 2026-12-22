@@ -1,45 +1,24 @@
 import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type Ref, type RefObject } from 'react';
-import type { Account, ListState, Space } from '../../data';
-import { BookmarkIcon } from '../../ui/BookmarkIcon.js';
-import { ClockIcon } from '../../ui/icons.js';
-import { APP_NAME, COLLAPSED_LABEL_SEPARATOR, ERROR_COPY, REMINDER_COPY, SAVED_COPY, UNREADS_COPY, PREFERENCES_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
+import type { Account, ListState } from '../../data';
+import { APP_NAME, ERROR_COPY, PREFERENCES_COPY, SIDEBAR_COPY, SIDEBAR_TOGGLE_COPY } from '../../ui/copy.js';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { SIDEBAR_FOLDER_COPY, SIDEBAR_SHELL_COPY } from './copy.js';
-import { AppMark, FolderPlusIcon, HashIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SearchIcon, SettingsIcon, UnreadsIcon } from './icons.js';
-import { SEARCH_COPY } from '../search';
-import { BADGE_CAP } from './UnreadBadge.js';
+import { AppMark, FolderPlusIcon, HashIcon, MessageSquareIcon, PanelLeftIcon, PlusIcon, SettingsIcon } from './icons.js';
+import { navLinks, type NavLinksProps } from './nav-links.js';
 import { SpaceListItem } from './SpaceListItem.js';
 import { pinBotDms } from './folders.js';
 import { FolderedSpaceList, type FolderCreateLink } from './SidebarFolders.js';
 import type { SidebarFoldersApi, SidebarFoldersSnapshot } from '../../data';
 import { Skeleton } from '../../ui/Skeleton.js';
 import { RailBundles, type RailFocusWithin } from './RailBundles.js';
-import { StatusBoardLink } from '../status-board';
 
-export interface SidebarProps {
-  readonly spaces: readonly Space[];
-  /** 「저장된 항목」 행(FR-MSG-12, UI_STATES §2-16-4). 없으면 렌더하지 않는다. */
-  readonly onOpenSaved?: () => void;
-  /** 지금 「저장된 항목」 화면이면 true(`aria-current="page"`). */
-  readonly savedCurrent?: boolean;
-  /** 「새 글」 행(FR-MSG-14, UI_STATES §2-18-1). 없으면 렌더하지 않는다. */
-  readonly onOpenUnreads?: () => void;
-  /** 지금 「새 글」 화면이면 true(`aria-current="page"`). */
-  readonly unreadsCurrent?: boolean;
-  /** 「나중에 알림」 행(FR-MSG-16, U §2-20-5 — 「새 글」 바로 아래, 배지 없음). 없으면 렌더하지 않는다. */
-  readonly onOpenReminders?: () => void;
-  /** 지금 「나중에 알림」 화면이면 true(`aria-current="page"`). */
-  readonly remindersCurrent?: boolean;
-  /** 「진행 현황」 행(UI_STATES §2-24-2 — 「새 글」 바로 아래, compact는 하단 바 맨 끝). statusSummary가 null/없음(상태판 0개·첫 응답 전·실패)이면 렌더하지 않는다(compact는 빈 자리). */
-  readonly onOpenStatus?: () => void;
-  readonly statusCurrent?: boolean;
-  readonly statusSummary?: { readonly open: number; readonly alert: number } | null;
+export interface SidebarProps extends NavLinksProps {
   /** 진행 현황 레이어(UI_STATES §2-24-15 ★C): 공간 목록 뒤·계정 카드 앞 고정 슬롯. 펼친 사이드바에서만 렌더. */
   readonly statusLayer?: ReactNode;
   readonly selectedId: string | null;
   /** §5-2 접힘(72px): 이름은 `aria-label`·툴팁으로만. */
   readonly collapsed: boolean;
-  /** compact(≤640) 전체 화면 공간 목록(시안 04): 헤더 제목 「공간」 + 톱니, 작업 줄, 카드형 섹션, 하단 바 「이동」. 없으면 false. */
+  /** compact(≤640) 전체 화면 공간 목록(시안 04): 헤더 제목 「공간」 + 톱니, 작업 줄, 카드형 섹션. 이동 링크는 셸의 하단 바(TabBar)에 있다. 없으면 false. */
   readonly compact?: boolean;
   readonly onSelect: (id: string) => void;
   /** 내 계정. 있으면 「환경설정」 버튼을 렌더한다(onOpenPreferences와 함께). role = owner면 「채널 만들기」 진입점을 렌더한다. */
@@ -52,10 +31,6 @@ export interface SidebarProps {
   readonly onStartDm?: () => void;
   /** owner 전용 「채널 만들기」 Dialog 열기. */
   readonly onCreateChannel?: () => void;
-  /** CMP-44 「검색」 내비 링크(UI_STATES §2-23-1, page-spec ★P2): `.sidebar-actions` 첫 행(「저장된 항목」 위). 없으면 렌더하지 않는다. */
-  readonly onOpenSearch?: () => void;
-  /** 지금 `/search` 화면이면 true(`aria-current="page"`). */
-  readonly searchCurrent?: boolean;
   /** R4 사이드바 접기/펼치기(wide, §5-2 자동 접힘 중이 아닐 때만). */
   readonly onToggleCollapse?: () => void;
   /** 오류 상태 「다시 시도」. */
@@ -168,37 +143,6 @@ function useRailFocusHandoff(nav: RefObject<HTMLElement | null>, rail: boolean):
   };
 }
 
-/** 「새 글」 행: 「저장된 항목」 바로 아래, 오른쪽 총 안 읽은 메시지 수 배지(0이면 숨김, 접힘이면 글리프만). */
-function UnreadsLink({ spaces, collapsed, unreadsCurrent, onOpenUnreads }: SidebarProps) {
-  const total = spaces.filter((s) => s.left !== true).reduce((sum, s) => sum + Math.max(0, s.unreadCount), 0);
-  return (
-    <a
-      href="/unreads"
-      className="sidebar-saved sidebar-unreads"
-      {...(unreadsCurrent === true ? { 'aria-current': 'page' as const } : {})}
-      {...(collapsed ? { title: UNREADS_COPY.title } : {})}
-      onClick={(e) => {
-        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        onOpenUnreads?.();
-      }}
-    >
-      <UnreadsIcon />
-      <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{UNREADS_COPY.title}</span>
-      {total > 0 && (
-        <>
-          {!collapsed && (
-            <span className="unread-badge" aria-hidden="true">
-              {total > BADGE_CAP ? `${BADGE_CAP}+` : total}
-            </span>
-          )}
-          <span className="visually-hidden">{`${COLLAPSED_LABEL_SEPARATOR}${UNREADS_COPY.count(total)}`}</span>
-        </>
-      )}
-    </a>
-  );
-}
-
 /** 아이콘 단독 버튼: 접근 이름·툴팁 = 기존 문구(§3-4 「아이콘 단독 버튼이면 aria-label」). */
 function IconAction({ label, onClick, children, ref }: { readonly label: string; readonly onClick: () => void; readonly children: ReactNode; readonly ref?: Ref<HTMLButtonElement> }) {
   return (
@@ -211,7 +155,7 @@ function IconAction({ label, onClick, children, ref }: { readonly label: string;
 /**
  * CMP-02 Sidebar · CMP-03 SpaceList — `nav aria-label="공간"`(디자인 §7-2).
  * 상단 「채널 찾기」·「DM 시작」(+ owner 「채널 만들기」), 하단 「환경설정」 버튼 하나(2026-12-13 — 계정 카드·멤버 관리·로그인한 기기·로그아웃은 환경설정 Dialog 섹션).
- * compact(UI_STATES §2-16-4): 머리(「환경설정」 톱니) → 작업 버튼 줄 → 목록 → 하단 바 「이동」. DOM 순서 = 보이는 순서 = Tab 순서.
+ * compact(UI_STATES §2-16-4): 머리(「환경설정」 톱니) → 작업 버튼 줄 → 목록. 이동 링크는 셸의 하단 바(TabBar). DOM 순서 = 보이는 순서 = Tab 순서.
  * W-11a(시안 01·04·09): 앱 심볼 헤더(compact는 「공간」 제목), 섹션 「채널」·「대화」.
  * 「새 폴더…」(UI_STATES §2-22-2 ★1): 작업 버튼 묶음 맨 오른쪽. 열림 상태는 여기, 만들기 Dialog는 FolderedSpaceList가 렌더한다.
  */
@@ -225,7 +169,7 @@ export function Sidebar(props: SidebarProps) {
   // 폴더 목록이 그려질 때만(조회 성공·펼친 사이드바·대화 1개 이상) — 로딩·조회 실패·레일이면 0(UI_STATES 1601).
   const folderCreateShown = !collapsed && props.folderApi !== undefined && props.folders?.status === 'ready' && props.spaces.length > 0;
   const folderCreate: FolderCreateLink = { open: createFolderOpen, onClosed: () => setCreateFolderOpen(false), button: createFolderButton };
-  // 작업 버튼과 이동 링크는 한 번만 정의해 폭에 따라 한 곳에만 그린다.
+  // 작업 버튼은 한 번만 정의해 폭에 따라 한 곳에만 그린다.
   // 작업 버튼: compact = 머리 바로 아래 줄, 그 밖 = 상단 동작 줄 끝(UI_STATES §2-22-2).
   const spaceTools = (
     <>
@@ -251,65 +195,7 @@ export function Sidebar(props: SidebarProps) {
       )}
     </>
   );
-  const mainLinks = (
-    <>
-      {props.onOpenSearch && (
-        <a
-          href="/search"
-          className="sidebar-saved sidebar-search-nav"
-          aria-keyshortcuts="Control+K Meta+K"
-          {...(props.searchCurrent === true ? { 'aria-current': 'page' as const } : {})}
-          {...(collapsed ? { title: SEARCH_COPY.openButton } : {})}
-          onClick={(e) => {
-            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            e.preventDefault();
-            props.onOpenSearch?.();
-          }}
-        >
-          <span className="sidebar-search-glyph" aria-hidden="true">
-            <SearchIcon />
-          </span>
-          <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{SEARCH_COPY.openButton}</span>
-        </a>
-      )}
-      {props.onOpenSaved && (
-        <a
-          href="/saved"
-          className="sidebar-saved"
-          {...(props.savedCurrent === true ? { 'aria-current': 'page' as const } : {})}
-          {...(collapsed ? { title: SAVED_COPY.title } : {})}
-          onClick={(e) => {
-            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            e.preventDefault();
-            props.onOpenSaved?.();
-          }}
-        >
-          <BookmarkIcon />
-          <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{SAVED_COPY.title}</span>
-        </a>
-      )}
-      {props.onOpenUnreads && <UnreadsLink {...props} />}
-    </>
-  );
-  const statusLink = props.onOpenStatus && props.statusSummary != null && (
-    <StatusBoardLink summary={props.statusSummary} collapsed={collapsed} current={props.statusCurrent === true} onOpen={props.onOpenStatus} cap={BADGE_CAP} />
-  );
-  const remindersLink = props.onOpenReminders && (
-    <a
-      href="/reminders"
-      className="sidebar-saved sidebar-reminders"
-      {...(props.remindersCurrent === true ? { 'aria-current': 'page' as const } : {})}
-      {...(collapsed ? { title: REMINDER_COPY.screenTitle } : {})}
-      onClick={(e) => {
-        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        props.onOpenReminders?.();
-      }}
-    >
-      <ClockIcon />
-      <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{REMINDER_COPY.screenTitle}</span>
-    </a>
-  );
+  const links = compact ? null : navLinks(props, collapsed);
   return (
     <nav ref={nav} className="sidebar" aria-label={SIDEBAR_SHELL_COPY.spaces} data-collapsed={collapsed ? 'true' : 'false'}>
       <header className="sidebar-header">
@@ -342,9 +228,9 @@ export function Sidebar(props: SidebarProps) {
         <div className="sidebar-tools">{spaceTools}</div>
       ) : (
         <div className="sidebar-actions">
-          {mainLinks}
-          {statusLink}
-          {remindersLink}
+          {links?.main}
+          {links?.status}
+          {links?.reminders}
           {spaceTools}
         </div>
       )}
@@ -357,14 +243,7 @@ export function Sidebar(props: SidebarProps) {
           </IconAction>
         </div>
       )}
-      {compact ? (
-        <nav className="sidebar-actions sidebar-bar" aria-label={SIDEBAR_SHELL_COPY.go}>
-          {mainLinks}
-          {remindersLink}
-          {/* 「진행 현황」은 늦게 도착하거나 사라질 수 있다 — 맨 끝에 두고 없을 때는 빈 자리로 앞 네 칸의 위치를 지킨다(§2-24-2). */}
-          {statusLink || (props.onOpenStatus && <span aria-hidden="true" />)}
-        </nav>
-      ) : (
+      {!compact &&
         account !== undefined && props.onOpenPreferences && (
           <div className="sidebar-account">
             <button
@@ -378,8 +257,7 @@ export function Sidebar(props: SidebarProps) {
               <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{PREFERENCES_COPY.open}</span>
             </button>
           </div>
-        )
-      )}
+        )}
     </nav>
   );
 }

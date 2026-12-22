@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer,
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
 import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, ImagePreviewHost, attachmentPresence, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
-import { BADGE_CAP, PanelRightIcon, Sidebar, UsersIcon, cycleOrder } from '../sidebar';
+import { BADGE_CAP, PanelRightIcon, Sidebar, TabBar, UsersIcon, cycleOrder, type NavLinksProps } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
 import { BellIcon, CloseIcon, UserIcon } from '../../ui/icons.js';
@@ -24,7 +24,7 @@ import type { MentionCandidate } from '../conversation';
 import type { ActionResult } from '../../data';
 import { SHELL_COPY } from './copy.js';
 import { startsNewDay, useNewMessagesSeq } from './message-dividers.js';
-import { useMessageAnchor } from './message-anchor.js';
+import { prefersReducedMotion, useMessageAnchor } from './message-anchor.js';
 import { ShortcutsDialog } from './ShortcutsDialog.js';
 import { useGlobalShortcuts } from './shortcuts.js';
 import { HeaderMenu, type HeaderDelete } from './HeaderMenu.js';
@@ -68,8 +68,11 @@ function panelFrom(history: RouteHistory | undefined): PanelKind | null {
 const noSystemBackChange = () => () => undefined;
 const systemBackUnknown = () => true;
 
+/** 하단 바·사이드바 이동 링크가 여는 다섯 화면. */
+type TabKind = 'search' | 'saved' | 'unreads' | 'reminders' | 'status';
+
 /** 설정 라우트 화면(`/settings/members`·`/settings/sessions`). */
-type SettingsKind = 'members' | 'sessions' | 'saved' | 'unreads' | 'reminders' | 'search' | 'status';
+type SettingsKind = 'members' | 'sessions' | TabKind;
 
 /** 주소의 설정 화면(새로고침 복원·뒤로가기). 아니면 null. */
 /** 검색 진입 출처(search2-back). 포커스 처리가 없는 화면(설정·공간 패널)은 기록하지 않는다(= 「공간」 폴백, BODY 낙하 방지). */
@@ -82,6 +85,10 @@ function searchOriginOf(settings: SettingsKind | null, panelOpen: boolean, state
   if (settings === 'saved' || settings === 'unreads' || settings === 'reminders' || settings === 'status') return { kind: settings };
   if (settings !== null || state.conversationId === null) return null;
   return { kind: 'conversation', conversationId: state.conversationId, threadRootId: state.threadRootId };
+}
+
+function isTab(settings: SettingsKind | null): settings is TabKind {
+  return settings !== null && settings !== 'members' && settings !== 'sessions';
 }
 
 function settingsFrom(history: RouteHistory | undefined): SettingsKind | null {
@@ -979,15 +986,17 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   }, [history, members, state.conversationId, state.threadRootId]);
 
   // 현재 대화 구독·이력 로드(HTTP 구현). 메모리 구현은 open이 없다.
+  // compact 탭·설정 화면은 대화를 덮는다 — 배경 구독으로 돌려 그 대화의 새 글도 하단 바의 unread 수에 반영한다(§2-18-4와 같은 이유).
+  const openId = bp === 'compact' && members ? null : state.conversationId;
   useEffect(() => {
-    dataSource.open?.(state.conversationId);
-  }, [dataSource, state.conversationId]);
+    dataSource.open?.(openId);
+  }, [dataSource, openId]);
 
   // 스레드 기존 답글 조회(HTTP 구현, Codex r2 P1).
   useEffect(() => {
-    dataSource.openThread?.(state.threadRootId);
+    dataSource.openThread?.(openId === null ? null : state.threadRootId);
     // 대화만 바뀌어도 다시 연다 — 위 `open`이 지난 대화의 답글 조회를 버린다.
-  }, [dataSource, state.conversationId, state.threadRootId]);
+  }, [dataSource, openId, state.threadRootId]);
 
   // F4: 공간 전환 후 새 공간의 작성기. menu-bots-touch-focus: 터치 기기는 가상 키보드가 화면을 가리므로 대화 제목으로.
   // 작성기가 없으면(G-52 locked DM·나간 채널) 안내 → 제목, 대화를 찾을 수 없으면 그 화면의 버튼 — BODY 낙하 방지(s2-fix P1-1).
@@ -1051,6 +1060,23 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       root?.querySelector<HTMLElement>('nav button, nav a:not(.sidebar-search-nav)');
     target?.focus({ preventScroll: true });
   }, [state.conversationId, settings]);
+
+  // 폭이 640px 경계를 넘으면 이동 링크가 사이드바 ↔ 하단 바로 옮겨 그려진다 — 포커스가 있던 링크는 같은 주소의 링크로(BODY 금지).
+  // 지워지기 전 포커스는 렌더에서만 읽을 수 있고, 새로 그린 화면의 진입 포커스보다 나중이어야 해 passive effect로 옮긴다.
+  const compact = bp === 'compact';
+  const shownCompact = useRef(compact);
+  const heldLink = shownCompact.current === compact ? null : (document.activeElement?.closest('.sidebar-actions a')?.getAttribute('href') ?? null);
+  const movedLink = useRef<string | null>(null);
+  if (heldLink !== null) movedLink.current = heldLink;
+  useEffect(() => {
+    shownCompact.current = compact;
+    const href = movedLink.current;
+    movedLink.current = null;
+    const root = shell.current;
+    if (href === null || root === null) return;
+    const target = root.querySelector<HTMLElement>(`.sidebar-actions a[href="${href}"]`) ?? root.querySelector<HTMLElement>('h1[tabindex]');
+    target?.focus({ preventScroll: true });
+  }, [compact]);
 
   useLayoutEffect(() => {
     if (searchFocusTick === 0) return;
@@ -1305,55 +1331,88 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     openStatus();
     statusChipOrigin.current = origin;
   };
+  /** 이동 링크 다섯 칸 — 사이드바와 compact 하단 바가 같은 데이터·여는 동작을 쓴다. */
+  const navLinkProps: NavLinksProps = {
+    spaces: snap.spaces,
+    ...(savedApi === undefined
+      ? {}
+      : {
+          onOpenSaved: () => {
+            openedFromSaved.current = null;
+            // 이동 링크로 새로 들어오면 헤더 h1(§2-16-9) — 뒤로가기 복원 대상은 지운다.
+            savedOpened.current = null;
+            setSettings('saved');
+          },
+          savedCurrent: settings === 'saved',
+        }),
+    ...(unreadsApi === undefined
+      ? {}
+      : {
+          onOpenUnreads: () => {
+            openedFromSaved.current = null;
+            unreadsOpened.current = null;
+            unreadsOpenedGroup.current = null;
+            setSettings('unreads');
+            // 열린 대화를 닫아 배경 구독으로 돌린다 — 그 대화 새 글도 목록 재조회로 unread 수에 반영(§2-18-4).
+            dispatch({ type: 'route', conversationId: null });
+          },
+          unreadsCurrent: settings === 'unreads',
+        }),
+    ...(remindersApi === undefined
+      ? {}
+      : {
+          onOpenReminders: () => {
+            openedFromSaved.current = null;
+            remindersOpened.current = null;
+            setSettings('reminders');
+          },
+          remindersCurrent: settings === 'reminders',
+        }),
+    ...(dataSource.refreshStatusBoards === undefined
+      ? {}
+      : {
+          onOpenStatus: openStatus,
+          statusCurrent: settings === 'status',
+          statusSummary: snap.statusBoards?.boards === undefined || snap.statusBoards.boards.length === 0 ? null : statusSummary,
+        }),
+    ...(searchSession === null ? {} : { onOpenSearch: openSearch, searchCurrent: settings === 'search' }),
+  };
+  /**
+   * 하단 바에서 누른 이동(UI_STATES §2-16-4): 열린 공간 패널을 닫고 그 화면으로. 탭 → 탭은 replace라 기록이 쌓이지 않는다 —
+   * 주소가 먼저 같아져 주소 동기화 effect는 push하지 않는다. 지금 칸을 다시 누르면 기록 없이 목록을 맨 위로.
+   */
+  const fromBar = (kind: TabKind, open: () => void) => () => {
+    if (panel === null && settings === kind) {
+      shell.current?.querySelector('.saved-body, .search-page-body')?.scrollTo?.({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+      if (kind === 'search') bumpSearchFocus();
+      return;
+    }
+    if (isTab(settings)) history?.replace(formatRoute({ kind }));
+    statusChipOrigin.current = null;
+    // 「검색」은 지금 화면을 출처로 기록한다 — 패널을 닫기 전에 연다.
+    open();
+    setPanel(null);
+  };
+  const barCurrent = (kind: TabKind) => panel === null && settings === kind;
+  const barProps = (): NavLinksProps => {
+    const { onOpenSearch, onOpenSaved, onOpenUnreads, onOpenReminders, onOpenStatus } = navLinkProps;
+    return {
+      ...navLinkProps,
+      ...(onOpenSearch && { onOpenSearch: fromBar('search', onOpenSearch), searchCurrent: barCurrent('search') }),
+      ...(onOpenSaved && { onOpenSaved: fromBar('saved', onOpenSaved), savedCurrent: barCurrent('saved') }),
+      ...(onOpenUnreads && { onOpenUnreads: fromBar('unreads', onOpenUnreads), unreadsCurrent: barCurrent('unreads') }),
+      ...(onOpenReminders && { onOpenReminders: fromBar('reminders', onOpenReminders), remindersCurrent: barCurrent('reminders') }),
+      ...(onOpenStatus && { onOpenStatus: fromBar('status', onOpenStatus), statusCurrent: barCurrent('status') }),
+    };
+  };
   const sidebarWith = (selectedId: string | null) => (
     <Sidebar
-      spaces={snap.spaces}
+      {...navLinkProps}
       {...(dataSource.sidebarFolders === undefined || snap.sidebarFolders === undefined
         ? {}
         : { folders: snap.sidebarFolders, folderApi: dataSource.sidebarFolders, announce: setAnnouncement })}
       selectedId={selectedId}
       collapsed={collapsed}
-      {...(savedApi === undefined
-        ? {}
-        : {
-            onOpenSaved: () => {
-              openedFromSaved.current = null;
-              // 사이드바로 새로 들어오면 헤더 h1(§2-16-9) — 뒤로가기 복원 대상은 지운다.
-              savedOpened.current = null;
-              setSettings('saved');
-            },
-            savedCurrent: settings === 'saved',
-          })}
-      {...(unreadsApi === undefined
-        ? {}
-        : {
-            onOpenUnreads: () => {
-              openedFromSaved.current = null;
-              unreadsOpened.current = null;
-              unreadsOpenedGroup.current = null;
-              setSettings('unreads');
-              // 열린 대화를 닫아 배경 구독으로 돌린다 — 그 대화 새 글도 목록 재조회로 unread 수에 반영(§2-18-4).
-              dispatch({ type: 'route', conversationId: null });
-            },
-            unreadsCurrent: settings === 'unreads',
-          })}
-      {...(remindersApi === undefined
-        ? {}
-        : {
-            onOpenReminders: () => {
-              openedFromSaved.current = null;
-              remindersOpened.current = null;
-              setSettings('reminders');
-            },
-            remindersCurrent: settings === 'reminders',
-          })}
-      {...(dataSource.refreshStatusBoards === undefined
-        ? {}
-        : {
-            onOpenStatus: openStatus,
-            statusCurrent: settings === 'status',
-            statusSummary: snap.statusBoards?.boards === undefined || snap.statusBoards.boards.length === 0 ? null : statusSummary,
-          })}
       {...(!statusLayerAllowed || statusLayer.hidden || dataSource.refreshStatusBoards === undefined
         ? {}
         : {
@@ -1399,13 +1458,12 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(dataSource.listMembers && dataSource.startDm ? { onStartDm: () => setPanel('dm') } : {})}
       {...(dataSource.createChannel ? { onCreateChannel: () => setPanel('create') } : {})}
       {...(dataSource.reload ? { onRetryList: () => dataSource.reload?.() } : {})}
-      {...(searchSession === null ? {} : { onOpenSearch: openSearch, searchCurrent: settings === 'search' })}
       {...(split.toggleNav === undefined ? {} : { onToggleCollapse: split.toggleNav })}
       {...(dataSource.joinChannel ? { onRejoin: rejoin } : {})}
       {...(preferenceSections.length > 0 ? { onOpenPreferences: () => setOverlay('preferences') } : {})}
     />
   );
-  const sidebar = sidebarWith(settings === 'saved' || settings === 'unreads' || settings === 'reminders' || settings === 'search' || settings === 'status' ? null : state.conversationId);
+  const sidebar = sidebarWith(isTab(settings) ? null : state.conversationId);
   const spacePanel = panel !== null && (
     <SpacePanel
       kind={panel}
@@ -1814,6 +1872,10 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     </>
   );
 
+  // 하단 바(UI_STATES §2-16-4)는 화면과 따로 셸에 1개 — 화면이 바뀌어도 같은 요소다. 하층(.edge-underlay)에는 그리지 않는다.
+  // 대화·스레드 화면에는 아직 없다.
+  const tabBar = bp === 'compact' && (spacePanel || members || !pane) && <TabBar {...barProps()} />;
+
   // 문서 미리보기·이미지 뷰어 열림은 구간 분기 위 소유자가 가진다 — 회전으로 메시지 패널이 다시 마운트돼도 유지(UI_STATES §2-21·§2-21-12, docprev-rotate·docprev-zoom-fix1).
   return (
     <VoiceEngineContext.Provider value={voiceEngine}>
@@ -1851,6 +1913,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {overlay === 'preferences' && preferenceSections.length > 0 && (
         <PreferencesDialog sections={preferenceSections} onClose={() => setOverlay(null)} />
       )}
+      {tabBar}
       <div className="visually-hidden" aria-live="polite">
         <span key={announcement.seq}>{announcement.text}</span>
       </div>

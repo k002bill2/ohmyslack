@@ -42,7 +42,8 @@ describe('FR-MSG-14 사이드바·셸', () => {
     setCoarsePointer(true);
     const history = createMemoryHistory('/');
     render(<AppShell dataSource={memory()} history={history} />);
-    await click(within(nav()).getByRole('link', { name: new RegExp(`^${UNREADS_COPY.title}`) }));
+    // compact 이동 링크는 사이드바 밖 하단 바에 있다.
+    await click(within(screen.getByRole('navigation', { name: '이동' })).getByRole('link', { name: new RegExp(`^${UNREADS_COPY.title}`) }));
     await flush();
     expect(history.pathname()).toBe('/unreads');
     const link = screen.getByRole('link', { name: /개발 채널/ });
