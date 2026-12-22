@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { formatRoute, parseRoute, parseThreadParam, withThread, type RouteHistory } from '../../app/route.js';
 import type { DataSource, Message, OlderHistory, ReachOutcome, Space, UploadAttachmentOptions } from '../../data';
 import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisibleItem, isAtBottom, LOAD_OLDER_AUTO_GAP_MS, LOAD_OLDER_THRESHOLD_PX, MessageItem, useScrollAnchor, NewMessagesDivider, createDraftStore, lastServerSeq, useFocusOnLock, useMessageRoving, usePinBottom, withDiscardFocus, MAIN_DISCARD_FOCUS, createAttachmentDraftStore, DocumentPreviewHost, ImagePreviewHost, attachmentPresence, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
@@ -502,7 +503,8 @@ function ConversationPane(props: {
       </header>
       {botMenu.failure}
       {botMenu.dialog}
-      {folderMenu.dialog}
+      {/* compact는 하단 바가 이 화면 밖(셸)에 있다 — body로 옮겨 앱 전체를 inert로 막는다. */}
+      {breakpoint === 'compact' && folderMenu.dialog !== null ? createPortal(folderMenu.dialog, document.body) : folderMenu.dialog}
       {props.notice}
       {membership && left ? (
         <LeftChannelNotice onRejoin={membership.onRejoin} />
@@ -1873,8 +1875,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   );
 
   // 하단 바(UI_STATES §2-16-4)는 화면과 따로 셸에 1개 — 화면이 바뀌어도 같은 요소다. 하층(.edge-underlay)에는 그리지 않는다.
-  // 대화·스레드 화면에는 아직 없다.
-  const tabBar = bp === 'compact' && (spacePanel || members || !pane) && <TabBar {...barProps()} />;
+  const tabBar = bp === 'compact' && <TabBar {...barProps()} />;
 
   // 문서 미리보기·이미지 뷰어 열림은 구간 분기 위 소유자가 가진다 — 회전으로 메시지 패널이 다시 마운트돼도 유지(UI_STATES §2-21·§2-21-12, docprev-rotate·docprev-zoom-fix1).
   return (

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SIDEBAR_FOLDER_COPY } from '../../src/features/sidebar/copy.js';
-import { DIALOG_CLOSE_LABEL, PREFERENCES_COPY, SIDEBAR_COPY } from '../../src/ui/copy.js';
+import { DIALOG_CLOSE_LABEL, HEADER_MENU_COPY, PREFERENCES_COPY, SIDEBAR_COPY } from '../../src/ui/copy.js';
 import { resizeTo } from '../helpers/viewport.js';
 import { $, $$, active, bar, boot, HREFS, settle, tab } from './tab-bar-harness.js';
 
@@ -40,11 +40,15 @@ describe('화면마다 바 1개', () => {
     ['멤버 관리', '/settings/members', []],
     ['로그인한 기기', '/settings/sessions', []],
     ['없는 대화', '/c/none', []],
+    ['대화', '/c/c1', []],
+    ['스레드', '/c/c1?thread=m1', []],
+    ['DM', '/c/d1', []],
   ])('%s: 링크 5개, 현재 칸, 셸의 aria-live 바로 앞', async (_name, path, now) => {
     await boot({ path });
     expect($$('nav[aria-label="이동"]')).toEqual([bar()]);
     expect(hrefs()).toEqual(HREFS);
-    for (const href of HREFS) expect($$(`a[href="${href}"]`)).toHaveLength(1);
+    // 대화 머리의 진행 현황 칩(링크)은 바와 따로 있다.
+    for (const href of HREFS) expect($$(`a[href="${href}"]:not(.conversation-status-chip)`)).toHaveLength(1);
     expect(current()).toEqual(now);
     expect(bar()!.nextElementSibling?.getAttribute('aria-live')).toBe('polite');
     expect($$('.sidebar .sidebar-bar, .sidebar .sidebar-actions')).toHaveLength(0);
@@ -54,6 +58,23 @@ describe('화면마다 바 1개', () => {
     await boot({ snapshot: { listState, spaces: [] } });
     expect($('.sidebar')).not.toBeNull();
     expect(hrefs()).toEqual(HREFS);
+  });
+
+  it('화면이 바뀌어도 바는 같은 요소다: 공간 → 대화 → 스레드 → 새 글 → 공간', async () => {
+    const h = await boot();
+    const node = bar();
+    expect(node).not.toBeNull();
+    fireEvent.click($('[data-space-id="c1"]')!);
+    await settle();
+    expect(h.path()).toBe('/c/c1');
+    expect(bar()).toBe(node);
+    fireEvent.click($('.thread-summary')!);
+    await settle();
+    expect($('.thread-panel')).not.toBeNull();
+    expect(bar()).toBe(node);
+    await press('/unreads');
+    await back();
+    expect(bar()).toBe(node);
   });
 
   it('탭·설정 화면이 대화를 덮으면 그 대화를 배경 구독으로 돌린다(그 대화 새 글도 배지에 반영)', async () => {
@@ -174,6 +195,46 @@ describe('기록 규칙', () => {
     if (href === '/search') expect(document.activeElement?.classList.contains('search-input')).toBe(true);
   });
 
+  it.each(['/c/c1', '/c/c1?thread=m1'])('%s → 탭 = push 1회, 기기 뒤로 1회 = 그 화면', async (path) => {
+    const h = await boot({ path });
+    await press('/unreads');
+    expect(h.calls).toEqual(['push /unreads']);
+    await press('/saved');
+    await h.systemBack();
+    expect(h.path()).toBe('/c/c1');
+    expect($('.thread-panel') !== null).toBe(path.includes('thread'));
+  });
+
+  it('대화 → 검색 → 「뒤로」 = 그 대화(replace)', async () => {
+    const h = await boot({ path: '/c/c1' });
+    await press('/search');
+    await back();
+    expect(h.calls).toEqual(['push /search', 'replace /c/c1']);
+    expect($('.conversation-title')).not.toBeNull();
+  });
+
+  it('대화 머리 칩 → 진행 현황 → 「뒤로」 = 그 대화. 하단 바로 다른 탭을 거치면 그 출처를 잊는다', async () => {
+    const h = await boot({ path: '/c/c1' });
+    fireEvent.click($('.conversation-status-chip')!);
+    await settle();
+    await back();
+    expect(h.calls).toEqual(['push /status', 'replace /c/c1']);
+    fireEvent.click($('.conversation-status-chip')!);
+    await settle();
+    await press('/saved');
+    await press('/status');
+    await back();
+    expect(h.path()).toBe('/');
+  });
+
+  it('대화에서 하단 바 「진행 현황」 → 「뒤로」 = 공간(칩 출처 아님)', async () => {
+    const h = await boot({ path: '/c/c1' });
+    await press('/status');
+    await back();
+    expect(h.path()).toBe('/');
+    expect(active()).toBe('/status');
+  });
+
   it('수정 키 클릭은 가로채지 않는다(새 탭)', async () => {
     const h = await boot();
     for (const href of HREFS) {
@@ -240,6 +301,17 @@ describe('폭이 바뀔 때 포커스', () => {
     expect(document.activeElement).toBe(tab(href));
   });
 
+  it('대화에서도: 바 → 사이드바 → 바', async () => {
+    await boot({ path: '/c/c1' });
+    tab('/reminders').focus();
+    act(() => resizeTo(1280));
+    await settle();
+    expect(document.activeElement).toBe($('.sidebar a[href="/reminders"]'));
+    act(() => resizeTo(390));
+    await settle();
+    expect(document.activeElement).toBe(tab('/reminders'));
+  });
+
   it('바·사이드바 링크가 아닌 포커스는 건드리지 않는다', async () => {
     await boot({ path: '/saved' });
     act(() => resizeTo(768));
@@ -261,6 +333,23 @@ describe('덮는 화면', () => {
     expect(bar()!.inert).toBe(false);
     expect(document.activeElement).toBe(gear);
     expect(h.calls).toEqual([]);
+  });
+
+  it('대화 머리 「폴더로 이동…」의 「새 폴더…」 Dialog도 바를 막는다', async () => {
+    const api = { holdUpdates: vi.fn(() => []), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), move: vi.fn(), place: vi.fn(), unplace: vi.fn(), setCollapsed: vi.fn(), refresh: vi.fn() };
+    await boot({ path: '/c/c1', snapshot: { sidebarFolders: { status: 'ready', folders: [] } as never }, source: { sidebarFolders: api as never } });
+    await click(HEADER_MENU_COPY.more);
+    fireEvent.click(screen.getByRole('menuitem', { name: SIDEBAR_FOLDER_COPY.moveToMenu }));
+    await settle();
+    fireEvent.click(screen.getByRole('menuitem', { name: SIDEBAR_FOLDER_COPY.create }));
+    await settle();
+    const dialog = screen.getByRole('dialog');
+    expect(blocked(bar()!)).toBe(true);
+    expect(blocked(dialog)).toBe(false);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await settle();
+    expect(blocked(bar()!)).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
   });
 
   it('사이드바의 「새 폴더…」 Dialog도 바를 막고, Esc 뒤 연 버튼으로', async () => {

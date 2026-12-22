@@ -133,6 +133,17 @@ describe('하층 = 돌아갈 화면, 표시 전용(ESU-AC5·7)', () => {
     expect(underlay()?.hasAttribute('inert')).toBe(true);
   });
 
+  it.each([['대화', BODY], ['스레드', THREAD]])('%s를 끄는 동안 하단 바는 셸에 1개, 하층 안에는 이동 링크 0', async (_name, entry) => {
+    await mount(entry);
+    const bar = $('.app-shell > nav.tab-bar');
+    expect(bar).not.toBeNull();
+    drag($('.app-shell > .thread-panel, .app-shell > main.conversation-pane')!);
+    expect(underlay()).not.toBeNull();
+    expect(document.querySelectorAll('nav[aria-label="이동"]')).toHaveLength(1);
+    expect($('.app-shell > nav.tab-bar')).toBe(bar);
+    expect(underlay()!.querySelectorAll('.sidebar-bar, a[href="/saved"]')).toHaveLength(0);
+  });
+
   it('끄는 동안 하층·막 스타일이 진행률을 따르고 포커스는 끌리는 화면에 남음', async () => {
     await mount(THREAD);
     const focused = document.activeElement;

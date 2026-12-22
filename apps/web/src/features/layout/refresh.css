@@ -842,6 +842,52 @@
   border-radius: var(--radius-xl);
 }
 
+/*
+ * 대화·스레드의 하단 바(UI_STATES §2-16-4): 작성기 도크가 바 자리를 비우고 안전 영역은 바만 센다. 터치 기기에서 입력 중이면 바를 숨기고
+ * 도크를 되돌린다 — 바와 도크가 어긋나지 않게 조건은 셸 한 곳에서 판정하고 결과만 변수로 내려보낸다.
+ */
+.app-shell[data-layout='compact'] {
+  --bar-visibility: visible;
+  --bar-delay: 0s;
+  --dock-end: var(--bar-reserve);
+  --composer-end: 0px;
+}
+.app-shell[data-layout='compact'] > .tab-bar {
+  visibility: var(--bar-visibility);
+  transition: visibility 0s var(--bar-delay);
+}
+.app-shell[data-layout='compact'] [data-composer] {
+  padding-bottom: var(--dock-end);
+}
+.app-shell[data-layout='compact'] [data-composer] > :is(.composer, .composer-notice) {
+  margin-bottom: var(--composer-end);
+}
+.app-shell[data-layout='compact'] .conversation-pane > .composer-notice {
+  margin-bottom: var(--bar-reserve);
+}
+/* 머리 메뉴는 낮은 가로 화면에서 바와 만난다 — 메뉴가 위. */
+.app-shell[data-layout='compact'] .header-menu > :is(.msg-menu, .sidebar-menu) {
+  z-index: 4;
+}
+@media (hover: none) and (pointer: coarse) {
+  /* 입력이 있는 화면에서 다시 나타날 때만 늦춘다 — 포커스가 빠지는 순간 바가 손가락 밑으로 들어오지 않게. */
+  .app-shell[data-layout='compact']:has([data-composer], input:not([type='checkbox'], [type='radio'], [type='button'], [type='file']), textarea) {
+    --bar-delay: 200ms;
+  }
+  .app-shell[data-layout='compact']:has([data-composer]:focus-within, input:not([type='checkbox'], [type='radio'], [type='button'], [type='file']):focus, textarea:focus, [contenteditable='true']:focus) {
+    --bar-visibility: hidden;
+    --bar-delay: 0s;
+    --dock-end: 0px;
+    --composer-end: calc(var(--space-3) + env(safe-area-inset-bottom));
+  }
+  /* 외장 키보드: 작성기 버튼에 있으면 바로 보인다 — 다음 Tab이 바에 닿는다. */
+  .app-shell[data-layout='compact']:has([data-composer] button:focus-visible) {
+    --bar-visibility: visible;
+    --bar-delay: 0s;
+    --dock-end: var(--bar-reserve);
+    --composer-end: 0px;
+  }
+}
 
 /*
  * R5 모바일 시안(아티팩트 7266210d 재반영 「모바일 · 대화 본문」): 머리는 ‹ + 「제목 / 보조 줄」 두 줄 + 옅은 면 더보기,
