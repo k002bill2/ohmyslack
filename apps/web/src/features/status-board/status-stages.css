@@ -75,7 +75,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) repeat(3, minmax(0, 1fr));
   column-gap: var(--space-2);
-  padding-inline: var(--space-1);
+  padding-inline: var(--space-2);
 }
 .status-stage-head {
   padding-block: var(--space-2);
@@ -104,7 +104,7 @@
 }
 .status-stage-row {
   align-items: start;
-  padding-block: var(--space-1);
+  padding-block: var(--space-2);
 }
 .status-stage-row + .status-stage-row {
   border-top: 1px solid var(--border-subtle);
@@ -244,19 +244,13 @@
 .status-stage-item.is-lane .status-row-copy[data-state='idle']:hover {
   background: var(--bg-hover-strong);
 }
-.status-stage-unlinked {
-  padding: 0 var(--space-1) var(--space-1);
-}
-.status-stage-head + .status-stage-list + .status-stage-unlinked {
-  border-top: 1px solid var(--border-subtle);
-}
 @media (pointer: coarse) {
   .status-stage-item {
     min-height: 44px;
   }
 }
 
-/* 쌓기 배치: 열 머리 숨김, 칸마다 단계 이름 보임, 레인·완료·실패 칸 들여쓰기 1.5rem, 빈 칸(「—」)은 단계 이름째 숨김, 항목 44px. */
+/* 쌓기 배치: 열 머리 숨김, 칸마다 단계 이름 보임, 레인·완료·실패 칸 들여쓰기 1.5rem·이름과 목록 사이 --space-1, 빈 칸(「—」)은 단계 이름째 숨김, 항목 44px. */
 @container stgstage (width < 44rem) {
   .status-stage-head {
     display: none;
@@ -279,6 +273,9 @@
   .status-stage-cell.is-done,
   .status-stage-cell.is-fail {
     padding-inline-start: 1.5rem;
+  }
+  .status-stage-cell:not(.is-intake) > .status-stage-items {
+    margin-block-start: var(--space-1);
   }
   .status-stage-cell.is-empty {
     display: none;

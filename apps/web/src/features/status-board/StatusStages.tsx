@@ -5,7 +5,7 @@ import { StateGlyph } from './icons.js';
 import { hasCopy, itemHref, rowFocusTarget } from './StatusBoardRow.js';
 import { StatusRowCopyChip } from './StatusRowCopyChip.js';
 import { StatusRowDismissButton, StatusRowNote, useRowDismiss, type StatusDismissHandler } from './StatusRowDismiss.js';
-import { groupStages, laneMeta, requestMeta, type StageRequest } from './stages.js';
+import { groupStages, laneMeta, requestMeta, type StageLanes, type StageRequest, type StageUnlinked } from './stages.js';
 import './status-board.css';
 import './status-stages.css';
 
@@ -37,6 +37,16 @@ interface EntryProps {
   readonly onDismissGone?: () => void;
 }
 
+/** 항목 이름 「{상태}: {label}」(상태는 숨김 텍스트). */
+function EntryTitle({ state, label }: { readonly state: ItemState; readonly label: string }) {
+  return (
+    <>
+      <span className="visually-hidden">{`${STATUS_BOARD_COPY.state[state]}${STATUS_BOARD_COPY.stateSeparator}`}</span>
+      <span className="status-row-label">{label}</span>
+    </>
+  );
+}
+
 /**
  * 단계 보기 항목 1개(요청 또는 레인). 목록 행(§2-24-3)과 같은 상호작용: stretched link(`<a>`는 상태 이름 + label만, `::after`가 항목 전체),
  * 번호 칩·「확인」은 링크 밖 형제(z-index 1). 링크 이름 = 「{상태}: {label}」, 설명(aria-describedby) = 메타 줄 + detail.
@@ -61,12 +71,7 @@ function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href,
   const detailId = `${baseId}-detail`;
   const noteId = `${baseId}-note`;
   const describedBy = detail === '' ? metaId : `${metaId} ${detailId}`;
-  const title = (
-    <>
-      <span className="visually-hidden">{`${STATUS_BOARD_COPY.state[state]}${STATUS_BOARD_COPY.stateSeparator}`}</span>
-      <span className="status-row-label">{label}</span>
-    </>
-  );
+  const title = <EntryTitle state={state} label={label} />;
   return (
     <li ref={li} className={`status-stage-item is-${kind}`} data-status-item={entryKey} data-status-bot={botUserId} data-state={state}>
       <span className={`status-row-glyph is-${state}`}>
@@ -111,6 +116,26 @@ function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href,
   );
 }
 
+/** 「요청 미연결」 행 머리: 실제 항목이 아니라 텍스트만 — 링크·번호 칩·data-status-item(포커스 추적 키) 없음. */
+function UnlinkedHead({ unlinked }: { readonly unlinked: StageUnlinked }) {
+  const { state, lanes } = unlinked;
+  return (
+    <li className="status-stage-item is-request" data-state={state}>
+      <span className={`status-row-glyph is-${state}`}>
+        <StateGlyph state={state} />
+      </span>
+      <span className="status-stage-main">
+        <span className="status-stage-title">
+          <EntryTitle state={state} label={STATUS_BOARD_COPY.stageUnlinked} />
+        </span>
+        <span className="status-stage-sub">
+          <span className="status-stage-meta">{STATUS_BOARD_COPY.stageLaneCount(lanes.length)}</span>
+        </span>
+      </span>
+    </li>
+  );
+}
+
 /** 칸 1개: 단계 이름(항상 DOM — 넓은 배치는 시각적으로만 숨김, 항목 칸은 aria-hidden) + 그 이름으로 labelled된 목록, 비면 「—」(is-empty — 쌓기 배치에서 칸째 숨김)·「레인 없음」. */
 function StageCell({ stage, nameId, name, empty, children }: { readonly stage: 'intake' | 'run' | 'done' | 'fail'; readonly nameId: string; readonly name: string; readonly empty: string; readonly children: readonly ReactElement[] }) {
   const blank = children.length === 0 && empty === STATUS_BOARD_COPY.stageEmptyCell;
@@ -132,7 +157,7 @@ function StageCell({ stage, nameId, name, empty, children }: { readonly stage: '
 }
 
 /**
- * 진행 현황 「칸반」 보기(UI_STATES §2-24-23): 상태판 카드 안 요청 행(스윔레인)마다 요청 → 레인 → 완료 → 실패 칸, 레인 항목 = 카드.
+ * 진행 현황 「칸반」 보기(UI_STATES §2-24-23): 상태판 카드 안 요청 행(스윔레인)마다 요청 → 레인 → 완료 → 실패 칸, 레인 항목 = 카드. 요청 없는 레인은 마지막 「요청 미연결」 행.
  * 열 배치는 카드 container query(`stgstage`, < 44rem이면 1열 쌓기 + 칸마다 단계 이름, 빈 칸 숨김). 표(table) 아님 — 요청 li > 칸 ul.
  */
 export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDismissGone }: StatusStagesProps) {
@@ -144,24 +169,12 @@ export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDis
     <StageEntry key={l.id} {...shared} entryKey={l.id} kind="lane" state={l.state} label={l.label} meta={laneMeta(l, clock)} item={l} href={itemHref(l, reachable)} />
   );
   const requestHref = (r: StageRequest) => (r.item !== null ? itemHref(r.item, reachable) : itemHref({ id: r.key, state: r.state, group: '', label: '', link: r.link }, reachable));
-  const row = (r: StageRequest, i: number) => {
-    const id = (stage: string) => `${baseId}-${i}-${stage}`;
+  const row = (key: string, idKey: string, kind: StageRequest['kind'] | 'unlinked', head: ReactElement, r: StageLanes) => {
+    const id = (stage: string) => `${baseId}-${idKey}-${stage}`;
     return (
-      <li key={r.key} className="status-stage-row" data-stage-kind={r.kind}>
+      <li key={key} className="status-stage-row" data-stage-kind={kind}>
         <StageCell stage="intake" nameId={id('intake')} name={c.stageIntake} empty={c.stageEmptyCell}>
-          {[
-            <StageEntry
-              key={r.key}
-              {...shared}
-              entryKey={r.key}
-              kind="request"
-              state={r.state}
-              label={r.item?.label ?? c.stageClosedRequest}
-              meta={requestMeta(r, clock)}
-              item={r.item}
-              href={requestHref(r)}
-            />,
-          ]}
+          {[head]}
         </StageCell>
         <StageCell stage="run" nameId={id('run')} name={c.stageRunning} empty={r.lanes.length === 0 ? c.stageNoLanes : c.stageEmptyCell}>
           {r.running.map(lane)}
@@ -175,9 +188,27 @@ export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDis
       </li>
     );
   };
+  const requestRow = (r: StageRequest, i: number) =>
+    row(
+      r.key,
+      String(i),
+      r.kind,
+      <StageEntry
+        key={r.key}
+        {...shared}
+        entryKey={r.key}
+        kind="request"
+        state={r.state}
+        label={r.item?.label ?? c.stageClosedRequest}
+        meta={requestMeta(r, clock)}
+        item={r.item}
+        href={requestHref(r)}
+      />,
+      r,
+    );
   return (
     <div className="status-stage">
-      {requests.length > 0 && (
+      {(requests.length > 0 || unlinked !== null) && (
         <>
           <div className="status-stage-head" aria-hidden="true">
             <span>{c.stageIntake}</span>
@@ -186,17 +217,10 @@ export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDis
             <span>{c.stageFailed}</span>
           </div>
           <ul className="status-stage-list" role="list">
-            {requests.map(row)}
+            {requests.map(requestRow)}
+            {unlinked !== null && row('unlinked', 'unlinked', 'unlinked', <UnlinkedHead key="unlinked" unlinked={unlinked} />, unlinked)}
           </ul>
         </>
-      )}
-      {unlinked.length > 0 && (
-        <div className="status-stage-unlinked">
-          <h3 className="status-group-title">{c.stageUnlinked}</h3>
-          <ul className="status-stage-items status-stage-flat" role="list">
-            {unlinked.map(lane)}
-          </ul>
-        </div>
       )}
     </div>
   );

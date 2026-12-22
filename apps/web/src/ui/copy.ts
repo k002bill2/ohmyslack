@@ -887,7 +887,7 @@ export const STATUS_BOARD_COPY = Object.freeze({
   viewGroup: '보기',
   viewList: '목록',
   viewStages: '칸반',
-  /** G-283 칸반 보기 열 머리·칸 단계 이름 · 행·섹션 · 빈 칸(완료·실패 칸 이름은 G-286) */
+  /** G-283 칸반 보기 열 머리·칸 단계 이름 · 행 머리 · 빈 칸(완료·실패 칸 이름은 G-286) */
   stageIntake: '요청',
   stageRunning: '레인',
   /** G-286 칸반 보기 완료·실패 칸 이름 */
@@ -895,6 +895,8 @@ export const STATUS_BOARD_COPY = Object.freeze({
   stageFailed: '실패',
   stageClosedRequest: '종결된 요청',
   stageUnlinked: '요청 미연결',
+  /** G-287 요청 미연결 행 메타 */
+  stageLaneCount: (n: number) => `레인 ${n}개`,
   stageNoLanes: '레인 없음',
   stageEmptyCell: '—',
   /** G-284 레인 메타 줄(소요 표기 포함) */
