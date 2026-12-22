@@ -41,6 +41,14 @@ export function installFocusScroll(): void {
   };
 }
 
+/** 브라우저처럼 `inert` 안의 요소는 포커스를 받지 않는다(jsdom은 막지 않는다). 다른 `focus` 흉내 다음에 부른다. */
+export function installInertFocus(): void {
+  const focusNow = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function focus(this: HTMLElement, options?: FocusOptions) {
+    if (this.closest('[inert]') === null) focusNow.call(this, options);
+  };
+}
+
 export function restoreLayout(): void {
   HTMLElement.prototype.focus = originalFocus;
   for (const [key, d] of originals) {

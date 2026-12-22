@@ -192,6 +192,8 @@ interface Highlight {
   readonly el: HTMLElement;
   readonly scope: HTMLElement | null;
   readonly place: RevealPlace;
+  /** 대상으로 위치를 맞춘다(강조 때와 같은 규칙). */
+  readonly align: () => void;
   readonly timer: ReturnType<typeof setTimeout>;
   readonly unwatch: () => void;
 }
@@ -254,9 +256,17 @@ function useAnchorFeedback() {
     el.setAttribute('data-highlighted', 'true');
     if (bottom) el.setAttribute('data-anchor-bottom', 'true');
     const unwatch = scope === null ? () => undefined : watchReveal(scope, scroll, clearHighlight);
-    highlight.current = { el, scope, place, timer: setTimeout(clearHighlight, ANCHOR_HIGHLIGHT_MS), unwatch };
+    highlight.current = { el, scope, place, align: scroll, timer: setTimeout(clearHighlight, ANCHOR_HIGHLIGHT_MS), unwatch };
     // 앵커 상태를 지우는 같은 effect·타이머 안에서 정한다 — 한 렌더라도 hold가 비면 t=0 해제가 되살아난다.
     setRevealing(place.threadRootId);
+  };
+  /** `place`의 강조가 남아 있으면 그 대상에 위치와 포커스를 다시 둔다. 다른 링크의 강조면 건드리지 않고 false. */
+  const refocus = (place: RevealPlace): boolean => {
+    const h = highlight.current;
+    if (h === null || h.place !== place || !h.el.isConnected) return false;
+    h.align();
+    h.el.focus({ preventScroll: true });
+    return true;
   };
   /** 안내 하나를 띄운다 — `ms`가 null이면 지울 때까지 유지(이어 받는 중). */
   const show = (text: string, inThread: boolean, ms: number | null) => {
@@ -276,7 +286,7 @@ function useAnchorFeedback() {
   const tooOld = (inThread: boolean) => show(MESSAGE_ANCHOR_COPY.tooOld, inThread, ANCHOR_NOTICE_MS);
   /** 이어 받는 중 안내만 지운다(다른 안내는 그대로). */
   const endProgress = () => setNotice((n) => (n?.text === MESSAGE_ANCHOR_COPY.reaching ? null : n));
-  return { notice, revealing, reveal, missing, releaseIfMoved, progress, tooOld, endProgress };
+  return { notice, revealing, reveal, refocus, missing, releaseIfMoved, progress, tooOld, endProgress };
 }
 
 /** `useMessageAnchor` 결과: 보일 안내와, 아직 처리 중인 스레드 앵커의 원문 id(없으면 null). */
@@ -289,6 +299,11 @@ export interface MessageAnchorState {
   readonly pendingThreadRoot: string | null;
   /** 이 대화의 본문 메시지 링크를 아직 처리 중인가(대상 찾기 전). 강조가 시작되면 false — 그 뒤는 `data-highlighted`가 말한다. */
   readonly pendingBody: boolean;
+  /**
+   * 직전 이동(popstate)이 본문 메시지 링크였는지 꺼내고 비운다. 스레드 선택이 바뀔 때마다 부른다 — 그래야 링크 뒤에 따로 연 스레드를
+   * 닫는 것이 그 이동으로 보이지 않는다. 돌려준 함수는 그 이동의 대상이 강조돼 있으면 위치와 포커스를 거기 두고 true.
+   */
+  readonly takeLinkMove: () => () => boolean;
 }
 
 /** 이어 받기 하나(앵커당 한 번). `done`이면 결과를 받았다 — 다시 시작하지 않는다. */
@@ -314,7 +329,7 @@ export function useMessageAnchor({
   reachOlder,
 }: MessageAnchorInput): MessageAnchorState {
   const [anchor, setAnchor] = useState<Anchor | null>(() => readAnchor(history));
-  const { notice, revealing, reveal, missing, releaseIfMoved, progress, tooOld, endProgress } = useAnchorFeedback();
+  const { notice, revealing, reveal, refocus, missing, releaseIfMoved, progress, tooOld, endProgress } = useAnchorFeedback();
   const waitStart = useRef<{ readonly anchor: Anchor; readonly at: number } | null>(null);
   const reaching = useRef<Reach | null>(null);
   /** 앵커별 `cancelled` 뒤 재시작 횟수(fix1 F1 안전망). */
@@ -325,9 +340,19 @@ export function useMessageAnchor({
   reachRef.current = reachOlder;
   const live = useRef(anchor);
   live.current = anchor;
+  /** 직전 popstate가 읽은 본문 앵커. 강조의 `place`와 같은 객체라 이번 이동의 대상인지 가른다. */
+  const linkMove = useRef<Anchor | null>(null);
 
   // SW `client.navigate`가 같은 문서의 해시만 바꾸면 `popstate`로 온다.
-  useEffect(() => history?.listen(() => setAnchor(readAnchor(history))), [history]);
+  useEffect(
+    () =>
+      history?.listen(() => {
+        const next = readAnchor(history);
+        linkMove.current = next?.inThread === false ? next : null;
+        setAnchor(next);
+      }),
+    [history],
+  );
 
   // 대화 이동·스레드 닫기/전환·패널 내려감: 남은 강조·크기 관찰·hold를 끝낸다(아래 앵커 effect보다 먼저 — 새 reveal을 지우지 않게).
   // releaseIfMoved는 매 렌더 새 함수지만 ref·setState만 쓴다.
@@ -396,7 +421,7 @@ export function useMessageAnchor({
     const waitReplies = anchor.inThread && !repliesReady;
     const now = find();
     // 스레드 대상은 답글 조회가 끝난 뒤에 맞춘다 — 그 전에 맞추면 뒤이어 그려지는 답글에 밀린다(QA D-1).
-    const place: RevealPlace = { conversationId: anchor.conversationId, threadRootId: anchor.inThread ? anchor.threadRootId : null };
+    const place: RevealPlace = anchor;
     if (now.target !== null && !waitReplies) {
       reveal(now.target, now.scope, place);
       finish();
@@ -426,8 +451,15 @@ export function useMessageAnchor({
     // reveal·missing·startReach는 매 렌더 새 함수지만 ref·setState만 쓴다 — 데이터 변화에만 다시 찾는다.
   }, [anchor, conversationId, threadRootId, messages, historyReady, repliesReady, threadOpen, history, shell, olderState, reachTick]);
 
+  const takeLinkMove = () => {
+    const move = linkMove.current;
+    linkMove.current = null;
+    return () => move !== null && refocus(move);
+  };
+
   return {
     notice,
+    takeLinkMove,
     pendingThreadRoot: anchor?.inThread === true ? anchor.threadRootId : revealing,
     pendingBody: anchor !== null && !anchor.inThread && anchor.conversationId === conversationId,
   };
