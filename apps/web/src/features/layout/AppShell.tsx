@@ -1024,7 +1024,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     const root = shell.current;
     const target =
       root?.querySelector<HTMLElement>('.conversation-title') ??
-      // 마지막 채널 삭제(이동 대상 없음): 사이드바의 첫 항목으로(BODY 금지).
+      // 마지막 채널 삭제(이동 대상 없음): 사이드바의 첫 항목으로(BODY 금지). compact 머리의 작업 버튼(.sidebar-tools)은 이동 링크 뒤 순위다.
+      root?.querySelector<HTMLElement>('nav .sidebar-header > button, nav .sidebar-actions a') ??
       root?.querySelector<HTMLElement>('nav button, nav a');
     target?.focus({ preventScroll: true });
   }, [state.conversationId, focusTick]);
@@ -1042,6 +1043,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       // 진행 현황 「뒤로」(§2-24-9): 그 행, 상태판이 0개가 돼 행이 없으면 「새 글」 행(STF5).
       (want.status === true ? (root?.querySelector<HTMLElement>('nav .sidebar-status') ?? root?.querySelector<HTMLElement>('nav .sidebar-unreads')) : null) ??
       (want.conversationId === null ? null : root?.querySelector<HTMLElement>(`nav [data-space-id="${CSS.escape(want.conversationId)}"]`)) ??
+      root?.querySelector<HTMLElement>('nav .sidebar-header > button, nav .sidebar-actions a:not(.sidebar-search-nav)') ??
       root?.querySelector<HTMLElement>('nav button, nav a:not(.sidebar-search-nav)');
     target?.focus({ preventScroll: true });
   }, [state.conversationId, settings]);
