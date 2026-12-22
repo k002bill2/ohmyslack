@@ -469,6 +469,17 @@ describe('FR-SYNC-03 compact 알림 스레드 진입 중 대화 본문은 읽음
       expect((await w.reads()).conversation).toEqual([{ ...CONVERSATION_READ, last_read_seq: 6 }]);
     });
 
+    it('이력이 온 뒤에 원문이 따로 오면 스레드가 덮고 대화 읽음은 0', async () => {
+      const { w, history } = await failedFirst(OLD);
+      history.open();
+      await settle();
+      expect(threadPanel()).toBeNull();
+      await act(async () => w.server.socket.push({ type: 'message.updated', change_id: 9, conversation_id: CONV, message: message(1, { root_reply_count: 1 }) }));
+      await settle();
+      expect(threadPanel()).not.toBeNull();
+      expect((await w.reads()).conversation).toEqual([]);
+    });
+
     it.each<[string, Reply]>([
       ['네트워크 오류', 'network'],
       ['500', { status: 500 }],
@@ -501,6 +512,84 @@ describe('FR-SYNC-03 compact 알림 스레드 진입 중 대화 본문은 읽음
       await settle();
       expect((await w.reads()).conversation).toEqual([{ ...CONVERSATION_READ, last_read_seq: seq }]);
     });
+  });
+
+  describe('답글 조회가 실패해 대화가 보인 뒤, 읽음을 보내기 전에 원문이 도착', () => {
+    const PATH = `/c/${CONV}?thread=${OLD}`;
+    type World = Awaited<ReturnType<typeof world>>;
+    /** 구독 재생이 첫 이력 밖의 원문을 실어 온다. */
+    const rootArrives = async (w: World, n = 1) => {
+      await act(async () => w.server.socket.push({ type: 'message.updated', change_id: 9, conversation_id: CONV, message: message(n, { root_reply_count: 1 }) }));
+      await settle();
+    };
+    const failedShown = async (width = 390) => {
+      // 떠 있는 앱에서 옮긴다 — 콜드는 연결 완료가 대기 중 읽음을 바로 보내 「보내기 전」이 없다.
+      const w = await world({ width, entry: `/c/${OTHER}`, replies: () => 'network' });
+      await w.go(PATH);
+      expect(w.server.log.filter((l) => l.startsWith('PUT'))).toEqual([]);
+      expect(threadPanel()).toBeNull();
+      expect(pane()?.querySelector('[data-message-id]')).not.toBeNull();
+      return w;
+    };
+
+    it('스레드가 덮으면 대화 읽음 0, 닫고 맨 아래가 보이면 1', async () => {
+      const w = await failedShown();
+      await rootArrives(w);
+      expect(threadPanel()).not.toBeNull();
+      expect((await w.reads()).conversation).toEqual([]);
+      await closeThread();
+      expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+    });
+
+    it('원문이 끝내 안 오면 보이는 대화의 읽음은 그대로 나간다', async () => {
+      const w = await failedShown();
+      expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+    });
+
+    it('스레드 주소로 오기 전에 본 위치는 남는다', async () => {
+      const w = await world({ entry: `/c/${CONV}`, replies: () => 'network' });
+      await w.go(PATH);
+      await w.arrive(6);
+      await rootArrives(w);
+      expect(threadPanel()).not.toBeNull();
+      expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+    });
+
+    it('기다리던 스레드 대신 다른 스레드를 열면 본 대화의 읽음은 나간다', async () => {
+      const w = await failedShown();
+      await w.go(`/c/${CONV}?thread=${RECENT}`);
+      expect(threadPanel()).not.toBeNull();
+      expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+    });
+
+    it('다른 대화로 옮긴 뒤 원문이 오면 본 대화의 읽음은 나간다', async () => {
+      const w = await failedShown();
+      await w.go(`/c/${OTHER}`);
+      await rootArrives(w);
+      expect(threadPanel()).toBeNull();
+      expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+    });
+
+    it.each([800, 1280])('폭 %i: 대화가 계속 보여 읽음이 나가고, 그 뒤 좁아져 스레드가 덮어도 남는다', async (width) => {
+      const w = await failedShown(width);
+      await rootArrives(w);
+      expect(threadPanel()).not.toBeNull();
+      expect(pane()).not.toBeNull();
+      await act(async () => resizeTo(390));
+      expect(pane()).toBeNull();
+      expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+    });
+  });
+
+  it('맨 아래까지 본 직후 스레드를 직접 눌러 열면 대화 읽음은 그대로 나간다', async () => {
+    const w = await world({ entry: `/c/${CONV}` });
+    await act(async () => w.server.socket.push({ type: 'message.updated', change_id: 9, conversation_id: CONV, message: message(4, { root_reply_count: 1 }) }));
+    await settle();
+    await act(async () => document.querySelector<HTMLElement>(`[data-thread-summary-for="${RECENT}"]`)!.click());
+    await settle();
+    expect(threadPanel()).not.toBeNull();
+    expect(pane()).toBeNull();
+    expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
   });
 
   it('답글 조회가 실패한 스레드를 닫으면 실패 표시도 사라진다', async () => {

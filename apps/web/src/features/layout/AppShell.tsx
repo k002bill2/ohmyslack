@@ -845,6 +845,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const enteringThread =
     (threadEntryPending && openThread?.conv === state.conversationId) ||
     (state.threadRootId !== null && root === undefined && space?.left !== true && !repliesFailed && (!repliesReady || pendingThreadRoot === state.threadRootId));
+  /** compact에서 원문을 기다리는 스레드 — 원문이 오면 대화를 덮으므로 그동안의 대화 읽음은 거둘 수 있는 잠정 보고다. */
+  const awaitingRoot = bp === 'compact' && root === undefined ? state.threadRootId : null;
   const anchorNoticeEl = (inThread: boolean) =>
     anchorNotice !== null && anchorNotice.inThread === inThread && (
       <p className="message-anchor-notice" role="status">
@@ -871,6 +873,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
 
   useEffect(() => {
     shownThread.current = bp === 'compact' && threadOpen && settings === null && panel === null ? { conversationId: space.id, rootId: root.id } : null;
+    // 원문이 늦게 와 이제야 덮었다 — 기다리는 동안 잠깐 그려진 대화의 읽음 중 아직 보내지 않은 것을 거둔다(FR-SYNC-03).
+    if (shownThread.current !== null) dataSource.recallRead?.(shownThread.current.conversationId, shownThread.current.rootId);
   });
 
   // 주소 ← 선택 대화. 첫 실행은 replace(로그인 직후 `/login` 등 정규화), 이후 선택 변경은 push(UI_STATES §3-3 T1).
@@ -1739,7 +1743,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(membership === undefined ? {} : { membership })}
       {...(botControl === undefined ? {} : { botControl })}
       entering={enteringThread || pendingBody}
-      {...(displayOnly ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq) })}
+      {...(displayOnly ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq, ...(awaitingRoot === null ? [] : [awaitingRoot])) })}
       {...(bp === 'wide' && threadOpen ? { onCloseThread: closeThread } : {})}
       {...(threadOpen && state.threadRootId !== null && !displayOnly ? { openThreadRootId: state.threadRootId } : {})}
       holding={snap.connection === 'catching-up'}
