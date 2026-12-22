@@ -112,7 +112,7 @@ async function mount(layout: 'wide' | 'compact') {
   const shell = document.body.appendChild(document.createElement('div'));
   shell.className = 'app-shell';
   shell.dataset['layout'] = layout;
-  shell.append(screen.getByRole('navigation').cloneNode(true));
+  shell.append(screen.getByRole('navigation', { name: '공간' }).cloneNode(true));
   const head = shell.querySelector('.space-folder-toggle')!;
   const name = shell.querySelector('.space-item[data-space-id="' + b.id + '"] .space-name')!;
   return { head: head.querySelector('.space-folder-name')!, headButton: head, name, shell };

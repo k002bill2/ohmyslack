@@ -7,6 +7,8 @@ import { SIDEBAR_FOLDER_ITEMS_LIMIT, SIDEBAR_FOLDER_LIMIT, SIDEBAR_FOLDER_NAME_M
 export const SIDEBAR_SHELL_COPY = Object.freeze({
   /** nav 접근 이름이자 compact 공간 목록 화면 제목(시안 04 「공간」). 기존 `aria-label="공간"`과 같은 값. */
   spaces: '공간',
+  /** compact 하단 바 nav 접근 이름(화면에 보이지 않음, UI_STATES §2-16-4). */
+  go: '이동',
   /** 섹션 제목(시안 01·04·09). */
   sectionChannels: '채널',
   sectionDms: '대화',

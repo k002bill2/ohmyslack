@@ -167,12 +167,11 @@ describe('포커스 트랩 × roving tabindex(Codex P1-2)', () => {
 
 describe('사이드바 하단 「환경설정」 버튼(2026-12-13)', () => {
   it.each([
-    ['펼침', false, false],
-    ['접힘', true, false],
-    ['compact', false, true],
-  ])('AC1 %s: 하단은 「환경설정」 버튼 1개 — 계정 카드·멤버 관리·로그인한 기기·로그아웃 0', (_name, collapsed, compact) => {
+    ['펼침', false],
+    ['접힘', true],
+  ])('AC1 %s: 하단은 「환경설정」 버튼 1개 — 계정 카드·멤버 관리·로그인한 기기·로그아웃 0', (_name, collapsed) => {
     const { container } = render(
-      <Sidebar spaces={[]} selectedId={null} collapsed={collapsed} {...(compact ? { compact: true } : {})} onSelect={() => {}} account={account} onOpenPreferences={() => {}} />,
+      <Sidebar spaces={[]} selectedId={null} collapsed={collapsed} onSelect={() => {}} account={account} onOpenPreferences={() => {}} />,
     );
     const bottom = container.querySelector('.sidebar-account') as HTMLElement;
     expect(within(bottom).getAllByRole('button').map((b) => b.textContent)).toEqual([P.open]);
@@ -183,6 +182,24 @@ describe('사이드바 하단 「환경설정」 버튼(2026-12-13)', () => {
     const trigger = screen.getByRole('button', { name: P.open });
     expect(trigger.getAttribute('title')).toBe(P.open);
     expect(trigger.getAttribute('aria-label')).toBe(collapsed ? P.open : null);
+  });
+
+  it('AC1 compact: 머리 오른쪽 톱니 1개(이름·툴팁 「환경설정」, 글자 없음), 하단 줄 0 — 계정 카드·멤버 관리·로그인한 기기·로그아웃 0', () => {
+    const onOpenPreferences = vi.fn();
+    const { container } = render(<Sidebar spaces={[]} selectedId={null} collapsed={false} compact onSelect={() => {}} account={account} onOpenPreferences={onOpenPreferences} />);
+    expect(container.querySelector('.sidebar-account')).toBeNull();
+    expect(container.querySelector('.account-card')).toBeNull();
+    for (const name of [MEMBER_ADMIN_COPY.title, SESSION_LIST_COPY.title, SIDEBAR_COPY.logout]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    const end = container.querySelector('.sidebar-header > .sidebar-header-end') as HTMLElement;
+    const trigger = screen.getByRole('button', { name: P.open });
+    expect(within(end).getAllByRole('button')).toEqual([trigger]);
+    expect(trigger.textContent).toBe('');
+    expect(trigger.getAttribute('title')).toBe(P.open);
+    expect(trigger.getAttribute('aria-label')).toBe(P.open);
+    fireEvent.click(trigger);
+    expect(onOpenPreferences).toHaveBeenCalledOnce();
   });
 
   it('AC1 account·onOpenPreferences 중 하나라도 없으면 버튼을 렌더하지 않는다', () => {

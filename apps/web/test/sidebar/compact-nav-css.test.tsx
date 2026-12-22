@@ -1,5 +1,5 @@
 /**
- * compact 이동 줄·머리 작업 버튼 CSS(UI_STATES §2-16-4): 실제 Sidebar DOM에 실제 스타일시트의 승자 선언을 계산한다(명시도 → import 순서, @media 조건 반영).
+ * compact 하단 바·작업 줄·머리 톱니 CSS(UI_STATES §2-16-4): 실제 Sidebar DOM에 실제 스타일시트의 승자 선언을 계산한다(명시도 → import 순서, @media 조건 반영).
  * jsdom은 선택자 매칭만 쓴다. 참고 출처: 일반 관념.
  */
 import { readFileSync } from 'node:fs';
@@ -91,10 +91,10 @@ function mount(where: 'compact' | 'underlay' | 'wide') {
     </div>,
   );
   const one = (s: string) => document.querySelector(s)!;
-  return { row: one('.sidebar-actions'), links: [...document.querySelectorAll('.sidebar-actions > a')], header: one('.sidebar-header'), preferences: one('.sidebar-preferences'), one };
+  return { row: one('.sidebar-actions'), links: [...document.querySelectorAll('.sidebar-actions > a')], header: one('.sidebar-header'), one };
 }
 
-describe('compact 이동 줄 CSS', () => {
+describe('compact 하단 바 CSS', () => {
   it('스타일시트 순서: layout.css가 AppShell보다 먼저, refresh.css는 AppShell의 마지막 import', () => {
     const imports = (path: string) => [...read(path).matchAll(/^(?:import|export)\b[^;]*?'([^']+)';/gmu)].map((m) => m[1]);
     const index = imports('layout/index.ts');
@@ -105,17 +105,24 @@ describe('compact 이동 줄 CSS', () => {
     expect(shell).toContain('../status-board');
   });
 
-  it.each(['compact', 'underlay'] as const)('%s: 이동 줄 = 등분 한 줄, 칸 5개 = 글리프 위·라벨 아래', (where) => {
+  it.each(['compact', 'underlay'] as const)('%s: 하단 바 = 흐름 안 등분 한 줄, 칸 5개 = 글리프 위·라벨 아래', (where) => {
     const { row, links, one } = mount(where);
     expect(winner(row, ['display'])).toBe('grid');
     expect(winner(row, ['grid-template-columns'])).toBe('repeat(auto-fit, minmax(3.5rem, 1fr))');
     expect(winner(row, ['gap', 'column-gap'])).toBe('0');
-    expect(winner(row, PADDING)).toBe('0 var(--space-4) var(--space-2)');
+    expect(row.classList.contains('sidebar-bar')).toBe(true);
+    expect(winner(row, PADDING)).toBe('var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom))');
+    expect(winner(row, ['margin-top', 'margin'])).toBe('auto');
+    expect(winner(row, ['flex'])).toBe('none');
+    expect(winner(row, ['border-top'])).toBe('1px solid var(--border-subtle)');
+    expect(winner(row, ['background'])).toBe('var(--bg-elevated)');
+    expect(winner(row, ['position'])).toBeUndefined();
+    expect(winner(row, ['order'])).toBeUndefined();
     expect(links).toHaveLength(5);
     for (const link of links) {
       expect(winner(link, ['display'])).toBe('grid');
       expect(winner(link, ['min-height'])).toBe('44px');
-      expect(winner(link, PADDING)).toBe('var(--space-2) 0');
+      expect(winner(link, PADDING)).toBe('var(--space-1) 0');
       expect(winner(link, ['font-size'])).toBe('var(--text-xs)');
       expect(winner(link.querySelector('svg')!, ['width'])).toBe('1.25rem');
       expect(winner(link.querySelector('.sidebar-saved-text')!, ['grid-area'])).toBe('2 / 1 / auto / -1');
@@ -136,17 +143,39 @@ describe('compact 이동 줄 CSS', () => {
     expect(winner(badges[1]!, ['background'])).toBe('var(--danger-strong)');
   });
 
-  it.each(['compact', 'underlay'] as const)('%s: 머리 여백과 작업 버튼 44×44·오른쪽 정렬', (where) => {
+  it.each(['compact', 'underlay'] as const)('%s: 아래 안전 영역은 바에 한 번만', (where) => {
+    const { row, one } = mount(where);
+    const safe = [one('.sidebar'), ...document.querySelectorAll('.sidebar *')].filter((el) => ['padding', 'padding-bottom', 'margin', 'margin-bottom'].some((p) => winner(el, [p])?.includes('safe-area-inset-bottom')));
+    expect(safe).toEqual([row]);
+  });
+
+  it.each(['compact', 'underlay'] as const)('%s: 머리 여백·톱니 오른쪽 끝, 작업 줄은 왼쪽부터, 버튼은 모두 44×44·UA 면·테두리 없음', (where) => {
     const { header, one } = mount(where);
     expect(winner(header, PADDING)).toBe('var(--space-2) var(--space-1) var(--space-1) var(--space-4)');
-    expect(winner(header, ['flex-wrap'])).toBe('wrap');
-    expect(winner(one('.sidebar-tools'), ['margin-inline-start'])).toBe('auto');
-    expect(winner(one('.sidebar-tools button'), ['width'])).toBe('44px');
-    expect(winner(one('.sidebar-tools button'), ['height'])).toBe('44px');
+    expect(winner(header, ['flex-wrap'])).toBeUndefined();
+    const end = one('.sidebar-header-end');
+    expect(winner(end, ['display'])).toBe('flex');
+    expect(winner(end, ['margin-inline-start'])).toBe('auto');
+    // 톱니가 늦게 나타나도 머리 높이가 변하지 않는다.
+    expect(winner(end, ['min-height'])).toBe('44px');
+    const tools = one('.sidebar-tools');
+    expect(winner(tools, ['display'])).toBe('flex');
+    expect(winner(tools, ['flex'])).toBe('none');
+    expect(winner(tools, ['gap'])).toBe('var(--space-1)');
+    expect(winner(tools, PADDING)).toBe('0 var(--space-1) var(--space-1)');
+    expect(winner(tools, ['margin-inline-start', 'margin-left', 'margin', 'justify-content'])).toBeUndefined();
+    const buttons = [...document.querySelectorAll('.sidebar-header-end button, .sidebar-tools button')];
+    expect(buttons).toHaveLength(4);
+    for (const button of buttons) {
+      expect(winner(button, ['width'])).toBe('44px');
+      expect(winner(button, ['height'])).toBe('44px');
+      expect(winner(button, ['border', 'border-width'])).toBe('0');
+      expect(winner(button, ['background', 'background-color'])).toBe('transparent');
+    }
   });
 
   it.each(['compact', 'underlay'] as const)('%s: 포커스 링은 칸 안쪽, 자체 배지는 링 두께만큼 물러난다(총 여백 2px 유지)', (where) => {
-    const { links, preferences, one } = mount(where);
+    const { links, one } = mount(where);
     for (const link of links) {
       (link as HTMLElement).focus();
       expect(link.matches(':focus-visible')).toBe(true);
@@ -158,7 +187,7 @@ describe('compact 이동 줄 CSS', () => {
         expect(winner(badge, ['margin-right', 'margin'])).toBe('2px');
       }
     }
-    for (const other of [preferences, one('.sidebar-tools button')]) {
+    for (const other of [one('.sidebar-header-end button'), one('.sidebar-tools button')]) {
       (other as HTMLElement).focus();
       expect(other.matches(':focus-visible')).toBe(true);
       expect(winner(other, ['outline-offset'])).not.toBe('-2px');
@@ -174,27 +203,6 @@ describe('compact 이동 줄 CSS', () => {
     }
   });
 
-  it('폴더 버튼 자리 44×44', () => {
-    mount('compact');
-    const slot = document.createElement('span');
-    slot.className = 'sidebar-tools-slot';
-    document.querySelector('.sidebar-tools')!.append(slot);
-    expect(winner(slot, ['width'])).toBe('44px');
-    expect(winner(slot, ['height'])).toBe('44px');
-    expect(winner(slot, ['flex'])).toBe('none');
-  });
-
-  it('하단 「환경설정」에는 적용되지 않는다', () => {
-    const { preferences } = mount('compact');
-    expect(preferences.classList.contains('sidebar-saved')).toBe(true);
-    expect(winner(preferences, ['display'])).toBe('flex');
-    expect(winner(preferences, PADDING)).toBe('0 var(--space-2) 0 var(--space-3)');
-    expect(winner(preferences, ['font-size'])).toBe('var(--text-sm)');
-    expect(winner(preferences, ['text-align'])).toBe('start');
-    expect(winner(preferences, ['min-height'])).toBe('44px');
-    expect(winner(preferences.querySelector('svg')!, ['width'])).toBeUndefined();
-  });
-
   it('wide: 세로 행·머리·배지 규칙이 그대로다', () => {
     const { row, links, header } = mount('wide');
     expect(winner(row, ['display'], true)).toBe('flex');
@@ -206,5 +214,19 @@ describe('compact 이동 줄 CSS', () => {
       expect(winner(link, ['font-size'], true)).toBe('var(--text-sm)');
     }
     expect(winner(document.querySelector('.sidebar-actions .unread-badge')!, ['margin-left'], true)).toBe('auto');
+    expect(winner(row, ['border-top', 'border'], true)).toBeUndefined();
+    expect(winner(row, ['background'], true)).toBeUndefined();
+    expect(winner(row, ['margin-top', 'margin'], true)).toBeUndefined();
+  });
+
+  it('wide: 하단 「환경설정」은 기존 한 줄 그대로', () => {
+    const preferences = mount('wide').one('.sidebar-account > .sidebar-preferences');
+    expect(winner(preferences, ['display'], true)).toBe('flex');
+    expect(winner(preferences, PADDING, true)).toBe('0 var(--space-2) 0 var(--space-3)');
+    expect(winner(preferences, ['font-size'], true)).toBe('var(--text-sm)');
+    expect(winner(preferences, ['text-align'], true)).toBe('start');
+    expect(winner(preferences, ['min-height'], true)).toBe('32px');
+    expect(winner(preferences.parentElement!, ['margin-top'], true)).toBe('auto');
+    expect(winner(preferences.parentElement!, ['padding-bottom'], true)).toBe('calc(var(--space-2) + env(safe-area-inset-bottom))');
   });
 });
