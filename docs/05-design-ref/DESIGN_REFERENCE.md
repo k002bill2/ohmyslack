@@ -572,7 +572,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 ### 9-1. 심볼 원칙
 
 1. **독자 제작 심볼** 1개(2026-12-21 채택: 말풍선 + 날개, 영환님 Figma, ADR-009). `#`·격자·4색 바람개비·모노그램 S는 배제. 말풍선 모티프는 영환님 결정으로 허용하되 Slack 로고(`#` 및 다색)와 구별되도록 단색 말풍선 + 단색 날개의 2색 구성을 유지한다. (이전 후보 "두 개의 겹친 원호"·"오프셋된 두 사각 모서리"는 폐기 — 이력.)
-2. 심볼 색은 로고 전용 값이며 — 라이트 `symbol-light.svg` = 검정 말풍선 + teal `#02BDAE` 날개 + `#10182A` 외곽, 다크 `symbol-dark.svg` = teal 말풍선 + `#F4F8FA` 날개 + `#022331` 깃 선, 앱 아이콘 타일(`source.svg`·`maskable-source.svg`·`favicon.svg`) = 흰 `#FFFFFF` 타일 + 라이트 심볼(2026-12-21 영환님 지시) — UI 색 토큰이 아니다(`docs/07-ui-spec/ASSETS.md` §2). 그라데이션·그림자 없음(maskable 원형 크롭에서 안전).
+2. 심볼 색은 로고 전용 값이며 — 라이트 `symbol-light.svg` = 검정 말풍선 + teal `#02BDAE` 날개 + `#10182A` 외곽, 다크 `symbol-dark.svg` = teal 말풍선 + `#F4F8FA` 날개 + `#022331` 깃 선, 앱 아이콘 타일(`source.svg`·`maskable-source.svg`·`apple-touch-source.svg`·`favicon.svg`) = 흰 `#FFFFFF` 타일 + 라이트 심볼(2026-12-21 영환님 지시) — UI 색 토큰이 아니다(`docs/07-ui-spec/ASSETS.md` §2). 그라데이션·그림자 없음(maskable 원형 크롭에서 안전).
 3. 심볼은 SVG 원본을 저장소 `apps/web/public/icons/source.svg`에 두고, PR 본문에 "독자 제작, 참고 출처 없음"을 기록(CLEANROOM 4-1, 개발설계서 W-04b).
 
 ### 9-2. 산출물 세트 (TRD §6 정본 인용 대상)
@@ -582,7 +582,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | `icon-192.png`, `icon-512.png` | 192·512 | `any` | 투명 배경 허용 |
 | `icon-maskable-512.png` | 512 | `maskable` | 심볼을 **중앙 안전 영역** 안에(web.dev "minimum safe zone"; 지름 80% 원 안이 통례 — 추정). Chrome DevTools로 확인 |
 | `icon-mono.svg` 또는 `icon-mono-512.png` | 512 | `monochrome` | 배지·고정 아이콘용 단색 |
-| `apple-touch-icon.png` | **180×180** | — | `<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">`. **불투명 배경**(추정: iOS는 투명 영역을 검게 채움) |
+| `apple-touch-icon.png` | **180×180** | — | `<link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">`. **불투명 배경**(추정: iOS는 투명 영역을 검게 채움). 원본은 `apple-touch-source.svg`(maskable과 분리, 심볼 폭 78%, `ASSETS.md` §4) |
 | `favicon.svg` | — | — | `<link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">` |
 | `apps/web/public/favicon.ico` | 32 | — | **경로 예외 1개**(§2-3-2): 브라우저가 `/favicon.ico`를 기본 요청하므로 루트에 둠 |
 
