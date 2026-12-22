@@ -287,6 +287,8 @@ export interface MessageAnchorState {
    * agy r2 #2). 직접 스크롤하면 강조와 함께 바로 풀린다.
    */
   readonly pendingThreadRoot: string | null;
+  /** 이 대화의 본문 메시지 링크를 아직 처리 중인가(대상 찾기 전). 강조가 시작되면 false — 그 뒤는 `data-highlighted`가 말한다. */
+  readonly pendingBody: boolean;
 }
 
 /** 이어 받기 하나(앵커당 한 번). `done`이면 결과를 받았다 — 다시 시작하지 않는다. */
@@ -424,5 +426,9 @@ export function useMessageAnchor({
     // reveal·missing·startReach는 매 렌더 새 함수지만 ref·setState만 쓴다 — 데이터 변화에만 다시 찾는다.
   }, [anchor, conversationId, threadRootId, messages, historyReady, repliesReady, threadOpen, history, shell, olderState, reachTick]);
 
-  return { notice, pendingThreadRoot: anchor?.inThread === true ? anchor.threadRootId : revealing };
+  return {
+    notice,
+    pendingThreadRoot: anchor?.inThread === true ? anchor.threadRootId : revealing,
+    pendingBody: anchor !== null && !anchor.inThread && anchor.conversationId === conversationId,
+  };
 }

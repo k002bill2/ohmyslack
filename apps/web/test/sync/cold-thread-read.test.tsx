@@ -2,7 +2,7 @@
  * FR-SYNC-03 「전경에서 실제 열람한 위치만 읽음」 — compact에서 알림으로 스레드를 여는 동안 잠깐 그려지는 대화 화면은
  * 열람이 아니다. 실제 데이터 소스와 셸을 묶어 서버에 도착한 `PUT /api/read-state`로 판정한다.
  */
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type MemoryHistory } from '../../src/app/route.js';
 import type { FetchLike } from '../../src/data/api.js';
@@ -11,7 +11,7 @@ import { AppShell } from '../../src/features/layout';
 import { ANCHOR_GRACE_MS } from '../../src/features/layout/message-anchor.js';
 import { writeCheckpoint } from '../../src/features/sync';
 import { MESSAGE_ANCHOR_COPY } from '../../src/ui/copy.js';
-import { installViewport } from '../helpers/viewport.js';
+import { installViewport, resizeTo } from '../helpers/viewport.js';
 import { installFocusScroll, installLayout, ITEM, restoreLayout, VIEW } from '../layout/list-layout.js';
 import { CONV, ME, U, flush, message, setup, summary, type FakeServer, type Reply } from './fake-server.js';
 
@@ -83,12 +83,16 @@ interface WorldOptions {
   readonly replies?: (root: string) => Reply;
   /** 첫 이력을 `LONG`으로 바꾸고 목록 레이아웃·포커스 스크롤을 흉내 낸다. */
   readonly long?: boolean;
+  /** `long`에서 포커스가 스크롤을 옮기지 않는다(1280 실측: 목록은 맨 아래에 남는다). */
+  readonly stillFocus?: boolean;
+  /** 첫 이력 뒤에 이전 페이지가 더 있다고 답한다. */
+  readonly more?: boolean;
 }
 
-async function world({ width = 390, entry, hold, replies, long = false }: WorldOptions) {
+async function world({ width = 390, entry, hold, replies, long = false, stillFocus = false, more = !long }: WorldOptions) {
   if (long) {
     installLayout();
-    installFocusScroll();
+    if (!stillFocus) installFocusScroll();
   }
   installViewport(width);
   const baseMatch = window.matchMedia;
@@ -126,7 +130,7 @@ async function world({ width = 390, entry, hold, replies, long = false }: WorldO
       next_cursor: null,
     },
   }));
-  ctx.server.on(`GET ${HISTORY}`, () => ({ status: 200, body: long ? { messages: LONG, has_more: false } : { messages: [message(4), message(5)], has_more: true } }));
+  ctx.server.on(`GET ${HISTORY}`, () => ({ status: 200, body: { messages: long ? LONG : [message(4), message(5)], has_more: more } }));
   ctx.server.on(`GET /api/conversations/${OTHER}/messages`, () => ({ status: 200, body: { messages: [], has_more: false } }));
   for (const [root, n] of [[OLD, 1], [RECENT, 4], [LATEST, 23]] as const) {
     ctx.server.on(`GET ${REPLIES(root)}`, () =>
@@ -157,7 +161,18 @@ async function world({ width = 390, entry, hold, replies, long = false }: WorldO
     await settle();
     return { conversation: puts.filter((p) => p.thread_root_id === null), thread: puts.filter((p) => p.thread_root_id !== null) };
   };
-  return { ...ctx, history, reads };
+  /** 다른 사람의 새 원문 도착. */
+  const arrive = async (n: number) => {
+    await act(async () => ctx.server.socket.push({ type: 'message.created', change_id: n, conversation_id: CONV, message: message(n) }));
+    await settle();
+  };
+  const go = async (href: string) => {
+    await act(async () => history.navigate?.(href));
+    await settle();
+  };
+  /** 지금까지 보낸 이전 이력 요청 수. */
+  const olderRequests = () => ctx.server.log.filter((l) => l.includes('before_seq')).length;
+  return { ...ctx, history, reads, arrive, go, olderRequests };
 }
 
 const threadPanel = () => document.querySelector('.thread-panel');
@@ -227,22 +242,87 @@ describe('FR-SYNC-03 compact 알림 스레드 진입 중 대화 본문은 읽음
     expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
   });
 
-  it.each([
-    ['찾으면 스레드가 열리고 대화 읽음은 계속 0', true],
-    ['끝까지 없으면 대화의 읽음 보고가 재개된다', false],
-  ])('답글 조회 실패 뒤 대상 답글 앵커가 이전 이력에서 원문을 찾는 동안 대화 읽음 0 — %s', async (_name, found) => {
-    const older = gate();
-    const w = await world({ entry: cold(OLD, REPLY), hold: (p) => (p.includes('before_seq') ? older.wait : undefined), replies: () => ({ status: 404 }) });
-    w.server.on(`GET ${HISTORY}`, () => ({ status: 200, body: { messages: found ? [message(1, { root_reply_count: 1 })] : [], has_more: false } }));
+  it.each<[string, Reply]>([
+    ['404', { status: 404 }],
+    ['네트워크 오류', 'network'],
+  ])('답글 조회 실패(%s)는 앵커에게 완료가 아니다: 이전 이력을 이어 받지 않고, 대화 읽음은 바로 재개', async (_name, reply) => {
+    // 긴 목록 — 짧은 목록이 스스로 부르는 이전 페이지와 섞이지 않게.
+    const w = await world({ entry: cold(OLD, REPLY), replies: () => reply, long: true, more: true });
     await paint();
-    expect(document.querySelector('.message-anchor-notice')?.textContent).toBe(MESSAGE_ANCHOR_COPY.reaching);
-    expect((await w.reads()).conversation).toEqual([]);
-    older.open();
     await settle();
-    expect(threadPanel() !== null).toBe(found);
-    // 못 찾으면 앵커가 유예(ANCHOR_GRACE_MS) 뒤 포기한다 — 그때까지도 진입 중이다.
-    if (!found) await waitFor(() => expect(document.querySelector('.message-anchor-notice')?.textContent).toBe(MESSAGE_ANCHOR_COPY.notFound), { timeout: ANCHOR_GRACE_MS * 2 });
-    expect((await w.reads()).conversation).toEqual(found ? [] : [CONVERSATION_READ]);
+    expect(w.olderRequests()).toBe(0);
+    expect(w.ds.getSnapshot().loadedReplies).toEqual([]);
+    expect((await w.reads()).conversation).toEqual([{ ...CONVERSATION_READ, last_read_seq: 23 }]);
+  });
+
+  it('원문이 다른 대화의 메시지면(잘못된 주소) 실패로 끝난 뒤 대화 읽음을 재개한다', async () => {
+    const foreign = U(150);
+    const w = await world({ entry: '/' });
+    w.server.on(`GET /api/conversations/${OTHER}/messages`, () => ({ status: 200, body: { messages: [message(50, { conversation_id: OTHER })], has_more: false } }));
+    await w.go(`/c/${OTHER}`);
+    expect(w.ds.getSnapshot().messages.some((m) => m.id === foreign)).toBe(true);
+    await w.go(`/c/${CONV}?thread=${foreign}`);
+    expect(threadPanel()).toBeNull();
+    expect((await w.reads()).conversation.filter((r) => r.conversation_id === CONV)).toEqual([CONVERSATION_READ]);
+  });
+
+  it.each<[string, (w: Awaited<ReturnType<typeof world>>, fail: () => void) => Promise<void>]>([
+    ['다른 스레드로 옮겼다가', async (w, fail) => {
+      fail();
+      await settle();
+      await w.go(`/c/${CONV}?thread=${RECENT}`);
+    }],
+    ['닫고 다른 스레드를 열었다가', async (w, fail) => {
+      fail();
+      await settle();
+      await w.go(`/c/${CONV}`);
+      await w.go(`/c/${CONV}?thread=${RECENT}`);
+    }],
+    ['실패가 오기 전에 다른 스레드로 옮겼다가', async (w, fail) => {
+      await w.go(`/c/${CONV}?thread=${RECENT}`);
+      fail();
+      await settle();
+    }],
+  ])('답글 조회가 실패한 스레드를 %s 다시 열면 재시도가 끝날 때까지 대화 읽음 0', async (_name, leave) => {
+    const first = gate();
+    const again = gate();
+    let tries = 0;
+    const w = await world({
+      entry: `/c/${CONV}?thread=${OLD}`,
+      hold: (p) => (p.startsWith(REPLIES(OLD)) ? (tries += 1) === 1 ? first.wait : again.wait : undefined),
+    });
+    const ok = w.server.routes.get(`GET ${REPLIES(OLD)}`)!;
+    w.server.on(`GET ${REPLIES(OLD)}`, () => ({ status: 500 }));
+    await leave(w, first.open);
+    expect(threadPanel()).not.toBeNull();
+    w.server.on(`GET ${REPLIES(OLD)}`, ok);
+    await w.arrive(6);
+    const before = (await w.reads()).conversation;
+    await w.go(`/c/${CONV}?thread=${OLD}`);
+    expect(pane()).not.toBeNull();
+    expect((await w.reads()).conversation).toEqual(before);
+    again.open();
+    await settle();
+    expect(threadPanel()).not.toBeNull();
+    expect((await w.reads()).conversation).toEqual(before);
+  });
+
+  it('답글 조회가 실패한 스레드를 닫으면 실패 표시도 사라진다', async () => {
+    const w = await world({ entry: `/c/${CONV}?thread=${OLD}`, replies: () => 'network' });
+    expect(w.ds.getSnapshot().failedReplies).toEqual([OLD]);
+    await w.go(`/c/${CONV}`);
+    expect(w.ds.getSnapshot().failedReplies).toEqual([]);
+  });
+
+  it('답글 조회 중에 스레드 주소는 그대로 대화만 바뀌면 답글을 다시 조회해 스레드가 열린다', async () => {
+    const first = gate();
+    let tries = 0;
+    const w = await world({ entry: `/c/${OTHER}?thread=${OLD}`, hold: (p) => (p.startsWith(REPLIES(OLD)) && (tries += 1) === 1 ? first.wait : undefined) });
+    await w.go(`/c/${CONV}?thread=${OLD}`);
+    first.open();
+    await settle();
+    expect(threadPanel()).not.toBeNull();
+    expect((await w.reads()).conversation).toEqual([]);
   });
 
   it('스레드를 보는 중 410 재구성으로 원문이 잠시 비어도 대화 읽음 0', async () => {
@@ -340,7 +420,6 @@ describe('FR-SYNC-03 스레드를 닫고 착지한 대화는 실제로 보이는
   const READ_ALL = { conversation_id: CONV, thread_root_id: null, last_read_seq: 23 };
   /** 가운데 근처 원문 — 맨 아래에서도 맨 위에서도 화면 밖. */
   const MIDDLE = U(114);
-  const MIDDLE_TOP = 10 * ITEM - VIEW / 2;
   type World = Awaited<ReturnType<typeof world>>;
   const press = (key: string) => act(async () => void document.querySelector('.thread-panel')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
   /** 콜드로 스레드를 열어 대화 읽음 0인 상태(대화는 아직 한 번도 보이지 않음). */
@@ -391,21 +470,172 @@ describe('FR-SYNC-03 스레드를 닫고 착지한 대화는 실제로 보이는
     expect((await w.reads()).conversation).toEqual([READ_ALL]);
   });
 
-  it('wide: 스레드를 열고 닫아도 목록은 같은 요소이고, 닫기 포커스가 원문을 가운데로 옮기는 지금 동작 그대로', async () => {
-    const w = await world({ width: 1280, entry: `/c/${CONV}`, long: true });
-    w.server.on(`GET ${REPLIES(MIDDLE)}`, () => ({
-      status: 200,
-      body: { root: message(14, { root_reply_count: 1 }), replies: [message(3, { thread_root_id: MIDDLE })], has_more: false },
-    }));
+  const middleReplies = () => ({
+    status: 200,
+    body: { root: message(14, { root_reply_count: 1 }), replies: [message(3, { thread_root_id: MIDDLE })], has_more: false },
+  });
+
+  it('wide: 스레드를 열고 닫아도 목록은 같은 요소이고 대화 읽음은 한 번만 보고한다', async () => {
+    const w = await world({ width: 1280, entry: `/c/${CONV}`, long: true, stillFocus: true });
+    w.server.on(`GET ${REPLIES(MIDDLE)}`, middleReplies);
     const before = list();
-    expect(before.scrollTop).toBe(BOTTOM);
-    await act(async () => w.history.navigate?.(`/c/${CONV}?thread=${MIDDLE}`));
-    await settle();
+    await w.go(`/c/${CONV}?thread=${MIDDLE}`);
     expect(threadPanel()).not.toBeNull();
-    expect(list().scrollTop).toBe(BOTTOM);
     await closeThread();
     expect(list()).toBe(before);
-    expect(list().scrollTop).toBe(MIDDLE_TOP);
     expect((await w.reads()).conversation).toEqual([READ_ALL]);
+  });
+
+  it.each([1280, 800])('폭 %i: 스레드를 연 채 저장 목록에 갔다가 같은 대화를 다시 고르면 닫기가 아니다 — 맨 아래에서 시작', async (width) => {
+    const w = await world({ width, entry: `/c/${CONV}`, long: true, stillFocus: true });
+    w.server.on(`GET ${REPLIES(MIDDLE)}`, middleReplies);
+    await w.go(`/c/${CONV}?thread=${MIDDLE}`);
+    expect(threadPanel()).not.toBeNull();
+    await act(async () => screen.getByRole('link', { name: '저장된 항목' }).click());
+    await settle();
+    expect(document.querySelector('.message-list')).toBeNull();
+    await act(async () => document.querySelector<HTMLElement>(`.sidebar [data-space-id="${CONV}"]`)!.click());
+    await settle();
+    expect(threadPanel()).toBeNull();
+    expect(list().scrollTop).toBe(BOTTOM);
+  });
+
+  describe('첫 이력이 오기 전에 닫기', () => {
+    /** 답글이 이력보다 먼저 와서 원문만 있는 스레드를 닫은 상태. */
+    const closedEarly = async (root: string) => {
+      const history = gate();
+      const w = await world({ entry: cold(root), long: true, hold: (p) => (p.startsWith(HISTORY) ? history.wait : undefined) });
+      await paint();
+      await settle();
+      expect(threadPanel()).not.toBeNull();
+      await closeThread();
+      expect(list()).not.toBeNull();
+      return { w, history };
+    };
+
+    it('화면 밖 원문: 이력 전에 온 새 글도, 이력이 온 뒤에도 대화 읽음 0이고 원문에 착지한다', async () => {
+      const { w, history } = await closedEarly(OLD);
+      await w.arrive(24);
+      expect((await w.reads()).conversation).toEqual([]);
+      history.open();
+      await settle();
+      expect(list().scrollTop).toBe(0);
+      expect((await w.reads()).conversation).toEqual([]);
+    });
+
+    it('최근 원문: 이력이 오면 맨 아래에 착지하고 읽음을 보고한다', async () => {
+      const { w, history } = await closedEarly(LATEST);
+      history.open();
+      await settle();
+      expect(list().scrollTop).toBe(BOTTOM);
+      expect((await w.reads()).conversation).toEqual([READ_ALL]);
+    });
+
+    it('이력 조회가 실패로 끝나도 보류가 남지 않는다', async () => {
+      const { w, history } = await closedEarly(OLD);
+      w.server.on(`GET ${HISTORY}`, () => 'network');
+      history.open();
+      await settle();
+      expect((await w.reads()).conversation).toEqual([{ ...READ_ALL, last_read_seq: 1 }]);
+    });
+
+    it('이력을 기다리다 medium으로 넓히면 medium의 평소 동작(맨 아래, 읽음 보고)', async () => {
+      const { w, history } = await closedEarly(OLD);
+      await act(async () => resizeTo(800));
+      history.open();
+      await settle();
+      // 원문 1개 + 첫 이력
+      expect(list().scrollTop).toBe(BOTTOM + ITEM);
+      expect((await w.reads()).conversation).toContainEqual(READ_ALL);
+    });
+  });
+
+  describe('본문 메시지 링크로 이동', () => {
+    /** 가운데 정렬 스크롤 흉내. `now`가 false면 부드러운 스크롤처럼 아직 움직이지 않는다. */
+    const scrolls = (now: boolean) => {
+      Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+        const el = this.closest<HTMLElement>('.message-list');
+        if (!now || el === null) return;
+        const { top, bottom } = this.getBoundingClientRect();
+        el.scrollTop += (top + bottom - VIEW) / 2;
+        el.dispatchEvent(new Event('scroll'));
+      };
+    };
+    const target = (id: string) => `/c/${CONV}#message-${id}`;
+    const highlighted = () => document.querySelector('[data-highlighted="true"]')?.getAttribute('data-message-id');
+
+    it.each([
+      ['바로 옮겨지면', true],
+      ['스크롤이 아직 움직이는 중이면', false],
+    ])('compact 스레드를 보다가 같은 대화의 다른 메시지로: %s 대화 읽음 0, 옛 원문 착지·이전 이력 요청 없음', async (_name, now) => {
+      scrolls(now);
+      const w = await world({ entry: cold(RECENT), long: true, more: true });
+      await paint();
+      await settle();
+      expect(threadPanel()).not.toBeNull();
+      await w.go(target(MIDDLE));
+      expect(threadPanel()).toBeNull();
+      expect(highlighted()).toBe(MIDDLE);
+      expect(list().scrollTop).toBe(now ? 10 * ITEM + ITEM / 2 - VIEW / 2 : BOTTOM);
+      expect(w.olderRequests()).toBe(0);
+      expect((await w.reads()).conversation).toEqual([]);
+    });
+
+    it('compact에서 본문 링크로 바로 열어도 대상으로 옮기기 전의 맨 아래는 읽음이 아니다', async () => {
+      scrolls(true);
+      const w = await world({ entry: target(MIDDLE), long: true });
+      expect(highlighted()).toBe(MIDDLE);
+      expect((await w.reads()).conversation).toEqual([]);
+    });
+
+    it('대상이 마지막 화면이면 맨 아래 착지와 함께 보고한다', async () => {
+      scrolls(true);
+      const w = await coldThread(RECENT);
+      await w.go(target(LATEST));
+      expect(list().scrollTop).toBe(BOTTOM);
+      expect((await w.reads()).conversation).toEqual([READ_ALL]);
+    });
+
+    it('대상을 끝내 못 찾으면 맨 아래에서 보고를 재개한다', async () => {
+      const w = await coldThread(RECENT);
+      await w.go(target(U(199)));
+      expect((await w.reads()).conversation).toEqual([]);
+      await waitFor(() => expect(document.querySelector('.message-anchor-notice')?.textContent).toBe(MESSAGE_ANCHOR_COPY.notFound), { timeout: ANCHOR_GRACE_MS * 2 });
+      expect((await w.reads()).conversation).toEqual([READ_ALL]);
+    });
+
+    it('스레드 답글 앵커가 끝나기 전에 닫으면 본문 링크가 아니라 닫기다 — 원문에 착지, 대화 읽음 0', async () => {
+      const w = await coldThread(RECENT);
+      await w.go(`/c/${CONV}?thread=${RECENT}#message-${U(199)}`);
+      await closeThread();
+      expect(list().scrollTop).toBe(0);
+      expect((await w.reads()).conversation).toEqual([]);
+    });
+  });
+
+  describe('폭 전환', () => {
+    it('medium에서 연 스레드를 compact로 좁혀 닫으면 원문에 착지하고 그동안 온 새 글은 읽음이 아니다', async () => {
+      const w = await world({ width: 800, entry: `/c/${CONV}?thread=${RECENT}`, long: true });
+      expect(threadPanel()).not.toBeNull();
+      expect((await w.reads()).conversation).toEqual([READ_ALL]);
+      await act(async () => resizeTo(390));
+      await w.arrive(24);
+      await closeThread();
+      expect(list().scrollTop).toBe(0);
+      expect((await w.reads()).conversation).toEqual([READ_ALL]);
+    });
+
+    it('compact에서 연 스레드를 medium으로 넓혀 닫으면 평소처럼 맨 아래 그대로', async () => {
+      const w = await world({ entry: cold(RECENT), long: true, stillFocus: true });
+      await paint();
+      await settle();
+      expect((await w.reads()).conversation).toEqual([]);
+      await act(async () => resizeTo(800));
+      await settle();
+      expect((await w.reads()).conversation).toEqual([READ_ALL]);
+      await closeThread();
+      expect(list().scrollTop).toBe(BOTTOM);
+      expect((await w.reads()).conversation).toEqual([READ_ALL]);
+    });
   });
 });

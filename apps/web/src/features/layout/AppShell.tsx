@@ -241,6 +241,8 @@ function ConversationPane(props: {
   readonly folderMove?: HeaderFolderMove;
   /** 닫는(닫은) 스레드 원문 id — 첫 위치를 그 원문이 보이는 곳으로. 스와이프 하층(T7)과 모든 닫기의 착지 화면이 같은 규칙이라 바뀔 때 점프가 없다. */
   readonly landOnRoot?: string;
+  /** 이 화면으로의 진입이 아직 끝나지 않았다(스레드가 곧 덮거나 본문 링크 대상을 찾는 중) — compact 읽음 보고 보류. */
+  readonly entering?: boolean;
   /** compact 대화 머리 진행 현황 칩(UI_STATES §2-24-21) — 머리 오른쪽 끝(Tab 순서 마지막). 호출자가 표시 조건을 판정한다. */
   readonly statusChip?: ReactNode;
 }) {
@@ -268,19 +270,23 @@ function ConversationPane(props: {
   const onPinScroll = usePinBottom(list, space.id);
   // 위쪽 상태 행·이전 페이지가 앞에 붙거나 위쪽 이미지가 늦게 커져도 보던 메시지가 그대로(하단 고정 다음 — 고정이면 pin이 이긴다).
   const recordAnchor = useScrollAnchor(list, space.id);
+  /** 아직 맞추지 않은 착지. 마운트 때 받아 첫 이력이 온 뒤 한 번 맞추고 비운다 — 이후 위치는 사용자 스크롤이 정한다. */
+  const landing = useRef(props.landOnRoot === undefined ? null : { spaceId: space.id, rootId: props.landOnRoot });
   // 맨 아래 고정 다음에 — 스레드를 닫으면 받을 포커스(F1)가 화면 밖이면 브라우저처럼 가운데로 옮기고, 고정·앵커를 그 위치로 다시 정한다.
-  // 포커스가 스크롤을 옮기는 것은 아래 읽음 보고 effect보다 늦다 — 여기서 먼저 옮겨야 보지 않은 맨 아래가 읽음이 되지 않는다(FR-SYNC-03).
+  // 이력이 붙는 렌더에서 고정이 먼저 맨 아래로 내린 뒤에 재야 최근 원문은 맨 아래 착지로 남는다.
   useLayoutEffect(() => {
+    const land = landing.current;
+    if (land === null || (land.spaceId === space.id && !props.historyReady)) return;
+    landing.current = null;
     const el = list.current;
-    if (props.landOnRoot === undefined || el === null) return;
-    const target = replyTargetIn(el, props.landOnRoot)?.getBoundingClientRect();
+    if (el === null || land.spaceId !== space.id) return;
+    const target = replyTargetIn(el, land.rootId)?.getBoundingClientRect();
     const view = el.getBoundingClientRect();
     if (target === undefined || (target.top >= view.top && target.bottom <= view.bottom)) return;
     el.scrollTop += (target.top + target.bottom - view.top - view.bottom) / 2;
     onPinScroll();
     recordAnchor();
-    // 마운트 때 한 번 — 이후 위치는 사용자 스크롤이 정한다.
-  }, []);
+  }, [space.id, props.historyReady]);
   // menu-bots-touch-focus: 봇 추가·제거는 머리 「대화 더보기」 메뉴 항목(머리 버튼 줄 없음 — 390도 한 줄).
   const botMenu = useBotChannelMenu(props.botControl, space.id);
   // focus-after-leave: 나가기 성공 뒤 사라진 「대화 더보기」 대신 머리 「다시 참여」로(BODY 유실 방지).
@@ -291,9 +297,16 @@ function ConversationPane(props: {
   const roving = useMessageRoving(list, roots.map((m) => m.id));
   const rovingOn = breakpoint !== 'compact';
   const lastSeq = lastServerSeq(roots);
+  /**
+   * 화면 위치가 확정됐나(FR-SYNC-03) — 대화 읽음 보류의 유일한 판정. compact는 스레드·링크를 오가며 이 화면이 새로 그려져
+   * 맨 아래에서 시작하므로, 진입·착지·링크 강조가 끝나기 전의 맨 아래는 열람이 아니다. wide·medium은 대화가 늘 보여 보류하지 않는다.
+   */
+  const positionSettled = (el: HTMLElement) =>
+    breakpoint !== 'compact' ||
+    (props.entering !== true && landing.current === null && el.querySelector('[data-highlighted="true"]:not([data-anchor-bottom])') === null);
   const reportSeen = () => {
     const el = list.current;
-    if (el !== null && lastSeq !== undefined && isAtBottom(el)) onSeen?.(lastSeq);
+    if (el !== null && lastSeq !== undefined && positionSettled(el) && isAtBottom(el)) onSeen?.(lastSeq);
   };
   // 렌더 후(새 메시지·전환·전경 복귀 재렌더)와 스크롤 때 맨 아래면 본 위치를 알린다. 판정(전경·현재 대화·단조)은 DataSource.
   useEffect(reportSeen);
@@ -675,6 +688,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const closedBySwipe = useRef(false);
   const focusAfterDelete = useRef(false);
   const prevThread = useRef<string | null>(null);
+  /** 직전 커밋에서 compact 화면을 차지한 스레드(없으면 null). `prevThread`와 달리 선택만 되고 보이지 않은 스레드는 아니다. */
+  const shownThread = useRef<{ readonly conversationId: string; readonly rootId: string } | null>(null);
   const focusComposer = useRef(false);
   /** 같은 공간을 다시 골라도(전환기) 작성기 포커스 효과가 돌게 하는 카운터(F4). */
   const [focusTick, bumpFocus] = useReducer((n: number) => n + 1, 0);
@@ -790,7 +805,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const highlighted = () => (shell.current?.querySelector('[data-highlighted="true"]') ?? null) !== null;
   const anchorOlder = snap.olderHistory?.conversationId === state.conversationId ? snap.olderHistory?.state : undefined;
   const anchorReach = state.conversationId === null || dataSource.reachOlder === undefined ? undefined : reachFor(state.conversationId);
-  const { notice: anchorNotice, pendingThreadRoot } = useMessageAnchor({
+  const { notice: anchorNotice, pendingThreadRoot, pendingBody } = useMessageAnchor({
     history,
     shell,
     conversationId: state.conversationId,
@@ -805,11 +820,12 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /**
    * 스레드를 열려는 진입이 끝나지 않았다(FR-SYNC-03): 자동 열기 전이거나, 원문을 아직 못 받아(답글 조회·앵커의 이전 이력 연쇄 중)
    * 스레드 대신 대화가 그려진 동안. compact는 곧 스레드가 덮으므로 이때의 대화 화면은 열람으로 보지 않는다.
-   * 조회가 실패로 끝나고 앵커도 포기하면(상한 있음) 풀린다.
+   * 조회가 실패로 끝나거나, 조회는 됐는데 원문이 없어 앵커가 포기하면(상한 있음) 풀린다.
    */
+  const repliesFailed = state.threadRootId !== null && snap.failedReplies?.includes(state.threadRootId) === true;
   const enteringThread =
     (threadEntryPending && openThread?.conv === state.conversationId) ||
-    (state.threadRootId !== null && root === undefined && space?.left !== true && (!repliesReady || pendingThreadRoot === state.threadRootId));
+    (state.threadRootId !== null && root === undefined && space?.left !== true && !repliesFailed && (!repliesReady || pendingThreadRoot === state.threadRootId));
   const anchorNoticeEl = (inThread: boolean) =>
     anchorNotice !== null && anchorNotice.inThread === inThread && (
       <p className="message-anchor-notice" role="status">
@@ -825,8 +841,13 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     closedBySwipe.current = false;
     const target = prev !== null && state.threadRootId === null ? replyTargetIn(shell.current, prev) : null;
     if (target !== null && bySwipe) focusAfterSwipe(target);
-    else target?.focus();
+    // compact에서 본문 링크로 옮긴 것이면 링크 대상의 위치를 포커스가 덮지 않게.
+    else target?.focus({ preventScroll: bp === 'compact' && pendingBody });
   }, [state.threadRootId]);
+
+  useEffect(() => {
+    shownThread.current = bp === 'compact' && threadOpen && settings === null && panel === null ? { conversationId: space.id, rootId: root.id } : null;
+  });
 
   // 주소 ← 선택 대화. 첫 실행은 replace(로그인 직후 `/login` 등 정규화), 이후 선택 변경은 push(UI_STATES §3-3 T1).
   useEffect(() => {
@@ -936,7 +957,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 스레드 기존 답글 조회(HTTP 구현, Codex r2 P1).
   useEffect(() => {
     dataSource.openThread?.(state.threadRootId);
-  }, [dataSource, state.threadRootId]);
+    // 대화만 바뀌어도 다시 연다 — 위 `open`이 지난 대화의 답글 조회를 버린다.
+  }, [dataSource, state.conversationId, state.threadRootId]);
 
   // F4: 공간 전환 후 새 공간의 작성기. menu-bots-touch-focus: 터치 기기는 가상 키보드가 화면을 가리므로 대화 제목으로.
   // 작성기가 없으면(G-52 locked DM·나간 채널) 안내 → 제목, 대화를 찾을 수 없으면 그 화면의 버튼 — BODY 낙하 방지(s2-fix P1-1).
@@ -1689,7 +1711,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       }}
       {...(membership === undefined ? {} : { membership })}
       {...(botControl === undefined ? {} : { botControl })}
-      {...(displayOnly || (bp === 'compact' && enteringThread) ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq) })}
+      entering={enteringThread || pendingBody}
+      {...(displayOnly ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq) })}
       {...(bp === 'wide' && threadOpen ? { onCloseThread: closeThread } : {})}
       {...(threadOpen && state.threadRootId !== null && !displayOnly ? { openThreadRootId: state.threadRootId } : {})}
       holding={snap.connection === 'catching-up'}
@@ -1705,8 +1728,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(deletion === undefined ? {} : { deletion })}
     />
   );
-  // 닫히는 렌더에서 `prevThread`는 아직 방금 닫은 원문이다(F1 effect가 커밋 뒤 갱신) — 버튼·Esc·뒤로 가기·스와이프가 모두 같은 착지.
-  const pane = paneWith(false, state.threadRootId === null ? prevThread.current : null);
+  // 직전 커밋에 스레드 화면이 보였고 같은 대화에서 닫혔을 때만 착지를 맞춘다 — 버튼·Esc·뒤로 가기·스와이프가 모두 같다. 본문 링크로 옮긴 것은 닫기가 아니다.
+  const closedThread = state.threadRootId === null && !pendingBody && shownThread.current?.conversationId === state.conversationId ? shownThread.current.rootId : null;
+  const pane = paneWith(false, closedThread);
   // T7 앱 안 스와이프 하층: 끌리는 화면 뒤 형제로 둔다(앞에 두면 셸의 첫 일치 조회가 하층을 잡는다). 설치 카드는 standalone에 없어 뺀다.
   const underlayScreen = !edgeBackScreen || edgeUnderlayOf === null ? null : threadOpen ? edgeUnderlayOf === root.id && paneWith(true, root.id) : edgeUnderlayOf === space?.id && sidebarWith(null);
   const edgeUnderlay = underlayScreen && (
