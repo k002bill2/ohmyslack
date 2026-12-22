@@ -369,6 +369,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
   let stopped = false;
   /** 답글 이력을 끝까지(has_more=false) 받은 root — 누락 없는 로드 전에는 스레드 읽음을 보내지 않는다(PRD §7-7, Codex r2 P2). */
   let repliesLoaded: ReadonlySet<string> = new Set();
+  /** 답글 조회가 실패로 끝난 열린 root(Snapshot.failedReplies). 닫기·다른 스레드 열기·재시도가 비운다. */
+  let failedReplies: readonly string[] = [];
   /** 현재 대화의 이력 조회가 끝났으면 그 id(Snapshot.loadedHistory). */
   let loadedHistory: string | null = null;
   /** 이력 응답으로만 확보한 연속 원문 구간의 바닥. sync·WS·답글은 바꾸지 않는다. */
@@ -652,6 +654,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       unreadsRevision,
       unreadsEpoch,
       loadedReplies: [...repliesLoaded],
+      failedReplies,
       activeRevision,
       pendingIds: [...unlisted.keys()],
       savedIds: saved.ids(),
@@ -714,6 +717,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     readHeld = new Map();
     deferredThreadReads = new Map();
     repliesLoaded = new Set();
+    failedReplies = [];
     repliesEpoch += 1;
     repliesInFlight = new Map();
     openRoot = null;
@@ -1185,6 +1189,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     fold = emptyFold;
     // 답글 로드 완료·보류 위치도 옛 fold 기준이다 — 비우고, 열린 스레드는 snapshot 뒤 다시 끝까지 조회한다(agy r2 #3).
     repliesLoaded = new Set();
+    failedReplies = [];
     deferredThreadReads = new Map();
     repliesEpoch += 1;
     // 「새 글」 받은 그룹도 snapshot 기준으로 다시 조회한다(Codex r1 P2-4).
@@ -1739,11 +1744,18 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     return run;
   };
 
+  const clearFailedReplies = () => {
+    if (failedReplies.length === 0) return;
+    failedReplies = [];
+    emit();
+  };
+
   /** 스레드 기존 답글: `after_seq`로 오름차순 페이지를 끝까지 읽는다(TRD §3 replies, Codex r2 P1). */
   const loadReplies = async (rootId: string) => {
     const epoch = repliesEpoch;
     if (repliesInFlight.get(rootId) === epoch) return;
     repliesInFlight = new Map(repliesInFlight).set(rootId, epoch);
+    clearFailedReplies();
     const path = `/api/messages/${encodeURIComponent(rootId)}/replies`;
     try {
       let after = 0;
@@ -1764,6 +1776,10 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         after = last.seq;
       }
     } catch (e) {
+      if (!ended && epoch === repliesEpoch && openRoot?.rootId === rootId) {
+        failedReplies = [rootId];
+        emit();
+      }
       if (!(e instanceof NetworkError) && !(e instanceof HttpStatusError)) throw e;
     } finally {
       if (repliesInFlight.get(rootId) === epoch) repliesInFlight = new Map([...repliesInFlight].filter(([id]) => id !== rootId));
@@ -2121,6 +2137,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       // 대화 전환: 보류 스레드 위치와 재시도 백오프를 초기화한다(Codex r1 P2-1·3).
       deferredThreadReads = new Map();
       repliesLoaded = new Set();
+      failedReplies = [];
       // 지난 대화의 스레드·진행 중 답글 조회는 버린다(agy r3 #2). 새 스레드는 이 뒤 `openThread`가 연다.
       repliesEpoch += 1;
       openRoot = null;
@@ -2144,6 +2161,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     reachOlder,
     openThread(rootId) {
       if (ended) return;
+      clearFailedReplies();
       openRoot = rootId === null ? null : { conversationId: current, rootId };
       if (rootId === null) return;
       void loadReplies(rootId);

@@ -116,6 +116,8 @@ export interface Snapshot {
   readonly olderHistory?: OlderHistory | null;
   /** 기존 답글을 끝까지 읽은 스레드 root id들. 답글 조회가 없는 구현(메모리)은 생략 — 「항상 로드됨」(W-23b 위치 복원). */
   readonly loadedReplies?: readonly string[];
+  /** 답글 조회가 실패로 끝난 열린 스레드의 root id. 완료(`loadedReplies`)가 아니다 — 스레드가 열리기를 더 기다리지 않는 데만 쓴다. */
+  readonly failedReplies?: readonly string[];
   /**
    * 세션 중 활성 멤버 목록(`GET /api/members`)에서 사라진 ID를 알 때마다 오른다(QA D1). 바뀌면 화면이 대화 멤버
    * (멘션 후보·멤버 수)를 다시 읽는다 — 서버가 비활성을 이미 빼서 준다. 없으면 0으로 본다(메모리 구현).
