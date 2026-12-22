@@ -2175,6 +2175,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       resetOlder();
       // 배경 구독 중이었어도 현재 대화는 기존 절차(ACK 구독)로 다시 구독한다(BRIEF ★2 현재 대화 절차 불변).
       if (current !== null && background.has(current)) background = new Set([...background].filter((b) => b !== current));
+      // 비운 상태를 화면에 바로 알린다 — 옛 스냅샷이 남으면 같은 대화로 돌아올 때 이력·답글을 이미 받은 것으로 본다.
+      emit();
       if (current === null || conversationId === null) return;
       void loadHistory(conversationId);
       if (!resuming && checkpoint !== null) {
