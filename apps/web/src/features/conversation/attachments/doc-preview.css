@@ -112,6 +112,7 @@
   flex-direction: column;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior-y: contain;
   padding: var(--space-6) var(--space-4);
   background: var(--bg-elevated);
 }

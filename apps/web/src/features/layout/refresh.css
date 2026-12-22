@@ -164,12 +164,17 @@
   --bar-bottom: max(var(--space-2), env(safe-area-inset-bottom));
   --bar-reserve: calc(var(--bar-h) + var(--bar-bottom) + var(--space-2));
 }
+/* 문서는 스크롤할 것이 없다 — 끌리면 고정된 바까지 움직인다. 나머지는 drag-guard.ts가 맡는다. */
+html:has(.app-shell[data-layout='compact']) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
 .app-shell[data-layout='compact'] > .tab-bar {
-  position: absolute;
-  grid-row: 1 / -1;
-  grid-column: 1 / -1;
+  position: fixed;
   z-index: 3;
   inset-inline: var(--space-3);
+  /* 뷰포트 기준이라 셸 안쪽 여백(좌우 노치)을 따로 센다. */
+  margin-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   bottom: var(--bar-bottom);
   box-sizing: border-box;
   padding: var(--space-1);
@@ -594,6 +599,7 @@
   /* Codex r1 P2: 봇 항목이 많거나 화면이 낮아도 대화 영역(overflow hidden) 밖으로 잘리지 않게 높이 상한 + 세로 스크롤. */
   max-height: 60vh;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 @media (pointer: fine) and (width > 640px) {
   .header-menu > .icon-button,
@@ -1091,6 +1097,7 @@
   z-index: 20;
   max-height: calc(100vh - 32px);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 /* 대화 헤더 「폴더로 이동…」 2단 화면(§2-22-6): 「대화 더보기」 메뉴와 같은 자리·폭(오른쪽 정렬). */
 .header-menu > .sidebar-menu {

@@ -82,15 +82,13 @@ describe('compact 하단 바 CSS', () => {
     expect(shell).toContain('../status-board');
   });
 
-  it('하단 바 = 셸 위에 뜬 면(절대 배치·둥근 테두리·그림자), 셸이 배치 기준', () => {
+  it('하단 바 = 셸 위에 뜬 면(뷰포트 고정·둥근 테두리·그림자), 셸은 스와이프 하층의 배치 기준', () => {
     const { one } = mount('compact');
     const bar = one('.tab-bar');
     expect(winner(one('.app-shell'), ['position'])).toBe('relative');
-    expect(winner(bar, ['position'])).toBe('absolute');
+    expect(winner(bar, ['position'])).toBe('fixed');
     expect(winner(bar, ['bottom'])).toBe('var(--bar-bottom)');
     expect(winner(bar, ['inset-inline'])).toBe('var(--space-3)');
-    expect(winner(bar, ['grid-row'])).toBe('1 / -1');
-    expect(winner(bar, ['grid-column'])).toBe('1 / -1');
     expect(winner(bar, PADDING)).toBe('var(--space-1)');
     expect(winner(bar, BORDER)).toBe('1px solid var(--border-subtle)');
     // 상한 32px: 글자 100%(높이 57.6px)에서는 알약, 200%에서는 모서리가 라벨을 깎지 않는다.

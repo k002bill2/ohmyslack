@@ -240,6 +240,7 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 .sidebar-actions,
 .sidebar-account {
@@ -288,6 +289,7 @@ body {
   min-width: min(420px, 100%);
   max-height: 90vh;
   overflow: auto;
+  overscroll-behavior-y: contain;
   padding: var(--space-4);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
@@ -488,6 +490,7 @@ body {
 .space-screen {
   padding: var(--space-4);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 .space-screen-header {
   display: flex;
@@ -507,6 +510,7 @@ body {
   gap: var(--space-3);
   min-width: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: var(--space-4) var(--space-6);
 }
 .member-admin-screen > .btn {
@@ -568,6 +572,7 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -593,6 +598,7 @@ body {
   padding: var(--space-1) 0;
   max-height: 240px;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -691,6 +697,7 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   margin: 0;
   padding: var(--space-10) var(--space-4);
   text-align: center;
@@ -857,6 +864,7 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 0 var(--space-2) var(--space-2);
 }
 .space-section + .space-section {

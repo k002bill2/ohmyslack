@@ -14,7 +14,7 @@ export const EDGE_GUARD_EXEMPT_SELECTOR =
   'button, a[href], input, textarea, select, label, [role="button"], [role="link"], [role="option"], [contenteditable]:not([contenteditable="false"])';
 
 /** 터치 대상 요소 — iOS WebKit은 글자 위 터치의 target으로 Text 노드를 줄 수 있어 부모 요소로 정규화한다. */
-const elementOf = (target: EventTarget | null): Element | null =>
+export const elementOf = (target: EventTarget | null): Element | null =>
   target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
 
 const startsOnControl = (target: EventTarget | null): boolean => (elementOf(target)?.closest(EDGE_GUARD_EXEMPT_SELECTOR) ?? null) !== null;
@@ -118,7 +118,7 @@ function placeUnderlay(underlay: EdgeUnderlay | null, at: { readonly p: number; 
 const FLICK_WINDOW_MS = 100;
 
 /** 끌리는 화면을 가리는 모달 층(UI_STATES §2-8·§4-2 모달 격리·busy 닫기 잠금) — 포털 없이 화면 안에 그려지는 Dialog 포함. */
-const MODAL_SELECTOR = '[role="dialog"][aria-modal="true"], .dialog-backdrop';
+export const MODAL_SELECTOR = '[role="dialog"][aria-modal="true"], .dialog-backdrop';
 
 /** 모달이 열려 있거나(화면 안·inert 배경) 모달 층에서 시작한 터치면 제스처 금지. */
 const blockedByModal = (surface: HTMLElement, from: Element | null): boolean =>
