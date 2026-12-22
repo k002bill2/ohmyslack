@@ -29,7 +29,7 @@ describe('STSTAGE-AC-02 묶기', () => {
     expect(r.running.map((l) => l.id)).toEqual(['l-run']);
     expect(r.done.map((l) => l.id)).toEqual(['l-done']);
     expect(r.failed.map((l) => l.id)).toEqual(['l-fail']);
-    expect(g.unlinked).toEqual([]);
+    expect(g.unlinked).toBeNull();
   });
 
   it('STSTAGE-AC-02 요청 없는 루트 → 「종결된 요청」 행(롤업 글리프), link 없는 레인 → 요청 미연결', () => {
@@ -48,8 +48,32 @@ describe('STSTAGE-AC-02 묶기', () => {
     expect(closed.item).toBeNull();
     expect(closed.state).toBe('failed');
     expect(closed.link).toEqual({ conversationId: 'c1', messageId: R2 });
-    expect(g.unlinked.map((l) => l.id)).toEqual(['free']);
+    expect(g.unlinked?.running.map((l) => l.id)).toEqual(['free']);
+    expect([g.unlinked?.state, g.unlinked?.lanes.length, g.unlinked?.done, g.unlinked?.failed]).toEqual(['running', 1, [], []]);
     expect(stageOrder(items)).toEqual(['%' + R, 'closed:' + R2, 'c-done', 'c-fail', 'free']);
+  });
+
+  it('STSTAGE-AC-02 요청 미연결 = requests와 분리된 묶음: 칸 배정·칸 안 시작 순(시작 없음은 뒤)·글리프 롤업(종결된 요청과 같음)', () => {
+    const items = [
+      lane('u-fail', undefined, { state: 'failed', startedAt: ago(45), endedAt: ago(20) }),
+      lane('u-queued', undefined, { state: 'queued' }),
+      lane('u-done2', undefined, { state: 'done', startedAt: ago(30), endedAt: ago(25) }),
+      lane('u-run', undefined, { startedAt: ago(10) }),
+      // 대화 link만 있고 message_id 없는 레인도 요청 미연결.
+      item('u-wait', { state: 'waiting', link: { conversationId: 'c1' }, startedAt: ago(15) }),
+      lane('u-attention', undefined, { state: 'attention', startedAt: ago(50) }),
+      lane('u-done1', undefined, { state: 'done', startedAt: ago(70), endedAt: ago(60) }),
+    ];
+    const g = groupStages(items);
+    expect(g.requests).toEqual([]);
+    const u = g.unlinked!;
+    expect(u.running.map((l) => l.id)).toEqual(['u-attention', 'u-wait', 'u-run', 'u-queued']);
+    expect(u.done.map((l) => l.id)).toEqual(['u-done1', 'u-done2']);
+    expect(u.failed.map((l) => l.id)).toEqual(['u-fail']);
+    expect(u.lanes).toHaveLength(7);
+    expect(u.state).toBe('failed');
+    const state = (ids: readonly string[]) => groupStages(items.filter((i) => ids.includes(i.id))).unlinked?.state;
+    expect([state(['u-done1', 'u-run', 'u-attention']), state(['u-done1', 'u-queued']), state(['u-done1', 'u-done2'])]).toEqual(['attention', 'running', 'done']);
   });
 
   it('STSTAGE-AC-02 요청 판정은 id === "%" + link.message_id 일 때만, 롤업 failed > attention > running > done', () => {
@@ -153,6 +177,20 @@ describe('STKANBAN 칸 배정·렌더 순서', () => {
       lane('c-done', R2, { state: 'done', startedAt: ago(70), endedAt: ago(65) }),
     ];
     expect(stageOrder(items)).toEqual(['%' + R, 'r', 'd', 'f', 'closed:' + R2, 'c-done', 'c-fail', 'free']);
+  });
+});
+
+describe('STKANBAN-AC-04 요청 미연결 행 렌더 순서', () => {
+  it('STKANBAN-AC-04 뒤섞인 미연결 running·done·failed → 마지막에 레인 → 완료 → 실패, 칸 안 시작 순, 행 머리 합성 키 없음', () => {
+    const items = [
+      lane('u-fail', undefined, { state: 'failed', startedAt: ago(90), endedAt: ago(80) }),
+      lane('u-done', undefined, { state: 'done', startedAt: ago(70), endedAt: ago(60) }),
+      lane('u-run2', undefined, { startedAt: ago(5) }),
+      req(),
+      lane('u-run1', undefined, { startedAt: ago(20) }),
+      lane('r', R, { startedAt: ago(5) }),
+    ];
+    expect(stageOrder(items)).toEqual(['%' + R, 'r', 'u-run1', 'u-run2', 'u-done', 'u-fail']);
   });
 });
 

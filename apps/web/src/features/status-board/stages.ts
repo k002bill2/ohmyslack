@@ -10,7 +10,19 @@ type ItemLink = NonNullable<StatusBoardItemView['link']>;
 
 const MINUTE = 60_000;
 
-export interface StageRequest {
+/** 한 행의 레인 칸 배정 — 요청 행과 요청 미연결 행이 같은 규칙을 쓴다. */
+export interface StageLanes {
+  /** 모든 레인(started_at 오름차순, 시작 없음은 뒤). */
+  readonly lanes: readonly StatusBoardItemView[];
+  /** 「레인」 칸: running·queued·waiting·attention. */
+  readonly running: readonly StatusBoardItemView[];
+  /** 「완료」 칸: done. */
+  readonly done: readonly StatusBoardItemView[];
+  /** 「실패」 칸: failed(끝 시각 유무와 무관). */
+  readonly failed: readonly StatusBoardItemView[];
+}
+
+export interface StageRequest extends StageLanes {
   /** 행 키 = 요청 항목 id, 종결된 요청은 `closed:{root}`(포커스 추적 data-status-item). */
   readonly key: string;
   readonly root: string;
@@ -20,21 +32,20 @@ export interface StageRequest {
   readonly kind: 'open' | 'closed';
   /** 행 글리프 = 요청 state, 종결된 요청은 레인 롤업. */
   readonly state: ItemState;
-  /** 모든 레인(started_at 오름차순, 시작 없음은 뒤). */
-  readonly lanes: readonly StatusBoardItemView[];
-  /** 「레인」 칸: running·queued·waiting·attention. */
-  readonly running: readonly StatusBoardItemView[];
-  /** 「완료」 칸: done. */
-  readonly done: readonly StatusBoardItemView[];
-  /** 「실패」 칸: failed(끝 시각 유무와 무관). */
-  readonly failed: readonly StatusBoardItemView[];
   readonly start: number | undefined;
   readonly startSource: 'request' | 'lanes' | 'none';
 }
 
+/** 「요청 미연결」 행(link.message_id 없는 레인). 요청·link·행 키가 없어 requests와 섞지 않는다. */
+export interface StageUnlinked extends StageLanes {
+  /** 행 글리프 = 레인 롤업(종결된 요청과 같음). */
+  readonly state: ItemState;
+}
+
 export interface StageGroups {
   readonly requests: readonly StageRequest[];
-  readonly unlinked: readonly StatusBoardItemView[];
+  /** 미연결 레인이 없으면 null(행 없음). */
+  readonly unlinked: StageUnlinked | null;
 }
 
 const ms = (iso: string | undefined): number | undefined => (iso === undefined ? undefined : Date.parse(iso));
@@ -44,7 +55,7 @@ export const isRequestItem = (item: StatusBoardItemView): boolean => item.link?.
 /** 끝난 레인 = done(완료 칸)·failed(실패 칸, 끝 시각 유무와 무관), 나머지는 레인 칸. */
 export const isEndedLane = (lane: StatusBoardItemView): boolean => lane.state === 'done' || lane.state === 'failed';
 
-/** 종결된 요청 글리프: failed > attention > (열린 레인 있음) running > done. */
+/** 종결된 요청·요청 미연결 행 글리프: failed > attention > (열린 레인 있음) running > done. */
 export function rollup(lanes: readonly StatusBoardItemView[]): ItemState {
   const states = lanes.map((l) => l.state);
   if (states.includes('failed')) return 'failed';
@@ -55,6 +66,16 @@ export function rollup(lanes: readonly StatusBoardItemView[]): ItemState {
 
 const byStart = (a: StatusBoardItemView, b: StatusBoardItemView) => (ms(a.startedAt) ?? Infinity) - (ms(b.startedAt) ?? Infinity);
 
+function splitLanes(items: readonly StatusBoardItemView[]): StageLanes {
+  const lanes = [...items].sort(byStart);
+  return {
+    lanes: Object.freeze(lanes),
+    running: Object.freeze(lanes.filter((l) => !isEndedLane(l))),
+    done: Object.freeze(lanes.filter((l) => l.state === 'done')),
+    failed: Object.freeze(lanes.filter((l) => l.state === 'failed')),
+  };
+}
+
 interface Draft {
   readonly key: string;
   readonly root: string;
@@ -64,7 +85,8 @@ interface Draft {
 }
 
 function decorate(g: Draft): StageRequest {
-  const lanes = [...g.lanes].sort(byStart);
+  const split = splitLanes(g.lanes);
+  const { lanes } = split;
   const own = ms(g.item?.startedAt);
   const starts = lanes.map((l) => ms(l.startedAt)).filter((s): s is number => s !== undefined);
   const first = starts.length > 0 ? Math.min(...starts) : undefined;
@@ -75,16 +97,13 @@ function decorate(g: Draft): StageRequest {
     link: g.link,
     kind: g.item === null ? 'closed' : 'open',
     state: g.item === null ? rollup(lanes) : g.item.state,
-    lanes: Object.freeze(lanes),
-    running: Object.freeze(lanes.filter((l) => !isEndedLane(l))),
-    done: Object.freeze(lanes.filter((l) => l.state === 'done')),
-    failed: Object.freeze(lanes.filter((l) => l.state === 'failed')),
+    ...split,
     start: own ?? first,
     startSource: own !== undefined ? 'request' : first !== undefined ? 'lanes' : 'none',
   });
 }
 
-/** 요청 > 레인 묶기: 열린 요청(items 첫 등장 순) → 종결된 요청(요청 항목 없는 루트, 첫 등장 순) → 요청 미연결(link.message_id 없음, items 순). */
+/** 요청 > 레인 묶기: 열린 요청(items 첫 등장 순) → 종결된 요청(요청 항목 없는 루트, 첫 등장 순) → 요청 미연결(link.message_id 없음, 마지막 행 1개). */
 export function groupStages(items: readonly StatusBoardItemView[]): StageGroups {
   const open = new Map<string, Draft>();
   const closed = new Map<string, Draft>();
@@ -106,14 +125,15 @@ export function groupStages(items: readonly StatusBoardItemView[]): StageGroups 
   }
   return Object.freeze({
     requests: Object.freeze([...open.values(), ...closed.values()].map(decorate)),
-    unlinked: Object.freeze(unlinked),
+    unlinked: unlinked.length === 0 ? null : Object.freeze({ ...splitLanes(unlinked), state: rollup(unlinked) }),
   });
 }
 
-/** 칸반 보기의 행 키 렌더 순서(STF3 「다음 행」 판정 — 화면 순서와 같게): 요청 → 레인 칸 → 완료 칸 → 실패 칸, 마지막에 요청 미연결. */
+/** 칸반 보기의 행 키 렌더 순서(STF3 「다음 행」 판정 — 화면 순서와 같게): 요청 → 레인 칸 → 완료 칸 → 실패 칸, 마지막 요청 미연결 행도 레인 → 완료 → 실패(행 머리는 포커스 대상이 아니라 키 없음). */
 export function stageOrder(items: readonly StatusBoardItemView[]): readonly string[] {
   const g = groupStages(items);
-  return [...g.requests.flatMap((r) => [r.key, ...r.running.map((l) => l.id), ...r.done.map((l) => l.id), ...r.failed.map((l) => l.id)]), ...g.unlinked.map((l) => l.id)];
+  const laneIds = (r: StageLanes) => [...r.running, ...r.done, ...r.failed].map((l) => l.id);
+  return [...g.requests.flatMap((r) => [r.key, ...laneIds(r)]), ...(g.unlinked === null ? [] : laneIds(g.unlinked))];
 }
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });

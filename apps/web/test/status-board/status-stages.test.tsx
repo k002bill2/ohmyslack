@@ -93,7 +93,7 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     expect(document.querySelector('table')).toBeNull();
   });
 
-  it('STSTAGE-AC-02 화면 묶기: %R 행 = 레인 1·완료 1·실패 1, 요청 없는 루트 → 「종결된 요청」 행(롤업 글리프), link 없는 레인 → 「요청 미연결」 h3 섹션', () => {
+  it('STSTAGE-AC-02 화면 묶기: %R 행 = 레인 1·완료 1·실패 1, 요청 없는 루트 → 「종결된 요청」 행(롤업 글리프), link 없는 레인 → 마지막 행 「요청 미연결」(머리 링크·번호 칩·data-status-item 0, h3 0)', () => {
     renderStages([board({ items: ITEMS })]);
     expect([...cellOf('run').querySelectorAll('[data-status-item]')].map((n) => n.getAttribute('data-status-item'))).toEqual(['run']);
     expect([...cellOf('done').querySelectorAll('[data-status-item]')].map((n) => n.getAttribute('data-status-item'))).toEqual(['done']);
@@ -102,8 +102,18 @@ describe('STSTAGE 화면(StatusBoardScreen display=stages)', () => {
     expect(closed.querySelector('.status-row-label')!.textContent).toBe(c.stageClosedRequest);
     expect(closed.getAttribute('data-state')).toBe('done');
     expect(closed.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
-    const unlinked = screen.getByRole('heading', { level: 3, name: c.stageUnlinked });
-    expect(unlinked.parentElement!.querySelector('[data-status-item="free"]')).not.toBeNull();
+    const rows = [...document.querySelectorAll('.status-stage-list > li')];
+    expect(rows.map((r) => r.getAttribute('data-stage-kind'))).toEqual(['open', 'closed', 'unlinked']);
+    const row = rows.at(-1)!;
+    const head = row.querySelector('.status-stage-cell.is-intake .status-stage-item')!;
+    expect(head.querySelector('.status-stage-title')!.textContent).toBe(`${c.state.running}${c.stateSeparator}요청 미연결`);
+    expect(head.querySelector('.status-stage-meta')!.textContent).toBe('레인 1개');
+    expect(head.querySelector('.status-row-glyph.is-running svg')!.getAttribute('aria-hidden')).toBe('true');
+    expect(head.querySelectorAll('a, button, [tabindex]')).toHaveLength(0);
+    expect([head.hasAttribute('data-status-item'), head.querySelectorAll('[data-status-item]').length]).toEqual([false, 0]);
+    expect(cellOf('free').classList.contains('is-run')).toBe(true);
+    expect(item('free').closest('.status-stage-row')).toBe(row);
+    expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0);
   });
 
   it('STSTAGE-AC-04 메타 문구 6 state + 요청, 가짜 now TICK → 경과 갱신, fetch 0', async () => {
@@ -364,6 +374,58 @@ describe('STKANBAN 칸반 4열(StatusBoardScreen display=stages)', () => {
     const order = stageOrder(toStatusBoardView(board({ items: ITEMS })).items);
     expect(dom).toEqual(order);
     expect(dom).toEqual([`%${ROOT}`, 'run', 'done', 'fail', `closed:${ROOT2}`, 'c1', 'free']);
+  });
+
+  it('STKANBAN-AC-04 요청 미연결 running·done·failed 혼합 → 화면 순서 = stageOrder(레인 → 완료 → 실패), 머리 글리프 롤업·「레인 {n}개」', () => {
+    const free = (id: string, extra: Partial<StatusBoardItem>): StatusBoardItem => ({ id, state: 'running', group: '기타', label: `레인 ${id}`, ...extra });
+    const items = [
+      free('u-fail', { state: 'failed', started_at: minutesAgo(90), ended_at: minutesAgo(80) }),
+      free('u-done', { state: 'done', started_at: minutesAgo(70), ended_at: minutesAgo(60) }),
+      free('u-run2', { started_at: minutesAgo(5) }),
+      request(),
+      free('u-run1', { started_at: minutesAgo(20) }),
+    ];
+    renderStages([board({ items })]);
+    const dom = [...document.querySelectorAll('[data-status-item]')].map((li) => li.getAttribute('data-status-item'));
+    expect(dom).toEqual([`%${ROOT}`, 'u-run1', 'u-run2', 'u-done', 'u-fail']);
+    expect(dom).toEqual(stageOrder(toStatusBoardView(board({ items })).items));
+    expect(['u-run1', 'u-done', 'u-fail'].map((id) => cellOf(id).className)).toEqual(['status-stage-cell is-run', 'status-stage-cell is-done', 'status-stage-cell is-fail']);
+    const row = item('u-run1').closest<HTMLElement>('.status-stage-row')!;
+    expect(within(row).getAllByRole('list').map((ul) => document.getElementById(ul.getAttribute('aria-labelledby')!)!.textContent)).toEqual(['요청', '레인', '완료', '실패']);
+    expect(row.querySelector('.is-intake .status-stage-title')!.textContent).toBe(`${c.state.failed}${c.stateSeparator}${c.stageUnlinked}`);
+    expect(row.querySelector('.is-intake .status-stage-meta')!.textContent).toBe(c.stageLaneCount(4));
+  });
+
+  it('STKANBAN-AC-04 포커스(STF3): 미연결 레인 소멸 → 화면 순서의 다음 미연결 레인(칸을 넘어도 됨), 행 머리로 가지 않음', () => {
+    const free = (id: string, extra: Partial<StatusBoardItem>): StatusBoardItem => ({ id, state: 'running', group: '기타', label: `레인 ${id}`, link: { conversation_id: CONV }, ...extra });
+    const items = [free('u-run', { started_at: minutesAgo(5) }), free('u-fail', { state: 'failed', started_at: minutesAgo(90) }), free('u-done', { state: 'done', started_at: minutesAgo(70) })];
+    const { rerender } = renderStages([board({ items })]);
+    within(item('u-run')).getByRole('link').focus();
+    rerender({ view: viewOf([board({ items: items.filter((i) => i.id !== 'u-run') })]) });
+    expect(document.activeElement).toBe(within(item('u-done')).getByRole('link'));
+  });
+
+  it('STSTAGE-AC-02 요청 0개 + 미연결 레인만 있는 상태판 → 열 머리 4개와 「요청 미연결」 행 1개', () => {
+    renderStages([board({ items: [{ id: 'free', state: 'running', group: '기타', label: '미연결 레인', started_at: minutesAgo(5) }] })]);
+    expect([...document.querySelectorAll('.status-stage-head > span')].map((s) => s.textContent)).toEqual(['요청', '레인', '완료', '실패']);
+    expect([...document.querySelectorAll('.status-stage-list > li')].map((r) => r.getAttribute('data-stage-kind'))).toEqual(['unlinked']);
+    expect(cellOf('free').classList.contains('is-run')).toBe(true);
+  });
+
+  it('STSTAGE-AC-08 여백: 행 위아래·좌우 --space-2, 열 머리 좌우도 같음, 쌓기 배치 단계 이름 ↔ 레인 목록 --space-1(요청 칸·넓은 배치는 없음)', () => {
+    renderStages([board({ items: ITEMS })]);
+    const rules = loadRules();
+    const wide = { media: (m: string) => !/stgstage|pointer: coarse/u.test(m) };
+    const stacked = { media: (m: string) => /stgstage/u.test(m) || !/pointer: coarse/u.test(m) };
+    for (const row of document.querySelectorAll('.status-stage-row')) {
+      expect([cascaded(row, rules, 'padding-block', wide), cascaded(row, rules, 'padding-inline', wide)]).toEqual(['var(--space-2)', 'var(--space-2)']);
+    }
+    expect(cascaded(document.querySelector('.status-stage-head')!, rules, 'padding-inline', wide)).toBe('var(--space-2)');
+    for (const id of ['run', 'done', 'fail', 'free']) {
+      const ul = cellOf(id).querySelector('ul')!;
+      expect([cascaded(ul, rules, 'margin-block-start', stacked), cascaded(ul, rules, 'margin-block-start', wide)]).toEqual(['var(--space-1)', undefined]);
+    }
+    expect(cascaded(cellOf(`%${ROOT}`).querySelector('ul')!, rules, 'margin-block-start', stacked)).toBeUndefined();
   });
 
   it('STKANBAN-AC-05 레인 카드 CSS 캐스케이드: 레인 항목 = 표면 --bg-elevated + 1px --border-subtle + --radius-md + 여백 --space-2, 카드 간격 --space-2, 요청 항목은 카드 아님', () => {
