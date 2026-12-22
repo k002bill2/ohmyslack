@@ -867,16 +867,21 @@
 /*
  * 대화·스레드의 하단 바(UI_STATES §2-16-4): 작성기 도크가 바 자리를 비우고 안전 영역은 바만 센다. 터치 기기에서 입력 중이면 바를 숨기고
  * 도크를 되돌린다 — 바와 도크가 어긋나지 않게 조건은 셸 한 곳에서 판정하고 결과만 변수로 내려보낸다.
+ * --bar-transition 기본값은 none — 0초 전환으로 바꾸면 이미 도는 200ms 전환이 취소되지 않아, 화면이 바뀐 뒤 바의 링크가 포커스를 못 받는다.
  */
 .app-shell[data-layout='compact'] {
   --bar-visibility: visible;
-  --bar-delay: 0s;
+  --bar-transition: none;
+  --bar-opacity: 1;
+  --bar-hit: auto;
   --dock-end: var(--bar-reserve);
   --composer-end: 0px;
 }
 .app-shell[data-layout='compact'] > .tab-bar {
   visibility: var(--bar-visibility);
-  transition: visibility 0s var(--bar-delay);
+  opacity: var(--bar-opacity);
+  pointer-events: var(--bar-hit);
+  transition: var(--bar-transition);
 }
 .app-shell[data-layout='compact'] [data-composer] {
   padding-bottom: var(--dock-end);
@@ -894,20 +899,44 @@
 @media (hover: none) and (pointer: coarse) {
   /* 입력이 있는 화면에서 다시 나타날 때만 늦춘다 — 포커스가 빠지는 순간 바가 손가락 밑으로 들어오지 않게. */
   .app-shell[data-layout='compact']:has([data-composer], input:not([type='checkbox'], [type='radio'], [type='button'], [type='file']), textarea) {
-    --bar-delay: 200ms;
+    --bar-transition: visibility 0s 200ms;
+  }
+  /* 검색 화면: 필터 팝업은 누르는 순간 닫힌다 — 손을 떼기 전에 바가 들어오지 않게 길게 누르기 판정(약 500ms)보다 늦춘다. */
+  .app-shell[data-layout='compact']:has(.search-filter-slot .search-filter-chips) {
+    --bar-transition: visibility 0s 600ms;
   }
   .app-shell[data-layout='compact']:has([data-composer]:focus-within, input:not([type='checkbox'], [type='radio'], [type='button'], [type='file']):focus, textarea:focus, [contenteditable='true']:focus) {
     --bar-visibility: hidden;
-    --bar-delay: 0s;
+    --bar-transition: none;
     --dock-end: 0px;
     --composer-end: calc(var(--space-3) + env(safe-area-inset-bottom));
   }
   /* 외장 키보드: 작성기 버튼에 있으면 바로 보인다 — 다음 Tab이 바에 닿는다. */
   .app-shell[data-layout='compact']:has([data-composer] button:focus-visible) {
     --bar-visibility: visible;
-    --bar-delay: 0s;
+    --bar-transition: none;
     --dock-end: var(--bar-reserve);
     --composer-end: 0px;
+  }
+}
+/* 검색 필터 팝업·드롭다운이 열린 동안(터치·마우스 모두): 바가 그 안의 버튼을 덮지 않게 숨긴다. 부모까지 적어 위 지연 규칙을 이긴다. */
+.app-shell[data-layout='compact']:has(.search-filter-slot .search-filter-pop, .search-field .search-dropdown) {
+  --bar-visibility: hidden;
+  --bar-transition: none;
+}
+/* 외장 키보드로 팝업의 마지막 칸에 있으면 보이지도 눌리지도 않은 채 Tab만 받는다 — 바로 옮기면 팝업이 닫혀 바가 보인다. */
+.app-shell[data-layout='compact']:has(.search-filter-pop :is(button, .search-filter-list):focus-visible) {
+  --bar-visibility: visible;
+  --bar-transition: none;
+  --bar-opacity: 0;
+  --bar-hit: none;
+}
+@media (pointer: fine) {
+  .app-shell[data-layout='compact']:has(.search-filter-pop .search-filter-find:focus-visible) {
+    --bar-visibility: visible;
+    --bar-transition: none;
+    --bar-opacity: 0;
+    --bar-hit: none;
   }
 }
 

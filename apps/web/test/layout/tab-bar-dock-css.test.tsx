@@ -5,8 +5,9 @@ import { rulesOf, winnerIn } from '../helpers/css-cascade.js';
 
 afterEach(cleanup);
 
-const RULES = rulesOf(['conversation/conversation.css', 'layout/layout.css', 'layout/refresh.css']);
+const RULES = rulesOf(['conversation/conversation.css', 'layout/layout.css', 'search/search.css', 'layout/refresh.css']);
 const TOUCH = '@media (hover: none) and (pointer: coarse)';
+const FINE = '@media (pointer: fine)';
 const NARROW = '@media (width <= 640px)';
 const MARGIN_BOTTOM = ['margin', 'margin-bottom', 'margin-block', 'margin-block-end'];
 const PADDING_BOTTOM = ['padding', 'padding-bottom', 'padding-block', 'padding-block-end'];
@@ -32,7 +33,7 @@ function mount({ layout = 'compact', kind = 'main', extra = null as 'search' | '
 /** var()를 셸의 승자 값으로 한 번 푼다. */
 function value(el: Element, props: readonly string[], on: readonly string[]): string | undefined {
   const shell = document.querySelector('.app-shell')!;
-  return winnerIn(RULES, el, props, { on })?.replace(/var\((--(?:bar-visibility|bar-delay|dock-end|composer-end))\)/gu, (_, name: string) => winnerIn(RULES, shell, [name], { on }) ?? `없음 ${name}`);
+  return winnerIn(RULES, el, props, { on })?.replace(/var\((--(?:bar-visibility|bar-transition|bar-opacity|bar-hit|dock-end|composer-end))\)/gu, (_, name: string) => winnerIn(RULES, shell, [name], { on }) ?? `없음 ${name}`);
 }
 const state = ($: ReturnType<typeof mount>, on: readonly string[]) => ({
   bar: value($('.tab-bar'), ['visibility'], on),
@@ -41,12 +42,12 @@ const state = ($: ReturnType<typeof mount>, on: readonly string[]) => ({
   gap: value($('.composer'), MARGIN_BOTTOM, on),
 });
 const SHOWN = { bar: 'visible', dock: 'var(--bar-reserve)', gap: '0px' };
-const HIDDEN = { bar: 'hidden', delay: 'visibility 0s 0s', dock: '0px', gap: 'calc(var(--space-3) + env(safe-area-inset-bottom))' };
+const HIDDEN = { bar: 'hidden', delay: 'none', dock: '0px', gap: 'calc(var(--space-3) + env(safe-area-inset-bottom))' };
 
 describe.each(['main', 'thread'])('%s 작성기', (kind) => {
   it('쉬는 상태: 바 보임, 도크가 바 자리를 한 번만 비운다(안전 영역은 바에)', () => {
     const $ = mount({ kind });
-    expect(state($, [NARROW])).toEqual({ ...SHOWN, delay: 'visibility 0s 0s' });
+    expect(state($, [NARROW])).toEqual({ ...SHOWN, delay: 'none' });
     expect(state($, [NARROW, TOUCH])).toEqual({ ...SHOWN, delay: 'visibility 0s 200ms' });
   });
 
@@ -62,7 +63,74 @@ describe.each(['main', 'thread'])('%s 작성기', (kind) => {
     const $ = mount({ kind });
     $('button').focus();
     expect($('button').matches(':focus-visible')).toBe(true);
-    expect(state($, [NARROW, TOUCH])).toEqual({ ...SHOWN, delay: 'visibility 0s 0s' });
+    expect(state($, [NARROW, TOUCH])).toEqual({ ...SHOWN, delay: 'none' });
+  });
+});
+
+/** 검색 화면(입력란이 있다)에 필터 팝업 또는 검색 드롭다운을 연다. */
+function mountSearch(open: 'date' | 'list' | 'dropdown' | null) {
+  render(
+    <div className="app-shell" data-layout="compact">
+      <main className="conversation-pane search-screen">
+        <div className="search-field">
+          <input type="search" />
+          {open === 'dropdown' && <ul className="search-dropdown" />}
+        </div>
+        <div className="search-filter-slot">
+          <div className="search-filter-chips" />
+          {open === 'date' && <div className="search-filter-pop"><input type="radio" /><button type="submit">적용</button></div>}
+          {open === 'list' && <div className="search-filter-pop"><input type="text" className="search-filter-find" /><ul className="search-filter-list" tabIndex={0} /></div>}
+        </div>
+      </main>
+      <nav className="tab-bar"><a href="/saved">저장</a></nav>
+    </div>,
+  );
+  const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
+  const at = (on: readonly string[]) => ({
+    bar: value($('.tab-bar'), ['visibility'], on),
+    transition: value($('.tab-bar'), ['transition'], on),
+    opacity: value($('.tab-bar'), ['opacity'], on),
+    hit: value($('.tab-bar'), ['pointer-events'], on),
+  });
+  return { $, at };
+}
+
+describe('검색 필터 팝업·드롭다운이 열린 동안', () => {
+  const GONE = { bar: 'hidden', transition: 'none' };
+  /** Tab은 닿지만 보이지도 눌리지도 않는다. */
+  const REACHABLE = { bar: 'visible', transition: 'none', opacity: '0', hit: 'none' };
+
+  it.each(['date', 'list', 'dropdown'] as const)('%s: 터치·마우스 모두 바로 숨긴다', (open) => {
+    const { at } = mountSearch(open);
+    expect(at([NARROW, TOUCH])).toMatchObject(GONE);
+    expect(at([NARROW, FINE])).toMatchObject(GONE);
+  });
+
+  it('닫히면 터치는 600ms 뒤에(팝업은 누르는 순간 닫힌다 — 느린 탭 밑으로도 들어오지 않게), 마우스는 바로 보인다', () => {
+    const { at } = mountSearch(null);
+    expect(at([NARROW, TOUCH])).toEqual({ bar: 'visible', transition: 'visibility 0s 600ms', opacity: '1', hit: 'auto' });
+    expect(at([NARROW, FINE])).toEqual({ bar: 'visible', transition: 'none', opacity: '1', hit: 'auto' });
+  });
+
+  it('외장 키보드로 「적용」에 있으면 다음 Tab이 바에 닿되, 버튼을 덮거나 가로채지 않는다', () => {
+    const { $, at } = mountSearch('date');
+    $('.search-filter-pop button').focus();
+    expect(at([NARROW, TOUCH])).toEqual(REACHABLE);
+    expect(at([NARROW, FINE])).toEqual(REACHABLE);
+  });
+
+  it('넘쳐서 Tab이 멈추는 선택 목록에 있어도 다음 Tab이 바에 닿는다', () => {
+    const { $, at } = mountSearch('list');
+    $('.search-filter-list').focus();
+    expect(at([NARROW, TOUCH])).toEqual(REACHABLE);
+    expect(at([NARROW, FINE])).toEqual(REACHABLE);
+  });
+
+  it('찾기 입력: 마우스 창에서는 다음 Tab이 바에 닿고, 터치에서는 입력 중 규칙대로 숨는다', () => {
+    const { $, at } = mountSearch('list');
+    $('.search-filter-find').focus();
+    expect(at([NARROW, FINE])).toEqual(REACHABLE);
+    expect(at([NARROW, TOUCH])).toMatchObject(GONE);
   });
 });
 
@@ -78,9 +146,9 @@ describe('그 밖의 입력', () => {
     expect(bar($)).toBe('visible');
   });
 
-  it('작성기·입력란이 없는 화면은 지연 0 — 「뒤로」 뒤 바의 링크가 바로 포커스를 받는다', () => {
+  it('작성기·입력란이 없는 화면은 전환 없음 — 돌던 200ms 전환도 취소돼 「뒤로」 뒤 바의 링크가 바로 포커스를 받는다', () => {
     const $ = mount({ extra: 'checkbox' });
-    expect(value($('.tab-bar'), ['transition'], [NARROW, TOUCH])).toBe('visibility 0s 0s');
+    expect(value($('.tab-bar'), ['transition'], [NARROW, TOUCH])).toBe('none');
   });
 
   it('잠긴 DM 안내(도크 밖)도 바 자리를 비운다', () => {
