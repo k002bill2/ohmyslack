@@ -16,7 +16,9 @@ const RULES = rulesOf(['layout/layout.css', 'status-board/status-board.css', 'la
 const FINE_WIDE = '@media (pointer: fine) and (width > 640px)';
 const GLASS = '@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))';
 const OPAQUE = '@media (prefers-reduced-transparency: reduce), (forced-colors: active)';
+const FORCED = '@media (forced-colors: active)';
 const LARGE_TEXT = '@media (width < 16rem)';
+const HALO = '0 0 2px var(--bg-elevated), 0 0 3px var(--bg-elevated), 0 0 3px var(--bg-elevated)';
 const winner = (el: Element, props: readonly string[], fineWide = false) => winnerIn(RULES, el, props, { on: fineWide ? [FINE_WIDE] : [] });
 const PADDING = ['padding', 'padding-inline', 'padding-block', 'padding-left', 'padding-right', 'padding-top', 'padding-bottom', 'padding-inline-start', 'padding-inline-end', 'padding-block-start', 'padding-block-end'];
 /** 한 변에 영향을 주는 단축·개별 속성 묶음. 따로 조회하면 덮어쓰기를 놓친다. */
@@ -86,20 +88,21 @@ describe('compact 하단 바 CSS', () => {
     expect(winner(one('.app-shell'), ['position'])).toBe('relative');
     expect(winner(bar, ['position'])).toBe('absolute');
     expect(winner(bar, ['bottom'])).toBe('var(--bar-bottom)');
-    expect(winner(bar, ['inset-inline'])).toBe('var(--space-2)');
+    expect(winner(bar, ['inset-inline'])).toBe('var(--space-3)');
     expect(winner(bar, ['grid-row'])).toBe('1 / -1');
     expect(winner(bar, ['grid-column'])).toBe('1 / -1');
     expect(winner(bar, PADDING)).toBe('var(--space-1)');
     expect(winner(bar, BORDER)).toBe('1px solid var(--border-subtle)');
-    expect(winner(bar, ['border-radius'])).toBe('var(--radius-xl)');
+    // 상한 32px: 글자 100%(높이 57.6px)에서는 알약, 200%에서는 모서리가 라벨을 깎지 않는다.
+    expect(winner(bar, ['border-radius'])).toBe('32px');
     expect(winner(bar, ['box-shadow'])).toBe('var(--shadow-float)');
   });
 
-  it('유리 면: 기본 불투명, 흐림 지원이면 64% + 16px(두 속성), 투명도 줄이기·고대비면 다시 불투명', () => {
+  it('유리 면: 기본 불투명, 흐림 지원이면 40% + 6px(두 속성), 투명도 줄이기·고대비면 다시 불투명', () => {
     const bar = mount('compact').one('.tab-bar');
     const at = (on: readonly string[]) => [BACKGROUND, ['backdrop-filter'], ['-webkit-backdrop-filter']].map((props) => winnerIn(RULES, bar, props, { on }));
     expect(at([])).toEqual(['var(--bg-elevated)', undefined, undefined]);
-    expect(at([GLASS])).toEqual(['color-mix(in srgb, var(--bg-elevated) 64%, transparent)', 'blur(16px)', 'blur(16px)']);
+    expect(at([GLASS])).toEqual(['color-mix(in srgb, var(--bg-elevated) 40%, transparent)', 'blur(6px)', 'blur(6px)']);
     expect(at([GLASS, OPAQUE])).toEqual(['var(--bg-elevated)', 'none', 'none']);
     expect(at([OPAQUE])).toEqual(['var(--bg-elevated)', 'none', 'none']);
   });
@@ -130,7 +133,7 @@ describe('compact 하단 바 CSS', () => {
     expect(winner(one('.sidebar-search-glyph'), ['color'])).toBe('inherit');
   });
 
-  it('지금 칸: 면 없이 바 위 가장자리의 --text 선 + 굵은 라벨, 다른 칸은 선 0', () => {
+  it('지금 칸: 면 없이 라벨 아래 16×3px --text 선 + 굵은 라벨, 다른 칸은 선 0', () => {
     const { links } = mount('compact');
     const [now, other] = [links[0]!, links[1]!];
     const line = (el: Element, props: readonly string[]) => winnerIn(RULES, el, props, { pseudo: '::before' });
@@ -139,18 +142,63 @@ describe('compact 하단 바 CSS', () => {
     expect(winner(now, ['position'])).toBe('relative');
     expect(winner(now.querySelector('.sidebar-saved-text')!, ['font-weight'])).toBe('700');
     expect(line(now, BACKGROUND)).toBe('var(--text)');
-    expect(line(now, ['top'])).toBe('calc(-1 * var(--space-1))');
+    expect(line(now, ['top', 'inset', 'inset-block', 'inset-block-start'])).toBeUndefined();
+    expect(line(now, ['bottom'])).toBe('-1px');
+    expect(line(now, ['left'])).toBe('calc(50% - var(--space-2))');
+    expect(line(now, ['width'])).toBe('var(--space-4)');
     expect(line(now, ['height'])).toBe('3px');
     expect(line(other, ['content'])).toBeUndefined();
+    expect(winnerIn(RULES, now, BACKGROUND, { pseudo: '::before', on: [GLASS, OPAQUE, FORCED] })).toBe('CanvasText');
+  });
+
+  it.each(['compact', 'underlay'] as const)('%s: 칸 반경은 바 안쪽 곡선, 라벨 500 · 라벨과 글리프에 면색 후광', (where) => {
+    const { links } = mount(where);
+    for (const link of links) {
+      expect(winner(link, ['border-radius'])).toBe('calc(32px - var(--space-1))');
+      const label = link.querySelector('.sidebar-saved-text')!;
+      expect(winner(label, ['font', 'font-weight'])).toBe(link.hasAttribute('aria-current') ? '700' : '500');
+      expect(winner(label, ['text-shadow'])).toBe(HALO);
+      expect(winner(link.querySelector('svg')!, ['filter'])).toBe('drop-shadow(0 0 2px var(--bg-elevated)) drop-shadow(0 0 2px var(--bg-elevated))');
+    }
+  });
+
+  it.each(['medium', 'wide'])('%s: 바 모양이 새지 않는다(면·흐림·반경·후광·현재 선·링)', (layout) => {
+    render(<div className="app-shell" data-layout={layout}>{sidebar(false)}<TabBar {...nav} searchCurrent /></div>);
+    const on = [FINE_WIDE, GLASS, LARGE_TEXT];
+    const at = (el: Element, props: readonly string[], pseudo?: '::before') => winnerIn(RULES, el, props, pseudo === undefined ? { on } : { on, pseudo });
+    const bar = document.querySelector('.tab-bar')!;
+    for (const props of [BACKGROUND, ['backdrop-filter'], ['-webkit-backdrop-filter'], ['border-radius'], ['inset-inline'], PADDING, ['box-shadow']]) expect(at(bar, props)).toBeUndefined();
+    const links = [...document.querySelectorAll<HTMLElement>('.sidebar-saved:is(a)')];
+    expect(links).toHaveLength(10);
+    for (const link of links) {
+      link.focus();
+      expect(link.matches(':focus-visible')).toBe(true);
+      expect(at(link, ['border-radius'])).toBe('var(--radius-md)');
+      expect(at(link, ['box-shadow'])).toBeUndefined();
+      expect(at(link, ['content'], '::before')).toBeUndefined();
+      expect(at(link.querySelector('.sidebar-saved-text')!, ['text-shadow'])).toBeUndefined();
+      expect(at(link.querySelector('.sidebar-saved-text')!, ['font-weight'])).toBeUndefined();
+      expect(at(link.querySelector('svg')!, ['filter'])).toBeUndefined();
+    }
   });
 
   it('큰 글자: 배지가 있는 칸은 글리프 대신 배지가 가운데, 배지 없는 칸의 글리프는 남는다', () => {
-    const { links } = mount('compact');
+    const { links, one } = mount('compact');
     const big = (el: Element, props: readonly string[]) => winnerIn(RULES, el, props, { on: [LARGE_TEXT] });
     for (const link of links) {
       const badge = link.querySelector('.unread-badge');
       expect(big(link.querySelector(':scope > :is(svg, .sidebar-search-glyph, .sidebar-status-glyph)')!, ['display']) === 'none').toBe(badge !== null);
       if (badge !== null) expect([big(badge, GRID_AREA), big(badge, ['justify-self'])]).toEqual(['1 / 1 / auto / -1', 'center']);
+    }
+    // 바 좌우·안쪽은 글자와 함께 커지지 않는 px, 배지는 여백 0(포커스가 와도) — 「!99+」가 옆 칸으로 넘치지 않는다.
+    expect(big(one('.tab-bar'), ['inset-inline'])).toBe('8px');
+    expect(big(one('.tab-bar'), PADDING)).toBe('4px');
+    for (const badge of document.querySelectorAll('.tab-bar .unread-badge')) {
+      for (const focused of [false, true]) {
+        if (focused) badge.parentElement!.focus();
+        expect(badge.parentElement!.matches(':focus-visible')).toBe(focused);
+        expect([big(badge, MARGIN_LEFT), big(badge, MARGIN_RIGHT), big(badge, ['padding', 'padding-inline', 'padding-left', 'padding-right'])]).toEqual(['0', '0', '0']);
+      }
     }
   });
 
@@ -220,8 +268,12 @@ describe('compact 하단 바 CSS', () => {
       expect(link.matches(':focus-visible')).toBe(true);
       expect(winner(link, ['outline-offset'])).toBe('-2px');
       expect(winner(link, ['outline', 'outline-width'])).toBe('2px solid var(--focus-ring)');
-      // 색만 --text로: 반투명 면 위에서도 3:1.
+      // 두 겹(--text 2px + 안쪽 --bg-elevated 2px): 뒤에 무엇이 비쳐도 둘 중 하나가 구별된다.
       expect(winner(link, ['outline-color'])).toBe('var(--text)');
+      expect(winner(link, ['box-shadow'])).toBe('inset 0 0 0 4px var(--bg-elevated)');
+      // 링 곡선이 자기 배지 모서리를 가로지르지 않는 반경(칸 반경 그대로면 자른다). 큰 글자는 끝 칸 링이 바의 32px 곡선 안에 남는다.
+      expect(winner(link, ['border-radius'])).toBe('14px');
+      expect(winnerIn(RULES, link, ['border-radius'], { on: [LARGE_TEXT] })).toBe('18px');
       const badge = link.querySelector('.unread-badge');
       if (badge !== null) {
         expect(winner(badge, MARGIN_LEFT)).toBe('0');

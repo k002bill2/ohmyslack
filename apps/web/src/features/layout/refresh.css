@@ -169,21 +169,22 @@
   grid-row: 1 / -1;
   grid-column: 1 / -1;
   z-index: 3;
-  inset-inline: var(--space-2);
+  inset-inline: var(--space-3);
   bottom: var(--bar-bottom);
   box-sizing: border-box;
   padding: var(--space-1);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
+  /* 글자 100%(높이 57.6px)에서는 알약. 200%에서는 32px에서 멈춰 모서리가 끝 칸을 깎지 않는다. */
+  border-radius: 32px;
   background: var(--bg-elevated);
   box-shadow: var(--shadow-float);
 }
 /* 유리 면: 흐림을 지원할 때만 반투명, 투명도 줄이기·고대비에서는 다시 불투명. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .app-shell[data-layout='compact'] > .tab-bar {
-    background: color-mix(in srgb, var(--bg-elevated) 64%, transparent);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    background: color-mix(in srgb, var(--bg-elevated) 40%, transparent);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
   }
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
@@ -213,35 +214,39 @@
   align-content: center;
   gap: var(--space-1) 0;
   padding: var(--space-1) 0;
-  border-radius: calc(var(--radius-xl) - var(--space-1));
+  border-radius: calc(32px - var(--space-1));
   font-size: var(--text-xs);
   line-height: var(--leading-tight);
   text-align: center;
 }
-/* 지금 칸: 면이 아니라 바 위쪽 가장자리의 선 + 굵은 라벨 — 반투명 면 위에서도 읽힌다. */
+/* 지금 칸: 면이 아니라 라벨 아래 선 + 굵은 라벨 — 반투명 면 위에서도 읽힌다. */
 [data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page'] {
   background: none;
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page']::before {
   content: '';
   position: absolute;
-  top: calc(-1 * var(--space-1));
-  left: 50%;
-  width: var(--space-6);
+  bottom: -1px;
+  left: calc(50% - var(--space-2));
+  width: var(--space-4);
   height: 3px;
-  margin-left: calc(-1 * var(--space-3));
-  border-radius: 0 0 3px 3px;
+  border-radius: 3px;
   background: var(--text);
+  box-shadow: 0 0 2px 1px var(--bg-elevated);
 }
-[data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page'] > .sidebar-saved-text {
-  font-weight: 700;
+@media (forced-colors: active) {
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page']::before {
+    background: CanvasText;
+  }
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved > :is(svg, .sidebar-search-glyph, .sidebar-status-glyph) {
   grid-area: 1 / 2;
 }
+/* 후광(글리프·라벨): 바 뒤에 어두운 면(라이트)·밝은 면(다크)이 비칠 때 둘레를 면색으로 받친다. */
 [data-layout='compact'] .sidebar-bar > .sidebar-saved svg {
   width: 1.25rem;
   height: 1.25rem;
+  filter: drop-shadow(0 0 2px var(--bg-elevated)) drop-shadow(0 0 2px var(--bg-elevated));
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved > .sidebar-search-glyph {
   color: inherit;
@@ -251,9 +256,14 @@
   grid-area: 2 / 1 / auto / -1;
   width: 0;
   min-width: 100%;
+  font-weight: 500;
   white-space: normal;
   word-break: keep-all;
   overflow-wrap: anywhere;
+  text-shadow: 0 0 2px var(--bg-elevated), 0 0 3px var(--bg-elevated), 0 0 3px var(--bg-elevated);
+}
+[data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page'] > .sidebar-saved-text {
+  font-weight: 700;
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved > .unread-badge {
   grid-area: 1 / 3;
@@ -261,10 +271,12 @@
   margin-left: 2px;
   font-size: var(--text-xs);
 }
-/* 칸 간격이 0이라 바깥 링은 옆 칸 배지를 덮는다. 안쪽 링에 자기 배지가 깔리지 않게 여백을 총량 그대로 오른쪽으로 옮긴다. */
+/* 칸 간격이 0이라 바깥 링은 옆 칸 배지를 덮는다. 안쪽 링에 자기 배지가 깔리지 않게 여백을 총량 그대로 오른쪽으로 옮기고, 링이 보일 때만 반경을 줄여 곡선도 배지를 비켜 간다. 두 겹(--text + --bg-elevated)이라 뒤에 무엇이 비쳐도 구별된다. */
 [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible {
   outline-color: var(--text);
   outline-offset: -2px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 4px var(--bg-elevated);
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible > .unread-badge {
   margin-left: 0;
@@ -272,6 +284,10 @@
 }
 /* 큰 글자(기본 글자 200%의 390px): 글리프와 배지가 한 줄에 들어가지 않는다 — 배지가 있으면 글리프 자리를 배지가 쓴다. */
 @media (width < 16rem) {
+  .app-shell[data-layout='compact'] > .tab-bar {
+    inset-inline: 8px;
+    padding: 4px;
+  }
   [data-layout='compact'] .sidebar-bar > .sidebar-saved {
     align-content: start;
   }
@@ -281,8 +297,14 @@
   [data-layout='compact'] .sidebar-bar > .sidebar-saved > .unread-badge {
     grid-area: 1 / 1 / auto / -1;
     justify-self: center;
+    padding-inline: 0;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved > .unread-badge,
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible > .unread-badge {
     margin: 0;
-    padding-inline: 2px;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible {
+    border-radius: 18px;
   }
 }
 .sidebar-search-glyph {

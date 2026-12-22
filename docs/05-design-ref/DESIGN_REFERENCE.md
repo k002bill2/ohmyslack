@@ -198,7 +198,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 ```
 
 - 모션은 패널 열림·배너 등장에만. 메시지 도착 애니메이션 없음(가독성·배터리).
-- **떠 있는 유리 면** — compact 하단 바 한 곳에만 쓴다. 면 `color-mix(in srgb, var(--bg-elevated) 64%, transparent)`, 흐림 16px, 경계 1px `--border-subtle`, 그림자 `--shadow-float`, 반경 `--radius-xl`. 64%는 검정·흰 배경에서 라벨 4.5:1을 지키는 값이므로 낮추지 않는다. 이 면 위의 포커스 링과 현재 표시는 `--text`를 쓴다. `backdrop-filter` 미지원, 투명도 줄이기, 강제 색에서는 불투명 `--bg-elevated`로 바꾼다. 색 그라데이션·광택·네온은 쓰지 않는다.
+- **떠 있는 유리 면** — compact 하단 바 한 곳에만 쓴다. 면 `color-mix(in srgb, var(--bg-elevated) 40%, transparent)`, 흐림 6px, 경계 1px `--border-subtle`, 그림자 `--shadow-float`, 반경 32px(글자 100%에서 알약). 라벨과 글리프에는 `--bg-elevated` 색 후광을 두고, 포커스 링은 `--text`와 `--bg-elevated` 두 겹, 현재 화면은 라벨 아래 16×3px `--text` 선 + 굵기 700으로 표시한다. 40%는 일반 화면 내용 위에서 라벨 4.5:1·글리프 3:1을 지키는 값이다. 단색 검정(라이트)·흰색(다크) 위에서는 면만으로 기준에 못 미치며(라벨 2.61:1·2.25:1) 후광에 의존한다(영환님 반투명 지시에 따른 선택). `backdrop-filter` 미지원, 투명도 줄이기, 강제 색에서는 불투명 면으로 바꾼다. 색 그라데이션·광택·네온은 쓰지 않는다.
 
 ---
 
@@ -482,7 +482,7 @@ Radix 문서 기준 단계 용도: **1–2 앱 배경, 3–5 컴포넌트 배경
 | 2.1.1 / 2.1.2 Keyboard, No Trap | 모든 기능 키보드 조작, 트랩 없음 | §7-3 키맵, 오버레이·다이얼로그는 항상 Esc 탈출(초안 보존) |
 | 2.4.3 Focus Order | 논리 순서 | DOM 순서 = 시각 순서. 사이드바 → 헤더 → 목록 → 작성기 → 스레드 |
 | 2.4.7 / 2.4.11 Focus Visible / Not Obscured | 가시 포커스, 가려지지 않음 | 2px 링 + 2px 오프셋. 고정 배너·작성기가 포커스 요소를 가리면 `scroll-margin` |
-| 2.5.8 Target Size (Minimum) | **24×24 CSS px** 이상 | 터치(`pointer: coarse`)·compact 목표 **44×44px**(Apple HIG 권장값으로 기억, 원문 미확인 → 추정). **R4:** 정밀 포인터(`pointer: fine`) 데스크톱의 밀집 목록·툴바는 시안 밀도(공간 행 32px, 툴바 버튼 32px)를 쓴다. 최소 24px는 하드 룰. compact 하단 바 칸은 58.8px(320px 폭) 이상 × 47.6px, 작업·환경설정 버튼은 44×44px. 칸 사이 간격은 0이며 히트 영역은 겹치지 않는다 |
+| 2.5.8 Target Size (Minimum) | **24×24 CSS px** 이상 | 터치(`pointer: coarse`)·compact 목표 **44×44px**(Apple HIG 권장값으로 기억, 원문 미확인 → 추정). **R4:** 정밀 포인터(`pointer: fine`) 데스크톱의 밀집 목록·툴바는 시안 밀도(공간 행 32px, 툴바 버튼 32px)를 쓴다. 최소 24px는 하드 룰. compact 하단 바 칸은 57.2px(320px 폭) 이상 × 47.6px, 작업·환경설정 버튼은 44×44px. 칸 사이 간격은 0이며 히트 영역은 겹치지 않는다 |
 | 4.1.3 Status Messages | 상태 변화는 포커스 이동 없이 전달 | StatusRegion(`aria-live="polite"`), 실패는 `role="alert"`, 저장 여부 확인 중은 `role="status"` |
 
 ### 7-2. ARIA 구조
