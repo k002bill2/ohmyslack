@@ -126,11 +126,6 @@ function focusLost(): boolean {
   return document.activeElement === null || document.activeElement === document.body;
 }
 
-/** 포커스가 메시지 링크가 방금 맞춘 대상(message-anchor.ts 강조)에 있나. */
-function focusOnLinkTarget(): boolean {
-  return document.activeElement?.matches('[data-highlighted="true"]') === true;
-}
-
 /** F1: 스레드를 닫은 뒤 포커스를 받을 원문의 요소. */
 function replyTargetIn(scope: HTMLElement | null, rootId: string): HTMLElement | null {
   const id = CSS.escape(rootId);
@@ -828,7 +823,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const highlighted = () => (shell.current?.querySelector('[data-highlighted="true"]') ?? null) !== null;
   const anchorOlder = snap.olderHistory?.conversationId === state.conversationId ? snap.olderHistory?.state : undefined;
   const anchorReach = state.conversationId === null || dataSource.reachOlder === undefined ? undefined : reachFor(state.conversationId);
-  const { notice: anchorNotice, pendingThreadRoot, pendingBody } = useMessageAnchor({
+  const { notice: anchorNotice, pendingThreadRoot, pendingBody, takeLinkMove } = useMessageAnchor({
     history,
     shell,
     conversationId: state.conversationId,
@@ -843,12 +838,15 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /**
    * 스레드를 열려는 진입이 끝나지 않았다(FR-SYNC-03): 자동 열기 전이거나, 원문을 아직 못 받아(답글 조회·앵커의 이전 이력 연쇄 중)
    * 스레드 대신 대화가 그려진 동안. compact는 곧 스레드가 덮으므로 이때의 대화 화면은 열람으로 보지 않는다.
-   * 조회가 실패로 끝나거나, 조회는 됐는데 원문이 없어 앵커가 포기하면(상한 있음) 풀린다.
+   * 조회는 됐는데 원문이 없어 앵커가 포기하거나(상한 있음), 조회가 실패하고 첫 이력에도 원문이 없으면 풀린다. 이력 전의 실패는 끝이
+   * 아니다 — 이력이 원문을 주면 스레드가 덮는다. 이력 조회는 실패해도 `historyReady`가 된다.
    */
-  const repliesFailed = state.threadRootId !== null && snap.failedReplies?.includes(state.threadRootId) === true;
+  const repliesFailed = historyReady && state.threadRootId !== null && snap.failedReplies?.includes(state.threadRootId) === true;
   const enteringThread =
     (threadEntryPending && openThread?.conv === state.conversationId) ||
     (state.threadRootId !== null && root === undefined && space?.left !== true && !repliesFailed && (!repliesReady || pendingThreadRoot === state.threadRootId));
+  /** compact에서 원문을 기다리는 스레드 — 원문이 오면 대화를 덮으므로 그동안의 대화 읽음은 거둘 수 있는 잠정 보고다. */
+  const awaitingRoot = bp === 'compact' && root === undefined ? state.threadRootId : null;
   const anchorNoticeEl = (inThread: boolean) =>
     anchorNotice !== null && anchorNotice.inThread === inThread && (
       <p className="message-anchor-notice" role="status">
@@ -862,15 +860,21 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     prevThread.current = state.threadRootId;
     const bySwipe = closedBySwipe.current;
     closedBySwipe.current = false;
-    const target = prev !== null && state.threadRootId === null ? replyTargetIn(shell.current, prev) : null;
+    const focusLinkTarget = takeLinkMove();
+    const closed = prev !== null && state.threadRootId === null;
+    const target = closed ? replyTargetIn(shell.current, prev) : null;
     if (target !== null && bySwipe) focusAfterSwipe(target);
-    // 본문 링크로 옮긴 것이면 앞선 앵커 effect가 대상에 둔 포커스·위치를 덮지 않는다. 아직 찾는 중이라 포커스가 BODY로 떨어졌을 때만 임시로 받는다.
-    // popstate 구독자마다 렌더가 확정되면 앵커는 앞 커밋에서 끝나 pendingBody가 이미 false다 — 강조된 대상의 포커스로 판정한다.
-    else if (!focusOnLinkTarget() && (!pendingBody || focusLost())) target?.focus({ preventScroll: pendingBody });
+    // 이 닫기를 일으킨 이동이 본문 링크고 대상이 이미 강조됐으면 원문이 아니라 그 대상으로. popstate 구독자마다 렌더가 확정되면 강조가
+    // 닫기보다 앞 커밋이라, medium은 그때 본문이 inert여서 대상이 포커스를 받지 못했다 — 포커스가 어디 있는지로는 판정할 수 없다.
+    else if (closed && focusLinkTarget()) return;
+    // 대상을 아직 찾는 중이면 포커스가 BODY로 떨어졌을 때만 원문이 임시로 받는다.
+    else if (!pendingBody || focusLost()) target?.focus({ preventScroll: pendingBody });
   }, [state.threadRootId]);
 
   useEffect(() => {
     shownThread.current = bp === 'compact' && threadOpen && settings === null && panel === null ? { conversationId: space.id, rootId: root.id } : null;
+    // 원문이 늦게 와 이제야 덮었다 — 기다리는 동안 잠깐 그려진 대화의 읽음 중 아직 보내지 않은 것을 거둔다(FR-SYNC-03).
+    if (shownThread.current !== null) dataSource.recallRead?.(shownThread.current.conversationId, shownThread.current.rootId);
   });
 
   // 주소 ← 선택 대화. 첫 실행은 replace(로그인 직후 `/login` 등 정규화), 이후 선택 변경은 push(UI_STATES §3-3 T1).
@@ -1739,7 +1743,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(membership === undefined ? {} : { membership })}
       {...(botControl === undefined ? {} : { botControl })}
       entering={enteringThread || pendingBody}
-      {...(displayOnly ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq) })}
+      {...(displayOnly ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq, ...(awaitingRoot === null ? [] : [awaitingRoot])) })}
       {...(bp === 'wide' && threadOpen ? { onCloseThread: closeThread } : {})}
       {...(threadOpen && state.threadRootId !== null && !displayOnly ? { openThreadRootId: state.threadRootId } : {})}
       holding={snap.connection === 'catching-up'}

@@ -133,6 +133,8 @@ interface ReadItem {
   readonly rootId: string | null;
   readonly seq: number;
   readonly done?: (result: ActionResult<null>) => void;
+  /** 잠정 대화 읽음(`readAwaiting`)이 기다리는 스레드. */
+  readonly awaitingRoot?: string;
 }
 
 const readKey = (conversationId: string, rootId: string | null) => (rootId === null ? conversationId : `${conversationId}:${rootId}`);
@@ -354,6 +356,14 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
    * 그 큰 요청이 명시 동작(「읽음으로 표시」)이고 실패하면 큐로 되살려 다시 보낸다 — 성공하면 버린다(단조, FR-SYNC-06).
    */
   let readHeld: ReadonlyMap<string, ReadItem> = new Map();
+  /**
+   * 원문을 기다리는 스레드가 곧 덮을 수 있는 대화 화면의 잠정 읽음(키 = 대화:기다리는 스레드, FR-SYNC-03). 정상 위치(`readQueue`·`readHeld`)와
+   * 섞지 않아, 거두면 그 전의 정상 위치가 그대로 남는다. 보내는 중에도 저장이 확인될 때까지 두어, 거둔 뒤의 전송 실패가 되살리지 않는다.
+   */
+  let readAwaiting: ReadonlyMap<string, ReadItem> = new Map();
+  const dropAwaiting = (drop: (item: ReadItem) => boolean) => {
+    if ([...readAwaiting.values()].some(drop)) readAwaiting = new Map([...readAwaiting].filter(([, item]) => !drop(item)));
+  };
   /** 키별 진행 중 명시 읽음 요청(seq·결과) — 같은 키 재호출은 확정 성공으로 보지 않고 이 결과를 공유한다(Codex r2 P2-1). */
   const explicitReads = new Map<string, { readonly seq: number; readonly result: Promise<ActionResult<null>> }>();
   /** 「새 글」 세대 신호(Snapshot.unreadsRevision·unreadsEpoch). */
@@ -715,6 +725,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     readQueue = new Map();
     readSent = new Map();
     readHeld = new Map();
+    readAwaiting = new Map();
     deferredThreadReads = new Map();
     repliesLoaded = new Set();
     failedReplies = [];
@@ -896,6 +907,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if ([...readHeld.values()].some((r) => r.conversationId === conversationId)) {
       readHeld = new Map([...readHeld].filter(([, r]) => r.conversationId !== conversationId));
     }
+    dropAwaiting((r) => r.conversationId === conversationId);
     if ([...deferredThreadReads.values()].some((r) => r.conversationId === conversationId)) {
       deferredThreadReads = new Map([...deferredThreadReads].filter(([, r]) => r.conversationId !== conversationId));
     }
@@ -1379,6 +1391,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
           recordMetric('read_sync_result', { outcome: res.last_read_seq < item.seq ? 'mismatch' : 'ok', duration_ms: bucketDurationMs(now() - startedAt) });
           readFailures = 0;
           if ((readHeld.get(key)?.seq ?? Infinity) <= res.last_read_seq) readHeld = new Map([...readHeld].filter(([k]) => k !== key));
+          if (item.rootId === null) dropAwaiting((r) => r.conversationId === item.conversationId && r.seq <= res.last_read_seq);
           applyRead(res.conversation_id, res.thread_root_id, res.last_read_seq);
         },
         (e: unknown) => {
@@ -1390,13 +1403,19 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
             if (ended) return;
             readSent = sent;
             restoreHeld(key);
+            if ([...readAwaiting.values()].some((r) => r.conversationId === item.conversationId)) scheduleReadRetry();
             return;
           }
           const transient = e instanceof NetworkError || (e instanceof HttpStatusError && e.status >= 500);
-          if (!transient || ended) return;
+          if (!transient || ended) {
+            dropAwaiting((r) => r === item);
+            return;
+          }
           // 네트워크 오류·5xx: 보낸 기록을 되돌리고 대기열에 다시 넣은 뒤 백오프 재시도를 예약한다(Codex r1 P2-2·3). 4xx는 버린다.
           readSent = sent;
-          if ((readQueue.get(key)?.seq ?? 0) < item.seq) readQueue = new Map(readQueue).set(key, item);
+          // 잠정 위치는 거두지 않았으면 아직 `readAwaiting`에 있다 — 그 요청에 가려 보류한 정상 위치만 되살린다.
+          if (item.awaitingRoot !== undefined) restoreHeld(key);
+          else if ((readQueue.get(key)?.seq ?? 0) < item.seq) readQueue = new Map(readQueue).set(key, item);
           scheduleReadRetry();
         },
       );
@@ -1407,9 +1426,12 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (readTimer !== null) clearTimer(readTimer);
     readTimer = null;
     readTimerIsRetry = false;
-    if (ended || stopped || connection !== 'connected' || readQueue.size === 0) return;
+    if (ended || stopped || connection !== 'connected' || (readQueue.size === 0 && readAwaiting.size === 0)) return;
     const batch = [...readQueue.values()];
+    // 정상 위치보다 큰 잠정 위치부터(큰 순서) — 그러면 나머지는 아래에서 보류되어 대화당 요청이 하나다.
+    const awaiting = [...readAwaiting.values()].filter((item) => item.seq > (readQueue.get(item.conversationId)?.seq ?? 0)).sort((a, b) => b.seq - a.seq);
     readQueue = new Map();
+    for (const item of awaiting) if (item.seq > readFloor(item.conversationId, null)) sendRead(item);
     for (const item of batch) {
       if (item.seq <= readFloor(item.conversationId, item.rootId)) {
         // 더 큰 위치가 진행 중이면(확인 전) 버리지 않고 보류한다 — 그 요청이 실패하면 되살린다(Codex r1 P1-1).
@@ -1422,7 +1444,7 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
 
   /** 실패한 읽음 재시도: 1s→2s→4s… 상한 30s. 연결됨이 아니면 복귀 완료 때 `flushReads`가 보낸다. */
   const scheduleReadRetry = () => {
-    if (stopped || readTimer !== null || readQueue.size === 0) return;
+    if (stopped || readTimer !== null || (readQueue.size === 0 && readAwaiting.size === 0)) return;
     const delay = Math.min(READ_RETRY_BASE_MS * 2 ** readFailures, READ_RETRY_MAX_MS);
     readFailures += 1;
     readTimerIsRetry = true;
@@ -1434,14 +1456,14 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
     if (deferredThreadReads.size === 0) return;
     const items = [...deferredThreadReads.values()];
     deferredThreadReads = new Map();
-    for (const item of items) markRead(item.conversationId, item.rootId, item.seq, false);
+    for (const item of items) markRead(item.conversationId, item.rootId, item.seq, undefined, false);
   };
 
   /**
    * 화면이 실제로 보여 준 위치(BRIEF ★1, PRD §7-7): 전경·현재 대화일 때만 받는다. 스레드는 서버 unread 대상 root일 때만.
-   * 같은 키는 최대 seq로 합치고 trailing 지연 뒤 보낸다.
+   * 같은 키는 최대 seq로 합치고 trailing 지연 뒤 보낸다. `awaitingRoot`가 있으면 거둘 수 있는 잠정 위치로 따로 둔다(대화 본문만).
    */
-  function markRead(conversationId: string, rootId: string | null, seq: number, defer = true): void {
+  function markRead(conversationId: string, rootId: string | null, seq: number, awaitingRoot?: string, defer = true): void {
     if (ended || conversationId !== current || !isVisible()) return;
     const key = readKey(conversationId, rootId);
     // 답글 이력 로드가 끝나기 전 위치는 버린다(표시 안 된 중간 답글 보호, PRD §7-7). 보류했다 되살리면 그새 닫거나 위로
@@ -1456,11 +1478,18 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       }
     }
     if (seq <= (readQueue.get(key)?.seq ?? 0)) return;
-    if (seq <= readFloor(conversationId, rootId)) {
+    if (awaitingRoot !== undefined) {
+      const slot = readKey(conversationId, awaitingRoot);
+      if (seq <= confirmedReadFloor(conversationId, null) || seq <= (readAwaiting.get(slot)?.seq ?? 0)) return;
+      readAwaiting = new Map(readAwaiting).set(slot, { conversationId, rootId: null, seq, awaitingRoot });
+      // 더 큰 위치가 진행 중이면 예약하지 않는다 — 그 요청이 실패하면 재시도가 함께 보낸다.
+      if (seq <= readFloor(conversationId, null)) return;
+    } else if (seq <= readFloor(conversationId, rootId)) {
       holdRead({ conversationId, rootId, seq });
       return;
+    } else {
+      readQueue = new Map(readQueue).set(key, { conversationId, rootId, seq });
     }
-    readQueue = new Map(readQueue).set(key, { conversationId, rootId, seq });
     // 새 위치는 백오프 대기 중이어도 짧은 묶음 지연으로 다시 예약한다(대기열 전체를 함께 보낸다).
     if (readTimer !== null && readTimerIsRetry) {
       clearTimer(readTimer);
@@ -2154,7 +2183,8 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
         });
       }
     },
-    markRead,
+    markRead: (conversationId, rootId, seq, awaitingRoot) => markRead(conversationId, rootId, seq, rootId === null ? awaitingRoot : undefined),
+    recallRead: (conversationId, awaitingRoot) => dropAwaiting((r) => r.conversationId === conversationId && r.awaitingRoot === awaitingRoot),
     loadOlder(conversationId) {
       void runOlder(conversationId);
     },
