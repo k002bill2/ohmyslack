@@ -177,6 +177,17 @@ describe('기록 규칙', () => {
     expect($('h1.saved-title')).toBe(document.activeElement);
   });
 
+  it('대화 머리 칩 → 진행 현황 → (바) 검색 → 「뒤로」 = 진행 현황, 다시 「뒤로」 = 공간(바로 떠나면 칩 출처를 잊는다)', async () => {
+    const h = await boot({ path: '/c/c1' });
+    fireEvent.click($('.conversation-status-chip')!);
+    await settle();
+    await press('/search');
+    await back();
+    expect(h.path()).toBe('/status');
+    await back();
+    expect(h.path()).toBe('/');
+  });
+
   it('설정 화면 → 탭 = push 1회', async () => {
     const h = await boot({ path: '/settings/members' });
     await press('/reminders');
