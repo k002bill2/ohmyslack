@@ -286,6 +286,52 @@ describe('확정 뒤 착지(ESU-AC4·7)', () => {
   });
 });
 
+describe('스와이프로 닫은 스레드의 착지 포커스는 「메시지 작업」을 펼치지 않는다(fix1 P3-1)', () => {
+  const trigger = () => $('.msg-sheet-trigger[data-reply-for="' + ROOT + '"]')!;
+  const swipeBack = async () => {
+    await mount(THREAD);
+    drag(threadText());
+    touch(threadText(), 'touchend', 200, 220);
+    await finish();
+    expect(document.activeElement).toBe(trigger());
+  };
+
+  it.each([['모션', false], ['모션 축소', true]])('%s: 스와이프 착지 → 포커스는 그대로, 숨김 표식', async (_name, reduce) => {
+    reduced = reduce;
+    await swipeBack();
+    expect(trigger().dataset.swipeFocus).toBe('');
+  });
+
+  it('「뒤로」 버튼으로 닫으면 표식 없음(키보드 포커스 표시 그대로)', async () => {
+    await mount(THREAD);
+    await act(async () => $('.thread-close')!.click());
+    expect(document.activeElement).toBe(trigger());
+    expect(trigger().dataset.swipeFocus).toBeUndefined();
+  });
+
+  it('착지 뒤 키를 누르면 표식 해제 → 키보드 사용자에게 보임', async () => {
+    await swipeBack();
+    expect(trigger().dataset.swipeFocus).toBe('');
+    act(() => void trigger().dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })));
+    expect(trigger().dataset.swipeFocus).toBeUndefined();
+  });
+
+  it('포커스가 떠나면 표식 해제, 앱 전환(창 blur — activeElement 유지)에는 유지', async () => {
+    await swipeBack();
+    act(() => void trigger().dispatchEvent(new FocusEvent('blur')));
+    expect(trigger().dataset.swipeFocus).toBe('');
+    act(() => trigger().blur());
+    expect(trigger().dataset.swipeFocus).toBeUndefined();
+  });
+
+  it('CSS: 터치 숨김 규칙이 표식 붙은 버튼을 :focus-visible이어도 덮는다', () => {
+    const css = readFileSync(join(process.cwd(), 'src/features/conversation/conversation.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const hide = css.slice(css.indexOf('@media (hover: none) and (pointer: coarse)')).split('}')[0]!;
+    expect(hide).toContain('.msg-item:focus-within .msg-sheet-trigger[data-swipe-focus]');
+    expect(hide).toContain('min-height: 0');
+  });
+});
+
 describe('하층 경계 — 열리는 Dialog·목록 출처 대화(fix1)', () => {
   const pushEnv: PushEnv = {
     userAgent: 'test', standalone: () => true, supported: true, permission: () => 'default', requestPermission: async () => 'default',

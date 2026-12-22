@@ -278,6 +278,26 @@ export function useEdgeSwipeBack(target: EdgeBackTarget | null): void {
   }, [key]);
 }
 
+/**
+ * 스와이프 착지 포커스: 스크립트 포커스는 직전 포인터 포커스가 없으면 `:focus-visible`이 되므로(「뒤로」 탭과 다름) 표식을 붙여
+ * CSS가 「메시지 작업」을 펼치지 않게 한다(conversation.css `[data-swipe-focus]`). 키를 누르거나 포커스가 떠나면 뗀다.
+ */
+export function focusAfterSwipe(el: HTMLElement): void {
+  const onBlur = () => {
+    // 앱 전환의 창 blur는 포커스가 그대로다 — 돌아왔을 때 펼쳐지지 않게 유지.
+    if (document.activeElement !== el) drop();
+  };
+  const drop = () => {
+    delete el.dataset.swipeFocus;
+    el.removeEventListener('blur', onBlur);
+    el.removeEventListener('keydown', drop);
+  };
+  el.dataset.swipeFocus = '';
+  el.addEventListener('blur', onBlur);
+  el.addEventListener('keydown', drop);
+  el.focus();
+}
+
 /** 홈 화면 앱(standalone 표시 모드) 쿼리 — 가드는 이 모드에서만(일반 브라우저·데스크톱은 0). */
 export const STANDALONE_QUERY = '(display-mode: standalone)';
 

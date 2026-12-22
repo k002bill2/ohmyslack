@@ -38,7 +38,7 @@ import { initialShellState, shellReducer, adjacentSpace, type ShellState } from 
 import { useSplit } from './useSplit.js';
 import { hasOpenParam, openAssignTarget, openThreadTarget } from './open-target.js';
 import { usePushOpenMessage } from './push-open-message.js';
-import { edgeGuardOn, isStandalone, useEdgeSwipeBack, useEdgeSwipeGuard, type EdgeUnderlay } from './edge-swipe-guard.js';
+import { edgeGuardOn, focusAfterSwipe, isStandalone, useEdgeSwipeBack, useEdgeSwipeGuard, type EdgeUnderlay } from './edge-swipe-guard.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
@@ -670,6 +670,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const [edgeUnderlayOf, setEdgeUnderlayOf] = useState<string | null>(null);
   /** 스와이프로 방금 닫은 스레드 원문 id — 착지한 대화의 첫 위치(`landOnRoot`)용, 착지 effect가 비운다. */
   const landedRoot = useRef<string | null>(null);
+  /** 방금 스레드를 닫은 것이 앱 안 스와이프인가(모션 축소 포함) — 착지 포커스 effect가 읽고 비운다. */
+  const closedBySwipe = useRef(false);
   const focusAfterDelete = useRef(false);
   const prevThread = useRef<string | null>(null);
   const focusComposer = useRef(false);
@@ -811,7 +813,11 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     const prev = prevThread.current;
     prevThread.current = state.threadRootId;
     landedRoot.current = null;
-    if (prev !== null && state.threadRootId === null) replyTargetIn(shell.current, prev)?.focus();
+    const bySwipe = closedBySwipe.current;
+    closedBySwipe.current = false;
+    const target = prev !== null && state.threadRootId === null ? replyTargetIn(shell.current, prev) : null;
+    if (target !== null && bySwipe) focusAfterSwipe(target);
+    else target?.focus();
   }, [state.threadRootId]);
 
   // 주소 ← 선택 대화. 첫 실행은 replace(로그인 직후 `/login` 등 정규화), 이후 선택 변경은 push(UI_STATES §3-3 T1).
@@ -1625,13 +1631,17 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     layer: inShell('.edge-underlay'),
     scrim: inShell('.edge-underlay-scrim'),
   });
+  const swipeCloseThread = () => {
+    closedBySwipe.current = true;
+    closeThread();
+  };
   // 저장·새 글 등 목록에서 연 대화의 「뒤로」는 공간 목록이 아니다 — 그때는 하층 없음.
   const backToList = space !== undefined && state.threadRootId === null && openedFromSaved.current !== space.id;
   useEdgeSwipeBack(
     !edgeBackScreen
       ? null
       : threadOpen
-        ? { key: `thread:${root.id}`, surface: inShell('.thread-panel'), onBack: closeThread, underlay: underlayFor(root.id, true) }
+        ? { key: `thread:${root.id}`, surface: inShell('.thread-panel'), onBack: swipeCloseThread, underlay: underlayFor(root.id, true) }
         : space !== undefined
           ? { key: `conv:${space.id}`, surface: inShell('main.conversation-pane'), onBack: backFromConversation, ...(backToList ? { underlay: underlayFor(space.id, false) } : {}) }
           : null,
