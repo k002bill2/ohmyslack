@@ -140,6 +140,10 @@
   flex: none;
   color: var(--text-muted);
 }
+/* T7 앱 안 스와이프 하층 막의 색(배치는 아래 .edge-underlay 묶음). 라이트·다크 모두 검정이어야 하는데 검은 색 토큰이 없어 토큰 전용 규칙의 예외로 둔다. */
+.edge-underlay-scrim {
+  background: rgb(0 0 0);
+}
 .icon-button.sidebar-icon-action,
 .space-folder-menu,
 .space-row-menu {
@@ -1038,9 +1042,6 @@ body[data-dnd-cursor='no-drop'] * {
 }
 .app-shell[data-layout='compact'] > .edge-underlay > .sidebar {
   background: var(--bg-elevated);
-}
-.edge-underlay-scrim {
-  background: rgb(0 0 0);
 }
 .edge-underlay[data-edge-layer],
 .edge-underlay-scrim[data-edge-layer] {
