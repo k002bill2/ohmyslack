@@ -588,6 +588,79 @@ describe('FR-SYNC-03 compact 알림 스레드 진입 중 대화 본문은 읽음
     });
   });
 
+  describe('복귀 중 구독 재생의 원문과 연결 완료가 잇따라 도착', () => {
+    const ROOT = { type: 'message.updated', change_id: 9, conversation_id: CONV, message: message(1, { root_reply_count: 1 }) };
+    const ACK = { type: 'conversation.subscribed', conversation_id: CONV, through_cursor: 9 };
+    const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const task = () => new Promise<void>((r) => setTimeout(r, 0));
+
+    /** 원문을 기다리는 대화를 맨 아래까지 본 채 구독 응답만 남은 상태에서 `deliver`를 돌리고, 일어난 순서를 돌려준다. */
+    const order = async (deliver: (push: (frame: typeof ROOT | typeof ACK) => void) => void | Promise<void>) => {
+      const w = await world({ entry: `/c/${OTHER}`, replies: () => 'network' });
+      await w.go(`/c/${CONV}?thread=${OLD}`);
+      w.server.autoAck = false;
+      let resumed: Promise<boolean> | undefined;
+      await act(async () => {
+        resumed = w.ds.resume();
+        for (let i = 0; i < 12; i += 1) await flush();
+      });
+      // 묶음 지연은 끊긴 동안 이미 지났다 — 남은 전송 계기는 연결 완료뿐이다.
+      expect((await w.reads()).conversation).toEqual([]);
+      expect(w.server.log.at(-1)).toBe('ws conversation.subscribe');
+      expect(w.ds.getSnapshot().connection).not.toBe('connected');
+      expect(threadPanel()).toBeNull();
+      expect(pane()?.querySelector('[data-message-id]')).not.toBeNull();
+      const steps: string[] = [];
+      const recall = w.ds.recallRead!;
+      vi.spyOn(w.ds, 'recallRead').mockImplementation((...args) => {
+        if (!steps.includes('recall')) steps.push('recall');
+        recall(...args);
+      });
+      const put = w.server.routes.get('PUT /api/read-state')!;
+      w.server.on('PUT /api/read-state', (url, init) => {
+        const body = JSON.parse(String(init?.body)) as ReadBody;
+        if (body.thread_root_id === null) steps.push(`put ${body.last_read_seq}`);
+        return put(url, init);
+      });
+      // act는 React의 예약 방식을 바꿀 수 있다 — 브라우저와 같은 렌더·effect 순서를 보려고 그 밖에서 받는다.
+      actEnv.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        await deliver((frame) => {
+          steps.push(frame === ROOT ? 'root' : 'ack');
+          w.server.socket.push(frame);
+        });
+        expect(await resumed).toBe(true);
+        for (let i = 0; i < 12; i += 1) await task();
+      } finally {
+        actEnv.IS_REACT_ACT_ENVIRONMENT = true;
+      }
+      return { w, steps };
+    };
+
+    it.each<[string, Parameters<typeof order>[0], string[]]>([
+      ['프레임마다 다른 태스크(브라우저)', async (push) => {
+        push(ROOT);
+        await task();
+        push(ACK);
+      }, ['root', 'recall', 'ack']],
+      ['한 태스크 안에서 연달아', (push) => {
+        push(ROOT);
+        push(ACK);
+      }, ['root', 'ack', 'recall']],
+    ])('%s: 연결 완료의 전송보다 먼저 거둬 대화 읽음 0', async (_name, deliver, steps) => {
+      const r = await order(deliver);
+      expect(r.steps).toEqual(steps);
+      expect(threadPanel()).not.toBeNull();
+      expect((await r.w.reads()).conversation).toEqual([]);
+    });
+
+    it('원문 없이 연결만 완료되면 보이는 대화의 읽음을 바로 보낸다', async () => {
+      const r = await order((push) => push(ACK));
+      expect(r.steps).toEqual(['ack', 'put 5']);
+      expect(threadPanel()).toBeNull();
+    });
+  });
+
   it('맨 아래까지 본 직후 스레드를 직접 눌러 열면 대화 읽음은 그대로 나간다', async () => {
     const w = await world({ entry: `/c/${CONV}` });
     await act(async () => w.server.socket.push({ type: 'message.updated', change_id: 9, conversation_id: CONV, message: message(4, { root_reply_count: 1 }) }));
