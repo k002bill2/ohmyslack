@@ -138,6 +138,11 @@ describe('PUBLIC_SHELL precache 목록', () => {
     expect(PUBLIC_SHELL).toContain('icons/symbol-dark.svg');
     expect(PUBLIC_SHELL.filter((name) => /source\.svg$/.test(name))).toEqual([]);
   });
+
+  it('manifest 아이콘은 모두 PUBLIC_SHELL에 있다(파일명 변경 시 누락 방지)', () => {
+    const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../../public/manifest.webmanifest', import.meta.url)), 'utf8')) as { icons: { src: string }[] };
+    for (const { src: url } of manifest.icons) expect(PUBLIC_SHELL).toContain(url.slice(1));
+  });
 });
 
 describe('폰트는 SW precache 대상이 아니다', () => {
