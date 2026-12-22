@@ -11,6 +11,7 @@ import type { PushEnv } from '../../src/features/pwa/PushSettings.js';
 import { HEADER_MENU_COPY, PREFERENCES_COPY } from '../../src/ui/copy.js';
 import { T0 } from '../helpers/fixtures.js';
 import { installViewport, setStandalone } from '../helpers/viewport.js';
+import { installFocusScroll, installLayout, ITEM, restoreLayout, VIEW } from './list-layout.js';
 
 const C1 = '11111111-1111-4111-8111-111111111111';
 const C2 = '22222222-2222-4222-8222-222222222222';
@@ -45,34 +46,6 @@ function source(): DataSource {
   return { ...base, markRead, loadOlder, reachOlder };
 }
 
-/** jsdom 레이아웃 대용: 목록 보이는 높이 300, 메시지 항목 100(안의 요소는 항목 위치), scrollTop은 [0, max]. */
-const ITEM = 100;
-const VIEW = 300;
-const tops = new WeakMap<Element, number>();
-const KEYS = ['scrollHeight', 'clientHeight', 'scrollTop', 'getBoundingClientRect'] as const;
-const originals = KEYS.map((k) => [k, Object.getOwnPropertyDescriptor(Element.prototype, k)] as const);
-const isList = (el: Element) => el.classList.contains('message-list');
-const itemsOf = (el: Element) => [...el.children].filter((c) => c.matches('li[data-message-id]'));
-const heightOf = (el: Element) => (isList(el) ? itemsOf(el).length * ITEM : 0);
-const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
-function layoutRect(this: Element): DOMRect {
-  if (isList(this)) return rect(0, VIEW);
-  const item = this.closest('.message-list > li[data-message-id]');
-  const list = item?.parentElement ?? null;
-  if (item === null || list === null) return rect(0, 0);
-  return rect(itemsOf(list).indexOf(item) * ITEM - (tops.get(list) ?? 0), this === item ? ITEM : 0);
-}
-function installLayout() {
-  const define = (key: string, d: PropertyDescriptor) => Object.defineProperty(Element.prototype, key, { configurable: true, ...d });
-  define('scrollHeight', { get(this: Element) { return heightOf(this); } });
-  define('clientHeight', { get() { return VIEW; } });
-  define('scrollTop', {
-    get(this: Element) { return tops.get(this) ?? 0; },
-    set(this: Element, v: number) { tops.set(this, Math.max(0, Math.min(v, heightOf(this) - VIEW))); },
-  });
-  define('getBoundingClientRect', { value: layoutRect });
-}
-
 let frames: FrameRequestCallback[] = [];
 let reduced = false;
 beforeEach(() => {
@@ -89,10 +62,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-  for (const [key, d] of originals) {
-    if (d === undefined) delete (Element.prototype as unknown as Record<string, unknown>)[key];
-    else Object.defineProperty(Element.prototype, key, d);
-  }
+  restoreLayout();
 });
 
 const settle = async () => {
@@ -278,11 +248,21 @@ describe('확정 뒤 착지(ESU-AC4·7)', () => {
     expect(list().scrollTop).toBe(before);
   });
 
-  it('「뒤로」 버튼으로 닫으면 목록 위치는 지금처럼 맨 아래(스와이프 착지 맞춤 없음)', async () => {
+  it.each([
+    ['「뒤로」 버튼', false, () => act(async () => $('.thread-close')!.click())],
+    ['모션 축소 스와이프(하층 없음)', true, async () => {
+      drag(threadText());
+      touch(threadText(), 'touchend', 200, 220);
+      await finish();
+    }],
+  ])('%s 닫기: 화면 밖 원문이면 스와이프와 같은 위치이고, 보지 않은 맨 아래는 읽음으로 보고하지 않음', async (_name, reduce, close) => {
+    reduced = reduce;
     installLayout();
+    installFocusScroll();
     await mount(THREAD);
-    await act(async () => $('.thread-close')!.click());
-    expect(list().scrollTop).toBe(COUNT * ITEM - VIEW);
+    await close();
+    expect(list().scrollTop).toBe(5 * ITEM - VIEW / 2);
+    expect(markRead.mock.calls.filter(([, root]) => root === null)).toEqual([]);
   });
 });
 

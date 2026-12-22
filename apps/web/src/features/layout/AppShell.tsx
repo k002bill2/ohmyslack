@@ -239,7 +239,7 @@ function ConversationPane(props: {
   readonly deletion?: HeaderDelete;
   /** FR-CONV-07 헤더 더보기 「폴더로 이동…」(폴더 조회 ready일 때만). 채널·참여 중일 때만 항목이 생긴다. */
   readonly folderMove?: HeaderFolderMove;
-  /** 앱 안 스와이프로 닫는(닫은) 스레드 원문 id(T7) — 첫 위치를 그 원문이 보이는 곳으로. 하층과 착지 화면이 같은 규칙이라 바뀔 때 점프가 없다. */
+  /** 닫는(닫은) 스레드 원문 id — 첫 위치를 그 원문이 보이는 곳으로. 스와이프 하층(T7)과 모든 닫기의 착지 화면이 같은 규칙이라 바뀔 때 점프가 없다. */
   readonly landOnRoot?: string;
   /** compact 대화 머리 진행 현황 칩(UI_STATES §2-24-21) — 머리 오른쪽 끝(Tab 순서 마지막). 호출자가 표시 조건을 판정한다. */
   readonly statusChip?: ReactNode;
@@ -268,7 +268,8 @@ function ConversationPane(props: {
   const onPinScroll = usePinBottom(list, space.id);
   // 위쪽 상태 행·이전 페이지가 앞에 붙거나 위쪽 이미지가 늦게 커져도 보던 메시지가 그대로(하단 고정 다음 — 고정이면 pin이 이긴다).
   const recordAnchor = useScrollAnchor(list, space.id);
-  // T7: 맨 아래 고정 다음에 — 스레드를 닫으면 받을 포커스(F1)가 화면 밖이면 브라우저처럼 가운데로 옮기고, 고정·앵커를 그 위치로 다시 정한다.
+  // 맨 아래 고정 다음에 — 스레드를 닫으면 받을 포커스(F1)가 화면 밖이면 브라우저처럼 가운데로 옮기고, 고정·앵커를 그 위치로 다시 정한다.
+  // 포커스가 스크롤을 옮기는 것은 아래 읽음 보고 effect보다 늦다 — 여기서 먼저 옮겨야 보지 않은 맨 아래가 읽음이 되지 않는다(FR-SYNC-03).
   useLayoutEffect(() => {
     const el = list.current;
     if (props.landOnRoot === undefined || el === null) return;
@@ -670,8 +671,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const shell = useRef<HTMLDivElement>(null);
   /** T7 앱 안 스와이프 하층을 띄운 화면(스레드 원문 id 또는 대화 id). 그 화면이 아직 맨 위일 때만 그린다. */
   const [edgeUnderlayOf, setEdgeUnderlayOf] = useState<string | null>(null);
-  /** 스와이프로 방금 닫은 스레드 원문 id — 착지한 대화의 첫 위치(`landOnRoot`)용, 착지 effect가 비운다. */
-  const landedRoot = useRef<string | null>(null);
   /** 방금 스레드를 닫은 것이 앱 안 스와이프인가(모션 축소 포함) — 착지 포커스 effect가 읽고 비운다. */
   const closedBySwipe = useRef(false);
   const focusAfterDelete = useRef(false);
@@ -822,7 +821,6 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   useEffect(() => {
     const prev = prevThread.current;
     prevThread.current = state.threadRootId;
-    landedRoot.current = null;
     const bySwipe = closedBySwipe.current;
     closedBySwipe.current = false;
     const target = prev !== null && state.threadRootId === null ? replyTargetIn(shell.current, prev) : null;
@@ -1633,12 +1631,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // T7 콜드 창 앱 안 가장자리 스와이프 뒤로: 홈 화면 앱·compact·시스템 뒤로 항목 없음, 스레드 또는 대화 화면만(설정·패널·오버레이·목록은 0).
   const edgeBackScreen = standalone && bp === 'compact' && !canSystemBack && overlay === null && settings === null && panel === null && !missingShown;
   const inShell = (selector: string) => () => shell.current?.querySelector<HTMLElement>(`:scope > ${selector}`) ?? null;
-  const underlayFor = (id: string, thread: boolean): EdgeUnderlay => ({
+  const underlayFor = (id: string): EdgeUnderlay => ({
     show: () => setEdgeUnderlayOf(id),
-    hide: (landed) => {
-      if (landed && thread) landedRoot.current = id;
-      setEdgeUnderlayOf(null);
-    },
+    hide: () => setEdgeUnderlayOf(null),
     layer: inShell('.edge-underlay'),
     scrim: inShell('.edge-underlay-scrim'),
   });
@@ -1652,9 +1647,9 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     !edgeBackScreen
       ? null
       : threadOpen
-        ? { key: `thread:${root.id}`, surface: inShell('.thread-panel'), onBack: swipeCloseThread, underlay: underlayFor(root.id, true) }
+        ? { key: `thread:${root.id}`, surface: inShell('.thread-panel'), onBack: swipeCloseThread, underlay: underlayFor(root.id) }
         : space !== undefined
-          ? { key: `conv:${space.id}`, surface: inShell('main.conversation-pane'), onBack: backFromConversation, ...(backToList ? { underlay: underlayFor(space.id, false) } : {}) }
+          ? { key: `conv:${space.id}`, surface: inShell('main.conversation-pane'), onBack: backFromConversation, ...(backToList ? { underlay: underlayFor(space.id) } : {}) }
           : null,
   );
   /** `displayOnly` = 스와이프 하층(T7): 읽음 보고·이전 페이지 요청·열린 스레드 강조 없음. */
@@ -1710,7 +1705,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(deletion === undefined ? {} : { deletion })}
     />
   );
-  const pane = paneWith(false, landedRoot.current);
+  // 닫히는 렌더에서 `prevThread`는 아직 방금 닫은 원문이다(F1 effect가 커밋 뒤 갱신) — 버튼·Esc·뒤로 가기·스와이프가 모두 같은 착지.
+  const pane = paneWith(false, state.threadRootId === null ? prevThread.current : null);
   // T7 앱 안 스와이프 하층: 끌리는 화면 뒤 형제로 둔다(앞에 두면 셸의 첫 일치 조회가 하층을 잡는다). 설치 카드는 standalone에 없어 뺀다.
   const underlayScreen = !edgeBackScreen || edgeUnderlayOf === null ? null : threadOpen ? edgeUnderlayOf === root.id && paneWith(true, root.id) : edgeUnderlayOf === space?.id && sidebarWith(null);
   const edgeUnderlay = underlayScreen && (

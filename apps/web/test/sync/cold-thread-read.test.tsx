@@ -12,12 +12,17 @@ import { ANCHOR_GRACE_MS } from '../../src/features/layout/message-anchor.js';
 import { writeCheckpoint } from '../../src/features/sync';
 import { MESSAGE_ANCHOR_COPY } from '../../src/ui/copy.js';
 import { installViewport } from '../helpers/viewport.js';
+import { installFocusScroll, installLayout, ITEM, restoreLayout, VIEW } from '../layout/list-layout.js';
 import { CONV, ME, U, flush, message, setup, summary, type FakeServer, type Reply } from './fake-server.js';
 
 const OTHER = U(11);
 /** 첫 이력 페이지에 있는 원문 / 없는(오래된) 원문. */
 const RECENT = U(104);
 const OLD = U(101);
+/** 긴 이력(`LONG`)의 마지막 원문. */
+const LATEST = U(123);
+/** 한 화면보다 긴 이력: RECENT가 맨 위, LATEST가 맨 아래. */
+const LONG = Array.from({ length: 20 }, (_, i) => message(i + 4));
 const REPLY = U(103);
 const REPLIES = (root: string) => `/api/messages/${root}/replies`;
 const HISTORY = `/api/conversations/${CONV}/messages`;
@@ -37,6 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  restoreLayout();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -75,9 +81,15 @@ interface WorldOptions {
   /** 경로별로 응답을 미룬다. */
   readonly hold?: (path: string) => Promise<void> | undefined;
   readonly replies?: (root: string) => Reply;
+  /** 첫 이력을 `LONG`으로 바꾸고 목록 레이아웃·포커스 스크롤을 흉내 낸다. */
+  readonly long?: boolean;
 }
 
-async function world({ width = 390, entry, hold, replies }: WorldOptions) {
+async function world({ width = 390, entry, hold, replies, long = false }: WorldOptions) {
+  if (long) {
+    installLayout();
+    installFocusScroll();
+  }
   installViewport(width);
   const baseMatch = window.matchMedia;
   window.matchMedia = ((query: string) =>
@@ -108,15 +120,15 @@ async function world({ width = 390, entry, hold, replies }: WorldOptions) {
     status: 200,
     body: {
       conversations: [
-        summary({ last_seq: 5, unread_count: 2, unread_thread_count: 2, unread_threads: [unreadThread(OLD), unreadThread(RECENT)] }),
+        summary({ last_seq: long ? 23 : 5, unread_count: 2, unread_thread_count: 2, unread_threads: [unreadThread(OLD), unreadThread(RECENT)] }),
         summary({ id: OTHER, name: 'random' }),
       ],
       next_cursor: null,
     },
   }));
-  ctx.server.on(`GET ${HISTORY}`, () => ({ status: 200, body: { messages: [message(4), message(5)], has_more: true } }));
+  ctx.server.on(`GET ${HISTORY}`, () => ({ status: 200, body: long ? { messages: LONG, has_more: false } : { messages: [message(4), message(5)], has_more: true } }));
   ctx.server.on(`GET /api/conversations/${OTHER}/messages`, () => ({ status: 200, body: { messages: [], has_more: false } }));
-  for (const [root, n] of [[OLD, 1], [RECENT, 4]] as const) {
+  for (const [root, n] of [[OLD, 1], [RECENT, 4], [LATEST, 23]] as const) {
     ctx.server.on(`GET ${REPLIES(root)}`, () =>
       replies?.(root) ?? {
         status: 200,
@@ -319,5 +331,81 @@ describe('FR-SYNC-03 스레드 진입 보류가 바꾸지 않는 것', () => {
     const w = await world({ width: 1280, entry: `/c/${CONV}?thread=${OLD}`, hold: (p) => (p.startsWith(REPLIES(OLD)) ? replies.wait : undefined) });
     expect(threadPanel()).toBeNull();
     expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+  });
+});
+
+describe('FR-SYNC-03 스레드를 닫고 착지한 대화는 실제로 보이는 위치만 읽음', () => {
+  const list = () => document.querySelector<HTMLElement>('main.conversation-pane .message-list')!;
+  const BOTTOM = LONG.length * ITEM - VIEW;
+  const READ_ALL = { conversation_id: CONV, thread_root_id: null, last_read_seq: 23 };
+  /** 가운데 근처 원문 — 맨 아래에서도 맨 위에서도 화면 밖. */
+  const MIDDLE = U(114);
+  const MIDDLE_TOP = 10 * ITEM - VIEW / 2;
+  type World = Awaited<ReturnType<typeof world>>;
+  const press = (key: string) => act(async () => void document.querySelector('.thread-panel')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+  /** 콜드로 스레드를 열어 대화 읽음 0인 상태(대화는 아직 한 번도 보이지 않음). */
+  const coldThread = async (root: string) => {
+    const w = await world({ entry: cold(root), long: true });
+    await paint();
+    await settle();
+    expect(threadPanel()).not.toBeNull();
+    expect((await w.reads()).conversation).toEqual([]);
+    return w;
+  };
+
+  it.each<[string, (w: World) => Promise<void>]>([
+    ['「뒤로」 버튼', closeThread],
+    ['Esc', () => press('Escape')],
+    ['시스템 뒤로(popstate)', (w) => act(async () => w.history.back())],
+  ])('%s 닫기: 화면 밖 원문이면 대화 읽음 0, 맨 아래로 내리면 1회', async (_name, close) => {
+    const w = await coldThread(RECENT);
+    await close(w);
+    expect(threadPanel()).toBeNull();
+    expect(document.activeElement?.closest('[data-message-id]')?.getAttribute('data-message-id')).toBe(RECENT);
+    expect(document.activeElement?.className).toBe('msg-sheet-trigger');
+    expect(list().scrollTop).toBe(0);
+    expect((await w.reads()).conversation).toEqual([]);
+    await act(async () => {
+      list().scrollTop = BOTTOM;
+      list().dispatchEvent(new Event('scroll'));
+    });
+    expect((await w.reads()).conversation).toEqual([READ_ALL]);
+  });
+
+  it('원문이 맨 아래 화면에 있으면 맨 아래로 착지하고 읽음을 보고한다', async () => {
+    const w = await coldThread(LATEST);
+    await closeThread();
+    expect(list().scrollTop).toBe(BOTTOM);
+    expect((await w.reads()).conversation).toEqual([READ_ALL]);
+  });
+
+  it('스레드를 닫은 뒤 다른 대화에 다녀오면 맨 아래에서 시작한다', async () => {
+    const w = await coldThread(RECENT);
+    await closeThread();
+    expect(list().scrollTop).toBe(0);
+    await act(async () => w.history.navigate?.(`/c/${OTHER}`));
+    await settle();
+    await act(async () => w.history.navigate?.(`/c/${CONV}`));
+    await settle();
+    expect(list().scrollTop).toBe(BOTTOM);
+    expect((await w.reads()).conversation).toEqual([READ_ALL]);
+  });
+
+  it('wide: 스레드를 열고 닫아도 목록은 같은 요소이고, 닫기 포커스가 원문을 가운데로 옮기는 지금 동작 그대로', async () => {
+    const w = await world({ width: 1280, entry: `/c/${CONV}`, long: true });
+    w.server.on(`GET ${REPLIES(MIDDLE)}`, () => ({
+      status: 200,
+      body: { root: message(14, { root_reply_count: 1 }), replies: [message(3, { thread_root_id: MIDDLE })], has_more: false },
+    }));
+    const before = list();
+    expect(before.scrollTop).toBe(BOTTOM);
+    await act(async () => w.history.navigate?.(`/c/${CONV}?thread=${MIDDLE}`));
+    await settle();
+    expect(threadPanel()).not.toBeNull();
+    expect(list().scrollTop).toBe(BOTTOM);
+    await closeThread();
+    expect(list()).toBe(before);
+    expect(list().scrollTop).toBe(MIDDLE_TOP);
+    expect((await w.reads()).conversation).toEqual([READ_ALL]);
   });
 });
