@@ -73,13 +73,17 @@ export interface SidebarProps {
 
 export { pinBotDms };
 
+/** §2-22-3 로딩: 대화 목록과 폴더 첫 조회가 둘 다 끝날 때까지(평면 → 재묶음 이동 0, FOLDER-AC-08). */
+function isListLoading({ spaces, listState = 'ready', folderApi, folders }: SidebarProps): boolean {
+  const foldersLoading = folderApi !== undefined && folders?.status === 'loading' && listState !== 'error';
+  return (listState === 'loading' && spaces.length === 0) || (foldersLoading && spaces.length > 0);
+}
+
 /** 목록 본문: 로딩·오류·빈(관리자/비관리자)·기본(UI_STATES §2-3). */
 function SpaceListBody(props: SidebarProps & { readonly folderCreate: FolderCreateLink; readonly railFocus: RailFocusWithin }) {
   const { spaces, listState = 'ready', account } = props;
   // QA14: 실제 목록과 같은 컨테이너·클래스(.space-sections > ul.space-list > .space-item) — 여백·폭·높이(반응형 포함)를 같은 규칙에서.
-  // §2-22-3 로딩: 대화 목록과 폴더 첫 조회가 둘 다 끝날 때까지 Skeleton(평면 → 재묶음 이동 0, FOLDER-AC-08).
-  const foldersLoading = props.folderApi !== undefined && props.folders?.status === 'loading' && listState !== 'error';
-  const loading = (listState === 'loading' && spaces.length === 0) || (foldersLoading && spaces.length > 0);
+  const loading = isListLoading(props);
   // RAIL-FLY(§2-3-1): wide 접힌 레일은 공간 행 대신 묶음 + 플라이아웃. compact·펼침은 아래 기존 목록 그대로.
   if (props.collapsed && props.compact !== true) {
     if (loading) {
@@ -212,7 +216,7 @@ function IconAction({ label, onClick, children, ref }: { readonly label: string;
  * CMP-02 Sidebar · CMP-03 SpaceList — `nav aria-label="공간"`(디자인 §7-2).
  * 상단 「채널 찾기」·「DM 시작」(+ owner 「채널 만들기」), 하단 「환경설정」 버튼 하나(2026-12-13 — 계정 카드·멤버 관리·로그인한 기기·로그아웃은 환경설정 Dialog 섹션).
  * W-11a(시안 01·04·09): 앱 심볼 헤더(compact는 「공간」 제목), 섹션 「채널」·「대화」.
- * 「새 폴더…」(UI_STATES §2-22-2 ★1): 상단 동작 줄 맨 오른쪽. 열림 상태는 여기, 만들기 Dialog는 FolderedSpaceList가 렌더한다.
+ * 「새 폴더…」(UI_STATES §2-22-2 ★1): 작업 버튼 묶음 맨 오른쪽. 열림 상태는 여기, 만들기 Dialog는 FolderedSpaceList가 렌더한다.
  */
 export function Sidebar(props: SidebarProps) {
   const { collapsed, account } = props;
@@ -222,7 +226,35 @@ export function Sidebar(props: SidebarProps) {
   const railFocus = useRailFocusHandoff(nav, collapsed && props.compact !== true);
   // 폴더 목록이 그려질 때만(조회 성공·펼친 사이드바·대화 1개 이상) — 로딩·조회 실패·레일이면 0(UI_STATES 1601).
   const folderCreateShown = !collapsed && props.folderApi !== undefined && props.folders?.status === 'ready' && props.spaces.length > 0;
+  // compact 머리는 오른쪽 정렬이라 버튼이 늦게 나타나면 앞 버튼들이 왼쪽으로 밀린다 — 나타날 수 있는 동안만 같은 크기의 자리를 둔다.
+  const folderSlotShown = props.compact === true && props.folderApi !== undefined && props.folders !== undefined && props.folders.status !== 'error' && isListLoading(props);
   const folderCreate: FolderCreateLink = { open: createFolderOpen, onClosed: () => setCreateFolderOpen(false), button: createFolderButton };
+  // 공간 작업 버튼은 한 번만 정의해 한 곳에만 그린다: compact = 「공간」 머리 오른쪽, 그 밖 = 상단 동작 줄 끝(UI_STATES §2-22-2).
+  const spaceTools = (
+    <>
+      {props.onBrowseChannels && (
+        <IconAction label={SIDEBAR_COPY.browseChannels} onClick={props.onBrowseChannels}>
+          <HashIcon />
+        </IconAction>
+      )}
+      {props.onStartDm && (
+        <IconAction label={SIDEBAR_COPY.startDm} onClick={props.onStartDm}>
+          <MessageSquareIcon />
+        </IconAction>
+      )}
+      {account?.role === 'owner' && props.onCreateChannel && (
+        <IconAction label={SIDEBAR_COPY.createChannel} onClick={props.onCreateChannel}>
+          <PlusIcon />
+        </IconAction>
+      )}
+      {folderCreateShown && (
+        <IconAction ref={createFolderButton} label={SIDEBAR_FOLDER_COPY.create} onClick={() => setCreateFolderOpen(true)}>
+          <FolderPlusIcon />
+        </IconAction>
+      )}
+      {folderSlotShown && <span className="sidebar-tools-slot" aria-hidden="true" />}
+    </>
+  );
   return (
     <nav ref={nav} className="sidebar" aria-label={SIDEBAR_SHELL_COPY.spaces} data-collapsed={collapsed ? 'true' : 'false'}>
       <header className="sidebar-header">
@@ -239,6 +271,7 @@ export function Sidebar(props: SidebarProps) {
             <PanelLeftIcon />
           </IconAction>
         )}
+        {props.compact === true && <div className="sidebar-tools">{spaceTools}</div>}
       </header>
       {/* 「검색」 내비(CMP-44, 옛 「이동…」 자리) + 공간 작업은 아이콘 버튼(접근 이름 = 기존 문구, 툴팁 같은 값). */}
       <div className="sidebar-actions">
@@ -297,26 +330,7 @@ export function Sidebar(props: SidebarProps) {
             <span className={collapsed ? 'visually-hidden' : 'sidebar-saved-text'}>{REMINDER_COPY.screenTitle}</span>
           </a>
         )}
-        {props.onBrowseChannels && (
-          <IconAction label={SIDEBAR_COPY.browseChannels} onClick={props.onBrowseChannels}>
-            <HashIcon />
-          </IconAction>
-        )}
-        {props.onStartDm && (
-          <IconAction label={SIDEBAR_COPY.startDm} onClick={props.onStartDm}>
-            <MessageSquareIcon />
-          </IconAction>
-        )}
-        {account?.role === 'owner' && props.onCreateChannel && (
-          <IconAction label={SIDEBAR_COPY.createChannel} onClick={props.onCreateChannel}>
-            <PlusIcon />
-          </IconAction>
-        )}
-        {folderCreateShown && (
-          <IconAction ref={createFolderButton} label={SIDEBAR_FOLDER_COPY.create} onClick={() => setCreateFolderOpen(true)}>
-            <FolderPlusIcon />
-          </IconAction>
-        )}
+        {props.compact !== true && spaceTools}
       </div>
       <SpaceListBody {...props} folderCreate={folderCreate} railFocus={railFocus} />
       {!collapsed && props.statusLayer}
