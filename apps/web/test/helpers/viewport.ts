@@ -29,6 +29,7 @@ export function setCoarsePointer(next: boolean): void {
 export function evaluate(query: string, width: number): boolean {
   if (query === COARSE) return coarse;
   if (query === STANDALONE_QUERY) return standalone;
+  if (query === '(prefers-reduced-motion: reduce)') return false;
   const le = LE.exec(query);
   if (le) return width <= Number(le[1]);
   const ge = GE.exec(query);

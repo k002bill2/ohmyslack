@@ -136,8 +136,7 @@
   min-height: 44px;
 }
 /*
- * compact 「공간」 화면(UI_STATES §2-16-4): 머리(톱니) → 작업 버튼 줄 → 목록 → 하단 바. 하층(.edge-underlay) 안 사이드바도 같은 모양.
- * 바는 흐름 안에 둔다 — 고정 배치는 하층의 transform이 기준이 되어 목록이 바 밑으로 들어간다.
+ * compact 「공간」 화면(UI_STATES §2-16-4): 머리(톱니) → 작업 버튼 줄 → 목록. 하층(.edge-underlay) 안 사이드바도 같은 모양.
  */
 [data-layout='compact'] .sidebar .sidebar-header {
   padding: var(--space-2) var(--space-1) var(--space-1) var(--space-4);
@@ -155,33 +154,99 @@
   gap: var(--space-1);
   padding: 0 var(--space-1) var(--space-1);
 }
+/*
+ * 하단 바(UI_STATES §2-16-4): 셸의 직계 자식 1개가 화면 위에 떠 있다. 아래 안전 영역은 --bar-bottom에 한 번만.
+ * --bar-h는 TabBar가 잰 높이로 바꿔 쓴다(여기 값은 재기 전 초기값). --bar-reserve = 화면 끝이 비워 둘 자리.
+ */
+.app-shell[data-layout='compact'] {
+  position: relative;
+  --bar-h: 3.6rem;
+  --bar-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+  --bar-reserve: calc(var(--bar-h) + var(--bar-bottom) + var(--space-2));
+}
+.app-shell[data-layout='compact'] > .tab-bar {
+  position: absolute;
+  grid-row: 1 / -1;
+  grid-column: 1 / -1;
+  z-index: 3;
+  inset-inline: var(--space-3);
+  bottom: var(--bar-bottom);
+  box-sizing: border-box;
+  padding: var(--space-1);
+  border: 1px solid var(--border-subtle);
+  /* 글자 100%(높이 57.6px)에서는 알약. 200%에서는 32px에서 멈춰 모서리가 끝 칸을 깎지 않는다. */
+  border-radius: 32px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-float);
+}
+/* 유리 면: 흐림을 지원할 때만 반투명, 투명도 줄이기·고대비에서는 다시 불투명. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .app-shell[data-layout='compact'] > .tab-bar {
+    background: color-mix(in srgb, var(--bg-elevated) 40%, transparent);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .app-shell[data-layout='compact'] > .tab-bar {
+    background: var(--bg-elevated);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* 바가 뜬 화면의 스크롤 상자: 마지막 항목과 포커스가 바 위로 올라온다. */
+.app-shell[data-layout='compact'] :is(.space-sections, .saved-body, .search-page-body, .space-screen, .member-admin-screen, .left-channel-notice, .sidebar > .empty-state) {
+  padding-bottom: calc(var(--bar-reserve) + var(--space-2));
+  scroll-padding-bottom: calc(var(--bar-reserve) + var(--space-2));
+}
 [data-layout='compact'] .sidebar-bar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(3.5rem, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0;
-  margin-top: auto;
-  padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
+  padding: 0;
 }
 /* 세 열: 배지가 짧으면 글리프가 정중앙, 길면 필요한 만큼만 왼쪽으로 밀린다. */
 [data-layout='compact'] .sidebar-bar > .sidebar-saved {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(min-content, 1fr);
   grid-template-rows: 1.25rem auto;
   align-content: center;
   gap: var(--space-1) 0;
   padding: var(--space-1) 0;
+  border-radius: calc(32px - var(--space-1));
   font-size: var(--text-xs);
   line-height: var(--leading-tight);
   text-align: center;
 }
+/* 지금 칸: 면이 아니라 라벨 아래 선 + 굵은 라벨 — 반투명 면 위에서도 읽힌다. */
+[data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page'] {
+  background: none;
+}
+[data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: calc(50% - var(--space-2));
+  width: var(--space-4);
+  height: 3px;
+  border-radius: 3px;
+  background: var(--text);
+  box-shadow: 0 0 2px 1px var(--bg-elevated);
+}
+@media (forced-colors: active) {
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page']::before {
+    background: CanvasText;
+  }
+}
 [data-layout='compact'] .sidebar-bar > .sidebar-saved > :is(svg, .sidebar-search-glyph, .sidebar-status-glyph) {
   grid-area: 1 / 2;
 }
+/* 후광(글리프·라벨): 바 뒤에 어두운 면(라이트)·밝은 면(다크)이 비칠 때 둘레를 면색으로 받친다. */
 [data-layout='compact'] .sidebar-bar > .sidebar-saved svg {
   width: 1.25rem;
   height: 1.25rem;
+  filter: drop-shadow(0 0 2px var(--bg-elevated)) drop-shadow(0 0 2px var(--bg-elevated));
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved > .sidebar-search-glyph {
   color: inherit;
@@ -191,6 +256,14 @@
   grid-area: 2 / 1 / auto / -1;
   width: 0;
   min-width: 100%;
+  font-weight: 500;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-shadow: 0 0 2px var(--bg-elevated), 0 0 3px var(--bg-elevated), 0 0 3px var(--bg-elevated);
+}
+[data-layout='compact'] .sidebar-bar > .sidebar-saved[aria-current='page'] > .sidebar-saved-text {
+  font-weight: 700;
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved > .unread-badge {
   grid-area: 1 / 3;
@@ -198,13 +271,41 @@
   margin-left: 2px;
   font-size: var(--text-xs);
 }
-/* 칸 간격이 0이라 바깥 링은 옆 칸 배지를 덮는다. 안쪽 링에 자기 배지가 깔리지 않게 여백을 총량 그대로 오른쪽으로 옮긴다. */
+/* 칸 간격이 0이라 바깥 링은 옆 칸 배지를 덮는다. 안쪽 링에 자기 배지가 깔리지 않게 여백을 총량 그대로 오른쪽으로 옮기고, 링이 보일 때만 반경을 줄여 곡선도 배지를 비켜 간다. 두 겹(--text + --bg-elevated)이라 뒤에 무엇이 비쳐도 구별된다. */
 [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible {
+  outline-color: var(--text);
   outline-offset: -2px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 4px var(--bg-elevated);
 }
 [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible > .unread-badge {
   margin-left: 0;
   margin-right: 2px;
+}
+/* 큰 글자(기본 글자 200%의 390px): 글리프와 배지가 한 줄에 들어가지 않는다 — 배지가 있으면 글리프 자리를 배지가 쓴다. */
+@media (width < 16rem) {
+  .app-shell[data-layout='compact'] > .tab-bar {
+    inset-inline: 8px;
+    padding: 4px;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved {
+    align-content: start;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved:has(> .unread-badge) > :is(svg, .sidebar-search-glyph, .sidebar-status-glyph) {
+    display: none;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved > .unread-badge {
+    grid-area: 1 / 1 / auto / -1;
+    justify-self: center;
+    padding-inline: 0;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved > .unread-badge,
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible > .unread-badge {
+    margin: 0;
+  }
+  [data-layout='compact'] .sidebar-bar > .sidebar-saved:focus-visible {
+    border-radius: 18px;
+  }
 }
 .sidebar-search-glyph {
   display: inline-flex;
@@ -763,6 +864,81 @@
   border-radius: var(--radius-xl);
 }
 
+/*
+ * 대화·스레드의 하단 바(UI_STATES §2-16-4): 작성기 도크가 바 자리를 비우고 안전 영역은 바만 센다. 터치 기기에서 입력 중이면 바를 숨기고
+ * 도크를 되돌린다 — 바와 도크가 어긋나지 않게 조건은 셸 한 곳에서 판정하고 결과만 변수로 내려보낸다.
+ * --bar-transition 기본값은 none — 0초 전환으로 바꾸면 이미 도는 200ms 전환이 취소되지 않아, 화면이 바뀐 뒤 바의 링크가 포커스를 못 받는다.
+ */
+.app-shell[data-layout='compact'] {
+  --bar-visibility: visible;
+  --bar-transition: none;
+  --bar-opacity: 1;
+  --bar-hit: auto;
+  --dock-end: var(--bar-reserve);
+  --composer-end: 0px;
+}
+.app-shell[data-layout='compact'] > .tab-bar {
+  visibility: var(--bar-visibility);
+  opacity: var(--bar-opacity);
+  pointer-events: var(--bar-hit);
+  transition: var(--bar-transition);
+}
+.app-shell[data-layout='compact'] [data-composer] {
+  padding-bottom: var(--dock-end);
+}
+.app-shell[data-layout='compact'] [data-composer] > :is(.composer, .composer-notice) {
+  margin-bottom: var(--composer-end);
+}
+.app-shell[data-layout='compact'] .conversation-pane > .composer-notice {
+  margin-bottom: var(--bar-reserve);
+}
+/* 머리 메뉴는 낮은 가로 화면에서 바와 만난다 — 메뉴가 위. */
+.app-shell[data-layout='compact'] .header-menu > :is(.msg-menu, .sidebar-menu) {
+  z-index: 4;
+}
+@media (hover: none) and (pointer: coarse) {
+  /* 입력이 있는 화면에서 다시 나타날 때만 늦춘다 — 포커스가 빠지는 순간 바가 손가락 밑으로 들어오지 않게. */
+  .app-shell[data-layout='compact']:has([data-composer], input:not([type='checkbox'], [type='radio'], [type='button'], [type='file']), textarea) {
+    --bar-transition: visibility 0s 200ms;
+  }
+  /* 검색 화면: 필터 팝업은 누르는 순간 닫힌다 — 손을 떼기 전에 바가 들어오지 않게 길게 누르기 판정(약 500ms)보다 늦춘다. */
+  .app-shell[data-layout='compact']:has(.search-filter-slot .search-filter-chips) {
+    --bar-transition: visibility 0s 600ms;
+  }
+  .app-shell[data-layout='compact']:has([data-composer]:focus-within, input:not([type='checkbox'], [type='radio'], [type='button'], [type='file']):focus, textarea:focus, [contenteditable='true']:focus) {
+    --bar-visibility: hidden;
+    --bar-transition: none;
+    --dock-end: 0px;
+    --composer-end: calc(var(--space-3) + env(safe-area-inset-bottom));
+  }
+  /* 외장 키보드: 작성기 버튼에 있으면 바로 보인다 — 다음 Tab이 바에 닿는다. */
+  .app-shell[data-layout='compact']:has([data-composer] button:focus-visible) {
+    --bar-visibility: visible;
+    --bar-transition: none;
+    --dock-end: var(--bar-reserve);
+    --composer-end: 0px;
+  }
+}
+/* 검색 필터 팝업·드롭다운이 열린 동안(터치·마우스 모두): 바가 그 안의 버튼을 덮지 않게 숨긴다. 부모까지 적어 위 지연 규칙을 이긴다. */
+.app-shell[data-layout='compact']:has(.search-filter-slot .search-filter-pop, .search-field .search-dropdown) {
+  --bar-visibility: hidden;
+  --bar-transition: none;
+}
+/* 외장 키보드로 팝업의 마지막 칸에 있으면 보이지도 눌리지도 않은 채 Tab만 받는다 — 바로 옮기면 팝업이 닫혀 바가 보인다. */
+.app-shell[data-layout='compact']:has(.search-filter-pop :is(button, .search-filter-list):focus-visible) {
+  --bar-visibility: visible;
+  --bar-transition: none;
+  --bar-opacity: 0;
+  --bar-hit: none;
+}
+@media (pointer: fine) {
+  .app-shell[data-layout='compact']:has(.search-filter-pop .search-filter-find:focus-visible) {
+    --bar-visibility: visible;
+    --bar-transition: none;
+    --bar-opacity: 0;
+    --bar-hit: none;
+  }
+}
 
 /*
  * R5 모바일 시안(아티팩트 7266210d 재반영 「모바일 · 대화 본문」): 머리는 ‹ + 「제목 / 보조 줄」 두 줄 + 옅은 면 더보기,
@@ -1093,9 +1269,6 @@ body[data-dnd-cursor='no-drop'] * {
   transition: transform var(--motion-base) ease-out;
 }
 /* 하층·막은 패널 행(배너·안전 영역 제외)에 겹친다. 첫 판정(data-edge-layer) 전에는 숨긴다 — 끌리는 화면이 아직 위로 올라오지 않았다. */
-.app-shell[data-layout='compact']:has(> .edge-underlay) {
-  position: relative;
-}
 .edge-underlay,
 .edge-underlay-scrim {
   position: absolute;

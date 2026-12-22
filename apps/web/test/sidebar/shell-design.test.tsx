@@ -5,7 +5,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Space } from '../../src/data';
-import { Sidebar } from '../../src/features/sidebar';
+import { Sidebar, TabBar } from '../../src/features/sidebar';
 import { CONNECTION_TEXT, ConnectionBanner } from '../../src/features/sync';
 import { APP_NAME, SIDEBAR_TOGGLE_COPY } from '../../src/ui/copy.js';
 
@@ -79,8 +79,10 @@ describe('사이드바 셸(시안 01·04)', () => {
     link.click();
     expect(open).toHaveBeenCalledTimes(1);
     rerender(<Sidebar spaces={spaces} selectedId={null} collapsed={false} compact onSelect={() => {}} onOpenSearch={open} searchCurrent />);
-    expect(screen.getByRole('link', { name: '검색' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('link', { name: '검색' })).toBeNull();
     expect(within(container.querySelector('.sidebar-header') as HTMLElement).queryByRole('button', { name: '검색' })).toBeNull();
+    rerender(<TabBar spaces={spaces} onOpenSearch={open} searchCurrent />);
+    expect(screen.getByRole('link', { name: '검색' }).getAttribute('aria-current')).toBe('page');
     rerender(<Sidebar spaces={spaces} selectedId={null} collapsed={false} onSelect={() => {}} />);
     expect(screen.queryByRole('link', { name: '검색' })).toBeNull();
   });
