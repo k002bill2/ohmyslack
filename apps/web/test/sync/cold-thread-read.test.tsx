@@ -570,12 +570,19 @@ describe('FR-SYNC-03 compact 알림 스레드 진입 중 대화 본문은 읽음
       expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
     });
 
-    it.each([800, 1280])('폭 %i: 대화가 계속 보여 읽음이 나가고, 그 뒤 좁아져 스레드가 덮어도 남는다', async (width) => {
+    it.each([800, 1280])('폭 %i: 스레드가 열려도 대화가 계속 보여 읽음이 나간다', async (width) => {
       const w = await failedShown(width);
       await rootArrives(w);
       expect(threadPanel()).not.toBeNull();
       expect(pane()).not.toBeNull();
+      expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
+    });
+
+    it.each([800, 1280])('폭 %i에서 본 위치는 390으로 좁아진 뒤 스레드가 덮어도 남는다', async (width) => {
+      const w = await failedShown(width);
       await act(async () => resizeTo(390));
+      await rootArrives(w);
+      expect(threadPanel()).not.toBeNull();
       expect(pane()).toBeNull();
       expect((await w.reads()).conversation).toEqual([CONVERSATION_READ]);
     });

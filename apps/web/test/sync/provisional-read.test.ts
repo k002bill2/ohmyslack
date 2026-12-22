@@ -97,6 +97,24 @@ describe('FR-SYNC-03 잠정 대화 읽음', () => {
     expect(w.puts).toEqual(['conv:7']);
   });
 
+  it('잠정 6 뒤에 정상으로 8을 봤으면 8 한 번만 보낸다', async () => {
+    const w = await world();
+    w.seenWaiting(6);
+    w.seen(8);
+    await w.run();
+    await w.run();
+    expect(w.puts).toEqual(['conv:8']);
+  });
+
+  it('삭제된 대화의 잠정 위치는 보내지 않는다', async () => {
+    const w = await world();
+    w.seenWaiting(7);
+    w.server.socket.push({ type: 'conversation.deleted', conversation_id: CONV });
+    await settle();
+    await w.run();
+    expect(w.puts).toEqual([]);
+  });
+
   it('잠정 7 뒤에 정상으로 본 7은 덮여도 보낸다', async () => {
     const w = await world();
     w.seenWaiting(7);
