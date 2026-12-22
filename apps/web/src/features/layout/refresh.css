@@ -1006,11 +1006,49 @@ body[data-dnd-cursor='no-drop'] * {
   background: var(--bg-app);
 }
 
-/* T7 콜드 창 앱 안 가장자리 스와이프 뒤로: 끌리는 최상단 화면(스레드·대화) — 아래 화면이 없으므로 현재 배경 + 그림자만. 위치는 JS가 transform으로. */
+/* T7 콜드 창 앱 안 가장자리 스와이프 뒤로: 끌리는 최상단 화면(스레드·대화) 아래에 돌아갈 화면을 표시 전용 하층(.edge-underlay, inert)으로 깐다 — 하층 시차·막은 JS가 진행률로. 끌린 화면은 배경 + 그림자 + 왼쪽 1px 경계(음수 margin으로 내용 위치는 그대로). */
 .app-shell[data-layout='compact'] > [data-edge-swipe] {
+  z-index: 1;
+  margin-inline-start: -1px;
+  border-inline-start: 1px solid var(--border-subtle);
   background: var(--bg-app);
   box-shadow: var(--shadow-overlay);
 }
 .app-shell[data-layout='compact'] > [data-edge-swipe='settle'] {
   transition: transform var(--motion-base) ease-out;
+}
+/* 하층·막은 패널 행(배너·안전 영역 제외)에 겹친다. 첫 판정(data-edge-layer) 전에는 숨긴다 — 끌리는 화면이 아직 위로 올라오지 않았다. */
+.app-shell[data-layout='compact']:has(> .edge-underlay) {
+  position: relative;
+}
+.edge-underlay,
+.edge-underlay-scrim {
+  position: absolute;
+  inset: 0;
+  grid-column: 1 / 2;
+  z-index: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.edge-underlay {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--bg-app);
+}
+.app-shell[data-layout='compact'] > .edge-underlay > .sidebar {
+  background: var(--bg-elevated);
+}
+.edge-underlay-scrim {
+  background: rgb(0 0 0);
+}
+.edge-underlay[data-edge-layer],
+.edge-underlay-scrim[data-edge-layer] {
+  visibility: visible;
+}
+.edge-underlay[data-edge-layer='settle'] {
+  transition: transform var(--motion-base) ease-out;
+}
+.edge-underlay-scrim[data-edge-layer='settle'] {
+  transition: opacity var(--motion-base) ease-out;
 }

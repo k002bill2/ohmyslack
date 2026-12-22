@@ -38,7 +38,7 @@ import { initialShellState, shellReducer, adjacentSpace, type ShellState } from 
 import { useSplit } from './useSplit.js';
 import { hasOpenParam, openAssignTarget, openThreadTarget } from './open-target.js';
 import { usePushOpenMessage } from './push-open-message.js';
-import { edgeGuardOn, isStandalone, useEdgeSwipeBack, useEdgeSwipeGuard } from './edge-swipe-guard.js';
+import { edgeGuardOn, isStandalone, useEdgeSwipeBack, useEdgeSwipeGuard, type EdgeUnderlay } from './edge-swipe-guard.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
 import { VoiceEngineContext, useVoiceSupport } from '../voice/index.js';
@@ -119,6 +119,19 @@ function nextChannelAfterDelete(order: readonly string[], id: string, now: reado
   const pick = (ids: readonly string[]) => ids.map((x) => alive.get(x)).find((s) => s !== undefined);
   if (at < 0) return pick(order) ?? [...alive.values()][0];
   return pick(order.slice(at + 1)) ?? pick([...order.slice(0, at)].reverse());
+}
+
+/** F1: 스레드를 닫은 뒤 포커스를 받을 원문의 요소. */
+function replyTargetIn(scope: HTMLElement | null, rootId: string): HTMLElement | null {
+  const id = CSS.escape(rootId);
+  return (
+    scope?.querySelector<HTMLElement>(`[data-reply-for="${id}"]`) ??
+    // 삭제된 원문은 「답글」이 없다(§2-5) → 연 버튼 CMP-14로(UI_STATES F1 「또는 연 버튼」).
+    scope?.querySelector<HTMLElement>(`[data-thread-summary-for="${id}"]`) ??
+    // compact는 인라인 「답글」이 없다(시안 08 액션 시트) — 원문 항목 자체로(W-11d).
+    scope?.querySelector<HTMLElement>(`[data-message-id="${id}"]`) ??
+    null
+  );
 }
 
 function spaceTitle(space: Space): string {
@@ -226,6 +239,8 @@ function ConversationPane(props: {
   readonly deletion?: HeaderDelete;
   /** FR-CONV-07 헤더 더보기 「폴더로 이동…」(폴더 조회 ready일 때만). 채널·참여 중일 때만 항목이 생긴다. */
   readonly folderMove?: HeaderFolderMove;
+  /** 앱 안 스와이프로 닫는(닫은) 스레드 원문 id(T7) — 첫 위치를 그 원문이 보이는 곳으로. 하층과 착지 화면이 같은 규칙이라 바뀔 때 점프가 없다. */
+  readonly landOnRoot?: string;
   /** compact 대화 머리 진행 현황 칩(UI_STATES §2-24-21) — 머리 오른쪽 끝(Tab 순서 마지막). 호출자가 표시 조건을 판정한다. */
   readonly statusChip?: ReactNode;
 }) {
@@ -253,6 +268,18 @@ function ConversationPane(props: {
   const onPinScroll = usePinBottom(list, space.id);
   // 위쪽 상태 행·이전 페이지가 앞에 붙거나 위쪽 이미지가 늦게 커져도 보던 메시지가 그대로(하단 고정 다음 — 고정이면 pin이 이긴다).
   const recordAnchor = useScrollAnchor(list, space.id);
+  // T7: 맨 아래 고정 다음에 — 스레드를 닫으면 받을 포커스(F1)가 화면 밖이면 브라우저처럼 가운데로 옮기고, 고정·앵커를 그 위치로 다시 정한다.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (props.landOnRoot === undefined || el === null) return;
+    const target = replyTargetIn(el, props.landOnRoot)?.getBoundingClientRect();
+    const view = el.getBoundingClientRect();
+    if (target === undefined || (target.top >= view.top && target.bottom <= view.bottom)) return;
+    el.scrollTop += (target.top + target.bottom - view.top - view.bottom) / 2;
+    onPinScroll();
+    recordAnchor();
+    // 마운트 때 한 번 — 이후 위치는 사용자 스크롤이 정한다.
+  }, []);
   // menu-bots-touch-focus: 봇 추가·제거는 머리 「대화 더보기」 메뉴 항목(머리 버튼 줄 없음 — 390도 한 줄).
   const botMenu = useBotChannelMenu(props.botControl, space.id);
   // focus-after-leave: 나가기 성공 뒤 사라진 「대화 더보기」 대신 머리 「다시 참여」로(BODY 유실 방지).
@@ -639,6 +666,10 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   /** compact 대화·저장 목록 「뒤로」로 사이드바에 돌아온 뒤 포커스할 행(방금 연 대화 id, 없으면 첫 대상). */
   const sidebarFocus = useRef<{ conversationId: string | null; search?: true; status?: true } | null>(null);
   const shell = useRef<HTMLDivElement>(null);
+  /** T7 앱 안 스와이프 하층을 띄운 화면(스레드 원문 id 또는 대화 id). 그 화면이 아직 맨 위일 때만 그린다. */
+  const [edgeUnderlayOf, setEdgeUnderlayOf] = useState<string | null>(null);
+  /** 스와이프로 방금 닫은 스레드 원문 id — 착지한 대화의 첫 위치(`landOnRoot`)용, 착지 effect가 비운다. */
+  const landedRoot = useRef<string | null>(null);
   const focusAfterDelete = useRef(false);
   const prevThread = useRef<string | null>(null);
   const focusComposer = useRef(false);
@@ -779,16 +810,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   useEffect(() => {
     const prev = prevThread.current;
     prevThread.current = state.threadRootId;
-    if (prev !== null && state.threadRootId === null) {
-      // 삭제된 원문은 「답글」이 없다(§2-5) → 연 버튼 CMP-14로(UI_STATES F1 「또는 연 버튼」).
-      const id = CSS.escape(prev);
-      const target =
-        shell.current?.querySelector<HTMLElement>(`[data-reply-for="${id}"]`) ??
-        shell.current?.querySelector<HTMLElement>(`[data-thread-summary-for="${id}"]`) ??
-        // compact는 인라인 「답글」이 없다(시안 08 액션 시트) — 원문 항목 자체로(W-11d).
-        shell.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
-      target?.focus();
-    }
+    landedRoot.current = null;
+    if (prev !== null && state.threadRootId === null) replyTargetIn(shell.current, prev)?.focus();
   }, [state.threadRootId]);
 
   // 주소 ← 선택 대화. 첫 실행은 replace(로그인 직후 `/login` 등 정규화), 이후 선택 변경은 push(UI_STATES §3-3 T1).
@@ -1214,13 +1237,13 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
     openStatus();
     statusChipOrigin.current = origin;
   };
-  const sidebar = (
+  const sidebarWith = (selectedId: string | null) => (
     <Sidebar
       spaces={snap.spaces}
       {...(dataSource.sidebarFolders === undefined || snap.sidebarFolders === undefined
         ? {}
         : { folders: snap.sidebarFolders, folderApi: dataSource.sidebarFolders, announce: setAnnouncement })}
-      selectedId={settings === 'saved' || settings === 'unreads' || settings === 'reminders' || settings === 'search' || settings === 'status' ? null : state.conversationId}
+      selectedId={selectedId}
       collapsed={collapsed}
       {...(savedApi === undefined
         ? {}
@@ -1314,6 +1337,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(preferenceSections.length > 0 ? { onOpenPreferences: () => setOverlay('preferences') } : {})}
     />
   );
+  const sidebar = sidebarWith(settings === 'saved' || settings === 'unreads' || settings === 'reminders' || settings === 'search' || settings === 'status' ? null : state.conversationId);
   const spacePanel = panel !== null && (
     <SpacePanel
       kind={panel}
@@ -1591,18 +1615,32 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
           dataSource.uploadAttachment?.(space.id, file, options) ?? Promise.resolve({ ok: false as const, status: 'network' as const });
   // T7 콜드 창 앱 안 가장자리 스와이프 뒤로: 홈 화면 앱·compact·시스템 뒤로 항목 없음, 스레드 또는 대화 화면만(설정·패널·오버레이·목록은 0).
   const edgeBackScreen = standalone && bp === 'compact' && !canSystemBack && overlay === null && settings === null && panel === null && !missingShown;
+  const inShell = (selector: string) => () => shell.current?.querySelector<HTMLElement>(`:scope > ${selector}`) ?? null;
+  const underlayFor = (id: string, thread: boolean): EdgeUnderlay => ({
+    show: () => setEdgeUnderlayOf(id),
+    hide: (landed) => {
+      if (landed && thread) landedRoot.current = id;
+      setEdgeUnderlayOf(null);
+    },
+    layer: inShell('.edge-underlay'),
+    scrim: inShell('.edge-underlay-scrim'),
+  });
+  // 저장·새 글 등 목록에서 연 대화의 「뒤로」는 공간 목록이 아니다 — 그때는 하층 없음.
+  const backToList = space !== undefined && state.threadRootId === null && openedFromSaved.current !== space.id;
   useEdgeSwipeBack(
     !edgeBackScreen
       ? null
       : threadOpen
-        ? { surface: () => shell.current?.querySelector<HTMLElement>(':scope > .thread-panel') ?? null, onBack: closeThread }
+        ? { surface: inShell('.thread-panel'), onBack: closeThread, underlay: underlayFor(root.id, true) }
         : space !== undefined
-          ? { surface: () => shell.current?.querySelector<HTMLElement>(':scope > main.conversation-pane') ?? null, onBack: backFromConversation }
+          ? { surface: inShell('main.conversation-pane'), onBack: backFromConversation, ...(backToList ? { underlay: underlayFor(space.id, false) } : {}) }
           : null,
   );
-  const pane = space && (
+  /** `displayOnly` = 스와이프 하층(T7): 읽음 보고·이전 페이지 요청·열린 스레드 강조 없음. */
+  const paneWith = (displayOnly: boolean, landOnRoot: string | null) => space && (
     <ConversationPane
       space={space}
+      {...(landOnRoot === null ? {} : { landOnRoot })}
       {...(bp === 'compact' && dataSource.refreshStatusBoards !== undefined && settings !== 'status' && (snap.statusBoards?.boards?.length ?? 0) > 0 && statusSummary.open > 0
         ? { statusChip: <StatusBoardHeaderChip summary={statusSummary} onOpen={openStatusFromChip} cap={BADGE_CAP} /> }
         : {})}
@@ -1635,14 +1673,14 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       }}
       {...(membership === undefined ? {} : { membership })}
       {...(botControl === undefined ? {} : { botControl })}
-      onSeen={(seq) => dataSource.markRead?.(space.id, null, seq)}
+      {...(displayOnly ? {} : { onSeen: (seq: number) => dataSource.markRead?.(space.id, null, seq) })}
       {...(bp === 'wide' && threadOpen ? { onCloseThread: closeThread } : {})}
-      {...(threadOpen && state.threadRootId !== null ? { openThreadRootId: state.threadRootId } : {})}
+      {...(threadOpen && state.threadRootId !== null && !displayOnly ? { openThreadRootId: state.threadRootId } : {})}
       holding={snap.connection === 'catching-up'}
       historyReady={historyReady}
       {...(snap.olderHistory?.conversationId === space.id ? { olderHistory: snap.olderHistory } : {})}
-      {...(dataSource.loadOlder === undefined ? {} : { onLoadOlder: () => dataSource.loadOlder?.(space.id) })}
-      {...(dataSource.reachOlder === undefined ? {} : { onReachOlder: reachFor(space.id, highlighted) })}
+      {...(dataSource.loadOlder === undefined || displayOnly ? {} : { onLoadOlder: () => dataSource.loadOlder?.(space.id) })}
+      {...(dataSource.reachOlder === undefined || displayOnly ? {} : { onReachOlder: reachFor(space.id, highlighted) })}
       offline={snap.connection === 'offline'}
       {...(bp === 'compact' ? {} : { onShortcuts: () => setOverlay('shortcuts') })}
       {...(space.bot === true && pushEnv !== null && dataSource.push ? { onNotifications: () => setOverlay('notifications') } : {})}
@@ -1650,6 +1688,17 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {...(snap.account === undefined ? {} : { selfName: snap.account.displayName })}
       {...(deletion === undefined ? {} : { deletion })}
     />
+  );
+  const pane = paneWith(false, landedRoot.current);
+  // T7 앱 안 스와이프 하층: 끌리는 화면 뒤 형제로 둔다(앞에 두면 셸의 첫 일치 조회가 하층을 잡는다). 설치 카드는 standalone에 없어 뺀다.
+  const underlayScreen = !edgeBackScreen || edgeUnderlayOf === null ? null : threadOpen ? edgeUnderlayOf === root.id && paneWith(true, root.id) : edgeUnderlayOf === space?.id && sidebarWith(null);
+  const edgeUnderlay = underlayScreen && (
+    <>
+      <div className="edge-underlay" inert aria-hidden="true">
+        {underlayScreen}
+      </div>
+      <div className="edge-underlay-scrim" aria-hidden="true" />
+    </>
   );
   const missing = missingShown && (
     <MissingConversation
@@ -1721,6 +1770,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
           {overlay === 'shortcuts' && <ShortcutsDialog onClose={() => setOverlay(null)} />}
         </>
       )}
+      {edgeUnderlay}
       {/* 알림 설정은 compact(iPhone 홈 화면 앱)에서도 연다 — 위 오버레이 묶음은 compact에서 그리지 않는다. */}
       {overlay === 'notifications' && pushEnv !== null && dataSource.push && (
         <PushDialog env={pushEnv} server={dataSource.push} onClose={() => setOverlay(null)} />
