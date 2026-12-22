@@ -17,40 +17,41 @@
 | 용도 | 값 | 출처 |
 |---|---|---|
 | 말풍선 | `#02BDAE` | 영환님 Figma 원본 |
-| 날개(다크 심볼·아이콘) | `#F4F8FA` | 영환님 Figma 원본 |
+| 날개(다크 심볼) | `#F4F8FA` | 영환님 Figma 원본 |
 | 깃 선 | `#022331` | 영환님 Figma 원본 |
-| 앱 아이콘 타일 배경 | `#10182A` | 영환님 Figma 원본(앱 아이콘 시안) |
+| 앱 아이콘 타일 배경 | `#FFFFFF` | 영환님 지시 2026-12-21(앱 아이콘 라이트) |
+| any·파비콘 타일 외곽선 | `#E4E7EC` | 밝은 탭 바탕에서 흰 타일 경계 확보(maskable·apple-touch 제외) |
 | mono 심볼 | `#000000`(알파만 의미) | — (monochrome 아이콘은 알파 채널만 사용) |
 
 - 라이트 심볼(`symbol-light.svg`)은 Figma 라이트 변형 그대로(외곽선 포함 여러 색) — 값은 파일이 정본이다.
 - 그라데이션·그림자 없음. `check:design-tokens`는 `public/icons/*`의 경로만 검사하고 SVG 안 색은 스캔하지 않는다(토큰 추가 0).
-- 다크 탭 바탕에서 `#10182A` 타일 가장자리 대비가 낮아 파비콘 타일 경계가 흐리다(심볼 자체는 선명, logo-brand-cap 관찰).
+- 2026-12-21 영환님 지시로 앱 아이콘 타일을 흰 배경 + 라이트 심볼로 바꿨다. 흰 타일은 밝은 탭 바탕에서 경계가 사라져 any·파비콘에 `#E4E7EC` 외곽선(안쪽 8px 선 폭 16 = 32px 렌더 1px)을 넣었다. 어두운 바탕에서는 흰 타일이 그대로 구분된다.
 
 ## 3. 파일 목록
 
 | 파일 (`apps/web/public/` 기준) | 크기(px) | 바이트 | `purpose` / 용도 | sha256 |
 |---|---|---|---|---|
-| `icons/source.svg` | viewBox 512 | 2115 | any 타일 원본(rx 116, 심볼 scale 2.475) | `deb394fd5b737f936be6b552616aad468cf9a52fc6b302d168b2beb4b19ab1b1` |
-| `icons/maskable-source.svg` | viewBox 512 | 2061 | maskable·apple-touch 원본(전면 배경, 심볼 scale 2.3) | `7772c0d46ba77f08e2579151644de45bf747c9404e80d8e460c4c28641fd257a` |
+| `icons/source.svg` | viewBox 512 | 4154 | any 타일 원본(흰 타일 rx 116 + `#E4E7EC` 외곽선, 라이트 심볼 scale 1.107) | `89abf00b69c425f7a858f82d1b2ec56134c63806835378afb33b3c2bf6d44704` |
+| `icons/maskable-source.svg` | viewBox 512 | 3983 | maskable·apple-touch 원본(흰 전면, 라이트 심볼 scale 1.0) | `284fe51b541975f46a821142560ce85541cf9be5e7c5371190e6549315c419b7` |
 | `icons/symbol-light.svg` | viewBox 289×271 | 3649 | 로그인·사이드바 심볼(라이트) | `51948faa6e0bf6d8d34fb7e47a3ef9c4095d244d21654fee1dde65fabe4b8405` |
 | `icons/symbol-dark.svg` | viewBox 138×128 | 1754 | 로그인·사이드바 심볼(다크, `prefers-color-scheme: dark`) | `605227fb020c4a7fd1e75bdd99eb7b9968c33483bdc0538a208396ae02a36021` |
-| `icons/icon-192.png` | 192×192 | 8890 | `any` (모서리 투명) | `b309b840314448d6e5de0d1839ca791df8ba8ab29a94fbefa1c36d326c661353` |
-| `icons/icon-512.png` | 512×512 | 28418 | `any` (모서리 투명) | `abcce3a5f8f266cd84492693477aeb64ad19e3ec72a863ab61c24da87fc91c26` |
-| `icons/icon-maskable-512.png` | 512×512 | 22139 | `maskable` (전면 불투명) | `5926a97f104db178aeb9aa9862f6f9284a5d43d692e6ae9738a753927b346400` |
+| `icons/icon-192.png` | 192×192 | 10878 | `any` (모서리 투명) | `5b8c63bf79bfbc59376a39940d020f9eb504ce019dc73a3ab85b8dc3a82869ff` |
+| `icons/icon-512.png` | 512×512 | 34271 | `any` (모서리 투명) | `e9df2662236d4ca1d7da4dda90b9fd3939cf6c663f882b195189d76c9bd7db29` |
+| `icons/icon-maskable-512.png` | 512×512 | 24562 | `maskable` (전면 불투명) | `6ede6359472c882e428885cd8f6aaf7ee27d3b71168872deb9d5c33020dd2690` |
 | `icons/icon-mono.svg` | viewBox 512 | 1580 | `monochrome` (투명 배경 단색 실루엣, scale 2.3) | `06e979ebaf05a6cfc48678b893e4c4876abe4b28cc324b7deb574ee88630d55b` |
-| `icons/apple-touch-icon.png` | 180×180 | 6260 | apple-touch (maskable-source에서, 전면 불투명 — iOS가 라운드 처리) | `50296f5a00f6ad84341b16a845eada09b1d067cf2154fbbcb50a7f608a4261a2` |
-| `icons/favicon.svg` | viewBox 512 | 2002 | `<link rel="icon" type="image/svg+xml">` (source.svg와 같은 도형, 주석만 다름) | `3ce505016ac260d28db81c759b4be90c23d6691cb5c39493a29d587fb3d5cec6` |
-| `favicon.ico` | 32×32 | 4414 | 브라우저 기본 요청 경로(§2-3-2 예외 1개) | `9e647d70ae57080b5a1f77c0c67c31b16a630538f8b1e468b0f6865ae3da4bda` |
+| `icons/apple-touch-icon.png` | 180×180 | 6891 | apple-touch (maskable-source에서, 전면 불투명 — iOS가 라운드 처리) | `cd0e78d0e8497fb4223badb99adfe9046b0b6019b65e2378a78b888162f496e7` |
+| `icons/favicon.svg` | viewBox 512 | 3982 | `<link rel="icon" type="image/svg+xml">` (source.svg와 같은 도형, 주석만 다름) | `dbc3a545befb0112658cc0b2a37b097cd16326e7010e3ecb8cfd8cfddd076cb6` |
+| `favicon.ico` | 32×32 | 4414 | 브라우저 기본 요청 경로(§2-3-2 예외 1개) | `a802acfa4c62569fa61f80958451acee70f8e4141d9651a2e448d95dacf231e8` |
 
 - 2안 비교용 `icons/alt-source.svg`는 2026-12-21 삭제했다(manifest·코드 미사용, 참조는 이 문서와 `vite.config.ts` 주석뿐이었음).
-- 크기 증명: `sips -g pixelWidth -g pixelHeight apps/web/public/icons/*.png apps/web/public/favicon.ico` → 180/192/512/512/32 (2026-12-21 실행).
+- 크기 증명: `sips -g pixelWidth -g pixelHeight apps/web/public/icons/*.png apps/web/public/favicon.ico` → 180/192/512/512/32 (2026-12-22 재실행).
 - SW precache(`vite.config.ts` `PUBLIC_SHELL`): 래스터·favicon·mono·심볼 2종. 원본 `source.svg`·`maskable-source.svg`는 제외.
 
 ## 4. 심볼 기하 (logo-brand-cap 실측)
 
 - 원본 앱 아이콘 207×203(비정사각, rx 47 = 22.7%). 심볼 bbox x 38.25–167.75, y 40.75–162.0 → 129.5×121.25, 중심 (103, 101.375).
-- **any 타일**(`source.svg`·`favicon.svg`): viewBox 512, rx 116(22.7%), 배경 `#10182A`, `translate(256 256) scale(2.475) translate(-103 -101.375)`. 렌더 bbox x 96–416, y 106–406 → 폭 62.5%·높이 58.6%.
-- **maskable**(`maskable-source.svg`): rx 0(전면 채움), scale 2.3(폭 58%).
+- **any 타일**(`source.svg`·`favicon.svg`): viewBox 512, rx 116(22.7%), 배경 `#FFFFFF` + `#E4E7EC` 안쪽 외곽선(rect x=8 w=496 rx=108 stroke 16), 심볼 = `symbol-light.svg` 도형·색 그대로(`translate(256 256) scale(1.107) translate(-144.5 -135.5)`). 4배 래스터 픽셀 스캔 렌더 bbox x 96.0–416.0, y 106.0–405.5 → 폭 62.5%·높이 58.5%, 좌우 여백 96/96, 상하 106/106.5(가운데 정렬, 보정 불필요).
+- **maskable**(`maskable-source.svg`): rx 0(전면 흰색), scale 1.0. 렌더 bbox x 111.5–400.5, y 120.5–391.25(폭 56.4%), 외곽선 없음.
 - **mono**(`icon-mono.svg`): maskable과 같은 배치(scale 2.3), 말풍선·날개 2개 경로만 `#000000`(깃 선은 실루엣에 묻혀 생략).
 - 16px 파비콘에서 깃 선은 식별 불가 — 실루엣(말풍선 + 날개)만 읽힌다.
 - 화면 사용: 로그인·초대 카드 높이 56px(폭 auto, 비율 유지), 사이드바 머리 20px(28px `.app-mark` 박스 안, 타일 배경 없음).
@@ -63,8 +64,8 @@
 
 기준: 심볼이 중심 (256, 256) 기준 반지름 0.4 × 512 = **204.8** 원 안(지름 80% 원).
 
-1. **픽셀 스캔(logo-brand-cap)** — scale 2.3 배치의 심볼 최대 반경 **200.2px ≤ 204.8 → 통과**(여유 4.6px).
-2. any 타일 배치(scale 2.475)는 최대 반경 215.1px > 204.8 이라 maskable로 재사용할 수 없다 — 날개 끝이 원 밖으로 나간다. 그래서 maskable·mono·apple-touch는 scale 2.3을 쓴다.
+1. **픽셀 스캔(logo-light, 2026-12-22, 2048px 래스터·알파>8)** — 라이트 심볼 scale 1.0 배치의 심볼 최대 반경 **194.0px ≤ 204.8 → 통과**(여유 10.8px).
+2. any 타일 배치(scale 1.107)는 최대 반경 214.7px > 204.8 이라 maskable로 재사용할 수 없다. 그래서 maskable·apple-touch는 scale 1.0을 쓴다(mono는 별도 배치 scale 2.3, 변경 없음).
 3. 수동 확인(권장): Chrome DevTools → Application → Manifest → "Show only the minimum safe area for maskable icons".
 
 ## 7. 재생성 방법
