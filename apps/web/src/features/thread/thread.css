@@ -28,7 +28,7 @@
   gap: var(--space-1);
   padding-inline-start: var(--space-1);
 }
-/* 대화 머리의 ‹(.conversation-back)와 같은 크기·면·색. */
+/* 대화 머리의 ‹(.conversation-back)와 같은 크기·색. 면 없이 아이콘만. */
 .thread-panel.thread-compact .thread-close {
   display: inline-flex;
   flex: none;
@@ -40,12 +40,13 @@
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--bg-elevated);
+  background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.thread-panel.thread-compact .thread-close:hover {
-  background: var(--bg-hover-strong);
+.thread-panel.thread-compact .thread-close:hover,
+.thread-panel.thread-compact .thread-close:active {
   color: var(--text);
 }
 /* 알림 대상 없음 안내(layout.css sticky top 0)는 고정된 머리 바로 아래에 붙는다 — 머리 밑에 가려지지 않게. */

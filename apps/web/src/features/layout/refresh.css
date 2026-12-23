@@ -884,6 +884,18 @@ html:has(.app-shell[data-layout='compact']) :is(
   border-radius: var(--radius-lg);
   color: var(--text);
 }
+/* ‹ 뒤로는 면 없이 아이콘만 — 눌림·hover는 글자색으로만. 검색의 ‹는 머리 밖이라 브라우저 기본 버튼 면·테두리도 여기서 걷는다. */
+.app-shell[data-layout='compact'] button.icon-button.conversation-back {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  -webkit-tap-highlight-color: transparent;
+}
+.app-shell[data-layout='compact'] button.icon-button.conversation-back:hover,
+.app-shell[data-layout='compact'] button.icon-button.conversation-back:active {
+  color: var(--text);
+}
 .app-shell[data-layout='compact'] .conversation-pane > [data-composer='main'] {
   background: transparent;
 }
