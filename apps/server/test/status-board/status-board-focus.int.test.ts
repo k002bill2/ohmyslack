@@ -123,7 +123,7 @@ async function extraBot(): Promise<{ readonly id: string; readonly token: string
 }
 
 /** 응답을 기다리다 끊을 수 있는 사람 POST. serverClosed = 서버 쪽 응답 소켓이 닫힘. */
-function droppable(itemId: string): { readonly drop: () => void; readonly serverClosed: () => boolean } {
+function droppable(itemId: string): { readonly drop: (how?: 'destroy' | 'end') => void; readonly serverClosed: () => boolean } {
   let closed = false;
   ctx.app.server.once('request', (_request: unknown, response: ServerResponse) => response.once('close', () => (closed = true)));
   const body = JSON.stringify({ item_id: itemId });
@@ -131,7 +131,7 @@ function droppable(itemId: string): { readonly drop: () => void; readonly server
   const client = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: focusPath(), agent: false, headers: { host: `127.0.0.1:${port}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), ...humanHeaders(owner) } });
   client.on('error', () => undefined);
   client.end(body);
-  return { drop: () => void client.destroy(), serverClosed: () => closed };
+  return { drop: (how = 'destroy') => void (how === 'end' ? client.socket?.end() : client.destroy()), serverClosed: () => closed };
 }
 
 it('SBFOCUS-AC-01 opened·ended·failed가 각각 기다리던 POST의 응답이 된다', async () => {
@@ -275,6 +275,35 @@ it('SBFOCUS-AC-07 항목 판정(DB 조회) 중에 끊긴 요청은 대기에 오
   release();
   await until('판정 끝', () => judged === 1);
   expect(await claim()).toBeNull();
+});
+
+it('SBFOCUS-AC-07 인증(preHandler) 중에 끊긴 요청은 대기에 오르지 않는다', async () => {
+  for (const how of ['destroy', 'end'] as const) {
+    judged = 0;
+    const locker = await ctx.schema.pool.connect();
+    try {
+      // 세션 조회를 막아 인증이 끝나기 전에 멈춘다(행 잠금은 SELECT를 막지 않아 테이블 잠금).
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE');
+      const pid = (await locker.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+      const lone = droppable(A);
+      const deadline = Date.now() + 3_000;
+      let blocked = false;
+      // pg_stat_activity는 트랜잭션 안에서 첫 조회로 고정되므로 잠근 연결이 아닌 다른 연결로 본다.
+      while (!blocked && Date.now() < deadline) {
+        blocked = (await ctx.schema.pool.query('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid])).rows.length > 0;
+      }
+      expect([blocked, judged]).toEqual([true, 0]);
+      lone.drop(how);
+      await until('서버 쪽 소켓 닫힘', lone.serverClosed);
+      expect(judged).toBe(0);
+    } finally {
+      await locker.query('ROLLBACK');
+      locker.release();
+    }
+    await until('판정 끝', () => judged === 1);
+    expect(await claim()).toBeNull();
+  }
 });
 
 it('SBFOCUS-AC-08 9번째 대기는 429 + Retry-After, claim 121번째도 429', async () => {

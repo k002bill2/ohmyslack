@@ -40,7 +40,7 @@ export interface StatusBoardService {
   focus(userId: string, botUserId: string, itemId: string, signal: AbortSignal): Promise<FocusReply>;
   /** 봇이 자기 요청 1건을 가져간다. 토큰 가드 뒤 비활성화·토큰 폐기가 커밋됐으면 요청을 소비하지 않고 401 `unauthenticated`. */
   claimFocus(bot: StatusBoardBotToken): Promise<StatusBoardFocusClaimResponse>;
-  /** 봇의 결과 보고. 모르는·남의·claim 안 한·만료·끝난 id는 모두 404 `not_found`. 비활성화·토큰 폐기는 claim과 같이 401. */
+  /** 봇의 결과 보고. 모르는·남의·claim 안 한·만료·끝난 id는 DB를 읽지 않고 모두 404 `not_found`. claim된 id면 비활성화·토큰 폐기는 claim과 같이 401. */
   reportFocus(bot: StatusBoardBotToken, result: StatusBoardFocusResultRequest): Promise<void>;
   /** 서버 종료: 기다리는 사람을 모두 no_reply로 푼다. */
   closeFocus(): void;
@@ -131,7 +131,10 @@ export function createStatusBoardService(deps: StatusBoardServiceDeps): StatusBo
       return { request: claim === null ? null : { request_id: claim.requestId, item_id: claim.itemId, expires_in_ms: claim.expiresInMs } };
     },
     async reportFocus(bot, result) {
-      const settled = await store.whileTokenLive(bot, () => focus.settle(bot.botUserId, result.request_id.toLowerCase(), result.outcome));
+      const requestId = result.request_id.toLowerCase();
+      // claim으로 받은 id가 아니면 DB를 읽지 않는다 — 아무 id나 보내 토큰 행 잠금을 이어 가며 폐기를 늦출 수 없다. 최종 판정은 트랜잭션 안의 settle.
+      if (!focus.isClaimed(bot.botUserId, requestId)) throw new HttpError(404, 'not_found');
+      const settled = await store.whileTokenLive(bot, () => focus.settle(bot.botUserId, requestId, result.outcome));
       if (settled === STATUS_BOARD_BOT_INACTIVE) throw new HttpError(401, 'unauthenticated');
       if (!settled) throw new HttpError(404, 'not_found');
     },

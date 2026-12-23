@@ -102,7 +102,8 @@ function byteSizeOf(request: FastifyRequest): number {
  * 토큰은 onRequest(본문 수신 전, 미인증 대형 본문도 401), 본문 상한은 라우트 bodyLimit(413), 스키마·버킷은 preHandler,
  * link는 서비스. 스키마 위반은 버킷을 소비하지 않는다. 봇 리스너에는 GET 목록을 등록하지 않는다.
  * focus claim은 본문과 Content-Type 없이 받는다: 401 → 429 → 401(봇·토큰 재확인) → 200. 본문이나 Content-Type을 보내면 429보다 먼저
- * 413(1 KiB 초과)·400(빈 본문에 application/json 등)·415(그 밖의 형식)가 난다. result는 401 → 413·415·400 → 401(재확인) → 404 → 204(ADR-008 §8).
+ * 413(1 KiB 초과)·400(빈 본문에 application/json 등)·415(그 밖의 형식)가 난다. result는 401 → 413·415·400 → 404(claim된 자기 id 아님, DB 전)
+ * → 401(재확인) → 404(그 사이 끝남) → 204(ADR-008 §8).
  */
 export function registerBotStatusBoardRoutes(app: FastifyInstance, deps: BotStatusBoardRouteDeps): void {
   const url = `${BOT_ROUTE_PREFIX}status-board`;

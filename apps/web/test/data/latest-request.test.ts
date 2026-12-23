@@ -45,6 +45,20 @@ describe('createLatestRequests — 늦게 도착한 이전 응답은 새 상태�
     expect(requests.size()).toBe(0);
   });
 
+  it('has는 그 키에 현재 요청이 있을 때만 true(settle·abort·forget 뒤 false, 다른 키와 무관)', () => {
+    const requests = createLatestRequests<string>();
+    const first = requests.start('a');
+    expect([requests.has('a'), requests.has('b')]).toEqual([true, false]);
+    first.settle(() => undefined);
+    expect(requests.has('a')).toBe(false);
+    requests.start('a');
+    requests.start('b');
+    requests.abort('a');
+    expect([requests.has('a'), requests.has('b')]).toEqual([false, true]);
+    requests.forget();
+    expect(requests.has('b')).toBe(false);
+  });
+
   it('키가 다르면 서로의 응답을 막지 않는다', () => {
     const requests = createLatestRequests<number>();
     const a = requests.start(1);

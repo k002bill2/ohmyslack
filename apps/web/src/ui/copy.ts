@@ -895,7 +895,7 @@ export const STATUS_BOARD_COPY = Object.freeze({
   focusFailed: '요청 실패',
   focusMacFailedStatus: '집 Mac에서 열지 못했습니다. 다시 시도해 주세요',
   focusFailedStatus: (cause: string) => `요청을 보내지 못했습니다. ${cause}`,
-  focusUnknownStatus: (cause: string) => `결과를 확인하지 못했습니다. ${cause}`,
+  focusUnknownStatus: '결과를 확인하지 못했습니다. 다시 시도해 주세요',
   focusLabel: (label: string, face: string) => `${label} ${face}`,
   focusRetryLabel: (label: string, face: string) => `${label} ${face}, 다시 시도`,
   /** G-282 /status 보기 전환(role=group 이름 · 버튼, aria-pressed) */

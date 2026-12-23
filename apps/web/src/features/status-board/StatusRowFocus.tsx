@@ -44,8 +44,7 @@ function stateOfResult(result: ActionResult<StatusBoardFocusOutcome>): LaneFocus
   if (result.ok) return OUTCOMES[result.value];
   if (result.status === 404) return ENDED;
   const unknown = result.status === 'network' && result.timedOut === true;
-  const cause = loadFailureCause(result);
-  return Object.freeze({ face: 'failed', status: unknown ? c.focusUnknownStatus(cause) : c.focusFailedStatus(cause) });
+  return Object.freeze({ face: 'failed', status: unknown ? c.focusUnknownStatus : c.focusFailedStatus(loadFailureCause(result)) });
 }
 
 const keyOf = (botUserId: string, itemId: string) => `${botUserId} ${itemId}`;
@@ -89,8 +88,9 @@ export function useLaneFocus(run: StatusFocusLaneHandler | undefined, boards: re
   const stateOf = (botUserId: string, itemId: string) => states.get(keyOf(botUserId, itemId)) ?? IDLE;
   const press = (botUserId: string, itemId: string) => {
     const { face } = stateOf(botUserId, itemId);
-    if (face === 'pending' || face === 'ended') return;
     const key = keyOf(botUserId, itemId);
+    // `face`는 마지막으로 그린 값이라, 다시 그려지기 전의 두 번째 누름은 요청 손잡이로 막는다.
+    if (face === 'pending' || face === 'ended' || requests.has(key)) return;
     stopTimer(key);
     const request = requests.start(key);
     put(key, PENDING);

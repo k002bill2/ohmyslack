@@ -120,7 +120,7 @@ describe('SBFOCUS-W-03 결과 매핑', () => {
     ['429', { ok: false, status: 429 }, C.focusFailed, unsent(ERROR_COPY.rateLimited), true, 0],
     ['500', { ok: false, status: 500 }, C.focusFailed, unsent(ERROR_COPY.server), true, 0],
     ['network', { ok: false, status: 'network' }, C.focusFailed, unsent(ERROR_COPY.network), true, 0],
-    ['시간 초과·형식 오류', { ok: false, status: 'network', timedOut: true }, C.focusFailed, `결과를 확인하지 못했습니다. ${ERROR_COPY.timeout}`, true, 0],
+    ['시간 초과·형식 오류', { ok: false, status: 'network', timedOut: true }, C.focusFailed, '결과를 확인하지 못했습니다. 다시 시도해 주세요', true, 0],
   ];
   it.each(CASES)('SBFOCUS-W-03 %s', async (_name, result, face, said, again, refreshes) => {
     const { answer, onFocusLane, refresh } = renderScreen([lane('a')]);
@@ -170,6 +170,18 @@ describe('SBFOCUS-W-04 대기·경합·타이머', () => {
     expect([faceOf('a'), faceOf('b')]).toEqual([C.focusPending, C.focusNoReply]);
     await answer(0, done('opened'));
     expect([faceOf('a'), faceOf('b')]).toEqual([C.focusDone, C.focusNoReply]);
+  });
+
+  it('SBFOCUS-W-04 다시 그려지기 전에 두 번 눌러도 레인마다 요청 1건, 실패 뒤에는 다시 눌러 요청한다', async () => {
+    const { answer, onFocusLane } = renderScreen([lane('a'), lane('b')]);
+    const [a, b] = [buttonOf('a')!, buttonOf('b')!];
+    // 한 act 안이라 두 번째 누름은 아직 idle로 그려진 버튼에서 난다.
+    act(() => [a, a, b, b].forEach((button) => button.click()));
+    expect(onFocusLane.mock.calls.map((call) => call[1])).toEqual(['a', 'b']);
+    await answer(0, { ok: false, status: 500 });
+    act(() => [a, a].forEach((button) => button.click()));
+    expect(onFocusLane.mock.calls.map((call) => call[1])).toEqual(['a', 'b', 'a']);
+    expect(faceOf('a')).toBe(C.focusPending);
   });
 
   it('SBFOCUS-W-04 focus가 꺼졌다 켜지면 idle, 다시 누른 뒤 도착한 이전 응답은 새 상태를 덮지 않는다', async () => {

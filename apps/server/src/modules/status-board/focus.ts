@@ -24,6 +24,8 @@ export interface FocusBroker {
   hasUnclaimed(botUserId: string): boolean;
   /** 그 봇의 만료되지 않은 미수거 요청 중 가장 오래된 1건. 한 요청은 한 번만 준다. */
   claim(botUserId: string): FocusClaim | null;
+  /** claim된 자기 요청이고 만료 전인가. `settle`이 받아 줄 id인지 DB를 읽기 전에 거른다. */
+  isClaimed(botUserId: string, requestId: string): boolean;
   /** claim된 자기 요청이면 결과로 끝내고 true. 모르는·남의·claim 안 한·만료·끝난 id는 false. */
   settle(botUserId: string, requestId: string, outcome: FocusResult): boolean;
   /** 대기를 모두 no_reply로 풀고 이후 요청은 기다리지 않는다(서버 종료). */
@@ -87,6 +89,11 @@ export function createFocusBroker(options: FocusBrokerOptions = {}): FocusBroker
     const cancelTimer = schedule(() => settleAs(requestId, 'no_reply'), STATUS_BOARD_FOCUS_WAIT_MS);
     return { requestId, botUserId, itemId, expiresAt: clock() + STATUS_BOARD_FOCUS_WAIT_MS, claimed: false, waiters: new Set(), cancelTimer };
   };
+  const isClaimed = (botUserId: string, requestId: string): boolean => {
+    sweep();
+    const entry = pending.get(requestId);
+    return entry !== undefined && entry.botUserId === botUserId && entry.claimed;
+  };
   const leave = (requestId: string, resolve: (reply: FocusReply) => void): void => {
     const entry = pending.get(requestId);
     if (entry === undefined) return;
@@ -126,10 +133,9 @@ export function createFocusBroker(options: FocusBrokerOptions = {}): FocusBroker
       // 거른 시각으로 계산하므로 1 이상이다. 시계가 뒤로 가도 수명 상한을 넘기지 않는다(응답 스키마 1~상한).
       return { requestId: next.requestId, itemId: next.itemId, expiresInMs: Math.min(STATUS_BOARD_FOCUS_WAIT_MS, next.expiresAt - now) };
     },
+    isClaimed,
     settle(botUserId, requestId, outcome) {
-      sweep();
-      const entry = pending.get(requestId);
-      if (entry === undefined || entry.botUserId !== botUserId || !entry.claimed) return false;
+      if (!isClaimed(botUserId, requestId)) return false;
       settleAs(requestId, outcome);
       return true;
     },
