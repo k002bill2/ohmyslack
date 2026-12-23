@@ -161,6 +161,7 @@
 }
 .status-row-body:has(.status-row-link:hover),
 .status-row-body:has(.status-row-link):has(.status-row-copy:hover),
+.status-row-body:has(.status-row-link):has(.status-row-focus:hover),
 .status-row-body:has(.status-row-link):has(.status-row-dismiss:hover) {
   background: var(--bg-hover);
 }
@@ -368,6 +369,64 @@
   visibility: hidden;
 }
 .status-row-dismiss-face[data-active] {
+  visibility: visible;
+}
+/*
+ * 진행 중 레인 「Orca에서 보기」(§2-24-24): 「확인」과 같은 자리·문법(테두리 --border, 면 --bg-app, 높이 28, 링크 위 z-index 1). compact·터치 우선에서는 렌더하지 않아 변형 없음.
+ * 여섯 글자를 한 칸에 겹쳐 폭 고정, 투명 ::after 세로 -3px → 히트 32. 결과 글자색은 --bg-app 위에서만 4.5:1이라 hover 면은 idle에만.
+ */
+.status-row-focus {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  box-sizing: border-box;
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+  block-size: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-variant-numeric: normal;
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.status-row-focus::after {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
+}
+.status-row-focus[data-state='idle']:hover {
+  background: var(--bg-hover-strong);
+}
+.status-row-focus:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.status-row-focus[aria-disabled='true'] {
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+  cursor: default;
+}
+.status-row-focus[data-state='opened'] {
+  color: var(--success-text);
+}
+.status-row-focus:is([data-state='no_reply'], [data-state='failed']) {
+  color: var(--danger-text);
+}
+.status-row-focus-face {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  visibility: hidden;
+}
+.status-row-focus-face[data-active] {
   visibility: visible;
 }
 /* 행 안 상태 줄(2열 마지막 자식, role=status): 비어 있으면 높이 0(여백도 0) — 기본 행 높이를 바꾸지 않는다. */

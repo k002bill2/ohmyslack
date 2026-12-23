@@ -66,7 +66,7 @@ it("STBOARD-S-02 다른 사람 GET은 빈 목록", async () => {
   expect((await req(ctx.app, 'GET', '/api/status-boards')).statusCode).toBe(401);
 });
 
-it("STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스너 쓰기 = 항목 확인 1개)", async () => {
+it("STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스너 쓰기 = 항목 확인·Orca에서 보기 2개)", async () => {
   expect((await botCall(ctx, 'PUT', boardBody(), null)).status).toBe(401);
   expect((await botCall(ctx, 'PUT', boardBody(), 'omsb_not-a-real-token')).status).toBe(401);
   expect((await botCall(ctx, 'DELETE', undefined, null)).status).toBe(401);
@@ -74,11 +74,11 @@ it("STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스
   expect((await req(ctx.app, 'PUT', '/api/bot/v1/status-board', owner, boardBody())).statusCode).toBe(404);
   expect((await req(ctx.app, 'PUT', '/api/status-boards', owner, boardBody())).statusCode).toBe(404);
   expect((await req(ctx.app, 'DELETE', '/api/status-boards', owner)).statusCode).toBe(404);
-  // 사람 리스너 = GET + 항목 확인(dismiss, ADR-008 개정) 1개, 봇 리스너 = PUT/DELETE만(GET 목록 0).
+  // 사람 리스너 = GET + 항목 확인(dismiss, ADR-008 §7)·Orca에서 보기(focus, §8) 2개, 봇 리스너 = PUT/DELETE + focus claim/result(GET 목록 0).
   const mainRoutes = ctx.app.accessRoutes.filter((r) => r.url.includes('status-board')).map((r) => `${r.method} ${r.url} ${r.access}`);
-  expect(mainRoutes.sort()).toEqual(['GET /api/status-boards account', 'HEAD /api/status-boards account', 'POST /api/status-boards/:bot_user_id/dismiss account']);
+  expect(mainRoutes.sort()).toEqual(['GET /api/status-boards account', 'HEAD /api/status-boards account', 'POST /api/status-boards/:bot_user_id/dismiss account', 'POST /api/status-boards/:bot_user_id/focus account']);
   const botRoutes = (ctx.botApp.botAccessRoutes ?? []).filter((r) => r.url.includes('status-board')).map((r) => `${r.method} ${r.url}`);
-  expect(botRoutes.sort()).toEqual(['DELETE /api/bot/v1/status-board', 'PUT /api/bot/v1/status-board']);
+  expect(botRoutes.sort()).toEqual(['DELETE /api/bot/v1/status-board', 'POST /api/bot/v1/status-board/focus/claim', 'POST /api/bot/v1/status-board/focus/result', 'PUT /api/bot/v1/status-board']);
   expect((await http(ctx.botPort, 'GET', '/api/bot/v1/status-boards', { authorization: `Bearer ${ctx.token}` })).status).toBe(404);
   expect(await list('a')).toEqual([]);
 });

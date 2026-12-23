@@ -24,6 +24,19 @@ export const STATUS_BOARD_DISMISSED_MAX = 50;
 /** 보류 dismiss 만료(TRD §5, 24h). 봇이 그 id를 계속 보내도 만료 뒤에는 다시 보인다. */
 export const STATUS_BOARD_DISMISS_TTL_MS = 86_400_000;
 
+/** 「Orca에서 보기」(focus) 요청 수명이자 사람 POST 대기 상한(TRD §5, 12초). 웹 요청 제한 시간보다 짧아야 `no_reply`가 먼저 온다. */
+export const STATUS_BOARD_FOCUS_WAIT_MS = 12_000;
+/** 봇당 동시 대기 요청 상한(TRD §5). 초과는 429 `status_board_rate_limited` + Retry-After. 같은 항목 합류는 세지 않는다(합류 상한은 STATUS_BOARD_FOCUS_WAITERS_MAX). */
+export const STATUS_BOARD_FOCUS_PENDING_MAX = 8;
+/** 요청 1건을 함께 기다리는 사람 POST 상한(TRD §5, 첫 요청 포함). 초과는 429 `status_board_rate_limited` + Retry-After. */
+export const STATUS_BOARD_FOCUS_WAITERS_MAX = 8;
+/** 봇별 focus claim 상한(TRD §5, 메모리 60초 이동 창, 버킷 `status_board_focus`). */
+export const STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE = 120;
+/** 봇(Mac 발행기)이 보고하는 결과. ended = 탭이 없음을 확인, failed = 명령 실패. */
+export const STATUS_BOARD_FOCUS_RESULTS = ['opened', 'ended', 'failed'] as const;
+/** 사람 POST가 받는 결과. no_reply = 수명 안에 봇 보고 없음(서버만 만든다). */
+export const STATUS_BOARD_FOCUS_OUTCOMES = [...STATUS_BOARD_FOCUS_RESULTS, 'no_reply'] as const;
+
 /** 오류 코드(TRD §3). linkInvalid = 400(link 대화에 봇이 활성 멤버가 아님 — 존재 여부 숨김), rateLimited = 429. */
 export const STATUS_BOARD_ERROR_CODES = Object.freeze({
   linkInvalid: 'status_board_link_invalid',
@@ -48,6 +61,7 @@ export type StatusBoardItemState = z.infer<typeof statusBoardItemStateSchema>;
  * 항목 1개. group 표시 순서 = 첫 등장 순서. link.message_id는 형식만 검증한다(존재 확인 0 — 웹이 접근 가능할 때만 이동).
  * copy = 사람이 복사해 쓰는 짧은 식별 문자열(예 `%cd6a`, `#95d2`, TRD R3.43). 평문, 해석 0 — 웹 행의 복사 버튼이 그대로 클립보드에 쓴다.
  * dismiss = 소유자가 이 항목을 「확인」(닫기)할 수 있다(true만, 없으면 버튼 없음 — 상태 제한 없음).
+ * focus = 소유자가 이 항목의 작업 탭을 Mac에서 열어 달라고 할 수 있다(true만). 상태는 저장 때 강제하지 않고 요청 시점에 `running`인지 본다.
  */
 export const statusBoardItemSchema = z
   .object({
@@ -61,6 +75,7 @@ export const statusBoardItemSchema = z
     link: z.object({ conversation_id: z.uuid(), message_id: z.uuid().optional() }).strict().optional(),
     copy: storableText(1, 16).optional(),
     dismiss: z.literal(true).optional(),
+    focus: z.literal(true).optional(),
   })
   .strict();
 
@@ -90,6 +105,32 @@ export type StatusBoard = z.infer<typeof statusBoardSchema>;
 export const statusBoardDismissRequestSchema = z.object({ item_id: storableText(1, 64) }).strict();
 
 export type StatusBoardDismissRequest = z.infer<typeof statusBoardDismissRequestSchema>;
+
+/** `POST /api/status-boards/:bot_user_id/focus` 본문(소유자). 오가는 것은 항목 id와 결과 코드뿐 — 명령·경로·터미널 핸들 없음(ADR-008 §8). */
+export const statusBoardFocusRequestSchema = z.object({ item_id: storableText(1, 64) }).strict();
+export type StatusBoardFocusRequest = z.infer<typeof statusBoardFocusRequestSchema>;
+
+export const statusBoardFocusOutcomeSchema = z.enum(STATUS_BOARD_FOCUS_OUTCOMES);
+export type StatusBoardFocusOutcome = z.infer<typeof statusBoardFocusOutcomeSchema>;
+
+/** `POST /api/status-boards/:bot_user_id/focus` 200. */
+export const statusBoardFocusResponseSchema = z.object({ outcome: statusBoardFocusOutcomeSchema }).strict();
+export type StatusBoardFocusResponse = z.infer<typeof statusBoardFocusResponseSchema>;
+
+/**
+ * `POST /api/bot/v1/status-board/focus/claim` 200: 오래된 요청 1건 또는 null. 한 요청은 한 번만 준다.
+ * expires_in_ms = claim 순간의 남은 수명. 발행기는 claim을 보내기 직전부터 재서 이 시간이 지나면 실행하지 않는다(ADR-008 §8).
+ */
+export const statusBoardFocusClaimSchema = z
+  .object({ request_id: z.uuid(), item_id: storableText(1, 64), expires_in_ms: z.number().int().min(1).max(STATUS_BOARD_FOCUS_WAIT_MS) })
+  .strict();
+export type StatusBoardFocusClaim = z.infer<typeof statusBoardFocusClaimSchema>;
+export const statusBoardFocusClaimResponseSchema = z.object({ request: statusBoardFocusClaimSchema.nullable() }).strict();
+export type StatusBoardFocusClaimResponse = z.infer<typeof statusBoardFocusClaimResponseSchema>;
+
+/** `POST /api/bot/v1/status-board/focus/result` 본문. */
+export const statusBoardFocusResultRequestSchema = z.object({ request_id: z.uuid(), outcome: z.enum(STATUS_BOARD_FOCUS_RESULTS) }).strict();
+export type StatusBoardFocusResultRequest = z.infer<typeof statusBoardFocusResultRequestSchema>;
 
 /** `PUT /api/bot/v1/status-board` 200: board + dismissed(소유자가 확인했고 봇이 아직 반영하지 않은 항목 id, 없으면 `[]`). */
 export const statusBoardPutResponseSchema = statusBoardSchema.extend({

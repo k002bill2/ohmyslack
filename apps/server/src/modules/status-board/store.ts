@@ -56,9 +56,15 @@ export interface StatusBoardRemoveResult {
   readonly ownerUserId: string | undefined;
 }
 
-/** 트랜잭션 첫 문장의 봇 활성 재확인(FOR SHARE)이 실패함 — 토큰 가드 뒤 비활성화가 커밋됨. 저장 0. */
+/** 트랜잭션 안의 봇 활성 재확인(FOR SHARE)이 실패함 — 토큰 가드 뒤 비활성화가 커밋됨(focus는 토큰 폐기도). 저장 0. */
 export const STATUS_BOARD_BOT_INACTIVE = 'bot_inactive';
 export type StatusBoardBotInactive = typeof STATUS_BOARD_BOT_INACTIVE;
+
+/** 토큰 가드가 확인한 봇과 그 요청에 쓰인 토큰. */
+export interface StatusBoardBotToken {
+  readonly botUserId: string;
+  readonly tokenId: string;
+}
 
 /** 상태판 저장소(TRD §2 `status_boards`). 쓰기는 봇 행 단위로 직렬화된다(같은 봇의 동시 PUT). */
 export interface StatusBoardStore {
@@ -67,6 +73,11 @@ export interface StatusBoardStore {
   remove(botUserId: string): Promise<StatusBoardRemoveResult | StatusBoardBotInactive>;
   /** 소유자 항목 확인. PUT과 같은 잠금 순서(users FOR SHARE → status_boards 행 FOR UPDATE), revision +1, updated_at 불변. */
   dismiss(input: StatusBoardDismissInput): Promise<StatusBoardDismissResult>;
+  /**
+   * 봇이 활성이고 토큰이 폐기되지 않은 동안만 run을 부른다: 재확인(users → bot_tokens FOR SHARE)과 같은 트랜잭션 안에서 실행하므로
+   * 비활성화·토큰 폐기는 run보다 먼저 커밋됐거나(→ bot_inactive, run 0회) run 뒤에 커밋된다. run은 동기 함수다(잠금을 오래 잡지 않는다).
+   */
+  whileTokenLive<T>(bot: StatusBoardBotToken, run: () => T): Promise<T | StatusBoardBotInactive>;
   /** 요청자가 owner인 **활성** 봇의 상태판(bot_user_id 오름차순). */
   listForOwner(userId: string): Promise<readonly StatusBoardRow[]>;
 }

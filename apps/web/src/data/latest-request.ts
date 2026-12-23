@@ -17,6 +17,8 @@ export interface LatestRequests<K> {
   readonly abortAll: () => void;
   /** 끊지 않고 손잡이만 버린다(요청은 끝까지 가지만 settle은 무시된다). */
   readonly forget: () => void;
+  /** 키에 진행 중(현재) 요청이 있는가. */
+  readonly has: (key: K) => boolean;
   /** 진행 중(현재) 요청 수. */
   readonly size: () => number;
 }
@@ -53,6 +55,7 @@ export function createLatestRequests<K>(): LatestRequests<K> {
     forget: () => {
       current = new Map();
     },
+    has: (key: K) => current.has(key),
     size: () => current.size,
   });
 }

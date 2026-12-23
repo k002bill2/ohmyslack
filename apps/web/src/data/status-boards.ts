@@ -22,6 +22,8 @@ export interface StatusBoardItemView {
   readonly copy?: string;
   /** 소유자가 「확인」으로 닫을 수 있는 항목(TRD R3.50 · UI_STATES §2-24-22). 없으면 버튼 없음. */
   readonly dismiss?: true;
+  /** 소유자가 작업 탭을 Mac에서 열어 달라고 할 수 있는 항목(TRD R3.51 · UI_STATES §2-24-24). 버튼은 진행 중 레인에만. */
+  readonly focus?: true;
 }
 
 export interface StatusBoardView {
@@ -74,6 +76,7 @@ function toItem(item: WireItem): StatusBoardItemView {
       : { link: Object.freeze({ conversationId: item.link.conversation_id, ...(item.link.message_id === undefined ? {} : { messageId: item.link.message_id }) }) }),
     ...(item.copy === undefined ? {} : { copy: item.copy }),
     ...(item.dismiss === true ? { dismiss: true as const } : {}),
+    ...(item.focus === true ? { focus: true as const } : {}),
   });
 }
 

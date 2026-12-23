@@ -8,6 +8,7 @@ import { loadFailureCause } from '../saved';
 import { TriangleAlertIcon } from './icons.js';
 import { StatusBoardRow, isFocusableItem, itemHref, rowFocusTarget } from './StatusBoardRow.js';
 import type { StatusDismissHandler } from './StatusRowDismiss.js';
+import { useLaneFocus, type StatusFocusLaneHandler } from './StatusRowFocus.js';
 import { fullTime, groupItems, sortBoards, staleMinutes, summarize, updatedText } from './summarize.js';
 import { useStatusLiveness } from './use-status-liveness.js';
 import { StatusStages } from './StatusStages.js';
@@ -39,6 +40,8 @@ export interface StatusBoardScreenProps {
   readonly restoreFocus?: StatusFocusKey | null;
   /** 항목 「확인」(dismiss, UI_STATES §2-24-22). 없으면 버튼 없음. 404 뒤 재조회는 `refresh` 1회. */
   readonly onDismiss?: StatusDismissHandler;
+  /** 진행 중 레인 「Orca에서 보기」(UI_STATES §2-24-24). compact·터치 우선이면 넘기지 않는다(버튼 없음). 404 뒤 재조회는 `refresh` 1회. */
+  readonly onFocusLane?: StatusFocusLaneHandler | undefined;
   /** 보기(UI_STATES §2-24-23 G-282). 없으면 목록. */
   readonly display?: StatusDisplay;
   /** 보기 전환(「목록 | 단계」). 없으면 전환 버튼 0. 상태는 호출부 메모리(저장소·URL 0). */
@@ -116,6 +119,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
   const boards = view.boards === undefined ? undefined : sortBoards(view.boards);
   const summary = summarize(boards ?? []);
   const { now, stale } = useStatusLiveness(view.boards, refresh);
+  const laneFocus = useLaneFocus(props.onFocusLane, view.boards, () => void refresh());
   const reachable = (id: string) => spaces.some((s) => s.id === id && s.left !== true);
   const botDm = (bot: string) => spaces.find((s) => s.kind === 'dm' && s.botUserId === bot && s.left !== true);
 
@@ -247,6 +251,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
             reachable={reachable}
             onOpen={open}
             {...(props.onDismiss === undefined ? {} : { onDismiss: props.onDismiss, onDismissGone: () => void refresh() })}
+            {...(laneFocus === undefined ? {} : { laneFocus })}
           />
         ) : (
           groupItems(board.items).map((g) => (
@@ -264,6 +269,7 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
                   href={itemHref(item, reachable)}
                   onOpen={open}
                   {...(props.onDismiss === undefined ? {} : { onDismiss: props.onDismiss, onDismissGone: () => void refresh() })}
+                  {...(laneFocus === undefined ? {} : { laneFocus })}
                 />
               ))}
             </ul>
@@ -304,7 +310,8 @@ export function StatusBoardScreen(props: StatusBoardScreenProps) {
       onFocus={(ev) => {
         const t = ev.target instanceof HTMLElement ? ev.target : null;
         // 「확인」 버튼도 추적한다 — 204로 행이 사라지면 STF3 대체 순서(다음 행 링크 → 칩, 다음 행 「확인」 아님)로 옮긴다.
-        const host = t?.matches('.status-row-link, .status-row-copy, .status-row-dismiss') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
+        // 「Orca에서 보기」는 레인이 끝나 버튼만 사라지면 같은 항목 링크로.
+        const host = t?.matches('.status-row-link, .status-row-copy, .status-row-focus, .status-row-dismiss') === true ? t.closest<HTMLElement>('[data-status-item]') : null;
         lastFocus.current = host === null || host === undefined ? null : { botUserId: host.dataset['statusBot'] ?? '', itemId: host.dataset['statusItem'] ?? '' };
       }}
     >
