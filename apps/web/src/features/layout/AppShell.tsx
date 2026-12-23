@@ -794,6 +794,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   // 나간 채널은 스레드도 닫힌 것으로 본다 — 답글 작성기로 나간 채널에 보내지 않게(Codex r1 P2).
   const threadOpen = space !== undefined && root !== undefined && space.left !== true;
   const bp = viewport.breakpoint;
+  const touchFirst = useTouchActions();
   const autoCollapsed = isSidebarCollapsed(viewport, threadOpen);
   // R4 분할선(wide): 사용자 폭·접기. §5-2 자동 접힘이 우선.
   const split = useSplit(shell, { enabled: bp === 'wide', threadOpen, autoCollapsed, onCloseThread: () => dispatch({ type: 'close-thread' }) });
@@ -1685,6 +1686,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         {...(dataSource.dismissStatusItem === undefined
           ? {}
           : { onDismiss: (botUserId: string, itemId: string) => dataSource.dismissStatusItem?.(botUserId, itemId) ?? Promise.resolve({ ok: false, status: 'network' } as const) })}
+        onFocusLane={bp === 'compact' || touchFirst ? undefined : dataSource.focusStatusItem?.bind(dataSource)}
         onOpen={(href, key) => {
           statusOpened.current = key;
           statusChipOrigin.current = null;

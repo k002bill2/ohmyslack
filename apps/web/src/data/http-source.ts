@@ -36,7 +36,7 @@ import { sidebarFolderSchema, type SidebarFolderPlaceRequest } from '../../../..
 import { threadMuteWriteResponseSchema } from '../../../../packages/shared/src/thread-mute.js';
 import { createThreadMuteState } from './thread-mutes.js';
 import { reminderWriteResponseSchema } from '../../../../packages/shared/src/reminders.js';
-import type { StatusBoardDismissRequest } from '../../../../packages/shared/src/status-board.js';
+import { statusBoardFocusResponseSchema, type StatusBoardDismissRequest, type StatusBoardFocusRequest } from '../../../../packages/shared/src/status-board.js';
 import { createReminderState, toReminderEntry } from './reminders.js';
 import { createStatusBoardState } from './status-boards.js';
 import { parseSttStatus, parseTranscript } from './stt.js';
@@ -2316,6 +2316,15 @@ export function createHttpDataSource(deps: HttpDataSourceDeps): HttpDataSource {
       });
       if (result.ok && !ended) statusBoards.removeItem(botUserId, itemId);
       return result;
+    },
+    focusStatusItem: (botUserId, itemId) => {
+      if (ended) return Promise.resolve({ ok: false, status: 'network' });
+      return attempt(async () => {
+        const body: StatusBoardFocusRequest = { item_id: itemId };
+        const parsed = statusBoardFocusResponseSchema.safeParse(await api.post(`/api/status-boards/${encodeURIComponent(botUserId)}/focus`, body));
+        if (!parsed.success) throw new ResponseContractError();
+        return parsed.data.outcome;
+      });
     },
     listUnread: (conversationId, afterSeq) => {
       // 세션 종료·삭제·목록에 없는 대화(접근 상실)는 GET 0(Codex r1 P2-5).

@@ -149,6 +149,7 @@
 }
 .status-stage-item:has(.status-row-link:hover),
 .status-stage-item:has(.status-row-link):has(.status-row-copy:hover),
+.status-stage-item:has(.status-row-link):has(.status-row-focus:hover),
 .status-stage-item:has(.status-row-link):has(.status-row-dismiss:hover) {
   background: var(--bg-hover);
 }
@@ -215,7 +216,9 @@
 }
 .status-stage-end {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
+  gap: var(--space-1);
   grid-column: 2;
   justify-self: start;
   margin-top: var(--space-2);
