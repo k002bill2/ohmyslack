@@ -2100,7 +2100,7 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-290 | `STATUS_BOARD_COPY.focusDone` · `focusDoneStatus` | 「Mac에서 열림」 · 「집 Mac의 Orca에서 열었습니다」 | `opened` 버튼 글자(4초) · 낭독 |
 | G-291 | `STATUS_BOARD_COPY.focusEnded` · `focusEndedStatus` | 「세션 종료됨」 · 「이미 종료된 세션이라 열 수 없습니다」 | `ended`·404 버튼 글자(`aria-disabled`) · 낭독 |
 | G-292 | `STATUS_BOARD_COPY.focusNoReply` · `focusNoReplyStatus` | 「Mac 응답 없음」 · 「집 Mac이 응답하지 않습니다. 다시 시도해 주세요」 | `no_reply` 버튼 글자(재시도) · 낭독 |
-| G-293 | `STATUS_BOARD_COPY.focusFailed` · `focusMacFailedStatus` · `focusFailedStatus(cause)` · `focusUnknownStatus(cause)` | 「요청 실패」 · 「집 Mac에서 열지 못했습니다. 다시 시도해 주세요」 · 「요청을 보내지 못했습니다. {원인}」 · 「결과를 확인하지 못했습니다. {원인}」 | 버튼 글자(재시도) · 낭독(`failed` / 요청 오류 / 시간 초과·응답 형식 오류). {원인} = `loadFailureCause` |
+| G-293 | `STATUS_BOARD_COPY.focusFailed` · `focusMacFailedStatus` · `focusFailedStatus(cause)` · `focusUnknownStatus` | 「요청 실패」 · 「집 Mac에서 열지 못했습니다. 다시 시도해 주세요」 · 「요청을 보내지 못했습니다. {원인}」 · 「결과를 확인하지 못했습니다. 다시 시도해 주세요」 | 버튼 글자(재시도) · 낭독(`failed` / 요청 오류 / 시간 초과·응답 형식 오류). {원인} = `loadFailureCause` |
 | G-294 | `STATUS_BOARD_COPY.focusLabel(label, face)` · `focusRetryLabel(label, face)` | 「{label} {글자}」 · 「{label} {글자}, 다시 시도」 | 접근 이름·`title`(보이는 글자 포함, 2.5.3) |
 
 - 3단계 compact 대화 머리 칩(U §2-24-21, stboard-mchip): **새 문자열 0 — 새 G 번호 없음.** 접근 이름 = G-253 `title` + 구분자 + G-254 `badgeLabel(n)`/`badgeLabelAlert(n, m)`(사이드바 행과 같은 문장), 강조 접두 = G-254 `alertMark`. 참고 출처: 일반 관념(헤더 상태 칩).

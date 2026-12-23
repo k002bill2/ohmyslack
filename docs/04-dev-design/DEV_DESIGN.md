@@ -628,7 +628,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | 메인 리스너 라우트 `GET /api/status-boards` | `access: account`, owner(봇 워크스페이스 활성 owner)·활성 봇 필터, `bot_user_id` 오름차순 | 메인 리스너에만 등록, 상태 변경 0(사람 쓰기는 아래 dismiss·focus 2개뿐 — R3.50·R3.51). 레지스트리 테스트가 새 라우트를 자동 수집 |
 | 메인 리스너 라우트 `POST /api/status-boards/:bot_user_id/dismiss`(R3.50, ADR-008 §7) | `access: account`(계정 가드 = 세션 + CSRF), 라우트 `bodyLimit` 1024바이트(초과 413 `payload_too_large` — 본문 수신 단계라 401·403보다 먼저), 판정 413 → 401 → 403 → 400(경로 uuid·본문 `statusBoardDismissRequestSchema`) → 404 `not_found`(owner 아님·봇 비활성·상태판 없음·항목 없음·플래그 없음 동일) → 204, 보류 중이면 멱등 204 | 사람 리스너의 상태판 쓰기는 이것과 focus 2개뿐(STBOARD-S-03이 라우트 목록 고정) |
 | 메인 리스너 라우트 `POST /api/status-boards/:bot_user_id/focus`(R3.51, ADR-008 §8) | 가드·`bodyLimit`은 dismiss와 같음, 판정 400(Host) → 403(Origin, 전역 `onRequest`) → 413 → 401 → 403(CSRF) → 400 → 404(기존 `listForOwner`로 owner·활성 봇·항목·`focus`·`running` 판정 — 새 SQL 0) → 429 → 200 `{outcome}`. 끊김 = `reply.raw` 'close'인데 응답을 다 쓰지 않은 경우만(요청 'close'는 본문을 다 읽어도 난다) | 종료는 `preClose` 훅(`server.close()`보다 먼저) + 응답 `connection: close` |
-| 봇 리스너 라우트 `POST /api/bot/v1/status-board/focus/claim`·`…/result`(R3.51) | claim(본문·`Content-Type` 없음) 401 → 429 → 401(재확인) → 200 — 본문·`Content-Type`을 보내면 429보다 먼저 413·400·415. result 401 → 413·415·400 → 401(재확인) → 404 → 204. claim(대기가 있을 때만)·result는 저장소 `whileTokenLive`(봇 활성 `users` → 토큰 미폐기 `bot_tokens` FOR SHARE 트랜잭션) 안에서 동기로 꺼내고 끝낸다 | 봇 리스너에만 등록(B9), 토큰의 봇 자신만 |
+| 봇 리스너 라우트 `POST /api/bot/v1/status-board/focus/claim`·`…/result`(R3.51) | claim(본문·`Content-Type` 없음) 401 → 429 → 401(재확인) → 200 — 본문·`Content-Type`을 보내면 429보다 먼저 413·400·415. result 401 → 413·415·400 → 404(`isClaimed` 아님, DB 0) → 401(재확인) → 404(그 사이 끝남) → 204. claim(대기가 있을 때만)·result(claim된 자기 id일 때만)는 저장소 `whileTokenLive`(봇 활성 `users` → 토큰 미폐기 `bot_tokens` FOR SHARE 트랜잭션) 안에서 동기로 꺼내고 끝낸다 | 봇 리스너에만 등록(B9), 토큰의 봇 자신만 |
 | 대기 `focus.ts`(R3.51) | `createFocusBroker({clock, schedule, createId, onSettled})`: 합류(요청당 대기자 8)·봇당 상한 8·1회 claim(남은 수명 `expiresInMs`)·만료(타이머 + 시계)·끊김 취소·종료. 모든 판정이 동기라 경쟁이 없고, 어느 경로로 끝나도 `finish` 하나가 타이머와 Map 항목을 함께 지운다 | 메모리만(B4 예외 — ADR-008 §8). DB·로그·HTTP를 모른다 |
 | 보류 계산 `dismissed.ts`(R3.50) | 순수 함수: 예약 키 `_dismissed` 읽기·제거(`withoutReserved`), PUT 계획(`planPut` 거르기 → 해제 → 만료, `reconcilePut` 거른 문서로 내용 비교), dismiss 계획(`planDismiss` 멱등·404 판정·상한 50) | 저장소는 잠근 행의 doc을 넘기고 결과 doc만 쓴다 — dismiss·PUT 모두 `users` FOR SHARE → `status_boards` 행 FOR UPDATE 같은 순서 |
 | 서비스 | 키 정렬 정규화 JSON 비교(`title` + `items`, `generated_at` 제외)·`revision`, link마다 `conversations.service.assertAccess(봇, 대화, 'read')`, 봇 리스너 메모리 limiter(`bots/rate-limit.ts` 재사용) 버킷 `status_board`(봇 user id별 30회/60초 — 401·413·스키마 400 미소비, 불변 PUT·link 400 소비), 커밋 후 프레임(`events.ts` → hub) | B2 link 판정은 `assertAccess` 하나, B3 커밋 후에만 팬아웃, 다른 모듈 repo import 0(B1) |
@@ -707,6 +707,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 - `SBFOCUS-AC-06 같은 항목을 동시에 2번 누르면 claim은 1건, 두 POST가 같은 결과`
 - `SBFOCUS-AC-07 연결이 끊긴 미수거 요청은 claim되지 않는다(실제 소켓) — 다른 사람이 기다리면 유지`
 - `SBFOCUS-AC-07 항목 판정(DB 조회) 중에 끊긴 요청은 대기에 오르지 않는다`
+- `SBFOCUS-AC-07 인증(preHandler) 중에 끊긴 요청은 대기에 오르지 않는다`
 - `SBFOCUS-AC-08 9번째 대기는 429 + Retry-After, claim 121번째도 429`
 - `SBFOCUS-AC-08 같은 항목을 기다리는 9번째 사람은 429 + Retry-After, 앞의 8명은 같은 결과`
 - `SBFOCUS-AC-09 다른 봇은 남의 요청을 claim·result할 수 없고, 모르는·끝난 id도 같은 404`
@@ -730,6 +731,12 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 - `SBFOCUS-AC-08 한 요청을 기다리는 사람은 8명까지, 9번째 합류는 busy + 그 요청의 만료까지 초(한 명이 떠나면 다시 합류)`
 - `SBFOCUS-AC-09 다른 봇은 남의 요청을 claim·settle할 수 없고, claim 안 한 요청은 settle되지 않는다`
 - `SBFOCUS-AC-10 close는 모두 no_reply로 풀고, 그 뒤 요청은 기다리지 않는다`
+
+단위 `apps/server/test/status-board/focus-service.unit.test.ts`(가짜 저장소 — `whileTokenLive` 호출 수를 센다):
+
+- `SBFOCUS-AC-09 모르는·claim 안 한·남의·만료된 id의 result는 404이고 DB를 읽지 않는다`
+- `SBFOCUS-AC-09 폐기된 토큰의 result는 claim된 id면 401, 모르는 id면 404`
+- `SBFOCUS-AC-09 DB 확인 중에 만료되면 트랜잭션 안의 최종 판정이 404`
 
 shared `packages/shared/test/status-board.test.ts` 「상태판 항목 「Orca에서 보기」(focus) 계약」 SBFOCUS-AC-12 5건(상수·결과 코드 집합·`focus` true만·요청·응답·claim·result strict·`expires_in_ms` 범위). 라우트 목록은 STBOARD-S-03이 고정한다.
 
@@ -834,6 +841,7 @@ shared `packages/shared/test/status-board.test.ts` 「상태판 항목 「Orca�
 | R3.31 (stbd-fix2) | 2026-12-19 | 교차 리뷰 P3-2: 6-10-1 dismiss 라우트 행에 `bodyLimit` 1024·413(본문 수신 단계라 401·403보다 먼저), 로그 행에 `status_board_dismiss`, 6-10-4 테스트 목록에 `SBD-SEC-01`·`SBD-AC-03 dismiss 먼저 → PUT` 추가(코드 `5a88b174`와 동기화). 코드 변경 0 |
 | R3.32 (lane-orca-focus) | 2026-12-23 | 상태판 항목 「Orca에서 보기」(focus, ADR-008 §8·TRD R3.51·PRD 1.30 FR-BOT-12 하위 항목): 2-2 B4에 메모리 대기 예외 1개, 6-10-1에 메인 focus·봇 claim/result 라우트와 `focus.ts` 행·shared 새 상수·스키마, 사람 쓰기 라우트 1개 → 2개(6-10-2 S-03 제목 개정), 새 소절 6-10-5(SBFOCUS-AC-01–12). 마이그레이션 0, 6-6 지정 테스트·FR 수·P0 불변 |
 | R3.33 (lane-orca-focus-sfix) | 2026-12-23 | 「Orca에서 보기」 보안 검토 후속(TRD R3.52): 6-10-1 focus·claim/result 행 판정 순서 정정·`whileBotActive` → `whileTokenLive`(토큰 미폐기 재확인)·`STATUS_BOARD_FOCUS_WAITERS_MAX`, 6-10-5 테스트 제목 1개 개정·통합 6·단위 3·shared 1개 추가. 마이그레이션 0, 6-6 지정 테스트·FR 수·P0 불변 |
+| R3.34 (lane-orca-focus-fix2) | 2026-12-23 | 「Orca에서 보기」 검토 후속(TRD R3.53): 6-10-1 claim/result 행에 result의 DB 전 404, 6-10-5 통합 1·단위 3개(`focus-service.unit.test.ts`) 추가. 마이그레이션 0, 6-6 지정 테스트·FR 수·P0 불변 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).
