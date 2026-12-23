@@ -2095,6 +2095,13 @@ U §8 Q-1의 세부 항목은 다음과 같이 대응한다.
 | G-284 | `STATUS_BOARD_COPY.laneRange(s, e, d)` · `laneStarted(s)` · `elapsed(d)` · `laneNotStarted` · `startUnknown` · `durationUnderMinute` · `durationMinutes(m)` · `durationHours(h, m)` · `metaSeparator` | 「{시작}–{끝} · {소요}」 · 「{시작} 시작」 · 「{소요} 경과」 · 「시작 전」 · 「시작 시각 없음」 · 「1분 미만」 · 「{m}분」 · 「{h}시간 {m}분」 · 「 · 」 | 레인 메타 줄 = 링크 설명(aria-describedby). 진행 = 시작 + 경과, 끝만 있으면 G-259 `endedAt` 재사용. 참고 출처: 일반 관념 |
 | G-285 | `STATUS_BOARD_COPY.requestReceived(t)` · `firstLaneFrom(t)` | 「{시각} 접수」 · 「첫 레인 {시각} 기준」 | 요청 메타 줄(started_at 있으면 접수 + G-284 경과, 없으면 첫 레인 기준). 참고 출처: 영환님 요청 2026-12-21 |
 | G-287 | `STATUS_BOARD_COPY.stageLaneCount(n)` | 「레인 {n}개」 | 칸반 보기 「요청 미연결」 행 메타, U §2-24-23. 참고 출처: 영환님 요청 2026-12-22 |
+| G-288 | `STATUS_BOARD_COPY.focusLane` | 「Orca에서 보기」 | 진행 중 레인 버튼, U §2-24-24. 참고 출처: 영환님 요청 2026-12-23 |
+| G-289 | `STATUS_BOARD_COPY.focusPending` | 「여는 중…」 | 결과 대기(`aria-disabled`), 낭독 없음 |
+| G-290 | `STATUS_BOARD_COPY.focusDone` · `focusDoneStatus` | 「Mac에서 열림」 · 「집 Mac의 Orca에서 열었습니다」 | `opened` 버튼 글자(4초) · 낭독 |
+| G-291 | `STATUS_BOARD_COPY.focusEnded` · `focusEndedStatus` | 「세션 종료됨」 · 「이미 종료된 세션이라 열 수 없습니다」 | `ended`·404 버튼 글자(`aria-disabled`) · 낭독 |
+| G-292 | `STATUS_BOARD_COPY.focusNoReply` · `focusNoReplyStatus` | 「Mac 응답 없음」 · 「집 Mac이 응답하지 않습니다. 다시 시도해 주세요」 | `no_reply` 버튼 글자(재시도) · 낭독 |
+| G-293 | `STATUS_BOARD_COPY.focusFailed` · `focusMacFailedStatus` · `focusFailedStatus(cause)` · `focusUnknownStatus(cause)` | 「요청 실패」 · 「집 Mac에서 열지 못했습니다. 다시 시도해 주세요」 · 「요청을 보내지 못했습니다. {원인}」 · 「결과를 확인하지 못했습니다. {원인}」 | 버튼 글자(재시도) · 낭독(`failed` / 요청 오류 / 시간 초과·응답 형식 오류). {원인} = `loadFailureCause` |
+| G-294 | `STATUS_BOARD_COPY.focusLabel(label, face)` · `focusRetryLabel(label, face)` | 「{label} {글자}」 · 「{label} {글자}, 다시 시도」 | 접근 이름·`title`(보이는 글자 포함, 2.5.3) |
 
 - 3단계 compact 대화 머리 칩(U §2-24-21, stboard-mchip): **새 문자열 0 — 새 G 번호 없음.** 접근 이름 = G-253 `title` + 구분자 + G-254 `badgeLabel(n)`/`badgeLabelAlert(n, m)`(사이드바 행과 같은 문장), 강조 접두 = G-254 `alertMark`. 참고 출처: 일반 관념(헤더 상태 칩).
 
