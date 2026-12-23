@@ -126,6 +126,13 @@ export function createPgStatusBoardStore(pool: pg.Pool): StatusBoardStore {
         return { removed: (res.rowCount ?? 0) > 0, ownerUserId: bot.ownerUserId };
       }),
     dismiss: (input) => inTransaction(pool, (client) => dismissIn(client, input)),
+    whileTokenLive: ({ botUserId, tokenId }, run) =>
+      inTransaction(pool, async (client) => {
+        // 잠금 순서는 첨부 업로드(bots repo lockUploadGrant)·비활성화와 같은 users → bot_tokens(교착 방지).
+        if ((await lockActiveBot(client, botUserId)) === STATUS_BOARD_BOT_INACTIVE) return STATUS_BOARD_BOT_INACTIVE;
+        const token = await client.query('SELECT 1 FROM bot_tokens WHERE id = $1 AND bot_user_id = $2 AND revoked_at IS NULL FOR SHARE', [tokenId, botUserId]);
+        return (token.rowCount ?? 0) === 0 ? STATUS_BOARD_BOT_INACTIVE : run();
+      }),
     async listForOwner(userId) {
       const res = await pool.query<RawRow>(
         `SELECT s.bot_user_id, s.doc, s.revision::text AS revision, s.updated_at FROM status_boards s

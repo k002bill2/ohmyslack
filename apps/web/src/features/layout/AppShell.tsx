@@ -1688,6 +1688,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
         {...(dataSource.dismissStatusItem === undefined
           ? {}
           : { onDismiss: (botUserId: string, itemId: string) => dataSource.dismissStatusItem?.(botUserId, itemId) ?? Promise.resolve({ ok: false, status: 'network' } as const) })}
+        onFocusLane={bp === 'compact' || touchFirst ? undefined : dataSource.focusStatusItem?.bind(dataSource)}
         onOpen={(href, key) => {
           statusOpened.current = key;
           statusChipOrigin.current = null;

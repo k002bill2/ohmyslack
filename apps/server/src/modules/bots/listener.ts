@@ -39,7 +39,7 @@ export interface BotAppOptions {
   readonly uploadProbe?: BotUploadProbe;
   /** 있으면 봇 송수신 결과를 `bot_delivery_result`로 기록한다(PRD §10). 메인 앱과 같은 기록기. */
   readonly metrics?: MetricsRecorder;
-  /** 있으면 상태판 PUT/DELETE를 등록한다(FR-BOT-12). 메인 앱과 같은 인스턴스(`domainServices.statusBoards`). */
+  /** 있으면 상태판 PUT/DELETE·focus claim/result를 등록한다(FR-BOT-12). 메인 앱과 같은 인스턴스(`domainServices.statusBoards`). */
   readonly statusBoards?: StatusBoardService;
 }
 

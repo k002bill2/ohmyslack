@@ -6,6 +6,7 @@ import type { PendingMessage } from '../features/conversation';
 import type { PushServerApi } from '../features/pwa';
 import type { AttachmentSnapshot, AttachmentView, MessageReactionView } from '../../../../packages/shared/src/index.js';
 import type { SttStatus } from './stt.js';
+import type { StatusBoardFocusOutcome } from '../../../../packages/shared/src/status-board.js';
 
 export { createLatestRequests, type LatestRequest, type LatestRequests } from './latest-request.js';
 export type { SidebarDrop, SidebarFolderView, SidebarFoldersSnapshot, SidebarFoldersStatus } from './sidebar-folders.js';
@@ -396,6 +397,11 @@ export interface DataSource extends SpacesApi, MembershipApi {
    * 404(이미 정리됨·존재 숨김)·기타 실패는 분류 그대로 돌려준다 — 404 뒤 목록 재조회는 화면이 1회(UI_STATES §2-24-22).
    */
   dismissStatusItem?(botUserId: string, itemId: string): Promise<ActionResult<null>>;
+  /**
+   * `POST /api/status-boards/:bot_user_id/focus` `{ item_id }`(TRD R3.51, CSRF) — Mac에서 그 레인의 탭을 열고 결과를 기다린다(서버가 12초 안에 답한다).
+   * 시간 초과·응답 형식 오류는 `timedOut`(보냈는지·열렸는지 모름). 404 뒤 목록 재조회는 화면이 1회(UI_STATES §2-24-24).
+   */
+  focusStatusItem?(botUserId: string, itemId: string): Promise<ActionResult<StatusBoardFocusOutcome>>;
   /** `GET /api/saved?cursor=&limit=` 한 페이지(cursor null = 첫 페이지). */
   listSaved?(cursor: string | null): Promise<ActionResult<SavedPage>>;
   /** `GET /api/search?q=&sort=&cursor=`(FR-OPS-06, U §2-23) 한 페이지. 검색어·결과는 어디에도 저장하지 않는다(B7). */

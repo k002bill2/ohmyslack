@@ -5,6 +5,7 @@ import { StateGlyph } from './icons.js';
 import { hasCopy, itemHref, rowFocusTarget } from './StatusBoardRow.js';
 import { StatusRowCopyChip } from './StatusRowCopyChip.js';
 import { StatusRowDismissButton, StatusRowNote, useRowDismiss, type StatusDismissHandler } from './StatusRowDismiss.js';
+import { StatusRowFocus, isFocusableLane, type LaneFocus } from './StatusRowFocus.js';
 import { groupStages, laneMeta, requestMeta, type StageLanes, type StageRequest, type StageUnlinked } from './stages.js';
 import './status-board.css';
 import './status-stages.css';
@@ -20,6 +21,7 @@ export interface StatusStagesProps {
   readonly onOpen: OpenHandler;
   readonly onDismiss?: StatusDismissHandler;
   readonly onDismissGone?: () => void;
+  readonly laneFocus?: LaneFocus;
 }
 
 interface EntryProps {
@@ -35,6 +37,7 @@ interface EntryProps {
   readonly onOpen: OpenHandler;
   readonly onDismiss?: StatusDismissHandler;
   readonly onDismissGone?: () => void;
+  readonly laneFocus?: LaneFocus;
 }
 
 /** 항목 이름 「{상태}: {label}」(상태는 숨김 텍스트). */
@@ -51,7 +54,7 @@ function EntryTitle({ state, label }: { readonly state: ItemState; readonly labe
  * 단계 보기 항목 1개(요청 또는 레인). 목록 행(§2-24-3)과 같은 상호작용: stretched link(`<a>`는 상태 이름 + label만, `::after`가 항목 전체),
  * 번호 칩·「확인」은 링크 밖 형제(z-index 1). 링크 이름 = 「{상태}: {label}」, 설명(aria-describedby) = 메타 줄 + detail.
  */
-function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href, onOpen, onDismiss, onDismissGone }: EntryProps) {
+function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href, onOpen, onDismiss, onDismissGone, laneFocus }: EntryProps) {
   const baseId = useId();
   const li = useRef<HTMLLIElement>(null);
   const dismissable = item?.dismiss === true && onDismiss !== undefined;
@@ -66,6 +69,7 @@ function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href,
     onDismissGone?.();
   });
   const withButton = dismissable && dismiss.state.kind !== 'gone';
+  const focus = item !== null && isFocusableLane(item) ? laneFocus : undefined;
   const detail = item?.detail ?? '';
   const metaId = `${baseId}-meta`;
   const detailId = `${baseId}-detail`;
@@ -107,9 +111,12 @@ function StageEntry({ botUserId, entryKey, kind, state, label, meta, item, href,
         )}
         {dismissable && <StatusRowNote id={noteId} state={dismiss.state} />}
       </span>
-      {withButton && (
+      {(withButton || focus !== undefined) && (
         <span className="status-stage-end">
-          <StatusRowDismissButton label={label} state={dismiss.state} noteId={noteId} onClick={dismiss.start} />
+          {focus !== undefined && (
+            <StatusRowFocus label={label} state={focus.stateOf(botUserId, entryKey)} noteId={`${baseId}-focus`} onClick={() => focus.press(botUserId, entryKey)} />
+          )}
+          {withButton && <StatusRowDismissButton label={label} state={dismiss.state} noteId={noteId} onClick={dismiss.start} />}
         </span>
       )}
     </li>
@@ -160,11 +167,11 @@ function StageCell({ stage, nameId, name, empty, children }: { readonly stage: '
  * 진행 현황 「칸반」 보기(UI_STATES §2-24-23): 상태판 카드 안 요청 행(스윔레인)마다 요청 → 레인 → 완료 → 실패 칸, 레인 항목 = 카드. 요청 없는 레인은 마지막 「요청 미연결」 행.
  * 열 배치는 카드 container query(`stgstage`, < 44rem이면 1열 쌓기 + 칸마다 단계 이름, 빈 칸 숨김). 표(table) 아님 — 요청 li > 칸 ul.
  */
-export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDismissGone }: StatusStagesProps) {
+export function StatusStages({ board, clock, reachable, onOpen, onDismiss, onDismissGone, laneFocus }: StatusStagesProps) {
   const baseId = useId();
   const c = STATUS_BOARD_COPY;
   const { requests, unlinked } = groupStages(board.items);
-  const shared = { botUserId: board.botUserId, onOpen, ...(onDismiss === undefined ? {} : { onDismiss }), ...(onDismissGone === undefined ? {} : { onDismissGone }) };
+  const shared = { botUserId: board.botUserId, onOpen, ...(onDismiss === undefined ? {} : { onDismiss }), ...(onDismissGone === undefined ? {} : { onDismissGone }), ...(laneFocus === undefined ? {} : { laneFocus }) };
   const lane = (l: StatusBoardItemView) => (
     <StageEntry key={l.id} {...shared} entryKey={l.id} kind="lane" state={l.state} label={l.label} meta={laneMeta(l, clock)} item={l} href={itemHref(l, reachable)} />
   );

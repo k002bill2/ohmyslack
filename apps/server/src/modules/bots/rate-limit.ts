@@ -1,12 +1,18 @@
-import { STATUS_BOARD_PUTS_PER_MINUTE } from '../../shared.js';
+import { STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE, STATUS_BOARD_PUTS_PER_MINUTE } from '../../shared.js';
 
 /**
  * 봇 토큰별 메모리 rate limit(정본: TRD §5-2 7항). 메시지 생성 30건/분, 수정 60건/분, 첨부 업로드 10건/분·100 MiB/일.
- * 상태판 PUT(`status_board`, TRD §5 FR-BOT-12)은 토큰이 아니라 **봇 user id**를 키로 쓴다(봇별 버킷).
+ * 상태판 PUT(`status_board`)·focus claim(`status_board_focus`, 이상 TRD §5 FR-BOT-12)은 토큰이 아니라 **봇 user id**를 키로 쓴다(봇별 버킷).
  * 초과는 429 + Retry-After, 저장 0.
  * 검사와 기록은 같은 동기 구간에서 한다(await 없음) — 동시 요청에서도 check-then-act 경쟁이 없다.
  */
-export const BOT_RATE_LIMITS = Object.freeze({ create: 30, edit: 60, upload: 10, status_board: STATUS_BOARD_PUTS_PER_MINUTE } as const);
+export const BOT_RATE_LIMITS = Object.freeze({
+  create: 30,
+  edit: 60,
+  upload: 10,
+  status_board: STATUS_BOARD_PUTS_PER_MINUTE,
+  status_board_focus: STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE,
+} as const);
 export const BOT_RATE_WINDOW_MS = 60_000;
 /** 첨부 업로드 바이트 상한(토큰별, 24시간 이동 창). */
 export const BOT_UPLOAD_BYTES_PER_DAY = 100 * 1024 * 1024;

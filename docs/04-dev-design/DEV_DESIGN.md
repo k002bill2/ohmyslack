@@ -42,7 +42,7 @@ ohmyslack/
 │  │  │  │  ├─ attachments/   # 첨부 메타데이터·바이트(R3.3, 정본: TRD §6-1, B10)
 │  │  │  │  ├─ push/          # Web Push 구독·전송(R3.3, 정본: TRD §6-2)
 │  │  │  │  ├─ search/        # 메시지 검색 1단계(읽기 전용, 정본: TRD §3 R3.39·ADR-007)
-│  │  │  │  └─ status-board/  # 봇 상태판(봇 PUT·DELETE + owner GET·프레임, 정본: TRD §3 R3.42·ADR-008)
+│  │  │  │  └─ status-board/  # 봇 상태판(봇 PUT·DELETE·focus claim/result + owner GET·dismiss·focus·프레임, 정본: TRD §3 R3.42·R3.51·ADR-008)
 │  │  │  ├─ db/               # 연결 풀·트랜잭션 헬퍼(쿼리 계층 세부는 TRD 범위 밖, 착수 시 결정)
 │  │  │  ├─ app.ts            # 플러그인 등록·라우트 조립
 │  │  │  └─ main.ts           # 127.0.0.1 바인드·기동
@@ -91,7 +91,7 @@ ohmyslack/
 | B1 | 서버 모듈은 `routes → service → repo` 한 방향만 호출합니다. 다른 모듈의 `repo`를 직접 부르지 않고, 그 모듈의 `service`만 부릅니다. | 접근 검사 우회 경로 차단 | eslint `no-restricted-imports`(`**/modules/*/repo*`는 같은 모듈에서만) |
 | B2 | **모든 HTTP 라우트와 WS 동작은 `access` 메타를 필수로 선언합니다.** 값은 `public`·`account`·`admin`·`conversation`·`message`·`attachment`·`bot` 중 하나입니다(정의는 2-4, `attachment`·`bot`은 R3.3). `conversation`·`message` 메타의 처리기는 대화를 해석한 뒤 `conversations.service.assertAccess(userId, conversationId, action)` **하나**로만 접근을 판정합니다. `message` 메타는 `messages.service`가 메시지 ID(또는 원문 ID)로, `attachment` 메타는 `attachments` 서비스가 첨부 ID로 대화를 해석해 같은 함수를 호출합니다. | FR-CONV-04, TR-SEC-01 | 레지스트리 테스트(6절 FR-CONV-04): Fastify `onRoute` 훅과 WS 동작 표에서 **전체** 목록을 수집하고, 메타 누락 1건이라도 있으면 실패. 수집 기준은 경로 변수 이름이 아니라 등록된 전체 라우트입니다 |
 | B3 | `realtime`은 DB 커밋 **후** 서비스가 내는 도메인 이벤트만 구독합니다. 커밋 전 전송은 금지입니다. | FR-MSG-02(커밋 후 저장 확인), TRD §2 | 통합 테스트: 롤백된 트랜잭션은 WS 이벤트 0건 |
-| B4 | WS는 알림 경로이고 진실의 원천은 DB입니다. 클라이언트는 재접속·전경 복귀 때마다 서버 전역 커서로 따라잡습니다(정본: TRD §4). | FR-SYNC-02/07 | E2E: 이벤트를 고의로 유실시켜도 수렴 |
+| B4 | WS는 알림 경로이고 진실의 원천은 DB입니다. 클라이언트는 재접속·전경 복귀 때마다 서버 전역 커서로 따라잡습니다(정본: TRD §4). 예외 1개: 대기 중인 「Orca에서 보기」 요청과 그 결과(수명 12초)는 서버 메모리에만 있습니다(ADR-008 §8). | FR-SYNC-02/07 | E2E: 이벤트를 고의로 유실시켜도 수렴 |
 | B5 | `packages/shared`의 zod 스키마가 API·WS 계약의 단일 코드 정의입니다. 필드 이름·형태는 TRD §3–4를 옮긴 것이고, 서버는 입력을 경계에서 검증하고 웹은 수신 이벤트를 같은 스키마로 파싱합니다. JSON 필드는 `snake_case`, 라우트 변수·TS 식별자는 `camelCase`이며 변환은 `shared`의 스키마 경계에서만 합니다. | 경계 입력 검증, 계약 드리프트 방지 | `tsc --noEmit` 전 패키지 + 스키마 단위 테스트 |
 | B6 | 로그는 `ops` 모듈의 로거만 씁니다. 로거는 허용 필드 목록 밖의 값을 버립니다(정본: PRD §10). 본문·자격 증명·토큰·쿠키·식별 ID는 직렬화 단계에서 제거합니다. | FR-OPS-03, TR-SEC-09 | 카나리아 문자열 로그 grep(6절) |
 | B7 | 웹은 대화 본문·인증 응답을 Cache Storage·IndexedDB·localStorage·sessionStorage에 넣지 않습니다. 예외는 세 파일뿐입니다: `features/pwa/sw.ts`(Cache Storage에 해시된 앱 셸 정적 자원만), `features/sync/checkpoint.ts`(localStorage에 **숫자 sync checkpoint만** — 근거 TRD:103), `features/layout/split-prefs.ts`(localStorage에 **분할선 레이아웃 폭 숫자만** — `{navW, navCollapsed, threadW}`. 인증·본문이 아닌 기기별 UI 선호라 로그아웃 때 지우지 않음). | FR-CLIENT-04, TR-SEC-08 | `check:no-persist-cache`(5-1 정의) |
@@ -421,7 +421,7 @@ PRD:89는 "DB 저장 → 다른 기기 **표시**"를 요구합니다. 수신 �
 | FR-OPS-10 | `FR-OPS-10 한글 문서는 H2Orestart 확장으로 PNG 페이지로 변환되고 변환 실패는 conversion_failed로 원본 받기만 남는다` | 통합 `apps/server/test/attachments/preview-hwp.int.test.ts`(가짜 변환기) | PR | (R3.21 S4 — 6-8-3 S4 제목 그대로 이관) 같은 파일(판정 MIME `application/x-hwp`·`application/hwp+zip` → 고정 필터 `hwp`·`hwpx`·ready·페이지 200, 변환 실패 `conversion_failed` 캐시·재조회 변환 0·페이지 404·원본 다운로드 200), 통합 `apps/server/test/attachments/preview-office.int.test.ts` S4 it(HWP·HWPX 필터 — R3.22: HTML은 `sanitize-html`), 단위 `apps/server/test/attachments/preview-worker.unit.test.ts`(`PREVIEW_FILTERS` = `preview.sh` case 목록), 웹 `apps/web/test/conversation/attachments/pdf-preview.test.tsx`(UI-PV-1 HWP 카드 버튼)·`apps/web/test/conversation/attachments/html-preview.test.tsx`(G-195 한글 안내). 실변환 `apps/server/test/attachments/preview-hwp-html-real.unit.test.ts`(`PREVIEW_REAL=1`만, CI 제외 — 보조 증거 아님: HWPX 생성·HWP 5.x 공개 표본 ready, 암호·잘린 파일 `conversion_failed`, 메모리 피크, Java 스크립트 경로). **T-11** `ADD --checksum` 한 자리만 바꾼 Dockerfile 빌드가 ADD 단계 `digest mismatch`로 실패(docprev-s4 실측) | — |
 | FR-OPS-10 | `FR-OPS-10 PDF 카드만 미리보기 버튼이 있고 202는 Retry-After 간격으로 재조회해 ready면 페이지 이미지를 지연 로드하며 닫으면 재조회를 멈춘다` | 웹 컴포넌트 `apps/web/test/conversation/attachments/pdf-preview.test.tsx` | PR | 같은 파일(UI-PV-1 웹 대상 목록 `PREVIEW_PAGE_MIMES`·UI-PV-7 지연 로드 요청 수·UI-PV-8 페이지 n/N·UI-PV-9 truncated·쪽 실패·UI-PV-10 낭독·UI-PV-11 unavailable·expired·UI-PV-12 busy 다시 시도·UI-PV-13 429 `preview_quota_exceeded`·503·504 매핑 표(`PREVIEW_ERROR_CODES` 전부)·UI-PV-14 늦은 응답·닫힘 뒤 재조회 0·재조회 중단 335초·SW `/api` bypass), 웹 `apps/web/test/conversation/attachments/text-preview.test.tsx`(상태 8종 `data-state`, HWP 카드 진입 0). 제목의 「PDF 카드만」은 S2 시점 문구로 fr-coverage 고정 제목이라 그대로 두며, S3부터는 Office 카드도 미리보기 버튼이 있다(Office 행) | — |
 | FR-OPS-06 | `FR-OPS-06 SEARCH-SRV-01 비참여 채널·남의 DM 0건, 탈퇴하면 탈퇴 전 메시지도 0건, 재참여하면 다시 보인다, 스레드 답글 포함` | 통합 `apps/server/test/search/search-access.int.test.ts` | PR | 같은 파일(삭제 메시지·삭제 대화 0건, 수정 본문만); 통합 `apps/server/test/search/search-ko.int.test.ts`(한국어 합성 질의 세트·와일드카드 리터럴·정렬·커서·400·total 상한)·`apps/server/test/search/search-limits.int.test.ts`(429 `Retry-After`·401→400→429·봇 리스너 404·로그 카나리아 0건)·`apps/server/test/conversations/access-matrix.int.test.ts`(새 `account` 라우트 자동 수집); 단위 `apps/server/test/search/search-matches.unit.test.ts`(matches 오프셋·cursor·LIKE 이스케이프); 2단계 필터(R3.41) 통합 `apps/server/test/search/search-filters.int.test.ts`·단위 `apps/server/test/search/search-filters.unit.test.ts`·shared `packages/shared/test/search.test.ts`(SEARCH3-SRV-01–14). 성능 search-perf.int(`SEARCH_PERF=1`만, CI 제외 — 보조 증거 아님). 웹은 search 웹 레인(SEARCH-AC-nn) | — |
-| FR-BOT-12 | `FR-BOT-12 STBOARD-S-01 PUT 200 + owner GET에만 보인다` | 통합 `apps/server/test/status-board/status-board.int.test.ts` | PR | 같은 파일 STBOARD-S-02–14·`apps/server/test/status-board/status-board-race.int.test.ts` S-15–16(6-10-2: 다른 사람 빈 목록, 봇 아닌 토큰·사람 세션 PUT 불가, 스키마 400·51개 400·413, link 봇 미참여 400 = 없는 uuid, 429 + Retry-After, 내용 불변 revision·프레임 0·updated_at 갱신, 내용 변경 프레임 1회·owner 사람 연결만, DELETE 204 멱등·board null 프레임, 봇 비활성·삭제 후 제외, 로그 label 0, 판정 순서, 푸시·sync·conversation_changes 불변, NUL·짝 없는 서로게이트 400, 비활성화 경합 401, PUT·DELETE 겹침 프레임 순서); 통합 `apps/server/test/conversations/access-matrix.int.test.ts`(새 `account` 라우트 자동 수집). 웹은 stboard 웹 레인(화면 테스트 ID는 Designer UI 명세 `docs/07-ui-spec/`) | — |
+| FR-BOT-12 | `FR-BOT-12 STBOARD-S-01 PUT 200 + owner GET에만 보인다` | 통합 `apps/server/test/status-board/status-board.int.test.ts` | PR | 같은 파일 STBOARD-S-02–14·`apps/server/test/status-board/status-board-race.int.test.ts` S-15–16(6-10-2: 다른 사람 빈 목록, 봇 아닌 토큰·사람 세션 PUT 불가, 스키마 400·51개 400·413, link 봇 미참여 400 = 없는 uuid, 429 + Retry-After, 내용 불변 revision·프레임 0·updated_at 갱신, 내용 변경 프레임 1회·owner 사람 연결만, DELETE 204 멱등·board null 프레임, 봇 비활성·삭제 후 제외, 로그 label 0, 판정 순서, 푸시·sync·conversation_changes 불변, NUL·짝 없는 서로게이트 400, 비활성화 경합 401, PUT·DELETE 겹침 프레임 순서); 통합 `apps/server/test/status-board/status-board-focus.int.test.ts`·단위 `apps/server/test/status-board/focus.unit.test.ts`(「Orca에서 보기」 SBFOCUS-AC-01–11, 6-10-5); 통합 `apps/server/test/conversations/access-matrix.int.test.ts`(새 `account` 라우트 자동 수집). 웹은 stboard 웹 레인(화면 테스트 ID는 Designer UI 명세 `docs/07-ui-spec/`) | — |
 
 - FR-BOT-03 지정 테스트(6-2)는 바꾸지 않습니다.
 
@@ -618,21 +618,24 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 
 6-6 FR-BOT-12 행(지정 테스트 `FR-BOT-12 STBOARD-S-01 PUT 200 + owner GET에만 보인다`)은 문서 레인 커밋이고, 지정 테스트는 서버 레인(stboard-server) 커밋에 있다. `check:fr-coverage` 판정 모드는 지정 테스트 없는 행을 실패시키므로, 이 문서 변경은 서버 레인 테스트(아래 제목 그대로)와 같은 통합에서 또는 그 뒤에 머지한다.
 
-#### 6-10-1. 구성 (서버 모듈 `apps/server/src/modules/status-board/` — `index`·`routes`·`service`·`repo`·`store`·`normalize`·`dismissed`·`events`)
+#### 6-10-1. 구성 (서버 모듈 `apps/server/src/modules/status-board/` — `index`·`routes`·`service`·`repo`·`store`·`normalize`·`dismissed`·`focus`·`events`)
 
 | 구성 | 책임 | 경계 |
 |---|---|---|
-| shared `packages/shared/src/status-board.ts` | 상수 `STATUS_BOARD_ITEM_STATES`·`STATUS_BOARD_OPEN_STATES`·`STATUS_BOARD_ITEMS_MAX`(50)·`STATUS_BOARD_BODY_MAX_BYTES`(32,768)·`STATUS_BOARD_PUTS_PER_MINUTE`(30)·`STATUS_BOARD_STALE_MS`(600,000)·`STATUS_BOARD_DISMISSED_MAX`(50)·`STATUS_BOARD_DISMISS_TTL_MS`(86,400,000)·`STATUS_BOARD_ERROR_CODES`, 스키마 `statusBoardItemSchema`·`statusBoardPutRequestSchema`·`statusBoardSchema`·`statusBoardListResponseSchema`·`statusBoardUpdatedFrameSchema`·`statusBoardDismissRequestSchema`·`statusBoardPutResponseSchema`(strict, 평문), 타입 `StatusBoardItemState`·`StatusBoardItem`·`StatusBoardPutRequest`·`StatusBoard`·`StatusBoardListResponse`·`StatusBoardUpdatedFrame`·`StatusBoardDismissRequest`·`StatusBoardPutResponse` | B5 단일 정의(정본 값 TRD §5 R3.42). 서버·웹에 같은 필드 손 정의 0 |
+| shared `packages/shared/src/status-board.ts` | 상수 `STATUS_BOARD_ITEM_STATES`·`STATUS_BOARD_OPEN_STATES`·`STATUS_BOARD_ITEMS_MAX`(50)·`STATUS_BOARD_BODY_MAX_BYTES`(32,768)·`STATUS_BOARD_PUTS_PER_MINUTE`(30)·`STATUS_BOARD_STALE_MS`(600,000)·`STATUS_BOARD_DISMISSED_MAX`(50)·`STATUS_BOARD_DISMISS_TTL_MS`(86,400,000)·`STATUS_BOARD_FOCUS_WAIT_MS`(12,000)·`STATUS_BOARD_FOCUS_PENDING_MAX`(8)·`STATUS_BOARD_FOCUS_WAITERS_MAX`(8)·`STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE`(120)·`STATUS_BOARD_FOCUS_RESULTS`·`STATUS_BOARD_FOCUS_OUTCOMES`·`STATUS_BOARD_ERROR_CODES`, 스키마 `statusBoardItemSchema`·`statusBoardPutRequestSchema`·`statusBoardSchema`·`statusBoardListResponseSchema`·`statusBoardUpdatedFrameSchema`·`statusBoardDismissRequestSchema`·`statusBoardPutResponseSchema`·`statusBoardFocusRequestSchema`·`statusBoardFocusResponseSchema`·`statusBoardFocusClaimResponseSchema`·`statusBoardFocusResultRequestSchema`(strict, 평문), 타입 `StatusBoardItemState`·`StatusBoardItem`·`StatusBoardPutRequest`·`StatusBoard`·`StatusBoardListResponse`·`StatusBoardUpdatedFrame`·`StatusBoardDismissRequest`·`StatusBoardPutResponse`·`StatusBoardFocusRequest`·`StatusBoardFocusOutcome`·`StatusBoardFocusResponse`·`StatusBoardFocusClaim`·`StatusBoardFocusClaimResponse`·`StatusBoardFocusResultRequest` | B5 단일 정의(정본 값 TRD §5 R3.42). 서버·웹에 같은 필드 손 정의 0 |
 | 마이그레이션 `apps/server/migrations/0020_status_boards.sql` | `status_boards` 테이블(TRD §2) — 추가형, 백필 0 | `REQUIRED_MIGRATION` = 0020 |
 | 봇 리스너 라우트 `PUT`·`DELETE /api/bot/v1/status-board` | `access: bot`, 라우트 `bodyLimit` 32,768, 판정 순서 401(onRequest) → 413 → 400 → 429 → 400 link, 429에 `Retry-After` | 봇 리스너에만 등록(B9), 상태판 목록 GET 0 |
-| 메인 리스너 라우트 `GET /api/status-boards` | `access: account`, owner(봇 워크스페이스 활성 owner)·활성 봇 필터, `bot_user_id` 오름차순 | 메인 리스너에만 등록, 상태 변경 0(사람 쓰기는 아래 dismiss 1개뿐 — R3.50). 레지스트리 테스트가 새 라우트를 자동 수집 |
-| 메인 리스너 라우트 `POST /api/status-boards/:bot_user_id/dismiss`(R3.50, ADR-008 §7) | `access: account`(계정 가드 = 세션 + CSRF), 라우트 `bodyLimit` 1024바이트(초과 413 `payload_too_large` — 본문 수신 단계라 401·403보다 먼저), 판정 413 → 401 → 403 → 400(경로 uuid·본문 `statusBoardDismissRequestSchema`) → 404 `not_found`(owner 아님·봇 비활성·상태판 없음·항목 없음·플래그 없음 동일) → 204, 보류 중이면 멱등 204 | 사람 리스너의 상태판 쓰기는 이 1개뿐(STBOARD-S-03이 라우트 목록 고정) |
+| 메인 리스너 라우트 `GET /api/status-boards` | `access: account`, owner(봇 워크스페이스 활성 owner)·활성 봇 필터, `bot_user_id` 오름차순 | 메인 리스너에만 등록, 상태 변경 0(사람 쓰기는 아래 dismiss·focus 2개뿐 — R3.50·R3.51). 레지스트리 테스트가 새 라우트를 자동 수집 |
+| 메인 리스너 라우트 `POST /api/status-boards/:bot_user_id/dismiss`(R3.50, ADR-008 §7) | `access: account`(계정 가드 = 세션 + CSRF), 라우트 `bodyLimit` 1024바이트(초과 413 `payload_too_large` — 본문 수신 단계라 401·403보다 먼저), 판정 413 → 401 → 403 → 400(경로 uuid·본문 `statusBoardDismissRequestSchema`) → 404 `not_found`(owner 아님·봇 비활성·상태판 없음·항목 없음·플래그 없음 동일) → 204, 보류 중이면 멱등 204 | 사람 리스너의 상태판 쓰기는 이것과 focus 2개뿐(STBOARD-S-03이 라우트 목록 고정) |
+| 메인 리스너 라우트 `POST /api/status-boards/:bot_user_id/focus`(R3.51, ADR-008 §8) | 가드·`bodyLimit`은 dismiss와 같음, 판정 400(Host) → 403(Origin, 전역 `onRequest`) → 413 → 401 → 403(CSRF) → 400 → 404(기존 `listForOwner`로 owner·활성 봇·항목·`focus`·`running` 판정 — 새 SQL 0) → 429 → 200 `{outcome}`. 끊김 = `reply.raw` 'close'인데 응답을 다 쓰지 않은 경우만(요청 'close'는 본문을 다 읽어도 난다) | 종료는 `preClose` 훅(`server.close()`보다 먼저) + 응답 `connection: close` |
+| 봇 리스너 라우트 `POST /api/bot/v1/status-board/focus/claim`·`…/result`(R3.51) | claim(본문·`Content-Type` 없음) 401 → 429 → 401(재확인) → 200 — 본문·`Content-Type`을 보내면 429보다 먼저 413·400·415. result 401 → 413·415·400 → 404(`isClaimed` 아님, DB 0) → 401(재확인) → 404(그 사이 끝남) → 204. claim(대기가 있을 때만)·result(claim된 자기 id일 때만)는 저장소 `whileTokenLive`(봇 활성 `users` → 토큰 미폐기 `bot_tokens` FOR SHARE 트랜잭션) 안에서 동기로 꺼내고 끝낸다 | 봇 리스너에만 등록(B9), 토큰의 봇 자신만 |
+| 대기 `focus.ts`(R3.51) | `createFocusBroker({clock, schedule, createId, onSettled})`: 합류(요청당 대기자 8)·봇당 상한 8·1회 claim(남은 수명 `expiresInMs`)·만료(타이머 + 시계)·끊김 취소·종료. 모든 판정이 동기라 경쟁이 없고, 어느 경로로 끝나도 `finish` 하나가 타이머와 Map 항목을 함께 지운다 | 메모리만(B4 예외 — ADR-008 §8). DB·로그·HTTP를 모른다 |
 | 보류 계산 `dismissed.ts`(R3.50) | 순수 함수: 예약 키 `_dismissed` 읽기·제거(`withoutReserved`), PUT 계획(`planPut` 거르기 → 해제 → 만료, `reconcilePut` 거른 문서로 내용 비교), dismiss 계획(`planDismiss` 멱등·404 판정·상한 50) | 저장소는 잠근 행의 doc을 넘기고 결과 doc만 쓴다 — dismiss·PUT 모두 `users` FOR SHARE → `status_boards` 행 FOR UPDATE 같은 순서 |
 | 서비스 | 키 정렬 정규화 JSON 비교(`title` + `items`, `generated_at` 제외)·`revision`, link마다 `conversations.service.assertAccess(봇, 대화, 'read')`, 봇 리스너 메모리 limiter(`bots/rate-limit.ts` 재사용) 버킷 `status_board`(봇 user id별 30회/60초 — 401·413·스키마 400 미소비, 불변 PUT·link 400 소비), 커밋 후 프레임(`events.ts` → hub) | B2 link 판정은 `assertAccess` 하나, B3 커밋 후에만 팬아웃, 다른 모듈 repo import 0(B1) |
 | 저장소 `repo.ts` | `status_boards` 읽기·쓰기(파라미터 바인딩, PUT은 한 트랜잭션에서 삽입 시도 → `FOR UPDATE` → 비교 → 갱신이라 같은 봇의 동시 PUT 직렬화), 목록 = owner(봇 워크스페이스 활성 owner, `user_id` 오름차순 첫 행 — 봇 `/me`와 같은 규칙)·활성 봇 조건 | 다른 모듈 테이블은 읽기 조건(소유·활성)만 |
 | 실시간 `realtime/hub.ts` | `status_board.updated`(board 또는 null) → 그 봇 owner의 사람 연결 전부(연결별 직렬 큐 `enqueue` 안에서 `sessionAlive` 재확인), 봇 허브·다른 사용자 0 | `saved.changed`와 같은 사용자 범위 경로 |
 | 봇 비활성화(`bin/bot-admin.ts` → bots 서비스 `disableBot` → repo `disableBotRows`) | 같은 트랜잭션에서 그 봇의 `status_boards` 행 삭제 1문장. 별도 프로세스라 프레임 0(웹은 다음 GET에서 수렴) | 실삭제는 FK `ON DELETE CASCADE` |
-| 로그 | 내용이 바뀐 PUT만 `{event: 'status_board_put', byte_size}`, 행을 지운 DELETE만 `{event: 'status_board_delete'}`, 실제로 닫은 dismiss만 `{event: 'status_board_dismiss'}`(항목 id·`label`·`detail` 0)(내용 불변 PUT·멱등 dismiss·거절은 이벤트 줄 0) | B6 — 제목·항목 문구·`revision` 미기록. 검증은 기존 `check:log-leak` 카나리 `body`를 쓰는 STBOARD-S-11(새 카나리 추가 0) |
+| 로그 | 내용이 바뀐 PUT만 `{event: 'status_board_put', byte_size}`, 행을 지운 DELETE만 `{event: 'status_board_delete'}`, 실제로 닫은 dismiss만 `{event: 'status_board_dismiss'}`(항목 id·`label`·`detail` 0), 결과로 끝난 focus 요청마다 `{event: 'status_board_focus', error_code: <outcome>}` 1줄(항목 id·`request_id` 0)(내용 불변 PUT·멱등 dismiss·거절은 이벤트 줄 0) | B6 — 제목·항목 문구·`revision` 미기록. 검증은 기존 `check:log-leak` 카나리 `body`를 쓰는 STBOARD-S-11(새 카나리 추가 0) |
 
 #### 6-10-2. 서버 테스트 ID (서버 레인 — 제목 그대로)
 
@@ -640,7 +643,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 
 - `FR-BOT-12 STBOARD-S-01 PUT 200 + owner GET에만 보인다`
 - `STBOARD-S-02 다른 사람 GET은 빈 목록`
-- `STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스너 쓰기 = 항목 확인 1개)`
+- `STBOARD-S-03 봇 아닌 토큰·사람 세션으로 PUT 불가(사람 리스너 쓰기 = 항목 확인·Orca에서 보기 2개)`
 - `STBOARD-S-04 스키마 위반 400·51개 400·본문 상한 413`
 - `STBOARD-S-05 link 대화에 봇 미참여 400(없는 uuid와 같은 응답)`
 - `STBOARD-S-06 레이트리밋 429 + Retry-After`
@@ -658,7 +661,7 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 - `STBOARD-S-15 저장 직전 봇 비활성화가 커밋되면 PUT 401·행 0·프레임 0`
 - `STBOARD-S-16 PUT 커밋 직후 DELETE가 겹쳐도 owner의 마지막 프레임 = DB 최종 상태`
 
-공용 준비 `apps/server/test/status-board/status-board-harness.ts`(봇·owner·가짜 시계·로그 줄 수집). 별도 단위 테스트 파일은 없다 — 스키마 경계(S-04)·정규화 내용 비교(S-07, 키 순서·`generated_at`만 다른 PUT)·프레임 모양(S-08·S-09)은 위 통합 테스트가 고정한다. 보조: `apps/server/test/conversations/access-matrix.int.test.ts`(새 `account` 라우트 자동 수집).
+공용 준비 `apps/server/test/status-board/status-board-harness.ts`(봇·owner·가짜 시계·로그 줄 수집). 이 절의 별도 단위 테스트 파일은 없다 — 스키마 경계(S-04)·정규화 내용 비교(S-07, 키 순서·`generated_at`만 다른 PUT)·프레임 모양(S-08·S-09)은 위 통합 테스트가 고정한다. 보조: `apps/server/test/conversations/access-matrix.int.test.ts`(새 `account` 라우트 자동 수집).
 
 웹 쪽 테스트 ID는 Designer 레인이 UI 명세(`docs/07-ui-spec/`)에서 정한다.
 
@@ -687,6 +690,55 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 - `SBD-AC-03 dismiss ∥ PUT은 같은 행 잠금(FOR UPDATE)으로 직렬화 — 보류 유실·항목 부활 0` — 테스트 트랜잭션이 행을 잠근 동안 PUT(제목 변경 + 같은 항목) → dismiss 순으로 잠금 대기(`pg_stat_activity` 1건 → 2건)시킨 뒤 풀고, PUT 제목 보존(dismiss가 잠그기 전에 읽으면 낡은 doc으로 덮어 유실 — 뮤테이션으로 확인)·저장 items에 항목 0·보류에 id 1을 단언
 
 단위 `apps/server/test/status-board/dismissed.unit.test.ts`(보류 계산 순수 함수 — SBD-AC-01·03·04·05·06 경계: 만료 직전·정각(마지막 거르기)·다음 PUT, 상한 50 초과 시 가장 오래된 것 제거, 거른 문서로 내용 비교, 깨진 보류 무시). shared `packages/shared/test/status-board.test.ts` 「상태판 항목 「확인」(dismiss) 계약」(상수·`dismiss` true만·요청 strict·PUT 응답 상한·예약 키 strict 거부).
+
+#### 6-10-5. 상태판 항목 「Orca에서 보기」(focus) 테스트 ID (lane-orca-focus, 2026-12-23 — ADR-008 §8·TRD R3.51, 제목 그대로)
+
+운영 반영: 마이그레이션 0 — 서버·웹 코드 반영·재시작 → 열린 탭 새로고침 → 발행기의 `focus` 송신 켜기(이전 서버·이전 웹의 strict 스키마는 `focus`를 거부한다). 되돌릴 때는 발행기 송신을 먼저 끈다(ADR-008 §8).
+
+통합 `apps/server/test/status-board/status-board-focus.int.test.ts`(최상위 `it`, 사람 POST는 실제 소켓):
+
+- `SBFOCUS-AC-01 opened·ended·failed가 각각 기다리던 POST의 응답이 된다`
+- `SBFOCUS-AC-03 만료된 요청은 claim되지 않고 만료 뒤 result는 404, POST는 no_reply`
+- `SBFOCUS-AC-03 claim의 expires_in_ms = claim 순간의 남은 수명(갓 만든 요청 12000, 10초 뒤 2000)`
+- `SBFOCUS-AC-04 owner 아님·다른 봇·상태판 없음·항목 없음·focus 없음·running 아님·비활성 봇은 모두 같은 404`
+- `SBFOCUS-AC-05 판정 순서 403(Origin) → 413 → 401 → 403(CSRF) → 400`
+- `SBFOCUS-AC-05 봇 result 판정: 토큰 없음 401, 본문 초과 413, 스키마 위반 400`
+- `SBFOCUS-AC-05 봇 claim은 본문·Content-Type 없이만: 빈 JSON 본문 400, 1 KiB 초과 413, 다른 형식 415 — 요청은 소비되지 않는다`
+- `SBFOCUS-AC-06 같은 항목을 동시에 2번 누르면 claim은 1건, 두 POST가 같은 결과`
+- `SBFOCUS-AC-07 연결이 끊긴 미수거 요청은 claim되지 않는다(실제 소켓) — 다른 사람이 기다리면 유지`
+- `SBFOCUS-AC-07 항목 판정(DB 조회) 중에 끊긴 요청은 대기에 오르지 않는다`
+- `SBFOCUS-AC-07 인증(preHandler) 중에 끊긴 요청은 대기에 오르지 않는다`
+- `SBFOCUS-AC-08 9번째 대기는 429 + Retry-After, claim 121번째도 429`
+- `SBFOCUS-AC-08 같은 항목을 기다리는 9번째 사람은 429 + Retry-After, 앞의 8명은 같은 결과`
+- `SBFOCUS-AC-09 다른 봇은 남의 요청을 claim·result할 수 없고, 모르는·끝난 id도 같은 404`
+- `SBFOCUS-AC-09 토큰 가드 뒤 봇 비활성화가 커밋되면 claim은 401이고 요청을 받지 못한다`
+- `SBFOCUS-AC-09 토큰 가드 뒤 토큰 폐기가 커밋되면 claim은 401이고 요청은 남아 같은 봇의 다른 토큰이 받는다`
+- `SBFOCUS-AC-09 진행 중인 토큰 폐기는 claim이 커밋을 기다린 뒤 401(폐기와 직렬화)`
+- `SBFOCUS-AC-09 토큰 가드 뒤 토큰 폐기가 커밋되면 result는 401이고 결과로 쓰이지 않는다`
+- `SBFOCUS-AC-10 대기 중이거나 항목 판정 중인 POST가 있어도 app.close()는 1초 안에 끝난다(keep-alive 연결)`
+- `SBFOCUS-AC-11 로그는 이벤트명과 결과 코드만(항목 id·request_id·label 0)`
+
+단위 `apps/server/test/status-board/focus.unit.test.ts`(가짜 시계 — 실제 12초를 기다리지 않는다):
+
+- `SBFOCUS-AC-01 opened·ended·failed가 기다리던 요청의 결과가 되고 남는 타이머·항목 0`
+- `SBFOCUS-AC-02 claim이 없어도, claim 뒤 결과가 없어도 정확히 12초에 no_reply`
+- `SBFOCUS-AC-03 타이머가 늦어도 시계로 만료된 요청은 claim·settle되지 않는다`
+- `SBFOCUS-AC-03 claim은 그 순간의 남은 수명을 준다(1~12000ms, 시계가 뒤로 가도 상한을 넘지 않음)`
+- `SBFOCUS-AC-03 claim 도중 시계가 만료 시각을 지나도 남은 수명 0을 주지 않는다`
+- `SBFOCUS-AC-06 같은 항목은 요청 1건을 함께 기다리고, claim은 오래된 것부터 한 번씩만`
+- `SBFOCUS-AC-07 기다리는 사람이 모두 끊긴 미수거 요청만 버린다`
+- `SBFOCUS-AC-08 봇당 대기 8건, 9번째는 busy + 가장 오래된 만료까지 초(합류는 세지 않음, 봇끼리 독립)`
+- `SBFOCUS-AC-08 한 요청을 기다리는 사람은 8명까지, 9번째 합류는 busy + 그 요청의 만료까지 초(한 명이 떠나면 다시 합류)`
+- `SBFOCUS-AC-09 다른 봇은 남의 요청을 claim·settle할 수 없고, claim 안 한 요청은 settle되지 않는다`
+- `SBFOCUS-AC-10 close는 모두 no_reply로 풀고, 그 뒤 요청은 기다리지 않는다`
+
+단위 `apps/server/test/status-board/focus-service.unit.test.ts`(가짜 저장소 — `whileTokenLive` 호출 수를 센다):
+
+- `SBFOCUS-AC-09 모르는·claim 안 한·남의·만료된 id의 result는 404이고 DB를 읽지 않는다`
+- `SBFOCUS-AC-09 폐기된 토큰의 result는 claim된 id면 401, 모르는 id면 404`
+- `SBFOCUS-AC-09 DB 확인 중에 만료되면 트랜잭션 안의 최종 판정이 404`
+
+shared `packages/shared/test/status-board.test.ts` 「상태판 항목 「Orca에서 보기」(focus) 계약」 SBFOCUS-AC-12 5건(상수·결과 코드 집합·`focus` true만·요청·응답·claim·result strict·`expires_in_ms` 범위). 라우트 목록은 STBOARD-S-03이 고정한다.
 
 ## 7. 위험
 
@@ -787,6 +839,9 @@ CREATE INDEX message_reminders_user_idx ON message_reminders (user_id, remind_at
 | R3.29 (stboard-server) | 2026-12-13 | 봇 상태판(PRD FR-BOT-12 P1, TRD R3.42, ADR-008): 2-1 디렉터리에 `modules/status-board/`, 6-6에 FR-BOT-12 행(지정 `apps/server/test/status-board/status-board.int.test.ts` STBOARD-S-01 — 서버 레인 테스트와 같은 통합에서 머지), 새 절 6-10(구성·서버 테스트 ID STBOARD-S-01–13·운영 반영 순서), WBS W-41(서버)·W-42(웹 1단계)·W-43(퍼블리셔). 운영 반영 순서: 백업 → `migrate --dry-run`(pending 1 = `0020`) → `migrate` → 서버 코드 반영·재시작(`REQUIRED_MIGRATION` = 0020). 6-2·P0 42개 불변 |
 | R3.30 (stbd-server) | 2026-12-19 | 상태판 항목 「확인」(dismiss, ADR-008 §7 개정·TRD R3.50·PRD 1.29 FR-BOT-12 하위 항목): 6-10-1 구성표에 shared 새 상수·스키마, 메인 리스너 dismiss 라우트, 보류 계산 `dismissed.ts` 행 추가, 6-10-2 S-03 제목 개정(사람 리스너 쓰기 = 항목 확인 1개), 새 소절 6-10-4(SBD-AC-01–06 테스트 제목·경합 테스트·단위 테스트). 마이그레이션 0, 6-6 FR-BOT-12 지정 테스트·FR 수·P0 불변 |
 | R3.31 (stbd-fix2) | 2026-12-19 | 교차 리뷰 P3-2: 6-10-1 dismiss 라우트 행에 `bodyLimit` 1024·413(본문 수신 단계라 401·403보다 먼저), 로그 행에 `status_board_dismiss`, 6-10-4 테스트 목록에 `SBD-SEC-01`·`SBD-AC-03 dismiss 먼저 → PUT` 추가(코드 `5a88b174`와 동기화). 코드 변경 0 |
+| R3.32 (lane-orca-focus) | 2026-12-23 | 상태판 항목 「Orca에서 보기」(focus, ADR-008 §8·TRD R3.51·PRD 1.30 FR-BOT-12 하위 항목): 2-2 B4에 메모리 대기 예외 1개, 6-10-1에 메인 focus·봇 claim/result 라우트와 `focus.ts` 행·shared 새 상수·스키마, 사람 쓰기 라우트 1개 → 2개(6-10-2 S-03 제목 개정), 새 소절 6-10-5(SBFOCUS-AC-01–12). 마이그레이션 0, 6-6 지정 테스트·FR 수·P0 불변 |
+| R3.33 (lane-orca-focus-sfix) | 2026-12-23 | 「Orca에서 보기」 보안 검토 후속(TRD R3.52): 6-10-1 focus·claim/result 행 판정 순서 정정·`whileBotActive` → `whileTokenLive`(토큰 미폐기 재확인)·`STATUS_BOARD_FOCUS_WAITERS_MAX`, 6-10-5 테스트 제목 1개 개정·통합 6·단위 3·shared 1개 추가. 마이그레이션 0, 6-6 지정 테스트·FR 수·P0 불변 |
+| R3.34 (lane-orca-focus-fix2) | 2026-12-23 | 「Orca에서 보기」 검토 후속(TRD R3.53): 6-10-1 claim/result 행에 result의 DB 전 404, 6-10-5 통합 1·단위 3개(`focus-service.unit.test.ts`) 추가. 마이그레이션 0, 6-6 지정 테스트·FR 수·P0 불변 |
 
 ### R3.1 Jarvis 정합 (2026-11-07)
 - §5-1 `pnpm -r test -- --coverage` → `pnpm -r test --coverage` (pnpm 10.30.2는 `--`를 vitest에 넘겨 커버리지가 꺼짐, G0 레인 실측).

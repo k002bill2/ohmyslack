@@ -5,12 +5,22 @@ import {
   STATUS_BOARD_DISMISS_TTL_MS,
   STATUS_BOARD_DISMISSED_MAX,
   STATUS_BOARD_ERROR_CODES,
+  STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE,
+  STATUS_BOARD_FOCUS_OUTCOMES,
+  STATUS_BOARD_FOCUS_PENDING_MAX,
+  STATUS_BOARD_FOCUS_RESULTS,
+  STATUS_BOARD_FOCUS_WAIT_MS,
+  STATUS_BOARD_FOCUS_WAITERS_MAX,
   STATUS_BOARD_ITEM_STATES,
   STATUS_BOARD_ITEMS_MAX,
   STATUS_BOARD_OPEN_STATES,
   STATUS_BOARD_PUTS_PER_MINUTE,
   STATUS_BOARD_STALE_MS,
   statusBoardDismissRequestSchema,
+  statusBoardFocusClaimResponseSchema,
+  statusBoardFocusRequestSchema,
+  statusBoardFocusResponseSchema,
+  statusBoardFocusResultRequestSchema,
   statusBoardListResponseSchema,
   statusBoardPutRequestSchema,
   statusBoardPutResponseSchema,
@@ -137,5 +147,48 @@ describe('상태판 항목 「확인」(dismiss) 계약', () => {
     expect(statusBoardPutRequestSchema.safeParse({ ...request, _dismissed: reserved }).success).toBe(false);
     expect(statusBoardSchema.safeParse({ ...board, _dismissed: reserved }).success).toBe(false);
     expect(statusBoardUpdatedFrameSchema.safeParse({ type: 'status_board.updated', bot_user_id: ID, board: { ...board, _dismissed: reserved } }).success).toBe(false);
+  });
+});
+
+describe('상태판 항목 「Orca에서 보기」(focus) 계약', () => {
+  it('SBFOCUS-AC-12 상수: 대기 12초·봇당 대기 8건·요청당 대기자 8명·claim 120회/분, 결과 코드 집합', () => {
+    expect([STATUS_BOARD_FOCUS_WAIT_MS, STATUS_BOARD_FOCUS_PENDING_MAX, STATUS_BOARD_FOCUS_WAITERS_MAX, STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE]).toEqual([12_000, 8, 8, 120]);
+    expect(STATUS_BOARD_FOCUS_RESULTS).toEqual(['opened', 'ended', 'failed']);
+    expect(STATUS_BOARD_FOCUS_OUTCOMES).toEqual(['opened', 'ended', 'failed', 'no_reply']);
+  });
+
+  it('SBFOCUS-AC-12 항목 focus 플래그는 true만 허용(없으면 통과, 상태 제한 없음)', () => {
+    const one = (patch: Record<string, unknown>) => statusBoardPutRequestSchema.safeParse({ ...request, items: [{ ...item, ...patch }] }).success;
+    expect(one({ focus: true })).toBe(true);
+    expect(one({ focus: true, state: 'done' })).toBe(true);
+    expect(one({})).toBe(true);
+    for (const focus of [false, 'true', 1, null]) expect(one({ focus })).toBe(false);
+    expect(statusBoardListResponseSchema.parse({ boards: [{ ...board, items: [{ ...item, focus: true }] }] }).boards[0]?.items[0]?.focus).toBe(true);
+  });
+
+  it('SBFOCUS-AC-12 사람 요청·응답 스키마 strict(item_id는 항목 id와 같은 형식)', () => {
+    const ask = (body: unknown) => statusBoardFocusRequestSchema.safeParse(body).success;
+    expect([ask({ item_id: 'run:#95d2%x' }), ask({ item_id: 'i'.repeat(64) })]).toEqual([true, true]);
+    for (const bad of [{}, { item_id: '' }, { item_id: 'i'.repeat(65) }, { item_id: 1 }, { item_id: `a${String.fromCodePoint(0)}` }, { item_id: 'x', extra: 1 }]) expect(ask(bad)).toBe(false);
+    const answer = (body: unknown) => statusBoardFocusResponseSchema.safeParse(body).success;
+    for (const outcome of STATUS_BOARD_FOCUS_OUTCOMES) expect(answer({ outcome })).toBe(true);
+    for (const bad of [{}, { outcome: 'ok' }, { outcome: 'opened', item_id: 'x' }]) expect(answer(bad)).toBe(false);
+  });
+
+  it('SBFOCUS-AC-12 봇 claim 응답·result 본문 스키마 strict(no_reply는 봇이 보낼 수 없음)', () => {
+    const claim = (body: unknown) => statusBoardFocusClaimResponseSchema.safeParse(body).success;
+    expect([claim({ request: null }), claim({ request: { request_id: ID, item_id: 'run-1', expires_in_ms: 2_000 } })]).toEqual([true, true]);
+    const got = { request_id: ID, item_id: 'run-1', expires_in_ms: 2_000 };
+    for (const bad of [{}, { request: { ...got, request_id: 'x' } }, { request: { ...got, handle: 'h' } }, { request: null, extra: 1 }]) expect(claim(bad)).toBe(false);
+    const result = (body: unknown) => statusBoardFocusResultRequestSchema.safeParse(body).success;
+    for (const outcome of STATUS_BOARD_FOCUS_RESULTS) expect(result({ request_id: ID, outcome })).toBe(true);
+    for (const bad of [{ request_id: ID, outcome: 'no_reply' }, { request_id: 'x', outcome: 'opened' }, { outcome: 'opened' }, { request_id: ID }, { request_id: ID, outcome: 'opened', detail: 'x' }]) expect(result(bad)).toBe(false);
+  });
+
+  it('SBFOCUS-AC-12 claim 응답 expires_in_ms는 정수 1~12000만(누락·0·소수·상한 초과 거부)', () => {
+    const claim = (patch: Record<string, unknown>) => statusBoardFocusClaimResponseSchema.safeParse({ request: { request_id: ID, item_id: 'run-1', ...patch } }).success;
+    for (const expires_in_ms of [1, STATUS_BOARD_FOCUS_WAIT_MS]) expect(claim({ expires_in_ms })).toBe(true);
+    expect(claim({})).toBe(false);
+    for (const expires_in_ms of [0, -1, 1.5, STATUS_BOARD_FOCUS_WAIT_MS + 1, '2000', null]) expect(claim({ expires_in_ms })).toBe(false);
   });
 });

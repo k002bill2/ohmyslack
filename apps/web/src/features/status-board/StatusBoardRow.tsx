@@ -4,6 +4,7 @@ import { STATUS_BOARD_COPY } from '../../ui/copy.js';
 import { StateGlyph } from './icons.js';
 import { StatusRowCopyChip } from './StatusRowCopyChip.js';
 import { StatusRowDismissButton, StatusRowNote, useRowDismiss, type StatusDismissHandler } from './StatusRowDismiss.js';
+import { StatusRowFocus, isFocusableLane, type LaneFocus } from './StatusRowFocus.js';
 import { fullTime, itemTime } from './summarize.js';
 
 export interface StatusBoardRowProps {
@@ -17,6 +18,8 @@ export interface StatusBoardRowProps {
   readonly onDismiss?: StatusDismissHandler;
   /** 「확인」 404(이미 정리됨) 뒤 목록 재조회 1회. */
   readonly onDismissGone?: () => void;
+  /** 「Orca에서 보기」 상태·누름 — `/status`만 넘긴다(레이어 없음 → 버튼 0, UI_STATES §2-24-24). */
+  readonly laneFocus?: LaneFocus;
 }
 
 /** 링크 대상: link가 있고 그 대화가 목록에 있고 `left !== true`일 때만(§2-24-3 링크 행). */
@@ -46,7 +49,7 @@ export function rowFocusTarget(root: ParentNode, key: { readonly botUserId: stri
  * 링크 행은 stretched link: `<a>`는 상태 이름 + label만 감싸고 `::after`가 행 전체를 덮는다.
  * detail·시각은 `aria-describedby`로 링크 설명에 들어간다(링크 밖 컨트롤이 링크 이름에 섞이지 않게).
  */
-export function StatusBoardRow({ botUserId, item, now, href, onOpen, onDismiss, onDismissGone }: StatusBoardRowProps) {
+export function StatusBoardRow({ botUserId, item, now, href, onOpen, onDismiss, onDismissGone, laneFocus }: StatusBoardRowProps) {
   const time = itemTime(item, now);
   const baseId = useId();
   const li = useRef<HTMLLIElement>(null);
@@ -62,6 +65,7 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen, onDismiss, 
     onDismissGone?.();
   });
   const withButton = dismissable && dismiss.state.kind !== 'gone';
+  const focus = isFocusableLane(item) ? laneFocus : undefined;
   const noteId = `${baseId}-note`;
   const hasDetail = item.detail !== undefined && item.detail !== '';
   const withCopy = hasCopy(item);
@@ -111,11 +115,14 @@ export function StatusBoardRow({ botUserId, item, now, href, onOpen, onDismiss, 
           )}
           {dismissable && <StatusRowNote id={noteId} state={dismiss.state} />}
         </span>
-        <span className={withButton ? 'status-row-time status-row-end' : 'status-row-time'}>
+        <span className={withButton || focus !== undefined ? 'status-row-time status-row-end' : 'status-row-time'}>
           {time !== null && (
             <time id={timeId} dateTime={time.iso} title={fullTime(time.iso)}>
               {time.text}
             </time>
+          )}
+          {focus !== undefined && (
+            <StatusRowFocus label={item.label} state={focus.stateOf(botUserId, item.id)} noteId={`${baseId}-focus`} onClick={() => focus.press(botUserId, item.id)} />
           )}
           {withButton && <StatusRowDismissButton label={item.label} state={dismiss.state} noteId={noteId} onClick={dismiss.start} />}
         </span>
