@@ -44,7 +44,6 @@
   min-inline-size: 0;
   /* 멤버 관리 목록처럼 긴 내용은 패널 안에서 스크롤 — 높이는 아래 R-4·R-7이 본문에 고정한다. */
   overflow: auto;
-  overscroll-behavior-y: contain;
 }
 /* 「내 계정」: 계정 카드 + 그 아래 「로그아웃」(왼쪽 정렬). */
 .preferences-account {

@@ -188,10 +188,6 @@
   resize: none;
   line-height: var(--leading-body);
 }
-/* 스레드 작성기는 패널 스크롤 안이라 가두지 않는다 — 입력칸 끝에서 답글 목록으로 이어진다. */
-[data-composer='main'] .composer-input {
-  overscroll-behavior-y: contain;
-}
 .composer-send {
   flex: 0 0 auto;
 }

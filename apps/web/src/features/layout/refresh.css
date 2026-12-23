@@ -169,6 +169,32 @@ html:has(.app-shell[data-layout='compact']) {
   overflow: hidden;
   overscroll-behavior: none;
 }
+/*
+ * compact의 세로 스크롤 상자(셸 밖 포털 포함): 끝에서 넘친 끌기가 문서로 이어지지 않게 가둔다. 새 상자를 만들면 여기에 더한다.
+ * 스레드 작성기의 입력칸·멘션 후보는 패널 스크롤 안이라 빼서 답글 목록으로 이어지게 둔다.
+ */
+html:has(.app-shell[data-layout='compact']) :is(
+  .sidebar > .space-list, .sidebar > .space-sections, .sidebar > .empty-state, .sidebar-menu, .status-layer-panel,
+  .header-menu > .msg-menu, .message-empty, .left-channel-notice,
+  [data-composer='main'] .composer-input, [data-composer='main'] .mention-picker,
+  .saved-body, .search-page-body, .search-dropdown, .search-filter-list, .space-screen, .member-admin-screen,
+  .dialog, .doc-preview-body, .preferences-panel
+) {
+  overscroll-behavior-y: contain;
+}
+/*
+ * 스크롤 상자 밖의 바·머리·본문 작성기는 처음부터 이동을 막고 두 손가락 확대만 둔다(목록 = drag-guard.ts STILL_SELECTOR).
+ * 입력 중(키보드에 가린 화면을 옮길 때)과 확대한 동안은 푼다. 조상에 걸면 자식이 풀 수 없어 검색 입력칸의 조상은 뺀다.
+ */
+@media (hover: none) and (pointer: coarse) {
+  html:not([data-zoomed]) .app-shell[data-layout='compact']:not(:has(input:not([type='checkbox'], [type='radio'], [type='button'], [type='file']):focus, textarea:focus, [contenteditable='true']:focus)) :is(
+    .tab-bar, .conversation-header, .sidebar-header, .sidebar-tools,
+    .search-title, .search-filter-chips, .search-count, .search-sort, .search-back,
+    .conversation-pane > .composer-notice, [data-composer='main']
+  ) {
+    touch-action: pinch-zoom;
+  }
+}
 .app-shell[data-layout='compact'] > .tab-bar {
   position: fixed;
   z-index: 3;
@@ -599,7 +625,6 @@ html:has(.app-shell[data-layout='compact']) {
   /* Codex r1 P2: 봇 항목이 많거나 화면이 낮아도 대화 영역(overflow hidden) 밖으로 잘리지 않게 높이 상한 + 세로 스크롤. */
   max-height: 60vh;
   overflow-y: auto;
-  overscroll-behavior-y: contain;
 }
 @media (pointer: fine) and (width > 640px) {
   .header-menu > .icon-button,
@@ -1097,7 +1122,6 @@ html:has(.app-shell[data-layout='compact']) {
   z-index: 20;
   max-height: calc(100vh - 32px);
   overflow-y: auto;
-  overscroll-behavior-y: contain;
 }
 /* 대화 헤더 「폴더로 이동…」 2단 화면(§2-22-6): 「대화 더보기」 메뉴와 같은 자리·폭(오른쪽 정렬). */
 .header-menu > .sidebar-menu {

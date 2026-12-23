@@ -2,13 +2,15 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDragGuard } from '../../src/features/layout/drag-guard.js';
+import { LONG_PRESS_MS } from '../../src/ui/touch-actions.js';
 import { flipCoarsePointer, resizeTo } from '../helpers/viewport.js';
 import { boot, settle, tab } from './tab-bar-harness.js';
 
 type Point = readonly [x: number, y: number];
 
-function fire(type: string, target: EventTarget, points: readonly Point[], cancelable = true): boolean {
+function fire(type: string, target: EventTarget, points: readonly Point[], cancelable = true, at = 0): boolean {
   const event = new Event(type, { bubbles: true, cancelable });
+  Object.defineProperty(event, 'timeStamp', { value: at });
   Object.defineProperty(event, 'touches', { value: points.map(([clientX, clientY]) => ({ clientX, clientY })) });
   target.dispatchEvent(event);
   return event.defaultPrevented;
@@ -35,7 +37,7 @@ beforeEach(() => {
   document.body.innerHTML = `
     <header id="head">머리<button id="button">뒤로</button></header>
     <div id="list" style="overflow-y: auto"><p id="row">줄</p><pre id="code" style="overflow-x: auto; overflow-y: hidden">코드</pre></div>
-    <input id="input"><input id="range" type="range"><textarea id="area"></textarea><select id="select"></select><div id="edit" contenteditable="true"></div>
+    <input id="input"><input id="range" type="range"><input id="date" type="date"><input id="check" type="checkbox"><textarea id="area"></textarea><select id="select"></select><div id="edit" contenteditable="true" tabindex="0"></div>
     <div class="dialog-backdrop" id="backdrop"><div role="dialog" aria-modal="true"><p id="sheet">시트</p></div></div>`;
   size($('list'), 1000, 400, 300);
 });
@@ -56,6 +58,8 @@ describe('방향과 끝', () => {
     ['맨 아래', 600, false, true],
     ['맨 아래(소수점 차이)', 599.5, false, true],
     ['맨 아래(높이 반올림으로 1px 남음)', 599, false, true],
+    ['맨 위에서 1px 내려옴', 1, false, false],
+    ['맨 위에서 0.5px 내려옴', 0.5, false, false],
   ])('목록 %s: 그 방향으로 더 갈 수 없을 때만 막는다', (_name, top, down, up) => {
     $('list').scrollTop = top;
     Object.defineProperty($('list'), 'scrollTop', { configurable: true, value: top });
@@ -87,6 +91,32 @@ describe('방향과 끝', () => {
   it('막힌 채 옆으로만 움직여도 풀리지 않는다', () => {
     $('list').scrollTop = 0;
     expect(drag($('row'), [100, 340], [110, 340], [110, 350])).toEqual([true, true, true]);
+  });
+
+  it('1px씩 느리게 시작해도 임계값을 넘는 순간부터 계속 막는다', () => {
+    const slow = [301, 302, 303, 304, 305, 306].map((y): Point => [100, y]);
+    expect(drag($('head'), ...slow)).toEqual([false, false, false, true, true, true]);
+  });
+
+  it('스크롤 상자는 끌기당 한 번만 찾고, 이동마다 위치만 다시 읽는다', () => {
+    const spy = vi.spyOn(window, 'getComputedStyle');
+    fire('touchstart', $('row'), [[100, 300]]);
+    expect(fire('touchmove', $('row'), [[100, 310]])).toBe(false);
+    const looked = spy.mock.calls.length;
+    expect(looked).toBeGreaterThan(0);
+    $('list').scrollTop = 0;
+    expect(fire('touchmove', $('row'), [[100, 320]])).toBe(true);
+    expect(fire('touchmove', $('row'), [[100, 310]])).toBe(false);
+    expect(spy.mock.calls.length).toBe(looked);
+    spy.mockRestore();
+  });
+
+  it.each(['touchend', 'touchcancel'])('%s 뒤에는 새로 시작할 때까지 막지 않는다', (end) => {
+    fire('touchstart', $('head'), [[100, 300]]);
+    expect(fire('touchmove', $('head'), [DOWN])).toBe(true);
+    fire(end, $('head'), []);
+    expect(fire('touchmove', $('head'), [[100, 380]])).toBe(false);
+    expect(drag($('head'), DOWN)).toEqual([true]);
   });
 
   it('글자 노드에서 시작해도 부모 상자를 본다', () => {
@@ -123,7 +153,7 @@ describe('막지 않는 것', () => {
     expect(drag($('head'), DOWN)).toEqual([true]);
   });
 
-  it.each(['input', 'range', 'area', 'select', 'edit', 'sheet', 'backdrop'])('#%s에서 시작한 끌기', (id) => {
+  it.each(['range', 'date', 'check', 'select', 'sheet', 'backdrop'])('#%s에서 시작한 끌기', (id) => {
     expect(drag($(id), DOWN)).toEqual([false]);
   });
 
@@ -145,6 +175,77 @@ describe('막지 않는 것', () => {
     fire('touchmove', $('head'), [DOWN], false);
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe('글 입력칸에서 시작', () => {
+  beforeEach(() => void renderHook(() => useDragGuard(true)));
+
+  it.each(['input', 'area', 'edit'])('#%s: 포커스가 없으면 막고, 있으면 막지 않는다', (id) => {
+    expect([drag($(id), DOWN), drag($(id), UP)]).toEqual([[true], [true]]);
+    $(id).focus();
+    expect([drag($(id), DOWN), drag($(id), UP)]).toEqual([[false], [false]]);
+  });
+
+  it('긴 글은 입력칸 안에서 스크롤하고, 끝에서만 막는다', () => {
+    $('area').style.overflowY = 'auto';
+    size($('area'), 600, 200, 100);
+    expect([drag($('area'), DOWN), drag($('area'), UP)]).toEqual([[false], [false]]);
+    $('area').scrollTop = 0;
+    expect([drag($('area'), DOWN), drag($('area'), UP)]).toEqual([[true], [false]]);
+  });
+
+  it('스크롤되는 패널 안의 입력칸은 패널로 이어진다', () => {
+    $('list').append($('area'));
+    expect(drag($('area'), DOWN)).toEqual([false]);
+  });
+
+  it('길게 누른 뒤의 이동(커서·글자 선택)은 막지 않는다', () => {
+    const hold = (id: string, ms: number) => {
+      fire('touchstart', $(id), [[100, 300]], true, 1000);
+      return fire('touchmove', $(id), [DOWN], true, 1000 + ms);
+    };
+    expect(hold('area', LONG_PRESS_MS - 1)).toBe(true);
+    expect(hold('area', LONG_PRESS_MS)).toBe(false);
+    expect(hold('head', LONG_PRESS_MS)).toBe(true);
+  });
+});
+
+describe('CSS가 처음부터 이동을 막는 영역', () => {
+  beforeEach(() => void renderHook(() => useDragGuard(true)));
+
+  it('떨린 탭(10px까지)은 취소하지 않고, 그보다 큰 끌기는 막는다', () => {
+    document.body.insertAdjacentHTML('beforeend', '<nav class="tab-bar"><a id="link">저장</a></nav><div data-composer="main"><textarea id="write"></textarea><button id="send">전송</button></div>');
+    for (const id of ['link', 'send']) expect(drag($(id), [100, 305], [102, 310], [100, 311])).toEqual([false, false, true]);
+    expect(drag($('write'), [100, 305])).toEqual([true]);
+  });
+
+  it('그 안에 뜬 스크롤 상자(메뉴·멘션 후보)는 이동이 다시 허용되므로 3px부터 막는다', () => {
+    document.body.insertAdjacentHTML('beforeend', '<div data-composer="main"><div style="overflow-y: auto"><p id="option">후보</p></div></div>');
+    expect(drag($('option'), [100, 305])).toEqual([true]);
+  });
+});
+
+describe('확대 표시', () => {
+  it('확대한 동안만 html에 data-zoomed를 두고, 꺼지면 지운다', () => {
+    const viewport = Object.assign(new EventTarget(), { scale: 1 });
+    vi.stubGlobal('visualViewport', viewport);
+    const zoomed = () => document.documentElement.hasAttribute('data-zoomed');
+    const zoom = (scale: number) => {
+      viewport.scale = scale;
+      viewport.dispatchEvent(new Event('resize'));
+    };
+    const view = renderHook(() => useDragGuard(true));
+    expect(zoomed()).toBe(false);
+    zoom(2);
+    expect(zoomed()).toBe(true);
+    zoom(1);
+    expect(zoomed()).toBe(false);
+    zoom(2);
+    view.unmount();
+    expect(zoomed()).toBe(false);
+    zoom(3);
+    expect(zoomed()).toBe(false);
   });
 });
 
