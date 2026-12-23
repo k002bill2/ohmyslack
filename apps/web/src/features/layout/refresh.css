@@ -164,12 +164,43 @@
   --bar-bottom: max(var(--space-2), env(safe-area-inset-bottom));
   --bar-reserve: calc(var(--bar-h) + var(--bar-bottom) + var(--space-2));
 }
+/* 문서는 스크롤할 것이 없다 — 끌리면 고정된 바까지 움직인다. 나머지는 drag-guard.ts가 맡는다. */
+html:has(.app-shell[data-layout='compact']) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+/*
+ * compact의 세로 스크롤 상자(셸 밖 포털 포함): 끝에서 넘친 끌기가 문서로 이어지지 않게 가둔다. 새 상자를 만들면 여기에 더한다.
+ * 스레드 작성기의 입력칸·멘션 후보는 패널 스크롤 안이라 빼서 답글 목록으로 이어지게 둔다.
+ */
+html:has(.app-shell[data-layout='compact']) :is(
+  .sidebar > .space-list, .sidebar > .space-sections, .sidebar > .empty-state, .sidebar-menu, .status-layer-panel,
+  .header-menu > .msg-menu, .message-empty, .left-channel-notice,
+  [data-composer='main'] .composer-input, [data-composer='main'] .mention-picker,
+  .saved-body, .search-page-body, .search-dropdown, .search-filter-list, .space-screen, .member-admin-screen,
+  .dialog, .doc-preview-body, .preferences-panel
+) {
+  overscroll-behavior-y: contain;
+}
+/*
+ * 스크롤 상자 밖의 바·머리·본문 작성기는 처음부터 이동을 막고 두 손가락 확대만 둔다(목록 = drag-guard.ts STILL_SELECTOR).
+ * 입력 중(키보드에 가린 화면을 옮길 때)과 확대한 동안은 푼다. 조상에 걸면 자식이 풀 수 없어 검색 입력칸의 조상은 뺀다.
+ */
+@media (hover: none) and (pointer: coarse) {
+  html:not([data-zoomed]) .app-shell[data-layout='compact']:not(:has(input:not([type='checkbox'], [type='radio'], [type='button'], [type='file']):focus, textarea:focus, [contenteditable='true']:focus)) :is(
+    .tab-bar, .conversation-header, .sidebar-header, .sidebar-tools,
+    .search-title, .search-filter-chips, .search-count, .search-sort, .search-back,
+    .conversation-pane > .composer-notice, [data-composer='main']
+  ) {
+    touch-action: pinch-zoom;
+  }
+}
 .app-shell[data-layout='compact'] > .tab-bar {
-  position: absolute;
-  grid-row: 1 / -1;
-  grid-column: 1 / -1;
+  position: fixed;
   z-index: 3;
   inset-inline: var(--space-3);
+  /* 뷰포트 기준이라 셸 안쪽 여백(좌우 노치)을 따로 센다. */
+  margin-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   bottom: var(--bar-bottom);
   box-sizing: border-box;
   padding: var(--space-1);

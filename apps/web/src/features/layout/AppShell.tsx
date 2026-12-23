@@ -39,6 +39,7 @@ import { initialShellState, shellReducer, adjacentSpace, type ShellState } from 
 import { useSplit } from './useSplit.js';
 import { hasOpenParam, openAssignTarget, openThreadTarget } from './open-target.js';
 import { usePushOpenMessage } from './push-open-message.js';
+import { useDragGuard } from './drag-guard.js';
 import { edgeGuardOn, focusAfterSwipe, isStandalone, useEdgeSwipeBack, useEdgeSwipeGuard, type EdgeUnderlay } from './edge-swipe-guard.js';
 import { isSidebarCollapsed, useViewport, type Breakpoint } from './viewport.js';
 // R4 시안 덮어쓰기 — 다른 기능 CSS(conversation·thread·members)보다 나중에 평가되도록 마지막 import.
@@ -795,6 +796,7 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
   const threadOpen = space !== undefined && root !== undefined && space.left !== true;
   const bp = viewport.breakpoint;
   const touchFirst = useTouchActions();
+  useDragGuard(bp === 'compact' && touchFirst);
   const autoCollapsed = isSidebarCollapsed(viewport, threadOpen);
   // R4 분할선(wide): 사용자 폭·접기. §5-2 자동 접힘이 우선.
   const split = useSplit(shell, { enabled: bp === 'wide', threadOpen, autoCollapsed, onCloseThread: () => dispatch({ type: 'close-thread' }) });
