@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { STATUS_BOARD_FOCUS_PENDING_MAX, STATUS_BOARD_FOCUS_WAIT_MS, type StatusBoardFocusOutcome, type StatusBoardFocusResultRequest } from '../../shared.js';
+import { STATUS_BOARD_FOCUS_PENDING_MAX, STATUS_BOARD_FOCUS_WAIT_MS, STATUS_BOARD_FOCUS_WAITERS_MAX, type StatusBoardFocusOutcome, type StatusBoardFocusResultRequest } from '../../shared.js';
 
 /**
  * 「Orca에서 보기」(focus) 대기 요청(정본: ADR-008 §8, TRD §3 focus 라우트·§5 상한). 수명 12초짜리 일회성 신호라 DB가 아니라 이 메모리 객체에만 둔다
@@ -8,12 +8,14 @@ import { STATUS_BOARD_FOCUS_PENDING_MAX, STATUS_BOARD_FOCUS_WAIT_MS, type Status
  */
 export type FocusResult = StatusBoardFocusResultRequest['outcome'];
 
-/** busy = 봇당 대기 상한 초과(가장 오래된 요청이 만료될 때까지의 초). */
+/** busy = 봇당 대기 상한 초과(가장 오래된 요청이 만료될 때까지의 초) 또는 요청당 대기자 상한 초과(그 요청이 만료될 때까지의 초). */
 export type FocusReply = { readonly kind: 'done'; readonly outcome: StatusBoardFocusOutcome } | { readonly kind: 'busy'; readonly retryAfterSeconds: number };
 
 export interface FocusClaim {
   readonly requestId: string;
   readonly itemId: string;
+  /** claim 순간의 남은 수명(정수 1~STATUS_BOARD_FOCUS_WAIT_MS). */
+  readonly expiresInMs: number;
 }
 
 export interface FocusBroker {
@@ -38,7 +40,7 @@ export interface FocusBrokerOptions {
   readonly onSettled?: (outcome: StatusBoardFocusOutcome) => void;
 }
 
-interface Pending extends FocusClaim {
+interface Pending extends Omit<FocusClaim, 'expiresInMs'> {
   readonly botUserId: string;
   readonly expiresAt: number;
   readonly claimed: boolean;
@@ -73,11 +75,13 @@ export function createFocusBroker(options: FocusBrokerOptions = {}): FocusBroker
     finish(requestId, { kind: 'done', outcome });
     options.onSettled?.(outcome);
   };
-  /** 타이머가 늦게 돌아도 만료된 요청이 claim·결과로 이어지지 않게 시계로 한 번 더 거른다. */
-  const sweep = (): void => {
+  /** 타이머가 늦게 돌아도 만료된 요청이 claim·결과로 이어지지 않게 시계로 한 번 더 거른다. 거른 시각을 돌려준다. */
+  const sweep = (): number => {
     const now = clock();
     for (const p of pending.values()) if (p.expiresAt <= now) settleAs(p.requestId, 'no_reply');
+    return now;
   };
+  const busyUntil = (entry: Pending): FocusReply => ({ kind: 'busy', retryAfterSeconds: Math.max(1, Math.ceil((entry.expiresAt - clock()) / 1000)) });
   const add = (botUserId: string, itemId: string): Pending => {
     const requestId = createId();
     const cancelTimer = schedule(() => settleAs(requestId, 'no_reply'), STATUS_BOARD_FOCUS_WAIT_MS);
@@ -101,8 +105,9 @@ export function createFocusBroker(options: FocusBrokerOptions = {}): FocusBroker
       const joined = mine.find((p) => p.itemId === itemId);
       const oldest = mine[0];
       if (joined === undefined && oldest !== undefined && mine.length >= STATUS_BOARD_FOCUS_PENDING_MAX) {
-        return Promise.resolve({ kind: 'busy', retryAfterSeconds: Math.max(1, Math.ceil((oldest.expiresAt - clock()) / 1000)) });
+        return Promise.resolve(busyUntil(oldest));
       }
+      if (joined !== undefined && joined.waiters.size >= STATUS_BOARD_FOCUS_WAITERS_MAX) return Promise.resolve(busyUntil(joined));
       const entry = joined ?? add(botUserId, itemId);
       return new Promise((resolve) => {
         pending.set(entry.requestId, { ...entry, waiters: new Set([...entry.waiters, resolve]) });
@@ -114,11 +119,12 @@ export function createFocusBroker(options: FocusBrokerOptions = {}): FocusBroker
       return ofBot(botUserId).some((p) => !p.claimed);
     },
     claim(botUserId) {
-      sweep();
+      const now = sweep();
       const next = ofBot(botUserId).find((p) => !p.claimed);
       if (next === undefined) return null;
       pending.set(next.requestId, { ...next, claimed: true });
-      return { requestId: next.requestId, itemId: next.itemId };
+      // 거른 시각으로 계산하므로 1 이상이다. 시계가 뒤로 가도 수명 상한을 넘기지 않는다(응답 스키마 1~상한).
+      return { requestId: next.requestId, itemId: next.itemId, expiresInMs: Math.min(STATUS_BOARD_FOCUS_WAIT_MS, next.expiresAt - now) };
     },
     settle(botUserId, requestId, outcome) {
       sweep();

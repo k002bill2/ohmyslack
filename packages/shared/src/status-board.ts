@@ -26,8 +26,10 @@ export const STATUS_BOARD_DISMISS_TTL_MS = 86_400_000;
 
 /** 「Orca에서 보기」(focus) 요청 수명이자 사람 POST 대기 상한(TRD §5, 12초). 웹 요청 제한 시간보다 짧아야 `no_reply`가 먼저 온다. */
 export const STATUS_BOARD_FOCUS_WAIT_MS = 12_000;
-/** 봇당 동시 대기 요청 상한(TRD §5). 초과는 429 `status_board_rate_limited` + Retry-After. 같은 항목 합류는 세지 않는다. */
+/** 봇당 동시 대기 요청 상한(TRD §5). 초과는 429 `status_board_rate_limited` + Retry-After. 같은 항목 합류는 세지 않는다(합류 상한은 STATUS_BOARD_FOCUS_WAITERS_MAX). */
 export const STATUS_BOARD_FOCUS_PENDING_MAX = 8;
+/** 요청 1건을 함께 기다리는 사람 POST 상한(TRD §5, 첫 요청 포함). 초과는 429 `status_board_rate_limited` + Retry-After. */
+export const STATUS_BOARD_FOCUS_WAITERS_MAX = 8;
 /** 봇별 focus claim 상한(TRD §5, 메모리 60초 이동 창, 버킷 `status_board_focus`). */
 export const STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE = 120;
 /** 봇(Mac 발행기)이 보고하는 결과. ended = 탭이 없음을 확인, failed = 명령 실패. */
@@ -115,8 +117,13 @@ export type StatusBoardFocusOutcome = z.infer<typeof statusBoardFocusOutcomeSche
 export const statusBoardFocusResponseSchema = z.object({ outcome: statusBoardFocusOutcomeSchema }).strict();
 export type StatusBoardFocusResponse = z.infer<typeof statusBoardFocusResponseSchema>;
 
-/** `POST /api/bot/v1/status-board/focus/claim` 200: 오래된 요청 1건 또는 null. 한 요청은 한 번만 준다. */
-export const statusBoardFocusClaimSchema = z.object({ request_id: z.uuid(), item_id: storableText(1, 64) }).strict();
+/**
+ * `POST /api/bot/v1/status-board/focus/claim` 200: 오래된 요청 1건 또는 null. 한 요청은 한 번만 준다.
+ * expires_in_ms = claim 순간의 남은 수명. 발행기는 claim을 보내기 직전부터 재서 이 시간이 지나면 실행하지 않는다(ADR-008 §8).
+ */
+export const statusBoardFocusClaimSchema = z
+  .object({ request_id: z.uuid(), item_id: storableText(1, 64), expires_in_ms: z.number().int().min(1).max(STATUS_BOARD_FOCUS_WAIT_MS) })
+  .strict();
 export type StatusBoardFocusClaim = z.infer<typeof statusBoardFocusClaimSchema>;
 export const statusBoardFocusClaimResponseSchema = z.object({ request: statusBoardFocusClaimSchema.nullable() }).strict();
 export type StatusBoardFocusClaimResponse = z.infer<typeof statusBoardFocusClaimResponseSchema>;

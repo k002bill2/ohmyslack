@@ -68,6 +68,25 @@ describe('focus 대기', () => {
     expect(broker.size()).toBe(0);
   });
 
+  it('SBFOCUS-AC-03 claim은 그 순간의 남은 수명을 준다(1~12000ms, 시계가 뒤로 가도 상한을 넘지 않음)', () => {
+    let now = 0;
+    broker = createFocusBroker({ clock: () => now, schedule: () => () => undefined });
+    const remaining = (elapsed: number): number | undefined => {
+      const from = now;
+      void ask(`run-${elapsed}`);
+      now = from + elapsed;
+      return broker.claim(BOT)?.expiresInMs;
+    };
+    expect([remaining(0), remaining(10_000), remaining(STATUS_BOARD_FOCUS_WAIT_MS - 1), remaining(-5_000)]).toEqual([12_000, 2_000, 1, 12_000]);
+  });
+
+  it('SBFOCUS-AC-03 claim 도중 시계가 만료 시각을 지나도 남은 수명 0을 주지 않는다', () => {
+    const ticks = [0, 0, STATUS_BOARD_FOCUS_WAIT_MS - 1];
+    broker = createFocusBroker({ clock: () => ticks.shift() ?? STATUS_BOARD_FOCUS_WAIT_MS, schedule: () => () => undefined });
+    void ask('run-1');
+    expect(broker.claim(BOT)?.expiresInMs).toBe(1);
+  });
+
   it('SBFOCUS-AC-06 같은 항목은 요청 1건을 함께 기다리고, claim은 오래된 것부터 한 번씩만', async () => {
     const first = [ask('run-1'), ask('run-1')];
     const second = ask('run-2');
@@ -120,6 +139,23 @@ describe('focus 대기', () => {
     expectEmpty();
   });
 
+  it('SBFOCUS-AC-08 한 요청을 기다리는 사람은 8명까지, 9번째 합류는 busy + 그 요청의 만료까지 초(한 명이 떠나면 다시 합류)', async () => {
+    void ask('older');
+    await vi.advanceTimersByTimeAsync(4_000);
+    const leaver = new AbortController();
+    const first = [ask('run-1', leaver.signal), ...Array.from({ length: 7 }, () => ask('run-1'))];
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(await Promise.race([ask('run-1'), Promise.resolve('waiting')])).toEqual({ kind: 'busy', retryAfterSeconds: 10 });
+    leaver.abort();
+    const rejoined = ask('run-1');
+    broker.claim(BOT);
+    const claim = broker.claim(BOT);
+    expect(broker.settle(BOT, claim?.requestId ?? '', 'opened')).toBe(true);
+    expect(await Promise.all([...first.slice(1), rejoined])).toEqual(Array.from({ length: 8 }, () => done('opened')));
+    broker.close();
+    expectEmpty();
+  });
+
   it('SBFOCUS-AC-09 다른 봇은 남의 요청을 claim·settle할 수 없고, claim 안 한 요청은 settle되지 않는다', async () => {
     const id = '22222222-2222-4222-8222-222222222222';
     broker = createFocusBroker({ createId: () => id });
@@ -127,7 +163,7 @@ describe('focus 대기', () => {
     expect([broker.hasUnclaimed(OTHER), broker.claim(OTHER), broker.hasUnclaimed(BOT)]).toEqual([false, null, true]);
     expect(broker.settle(BOT, id, 'opened')).toBe(false);
     const claim = broker.claim(BOT);
-    expect(claim).toEqual({ requestId: id, itemId: 'run-1' });
+    expect(claim).toEqual({ requestId: id, itemId: 'run-1', expiresInMs: STATUS_BOARD_FOCUS_WAIT_MS });
     expect(broker.settle(OTHER, claim?.requestId ?? '', 'failed')).toBe(false);
     expect(broker.settle(BOT, '11111111-1111-4111-8111-111111111111', 'failed')).toBe(false);
     expect(broker.settle(BOT, claim?.requestId ?? '', 'opened')).toBe(true);
