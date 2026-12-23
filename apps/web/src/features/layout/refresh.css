@@ -209,8 +209,8 @@ html:has(.app-shell[data-layout='compact']) :is(
   background-clip: text;
   pointer-events: none;
 }
-/* 공간 목록의 머리는 사이드바 면이다. 연결 배너가 보이면 맨 위는 앱 면이라 위 색 그대로. */
-.app-shell[data-layout='compact'] > .connection-banner[hidden] + .sidebar ~ .top-strip {
+/* 공간 목록의 머리(설치 안내 카드가 있으면 카드)는 사이드바 면이다. 연결 배너가 보이면 맨 위는 앱 면이라 위 색 그대로. */
+.app-shell[data-layout='compact'] > .connection-banner[hidden] + :is(.sidebar, .install-card) ~ .top-strip {
   background-color: var(--bg-elevated);
 }
 .app-shell[data-layout='compact'] > .tab-bar {

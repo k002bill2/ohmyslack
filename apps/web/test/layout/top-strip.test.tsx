@@ -2,14 +2,14 @@
  * compact 맨 위 띠(UI_STATES §2-16-4 「상단 띠」): iOS 홈 화면 앱은 화면 위 가운데의 전체 폭·불투명 고정 요소 색으로 상태 표시줄을 채우고
  * 시스템 흐림을 숨긴다. 의사 요소는 받아들이지 않는다(시뮬레이터 측정). 참고 출처: WebKit 공개 소스(LocalFrameView::fixedContainerEdges — 동작 확인만).
  */
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { rulesOf, winnerIn } from '../helpers/css-cascade.js';
-import { $, $$, boot } from './tab-bar-harness.js';
+import { $, $$, boot, settle } from './tab-bar-harness.js';
 
 afterEach(cleanup);
 
-const RULES = rulesOf(['layout/layout.css', 'layout/refresh.css']);
+const RULES = rulesOf(['layout/layout.css', 'layout/refresh.css', 'pwa/pwa.css']);
 const strip = () => $('.app-shell > .top-strip')!;
 const at = (...props: string[]) => winnerIn(RULES, strip(), props);
 
@@ -82,5 +82,41 @@ describe('모양', () => {
   it('공간 위에 연결 배너가 보이면 맨 위는 앱 면이라 띠도 그 색이다', () => {
     show('sidebar', true);
     expect(at('background-color', 'background')).toBe('var(--bg-app)');
+  });
+});
+
+describe('설치 안내 카드', () => {
+  const show = (offline: boolean) =>
+    render(
+      <div className="app-shell" data-layout="compact">
+        <div className="connection-banner" hidden={!offline} />
+        <aside className="install-card" />
+        <div className="sidebar" />
+        <div className="top-strip" />
+      </div>,
+    );
+
+  it('카드가 있으면 맨 위 면은 카드라 띠도 카드 색이다', () => {
+    show(false);
+    expect(at('background-color', 'background')).toBe(winnerIn(RULES, $('.install-card')!, ['background']));
+    expect(at('background-color', 'background')).toBe('var(--bg-elevated)');
+  });
+
+  it('카드가 있어도 연결 배너가 보이면 띠는 앱 면이다', () => {
+    show(true);
+    expect(at('background-color', 'background')).toBe('var(--bg-app)');
+  });
+
+  it.each([
+    ['/', true, 'var(--bg-elevated)'],
+    ['/c/c1', false, 'var(--bg-app)'],
+  ])('실제 셸 %s에서 설치 프롬프트를 받으면 카드 %s, 띠 %s', async (path, card, color) => {
+    await boot({ path });
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt: () => Promise.resolve() }));
+    });
+    await settle();
+    expect($('.app-shell > .install-card') !== null).toBe(card);
+    expect(at('background-color', 'background')).toBe(color);
   });
 });
