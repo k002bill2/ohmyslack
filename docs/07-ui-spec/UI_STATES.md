@@ -398,7 +398,7 @@
 | 오류 | 네트워크 오류·5xx | `ErrorState` + 「다시 시도」 | 「다시 시도」 | 2xx |
 | 표현(구간별) | wide / medium / compact | wide: `aside aria-label="스레드"` 우측 패널 / medium: `role="dialog" aria-modal="true" aria-label="스레드"` 오버레이(본문 `inert`) / compact: 별도 라우트 화면 | 닫기(§3, §4-2) | URL에서 `thread` 제거 |
 
-- **머리 고정(2026-12-21 thread-header-sticky, 모든 구간):** 스레드 머리(제목·부제·🔔·닫기/compact 「뒤로」)는 패널을 스크롤해도 상단 고정(sticky, 불투명 `--bg-app`, 작성기 도크와 같은 층). 대상 답글 스크롤·「대상 없음」 안내·답글 도구 막대는 머리 아래(`--thread-header-h` = 2 × `--space-3` + 44px)를 기준으로 맞춘다. compact 상단 안전 영역은 셸 패딩이 이미 처리해 머리에 여백을 더하지 않는다. 회귀 테스트 `apps/web/test/thread/thread-header-sticky-css.test.ts`.
+- **머리 고정(2026-12-21 thread-header-sticky, 모든 구간):** 스레드 머리(제목·부제·🔔·닫기/compact 「뒤로」)는 패널을 스크롤해도 상단 고정(sticky, 불투명 `--bg-app`, 작성기 도크와 같은 층). 대상 답글 스크롤·「대상 없음」 안내·답글 도구 막대는 머리 아래(`--thread-header-h` = 2 × `--space-3` + 44px)를 기준으로 맞춘다. compact 「뒤로」는 대화 머리와 같은 ‹ 아이콘 버튼(44×44, 접근 이름·title 「뒤로」)이고(모든 화면의 compact 「뒤로」 ‹는 면·테두리·그림자 없이 아이콘만, hover·누름은 글자색만 — `apps/web/test/layout/back-icon-only-css.test.ts`) 버튼과 제목의 가로 위치도 대화 머리와 같다(`apps/web/test/thread/thread-back-button.test.tsx`). compact 상단 안전 영역은 셸 패딩이 이미 처리해 머리에 여백을 더하지 않는다. 회귀 테스트 `apps/web/test/thread/thread-header-sticky-css.test.ts`.
 
 **ThreadSummary** (데이터원 `root_reply_count`, `unread_threads[]` — T §3:99, §4)
 
@@ -822,6 +822,7 @@
   - **현재 화면**: `aria-current="page"` + 라벨 700 + 라벨 아래 16×3px 선(`--text`). 면은 칠하지 않는다. 「공간」·대화·스레드·패널·설정에서는 없음. 포커스 링은 칸 안쪽 두 겹(바깥 `--text` 2px + 안 `--bg-elevated` 2px)이고, 링이 보이는 동안 칸 반경은 14px(글자 200%는 18px) — 곡선이 배지를 자르지 않는다.
   - **회전**: 640px 경계를 넘으면 포커스가 있던 링크는 사이드바 ↔ 바의 같은 주소 링크로 옮긴다(BODY 금지).
   - **스와이프**: 바는 제자리에 있고 하층 화면에는 바를 그리지 않는다.
+  - **상단 띠**(2026-12-23 thread-back-top-blur): iOS 홈 화면 앱은 화면 맨 위의 전체 폭·불투명 고정 요소 색으로 상태 표시줄을 채우고, 그런 요소가 없으면 시스템 흐림을 덮는다(머리의 로고·제목 윗부분까지 뿌옇게 됨). 그래서 compact 셸에 직계 자식 `.top-strip` 하나를 둔다 — `position: fixed`, 전체 폭, 높이 12px(10px 이하면 색을 읽지 않음), 누를 수 없음, `aria-hidden`. 색은 선언만 하고 칠하지 않아(`background-clip: text`) 머리의 글자·버튼·포커스 링을 가리지 않는다. 색은 그 화면 머리의 색: 「공간」은 `--bg-elevated`(설치 안내 카드가 떠도 같음), 그 밖과 연결 배너가 보이는 「공간」은 `--bg-app`. 의사 요소는 iOS가 읽지 않아 실제 요소로 둔다. 641px 이상과 로그인 화면은 변화 0. 회귀 테스트 `apps/web/test/layout/top-strip.test.tsx`.
   - **끌기**(2026-12-23 compact-bar-pin): 손가락으로 끄는 동안과 놓은 뒤 바의 화면 좌표는 변하지 않는다. 아래 규칙은 모두 compact 셸이 떠 있는 동안만이고, 641px 이상과 로그인 화면은 변화 0.
     - 바는 뷰포트에 고정(`position: fixed`)하고 문서는 스크롤·당김을 잠근다. 세로 스크롤 상자는 셸 밖 Dialog까지 `overscroll-behavior-y: contain`이며, 목록은 `refresh.css` 한 곳에 있다(시트의 이모지 격자와 스레드 작성기의 입력칸·멘션 후보는 바깥 상자로 이어지게 제외).
     - 터치 우선 기기의 바와, 스크롤 상자 밖에 있는 화면 머리·본문 작성기는 `touch-action: pinch-zoom`으로 처음부터 이동을 막는다(두 손가락 확대는 됨). 떨린 탭(10px까지)은 취소하지 않는다. 검색 입력칸, 스크롤 패널 안의 머리(스레드·공간 패널·멤버 관리)는 제외한다. 입력 중이거나 확대한 동안은 푼다.

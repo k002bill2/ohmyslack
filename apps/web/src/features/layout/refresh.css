@@ -195,6 +195,24 @@ html:has(.app-shell[data-layout='compact']) :is(
     touch-action: pinch-zoom;
   }
 }
+/*
+ * 상단 띠(UI_STATES §2-16-4): iOS 홈 화면 앱은 화면 맨 위의 전체 폭·불투명 고정 요소 색으로 상태 표시줄을 채우고, 없으면 흐림을 덮어
+ * 머리 윗부분까지 가린다. 색은 그 화면 머리의 색. 높이가 10px 이하면 색을 읽지 않는다. 선언한 색은 칠하지 않아(background-clip) 아무것도 가리지 않는다.
+ */
+.app-shell[data-layout='compact'] > .top-strip {
+  position: fixed;
+  z-index: 3;
+  inset: 0 0 auto;
+  height: 12px;
+  background-color: var(--bg-app);
+  -webkit-background-clip: text;
+  background-clip: text;
+  pointer-events: none;
+}
+/* 공간 목록의 머리(설치 안내 카드가 있으면 카드)는 사이드바 면이다. 연결 배너가 보이면 맨 위는 앱 면이라 위 색 그대로. */
+.app-shell[data-layout='compact'] > .connection-banner[hidden] + :is(.sidebar, .install-card) ~ .top-strip {
+  background-color: var(--bg-elevated);
+}
 .app-shell[data-layout='compact'] > .tab-bar {
   position: fixed;
   z-index: 3;
@@ -864,6 +882,18 @@ html:has(.app-shell[data-layout='compact']) :is(
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-lg);
+  color: var(--text);
+}
+/* ‹ 뒤로는 면 없이 아이콘만 — 눌림·hover는 글자색으로만. 검색의 ‹는 머리 밖이라 브라우저 기본 버튼 면·테두리도 여기서 걷는다. */
+.app-shell[data-layout='compact'] button.icon-button.conversation-back {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  -webkit-tap-highlight-color: transparent;
+}
+.app-shell[data-layout='compact'] button.icon-button.conversation-back:hover,
+.app-shell[data-layout='compact'] button.icon-button.conversation-back:active {
   color: var(--text);
 }
 .app-shell[data-layout='compact'] .conversation-pane > [data-composer='main'] {

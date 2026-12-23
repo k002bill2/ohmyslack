@@ -6,7 +6,7 @@ import { Composer, ComposerNotice, DateSeparator, bodyMentionsName, firstVisible
 import { BADGE_CAP, PanelRightIcon, Sidebar, TabBar, UsersIcon, cycleOrder, type NavLinksProps } from '../sidebar';
 import { ConnectionBanner } from '../sync';
 import { ErrorState } from '../../ui/ErrorState.js';
-import { BellIcon, CloseIcon, UserIcon } from '../../ui/icons.js';
+import { BackIcon, BellIcon, CloseIcon, UserIcon } from '../../ui/icons.js';
 import { COMPOSER_COPY, DIALOG_CLOSE_LABEL, ERROR_COPY, HISTORY_COPY, MEMBER_ADMIN_COPY, PREFERENCES_COPY, SESSION_LIST_COPY, messageComposerLabel, messagePlaceholder } from '../../ui/copy.js';
 import { isSplitName, NameParts } from '../../ui/NameParts.js';
 import { MemberAdmin } from '../members';
@@ -468,9 +468,7 @@ function ConversationPane(props: {
         {breakpoint === 'compact' && (
           // R4 모바일 시안: ‹ 아이콘(접근 이름 「뒤로」 그대로).
           <button type="button" className="icon-button conversation-back" aria-label="뒤로" title="뒤로" onClick={props.onBack}>
-            <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false">
-              <path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <BackIcon />
           </button>
         )}
         <div className="conversation-heading">
@@ -1918,6 +1916,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {overlay === 'preferences' && preferenceSections.length > 0 && (
         <PreferencesDialog sections={preferenceSections} onClose={() => setOverlay(null)} />
       )}
+      {/* iOS 홈 화면 앱이 상태 표시줄 색을 읽는 띠(refresh.css .top-strip). 의사 요소는 읽지 않아 실제 요소로 둔다. */}
+      {bp === 'compact' && <div className="top-strip" aria-hidden="true" />}
       {tabBar}
       <div className="visually-hidden" aria-live="polite">
         <span key={announcement.seq}>{announcement.text}</span>

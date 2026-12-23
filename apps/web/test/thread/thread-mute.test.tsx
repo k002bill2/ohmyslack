@@ -86,7 +86,7 @@ describe('TMUTE-AC-01 헤더 토글', () => {
   it('TMUTE-AC-01 compact: 닫기(뒤로)가 앞, 토글은 제목 뒤 끝', () => {
     renderPanel({}, ROOT, 'compact');
     const header = document.querySelector('.thread-header')!;
-    expect(header.firstElementChild?.textContent).toBe('뒤로');
+    expect(header.firstElementChild).toBe(screen.getByRole('button', { name: '뒤로' }));
     expect(header.lastElementChild).toBe(headerButton());
   });
 });
