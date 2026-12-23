@@ -1915,6 +1915,8 @@ export function AppShell({ dataSource, drafts: injectedDrafts, history, pushEnv:
       {overlay === 'preferences' && preferenceSections.length > 0 && (
         <PreferencesDialog sections={preferenceSections} onClose={() => setOverlay(null)} />
       )}
+      {/* iOS 홈 화면 앱이 상태 표시줄 색을 읽는 띠(refresh.css .top-strip). 의사 요소는 읽지 않아 실제 요소로 둔다. */}
+      {bp === 'compact' && <div className="top-strip" aria-hidden="true" />}
       {tabBar}
       <div className="visually-hidden" aria-live="polite">
         <span key={announcement.seq}>{announcement.text}</span>
