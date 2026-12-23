@@ -10,6 +10,7 @@ import {
   STATUS_BOARD_FOCUS_PENDING_MAX,
   STATUS_BOARD_FOCUS_RESULTS,
   STATUS_BOARD_FOCUS_WAIT_MS,
+  STATUS_BOARD_FOCUS_WAITERS_MAX,
   STATUS_BOARD_ITEM_STATES,
   STATUS_BOARD_ITEMS_MAX,
   STATUS_BOARD_OPEN_STATES,
@@ -150,8 +151,8 @@ describe('상태판 항목 「확인」(dismiss) 계약', () => {
 });
 
 describe('상태판 항목 「Orca에서 보기」(focus) 계약', () => {
-  it('SBFOCUS-AC-12 상수: 대기 12초·봇당 대기 8건·claim 120회/분, 결과 코드 집합', () => {
-    expect([STATUS_BOARD_FOCUS_WAIT_MS, STATUS_BOARD_FOCUS_PENDING_MAX, STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE]).toEqual([12_000, 8, 120]);
+  it('SBFOCUS-AC-12 상수: 대기 12초·봇당 대기 8건·요청당 대기자 8명·claim 120회/분, 결과 코드 집합', () => {
+    expect([STATUS_BOARD_FOCUS_WAIT_MS, STATUS_BOARD_FOCUS_PENDING_MAX, STATUS_BOARD_FOCUS_WAITERS_MAX, STATUS_BOARD_FOCUS_CLAIMS_PER_MINUTE]).toEqual([12_000, 8, 8, 120]);
     expect(STATUS_BOARD_FOCUS_RESULTS).toEqual(['opened', 'ended', 'failed']);
     expect(STATUS_BOARD_FOCUS_OUTCOMES).toEqual(['opened', 'ended', 'failed', 'no_reply']);
   });
@@ -176,10 +177,18 @@ describe('상태판 항목 「Orca에서 보기」(focus) 계약', () => {
 
   it('SBFOCUS-AC-12 봇 claim 응답·result 본문 스키마 strict(no_reply는 봇이 보낼 수 없음)', () => {
     const claim = (body: unknown) => statusBoardFocusClaimResponseSchema.safeParse(body).success;
-    expect([claim({ request: null }), claim({ request: { request_id: ID, item_id: 'run-1' } })]).toEqual([true, true]);
-    for (const bad of [{}, { request: { request_id: 'x', item_id: 'run-1' } }, { request: { request_id: ID, item_id: 'run-1', handle: 'h' } }, { request: null, extra: 1 }]) expect(claim(bad)).toBe(false);
+    expect([claim({ request: null }), claim({ request: { request_id: ID, item_id: 'run-1', expires_in_ms: 2_000 } })]).toEqual([true, true]);
+    const got = { request_id: ID, item_id: 'run-1', expires_in_ms: 2_000 };
+    for (const bad of [{}, { request: { ...got, request_id: 'x' } }, { request: { ...got, handle: 'h' } }, { request: null, extra: 1 }]) expect(claim(bad)).toBe(false);
     const result = (body: unknown) => statusBoardFocusResultRequestSchema.safeParse(body).success;
     for (const outcome of STATUS_BOARD_FOCUS_RESULTS) expect(result({ request_id: ID, outcome })).toBe(true);
     for (const bad of [{ request_id: ID, outcome: 'no_reply' }, { request_id: 'x', outcome: 'opened' }, { outcome: 'opened' }, { request_id: ID }, { request_id: ID, outcome: 'opened', detail: 'x' }]) expect(result(bad)).toBe(false);
+  });
+
+  it('SBFOCUS-AC-12 claim 응답 expires_in_ms는 정수 1~12000만(누락·0·소수·상한 초과 거부)', () => {
+    const claim = (patch: Record<string, unknown>) => statusBoardFocusClaimResponseSchema.safeParse({ request: { request_id: ID, item_id: 'run-1', ...patch } }).success;
+    for (const expires_in_ms of [1, STATUS_BOARD_FOCUS_WAIT_MS]) expect(claim({ expires_in_ms })).toBe(true);
+    expect(claim({})).toBe(false);
+    for (const expires_in_ms of [0, -1, 1.5, STATUS_BOARD_FOCUS_WAIT_MS + 1, '2000', null]) expect(claim({ expires_in_ms })).toBe(false);
   });
 });

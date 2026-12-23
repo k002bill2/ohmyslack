@@ -28,7 +28,7 @@ import { boardBody, botCall, setupStboard, teardownStboard, type StboardContext 
 interface Hooks {
   /** owner 상태판 조회(사람 POST의 항목 판정) 직전. */
   beforeList?: () => Promise<void>;
-  /** claim의 봇 활성 재확인 직전(토큰 가드 통과 뒤). */
+  /** claim·result의 봇 활성·토큰 재확인 직전(토큰 가드 통과 뒤). */
   beforeActiveCheck?: (botUserId: string) => Promise<void>;
 }
 
@@ -47,9 +47,9 @@ const hooked = (store: StatusBoardStore): StatusBoardStore => ({
     setImmediate(() => (judged += 1));
     return rows;
   },
-  async whileBotActive(botUserId, run) {
-    await hooks.beforeActiveCheck?.(botUserId);
-    return store.whileBotActive(botUserId, run);
+  async whileTokenLive(bot, run) {
+    await hooks.beforeActiveCheck?.(bot.botUserId);
+    return store.whileTokenLive(bot, run);
   },
 });
 
@@ -117,9 +117,9 @@ const outcomeOf = (res: HttpResult): [number, string] => [res.status, statusBoar
 const errorOf = (res: { status: number; json: any }): [number, string, string[]] => [res.status, res.json.error.code, Object.keys(res.json.error).sort()]; // eslint-disable-line @typescript-eslint/no-explicit-any
 const NOT_FOUND = [404, 'not_found', ['code', 'request_id']];
 
-async function extraBot(): Promise<{ readonly id: string; readonly token: string }> {
+async function extraBot(): Promise<{ readonly id: string; readonly token: string; readonly tokenId: string }> {
   const bot = await ctx.botService.createBot({ displayName: 'Extra Bot', slug: `extra-${randomUUID().slice(0, 8)}` });
-  return { id: bot.botUserId, token: (await ctx.botService.issueToken(bot.botUserId, 'adapter')).token };
+  return { id: bot.botUserId, ...(await ctx.botService.issueToken(bot.botUserId, 'adapter')) };
 }
 
 /** 응답을 기다리다 끊을 수 있는 사람 POST. serverClosed = 서버 쪽 응답 소켓이 닫힘. */
@@ -156,6 +156,17 @@ it('SBFOCUS-AC-03 만료된 요청은 claim되지 않고 만료 뒤 result는 40
   expect(outcomeOf(await taken.reply)).toEqual([200, 'no_reply']);
 });
 
+it('SBFOCUS-AC-03 claim의 expires_in_ms = claim 순간의 남은 수명(갓 만든 요청 12000, 10초 뒤 2000)', async () => {
+  for (const [elapsed, left] of [[0, 12_000], [10_000, 2_000]] as const) {
+    const { reply } = await waiting(A);
+    ctx.clock.now += elapsed;
+    const got = await claimed(A);
+    expect(got.expires_in_ms).toBe(left);
+    expect((await result({ request_id: got.request_id, outcome: 'opened' })).status).toBe(204);
+    expect(outcomeOf(await reply)).toEqual([200, 'opened']);
+  }
+});
+
 it('SBFOCUS-AC-04 owner 아님·다른 봇·상태판 없음·항목 없음·focus 없음·running 아님·비활성 봇은 모두 같은 404', async () => {
   const [empty, disabled] = [await extraBot(), await extraBot()];
   expect((await botCall(ctx, 'PUT', boardBody({ items: [lane(A)] }), disabled.token)).status).toBe(200);
@@ -177,7 +188,7 @@ it('SBFOCUS-AC-04 owner 아님·다른 봇·상태판 없음·항목 없음·foc
   expect(await claim()).toBeNull();
 });
 
-it('SBFOCUS-AC-05 판정 순서 413 → 401 → 403(CSRF·Origin) → 400', async () => {
+it('SBFOCUS-AC-05 판정 순서 403(Origin) → 413 → 401 → 403(CSRF) → 400', async () => {
   const send = async (session: Session | undefined, body: Record<string, unknown>, bot = ctx.bot.botUserId) => {
     const res = await req(ctx.app, 'POST', focusPath(bot), session, body);
     return [res.statusCode, res.json().error.code];
@@ -187,8 +198,11 @@ it('SBFOCUS-AC-05 판정 순서 413 → 401 → 403(CSRF·Origin) → 400', asyn
   expect(await send(owner, big)).toEqual([413, 'payload_too_large']);
   expect(await send(undefined, { item_id: A })).toEqual([401, 'unauthenticated']);
   expect(await send({ ...owner, csrf: 'wrong' }, { item_id: A })).toEqual([403, 'csrf_rejected']);
-  const crossOrigin = await http(mainPort(), 'POST', focusPath(), { ...humanHeaders(owner), origin: 'https://evil.test' }, { item_id: A });
-  expect([crossOrigin.status, crossOrigin.json.error.code]).toEqual([403, 'origin_rejected']);
+  // Origin은 본문 수신 전에 본다 — 큰 본문이어도 413이 아니라 403.
+  for (const body of [{ item_id: A }, big]) {
+    const crossOrigin = await http(mainPort(), 'POST', focusPath(), { ...humanHeaders(owner), origin: 'https://evil.test' }, body);
+    expect([crossOrigin.status, crossOrigin.json.error.code]).toEqual([403, 'origin_rejected']);
+  }
   for (const bad of [{}, { item_id: '' }, { item_id: 'x'.repeat(65) }, { item_id: 1 }, { item_id: A, extra: 1 }]) expect(await send(owner, bad)).toEqual([400, 'invalid_request']);
   expect(await send(owner, { item_id: A }, 'not-a-uuid')).toEqual([400, 'invalid_request']);
   expect(await claim()).toBeNull();
@@ -203,6 +217,20 @@ it('SBFOCUS-AC-05 봇 result 판정: 토큰 없음 401, 본문 초과 413, 스�
     const res = await result(bad);
     expect([res.status, res.json.error.code]).toEqual([400, 'invalid_request']);
   }
+});
+
+it('SBFOCUS-AC-05 봇 claim은 본문·Content-Type 없이만: 빈 JSON 본문 400, 1 KiB 초과 413, 다른 형식 415 — 요청은 소비되지 않는다', async () => {
+  const { reply } = await waiting(A);
+  const send = async (type: string, body?: Buffer): Promise<[number, string]> => {
+    const res = await http(ctx.botPort, 'POST', '/api/bot/v1/status-board/focus/claim', { ...bearer(), 'content-type': type }, body);
+    return [res.status, res.json?.error?.code];
+  };
+  expect(await send('application/json')).toEqual([400, 'invalid_request']);
+  expect(await send('application/json', Buffer.from(JSON.stringify({ pad: 'x'.repeat(1025) })))).toEqual([413, 'payload_too_large']);
+  expect(await send('application/xml', Buffer.from('<a/>'))).toEqual([415, 'unsupported_media_type']);
+  const got = await claimed(A);
+  expect((await result({ request_id: got.request_id, outcome: 'opened' })).status).toBe(204);
+  expect(outcomeOf(await reply)).toEqual([200, 'opened']);
 });
 
 it('SBFOCUS-AC-06 같은 항목을 동시에 2번 누르면 claim은 1건, 두 POST가 같은 결과', async () => {
@@ -269,6 +297,18 @@ it('SBFOCUS-AC-08 9번째 대기는 429 + Retry-After, claim 121번째도 429', 
   expect((await botCall(ctx, 'PUT', boardBody())).status).toBe(200);
 });
 
+it('SBFOCUS-AC-08 같은 항목을 기다리는 9번째 사람은 429 + Retry-After, 앞의 8명은 같은 결과', async () => {
+  const replies = Array.from({ length: 8 }, () => focus(A));
+  await until('8명 등록', () => judged === 8);
+  const ninth = focus(A);
+  await until('9번째 판정', () => judged === 9);
+  const got = await claimed(A);
+  expect((await result({ request_id: got.request_id, outcome: 'opened' })).status).toBe(204);
+  const over = await ninth;
+  expect([over.status, over.json.error?.code, over.headers['retry-after']]).toEqual([429, 'status_board_rate_limited', '12']);
+  expect((await Promise.all(replies)).map(outcomeOf)).toEqual(Array.from({ length: 8 }, () => [200, 'opened']));
+});
+
 it('SBFOCUS-AC-09 다른 봇은 남의 요청을 claim·result할 수 없고, 모르는·끝난 id도 같은 404', async () => {
   const other = await extraBot();
   const { reply } = await waiting(A);
@@ -297,6 +337,69 @@ it('SBFOCUS-AC-09 토큰 가드 뒤 봇 비활성화가 커밋되면 claim은 40
   ctx.clock.now += STATUS_BOARD_FOCUS_WAIT_MS;
   expect(await claim()).toBeNull();
   expect(outcomeOf(await reply)).toEqual([200, 'no_reply']);
+});
+
+/** 새 봇의 상태판에 A를 올리고 사람 1명이 기다리게 한다. spare = 같은 봇의 다른 유효 토큰. */
+async function botWithWaiter() {
+  const extra = await extraBot();
+  const spare = (await ctx.botService.issueToken(extra.id, 'spare')).token;
+  expect((await botCall(ctx, 'PUT', boardBody({ items: [lane(A)] }), extra.token)).status).toBe(200);
+  const before = judged;
+  const reply = http(mainPort(), 'POST', focusPath(extra.id), humanHeaders(owner), { item_id: A });
+  await until('대기 등록', () => judged > before);
+  return { extra, spare, reply };
+}
+const UNAUTHENTICATED = [401, 'unauthenticated', ['code', 'request_id']];
+
+it('SBFOCUS-AC-09 토큰 가드 뒤 토큰 폐기가 커밋되면 claim은 401이고 요청은 남아 같은 봇의 다른 토큰이 받는다', async () => {
+  const { extra, spare, reply } = await botWithWaiter();
+  hooks.beforeActiveCheck = async () => void (await ctx.botService.revokeToken(extra.tokenId));
+  expect(errorOf(await claimRaw(extra.token))).toEqual(UNAUTHENTICATED);
+  hooks = {};
+  const got = await claim(spare);
+  expect(got?.item_id).toBe(A);
+  expect((await result({ request_id: got?.request_id, outcome: 'opened' }, spare)).status).toBe(204);
+  expect(outcomeOf(await reply)).toEqual([200, 'opened']);
+});
+
+it('SBFOCUS-AC-09 진행 중인 토큰 폐기는 claim이 커밋을 기다린 뒤 401(폐기와 직렬화)', async () => {
+  const { extra, spare, reply } = await botWithWaiter();
+  const revoker = await ctx.schema.pool.connect();
+  try {
+    hooks.beforeActiveCheck = async () => {
+      await revoker.query('BEGIN');
+      await revoker.query('UPDATE bot_tokens SET revoked_at = now() WHERE id = $1', [extra.tokenId]);
+    };
+    let answered = false;
+    const pending = claimRaw(extra.token).finally(() => (answered = true));
+    const pid = (await revoker.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+    let blocked = false;
+    const deadline = Date.now() + 5_000;
+    while (!blocked && !answered && Date.now() < deadline) {
+      blocked = (await ctx.schema.pool.query('SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid])).rows.length > 0;
+    }
+    await revoker.query('COMMIT');
+    expect(errorOf(await pending)).toEqual(UNAUTHENTICATED);
+    expect(blocked).toBe(true);
+  } finally {
+    await revoker.query('ROLLBACK');
+    revoker.release();
+  }
+  hooks = {};
+  expect((await claim(spare))?.item_id).toBe(A);
+  ctx.clock.now += STATUS_BOARD_FOCUS_WAIT_MS;
+  expect(await claim()).toBeNull();
+  expect(outcomeOf(await reply)).toEqual([200, 'no_reply']);
+});
+
+it('SBFOCUS-AC-09 토큰 가드 뒤 토큰 폐기가 커밋되면 result는 401이고 결과로 쓰이지 않는다', async () => {
+  const { extra, spare, reply } = await botWithWaiter();
+  const got = await claim(extra.token);
+  hooks.beforeActiveCheck = async () => void (await ctx.botService.revokeToken(extra.tokenId));
+  expect((await result({ request_id: got?.request_id, outcome: 'failed' }, extra.token)).status).toBe(401);
+  hooks = {};
+  expect((await result({ request_id: got?.request_id, outcome: 'opened' }, spare)).status).toBe(204);
+  expect(outcomeOf(await reply)).toEqual([200, 'opened']);
 });
 
 it('SBFOCUS-AC-10 대기 중이거나 항목 판정 중인 POST가 있어도 app.close()는 1초 안에 끝난다(keep-alive 연결)', async () => {

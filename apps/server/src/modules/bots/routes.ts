@@ -348,6 +348,7 @@ export function registerBotRoutes(app: FastifyInstance, deps: BotRouteDeps): voi
       statusBoards: deps.statusBoards,
       token,
       botUserIdOf: (request) => requireBot(request).botUserId,
+      botTokenOf: requireBot,
       take: (botUserId) => deps.limiter.take(botUserId, 'status_board'),
       takeFocusClaim: (botUserId) => deps.limiter.take(botUserId, 'status_board_focus'),
     });

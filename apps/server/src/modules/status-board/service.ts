@@ -14,7 +14,7 @@ import type { OpsLogger } from '../ops/logger.js';
 import type { StatusBoardEvents } from './events.js';
 import { planDismiss, reconcilePut, withoutReserved } from './dismissed.js';
 import { createFocusBroker, type FocusReply } from './focus.js';
-import { STATUS_BOARD_BOT_INACTIVE, type StatusBoardRow, type StatusBoardStore } from './store.js';
+import { STATUS_BOARD_BOT_INACTIVE, type StatusBoardBotToken, type StatusBoardRow, type StatusBoardStore } from './store.js';
 
 /**
  * 봇 상태판 서비스(정본: TRD §3 status board routes·§4 `status_board.updated`, PRD FR-BOT-12, ADR-008).
@@ -38,10 +38,10 @@ export interface StatusBoardService {
    * 상태판 없음·항목 없음·`focus: true` 없음·`running` 아님은 모두 404 `not_found`(존재 숨김). signal = 응답 전에 이 연결이 끊김.
    */
   focus(userId: string, botUserId: string, itemId: string, signal: AbortSignal): Promise<FocusReply>;
-  /** 봇이 자기 요청 1건을 가져간다. 토큰 가드 뒤 비활성화가 커밋됐으면 요청을 주지 않고 401 `unauthenticated`. */
-  claimFocus(botUserId: string): Promise<StatusBoardFocusClaimResponse>;
-  /** 봇의 결과 보고. 모르는·남의·claim 안 한·만료·끝난 id는 모두 404 `not_found`. */
-  reportFocus(botUserId: string, result: StatusBoardFocusResultRequest): void;
+  /** 봇이 자기 요청 1건을 가져간다. 토큰 가드 뒤 비활성화·토큰 폐기가 커밋됐으면 요청을 소비하지 않고 401 `unauthenticated`. */
+  claimFocus(bot: StatusBoardBotToken): Promise<StatusBoardFocusClaimResponse>;
+  /** 봇의 결과 보고. 모르는·남의·claim 안 한·만료·끝난 id는 모두 404 `not_found`. 비활성화·토큰 폐기는 claim과 같이 401. */
+  reportFocus(bot: StatusBoardBotToken, result: StatusBoardFocusResultRequest): Promise<void>;
   /** 서버 종료: 기다리는 사람을 모두 no_reply로 푼다. */
   closeFocus(): void;
   /** 요청자가 owner인 활성 봇의 상태판. */
@@ -123,15 +123,17 @@ export function createStatusBoardService(deps: StatusBoardServiceDeps): StatusBo
       if (!items.some((i) => i.id === itemId && i.focus === true && i.state === 'running')) throw new HttpError(404, 'not_found');
       return focus.request(botUserId, itemId, signal);
     },
-    async claimFocus(botUserId) {
+    async claimFocus(bot) {
       // 대기가 없으면(대부분의 1초 주기 claim) DB를 읽지 않는다.
-      if (!focus.hasUnclaimed(botUserId)) return { request: null };
-      const claim = await store.whileBotActive(botUserId, () => focus.claim(botUserId));
+      if (!focus.hasUnclaimed(bot.botUserId)) return { request: null };
+      const claim = await store.whileTokenLive(bot, () => focus.claim(bot.botUserId));
       if (claim === STATUS_BOARD_BOT_INACTIVE) throw new HttpError(401, 'unauthenticated');
-      return { request: claim === null ? null : { request_id: claim.requestId, item_id: claim.itemId } };
+      return { request: claim === null ? null : { request_id: claim.requestId, item_id: claim.itemId, expires_in_ms: claim.expiresInMs } };
     },
-    reportFocus(botUserId, result) {
-      if (!focus.settle(botUserId, result.request_id.toLowerCase(), result.outcome)) throw new HttpError(404, 'not_found');
+    async reportFocus(bot, result) {
+      const settled = await store.whileTokenLive(bot, () => focus.settle(bot.botUserId, result.request_id.toLowerCase(), result.outcome));
+      if (settled === STATUS_BOARD_BOT_INACTIVE) throw new HttpError(401, 'unauthenticated');
+      if (!settled) throw new HttpError(404, 'not_found');
     },
     closeFocus: () => focus.close(),
     async listFor(userId) {
