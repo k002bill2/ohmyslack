@@ -119,7 +119,7 @@ describe('SBFOCUS-W-03 결과 매핑', () => {
     ['404', { ok: false, status: 404 }, C.focusEnded, '이미 종료된 세션이라 열 수 없습니다', false, 1],
     ['429', { ok: false, status: 429 }, C.focusFailed, unsent(ERROR_COPY.rateLimited), true, 0],
     ['500', { ok: false, status: 500 }, C.focusFailed, unsent(ERROR_COPY.server), true, 0],
-    ['network', { ok: false, status: 'network' }, C.focusFailed, unsent(ERROR_COPY.network), true, 0],
+    ['network', { ok: false, status: 'network' }, C.focusFailed, '결과를 확인하지 못했습니다. 다시 시도해 주세요', true, 0],
     ['시간 초과·형식 오류', { ok: false, status: 'network', timedOut: true }, C.focusFailed, '결과를 확인하지 못했습니다. 다시 시도해 주세요', true, 0],
   ];
   it.each(CASES)('SBFOCUS-W-03 %s', async (_name, result, face, said, again, refreshes) => {
@@ -309,8 +309,7 @@ describe('SBFOCUS-W-07 AppShell·데이터 계층', () => {
     stop?.();
     stop = undefined;
   });
-  async function source() {
-    const h = setup();
+  async function source(h = setup()) {
     stop = () => h.ds.stop();
     const fresh = new Date().toISOString();
     h.server.on('GET /api/status-boards', () => ({ status: 200, body: { boards: [board({ items: [lane('a')], updated_at: fresh, generated_at: fresh })] } }));
@@ -352,6 +351,36 @@ describe('SBFOCUS-W-07 AppShell·데이터 계층', () => {
     await settle();
     expect(h.server.log.filter((l) => l.startsWith(`POST ${PATH}`))).toHaveLength(1);
     expect(faceOf('a')).toBe(C.focusDone);
+  });
+
+  it.each([
+    ['연결 끊김·차단', null],
+    ['HTML 200', '<!doctype html><title>proxy</title>'],
+    ['빈 본문 200', ''],
+    ['잘린 JSON 200', '{"outcome":"ope'],
+    ['계약과 다른 JSON 200', '{"outcome":"weird"}'],
+    ['시간 초과', 'hang'],
+  ] as const)('SBFOCUS-W-07 %s → 「결과를 확인하지 못했습니다」', async (_name, raw) => {
+    // FakeServer는 본문을 JSON.stringify하므로 원문 응답은 fetch를 가로채 만든다.
+    const h: ReturnType<typeof setup> = setup({
+      fetch: (input, init) => {
+        if (input !== PATH) return h.server.fetch(input, init);
+        if (raw === null) return Promise.reject(new TypeError('Failed to fetch'));
+        if (raw === 'hang') return new Promise<Response>(() => undefined);
+        return Promise.resolve(new Response(raw, { status: 200 }));
+      },
+    });
+    await source(h);
+    installViewport(1280);
+    setCoarsePointer(false);
+    render(<AppShell dataSource={h.ds} history={createMemoryHistory('/status')} />);
+    await settle();
+    if (raw === 'hang') vi.useFakeTimers();
+    fireEvent.click(buttonOf('a')!);
+    if (raw === 'hang') await act(async () => void (await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS)));
+    else await settle();
+    expect(faceOf('a')).toBe(C.focusFailed);
+    expect(saidOf('a')).toBe('결과를 확인하지 못했습니다. 다시 시도해 주세요');
   });
 
   it.each([

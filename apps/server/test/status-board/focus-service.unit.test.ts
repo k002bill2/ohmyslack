@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStatusBoardService, type StatusBoardService } from '../../src/modules/status-board/service.js';
 import { STATUS_BOARD_BOT_INACTIVE, type StatusBoardStore } from '../../src/modules/status-board/store.js';
 import { STATUS_BOARD_FOCUS_WAIT_MS } from '../../src/shared.js';
@@ -43,6 +43,9 @@ beforeEach(() => {
   service = createStatusBoardService({ store, conversations: { assertAccess: vi.fn() }, events: { changed: vi.fn() } as never, logger: { log: vi.fn() }, clock: () => now });
 });
 
+// 대기 중 요청의 타이머를 남기지 않는다.
+afterEach(() => service.closeFocus());
+
 /** 사람 1명이 기다리는 요청의 id. */
 async function waiting(botUserId: string): Promise<string> {
   const before = made.length;
@@ -82,10 +85,13 @@ describe('focus result의 DB 전 판정', () => {
   it('SBFOCUS-AC-09 DB 확인 중에 만료되면 트랜잭션 안의 최종 판정이 404', async () => {
     await waiting(BOT.botUserId);
     const id = (await service.claimFocus(BOT)).request?.request_id ?? '';
-    whileTokenLive.mockImplementation(async (_bot: unknown, run: () => unknown) => {
+    // claim도 whileTokenLive를 부른다 — result 몫만 센다.
+    whileTokenLive.mockClear().mockImplementation(async (_bot: unknown, run: () => unknown) => {
       now += STATUS_BOARD_FOCUS_WAIT_MS;
       return run();
     });
     await expect(report(id)).rejects.toMatchObject(NOT_FOUND);
+    // 사전 확인을 통과해 트랜잭션까지 갔다.
+    expect(whileTokenLive).toHaveBeenCalledTimes(1);
   });
 });

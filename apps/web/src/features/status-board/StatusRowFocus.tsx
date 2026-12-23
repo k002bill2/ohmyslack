@@ -39,12 +39,11 @@ const OUTCOMES: Readonly<Record<StatusBoardFocusOutcome, LaneFocusState>> = Obje
 /** 버튼을 그리는 항목: `focus`가 있는 진행 중 레인만(요청 항목에 잘못 붙어도 그리지 않는다). */
 export const isFocusableLane = (item: StatusBoardItemView): boolean => item.focus === true && item.state === 'running' && !isRequestItem(item);
 
-/** 404는 레인이 막 끝난 경우 — 「세션 종료됨」. 시간 초과·응답 형식 오류는 보냈는지 알 수 없어 「확인하지 못했습니다」. */
+/** 404는 레인이 막 끝난 경우 — 「세션 종료됨」. `network`(연결 끊김·차단·시간 초과·본문 해석 실패·계약 불일치)는 요청이 전달됐는지 알 수 없어 「확인하지 못했습니다」. */
 function stateOfResult(result: ActionResult<StatusBoardFocusOutcome>): LaneFocusState {
   if (result.ok) return OUTCOMES[result.value];
   if (result.status === 404) return ENDED;
-  const unknown = result.status === 'network' && result.timedOut === true;
-  return Object.freeze({ face: 'failed', status: unknown ? c.focusUnknownStatus : c.focusFailedStatus(loadFailureCause(result)) });
+  return Object.freeze({ face: 'failed', status: result.status === 'network' ? c.focusUnknownStatus : c.focusFailedStatus(loadFailureCause(result)) });
 }
 
 const keyOf = (botUserId: string, itemId: string) => `${botUserId} ${itemId}`;
