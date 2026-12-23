@@ -126,6 +126,11 @@ export function createPgStatusBoardStore(pool: pg.Pool): StatusBoardStore {
         return { removed: (res.rowCount ?? 0) > 0, ownerUserId: bot.ownerUserId };
       }),
     dismiss: (input) => inTransaction(pool, (client) => dismissIn(client, input)),
+    whileBotActive: (botUserId, run) =>
+      inTransaction(pool, async (client) => {
+        const bot = await lockActiveBot(client, botUserId);
+        return bot === STATUS_BOARD_BOT_INACTIVE ? bot : run();
+      }),
     async listForOwner(userId) {
       const res = await pool.query<RawRow>(
         `SELECT s.bot_user_id, s.doc, s.revision::text AS revision, s.updated_at FROM status_boards s

@@ -28,7 +28,7 @@ export interface BotRouteDeps {
   readonly uploadProbe?: BotUploadProbe;
   /** 있으면 봇 메시지 생성(봇 발신) 결과를 `bot_delivery_result`(direction=out)로 기록한다(PRD §10). */
   readonly metrics?: MetricsRecorder;
-  /** 있으면 상태판 PUT/DELETE(TRD §3, FR-BOT-12)를 등록한다. 메인 앱과 같은 인스턴스(`domainServices.statusBoards`). */
+  /** 있으면 상태판 PUT/DELETE·focus claim/result(TRD §3, FR-BOT-12)를 등록한다. 메인 앱과 같은 인스턴스(`domainServices.statusBoards`). */
   readonly statusBoards?: StatusBoardService;
 }
 
@@ -349,6 +349,7 @@ export function registerBotRoutes(app: FastifyInstance, deps: BotRouteDeps): voi
       token,
       botUserIdOf: (request) => requireBot(request).botUserId,
       take: (botUserId) => deps.limiter.take(botUserId, 'status_board'),
+      takeFocusClaim: (botUserId) => deps.limiter.take(botUserId, 'status_board_focus'),
     });
   }
 }

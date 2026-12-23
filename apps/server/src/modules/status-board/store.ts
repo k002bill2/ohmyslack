@@ -67,6 +67,11 @@ export interface StatusBoardStore {
   remove(botUserId: string): Promise<StatusBoardRemoveResult | StatusBoardBotInactive>;
   /** 소유자 항목 확인. PUT과 같은 잠금 순서(users FOR SHARE → status_boards 행 FOR UPDATE), revision +1, updated_at 불변. */
   dismiss(input: StatusBoardDismissInput): Promise<StatusBoardDismissResult>;
+  /**
+   * 봇이 활성인 동안만 run을 부른다: 봇 활성 재확인(users FOR SHARE)과 같은 트랜잭션 안에서 실행하므로 비활성화(FOR UPDATE)는
+   * run보다 먼저 커밋됐거나(→ bot_inactive, run 0회) run 뒤에 커밋된다. run은 동기 함수다(잠금을 오래 잡지 않는다).
+   */
+  whileBotActive<T>(botUserId: string, run: () => T): Promise<T | StatusBoardBotInactive>;
   /** 요청자가 owner인 **활성** 봇의 상태판(bot_user_id 오름차순). */
   listForOwner(userId: string): Promise<readonly StatusBoardRow[]>;
 }
