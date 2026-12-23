@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { COMPOSER_COPY, THREAD_EMPTY_TEXT, THREAD_MUTE_COPY, THREAD_SUMMARY_COPY } from '../../ui/copy.js';
 import { ThreadMuteButton } from '../thread-mute/index.js';
-import { CloseIcon } from '../../ui/icons.js';
+import { BackIcon, CloseIcon } from '../../ui/icons.js';
 import { prefersNoAutoKeyboard } from '../../ui/no-auto-keyboard.js';
 import { useTouchActions } from '../../ui/touch-actions.js';
 import { Composer, ComposerNotice, MessageItem, lastServerSeq, scrolledToBottom, useFocusOnLock, usePinBottom, withDiscardFocus, THREAD_DISCARD_FOCUS, type AttachmentDraftStore, type DraftStore, type MessageItemData, type MessageItemProps, type UploadFn } from '../conversation';
@@ -182,11 +182,11 @@ export function ThreadPanel({ variant, root, replies, onClose, onSend, onUpload,
   // 헤더 수는 서버 확정 답글만(메인 칩 `replyCount`와 일치) — 대기·실패 로컬 항목은 목록에만 보인다.
   const replyCount = THREAD_SUMMARY_COPY.replies(replies.filter((r) => r.pending === undefined).length);
   const subtitle = spaceTitle === undefined ? replyCount : `${spaceTitle} · ${replyCount}`;
-  // R4 시안: wide·medium은 X 아이콘 버튼(접근 이름 「닫기」 그대로), compact는 글자 「뒤로」 유지.
+  // R4 시안: wide·medium은 X 아이콘 버튼(접근 이름 「닫기」 그대로), compact는 대화 머리와 같은 ‹(접근 이름 「뒤로」).
   const closeButton =
     variant === 'compact' ? (
-      <button type="button" className="btn btn-secondary thread-close" onClick={onClose}>
-        뒤로
+      <button type="button" className="thread-close" aria-label="뒤로" title="뒤로" onClick={onClose}>
+        <BackIcon />
       </button>
     ) : (
       <button type="button" className="thread-close thread-close-icon" aria-label="닫기" title="닫기" onClick={onClose}>

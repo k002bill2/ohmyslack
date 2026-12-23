@@ -23,6 +23,31 @@
   border-bottom: 0;
   background: var(--bg-app);
 }
+/* compact: 왼쪽 여백·간격을 대화 머리(refresh.css)와 맞춰 ‹와 제목이 같은 x에 온다. */
+.thread-panel.thread-compact .thread-header {
+  gap: var(--space-1);
+  padding-inline-start: var(--space-1);
+}
+/* 대화 머리의 ‹(.conversation-back)와 같은 크기·면·색. */
+.thread-panel.thread-compact .thread-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.thread-panel.thread-compact .thread-close:hover {
+  background: var(--bg-hover-strong);
+  color: var(--text);
+}
 /* 알림 대상 없음 안내(layout.css sticky top 0)는 고정된 머리 바로 아래에 붙는다 — 머리 밑에 가려지지 않게. */
 .thread-panel .thread-header ~ .message-anchor-notice {
   top: var(--thread-header-h);

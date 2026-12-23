@@ -25,6 +25,15 @@ export function CloseIcon() {
   );
 }
 
+/** 뒤로 ‹(D §6 아이콘 표 「닫기 / 뒤로」 `chevron-left`) — compact 대화·스레드 머리 공통. 접근 이름·title 「뒤로」는 감싼 버튼이 가진다. */
+export function BackIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false">
+      <path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** 종(Lucide `bell`) — 스레드 알림 켜짐(CMP-40). */
 export function BellIcon({ size = 16 }: { readonly size?: number }) {
   return (
