@@ -277,23 +277,33 @@ const canExecute: ExecCheck = (path) => {
 };
 
 /**
- * 가용성(서버 시작 시 1회, 호출자가 캐시 — TRD §6-1-2 (3)): 설정 활성 && docker 절대 경로 실행 가능 && `docker image inspect <digest>` 성공.
- * 실패면 `/preview`는 503 `preview_unavailable`(서버 기동은 계속).
+ * 가용성(서버 시작 시 1회 + false인 동안 요청이 재확인, 간격·합류는 preview-availability.ts — TRD §6-1-2 (3)): 설정 활성 && docker 절대 경로
+ * 실행 가능 && `docker image inspect <digest>` 성공. 실패면 `/preview`는 503 `preview_unavailable`(서버 기동은 계속).
+ * 시간 초과면 CLI를 SIGKILL로 끝낸다 — 응답 없는 데몬에서 재확인이 되풀이돼도 프로세스가 쌓이지 않는다.
  */
 export async function probePreviewAvailable(config: PreviewConfig, deps: { readonly spawn?: SpawnFn; readonly canExecute?: ExecCheck; readonly timeoutMs?: number } = {}): Promise<boolean> {
   if (!dockerBinUsable(config) || !(deps.canExecute ?? canExecute)(config.dockerBin)) return false;
   const spawn = deps.spawn ?? (nodeSpawn as SpawnFn);
   return withScratchHome(config.tmpRoot, false, (env) => {
+    let child: ChildProcess | undefined;
     const inspected = new Promise<boolean>((resolve) => {
       try {
-        const child = spawn(config.dockerBin, ['image', 'inspect', '--format', '{{.Id}}', config.image], { shell: false, env, stdio: 'ignore' });
+        child = spawn(config.dockerBin, ['image', 'inspect', '--format', '{{.Id}}', config.image], { shell: false, env, stdio: 'ignore' });
         child.once('error', () => resolve(false));
         child.once('close', (code) => resolve(code === 0));
       } catch {
         resolve(false);
       }
     });
-    return Promise.race([inspected, delay(deps.timeoutMs ?? PROBE_TIMEOUT_MS).then(() => false)]);
+    const timedOut = new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        child?.kill('SIGKILL');
+        resolve(false);
+      }, deps.timeoutMs ?? PROBE_TIMEOUT_MS);
+      timer.unref();
+      void inspected.then(() => clearTimeout(timer));
+    });
+    return Promise.race([inspected, timedOut]);
   });
 }
 

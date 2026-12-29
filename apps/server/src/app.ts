@@ -73,7 +73,7 @@ export interface AppOptions {
   readonly attachmentsStore?: AttachmentsStore;
   /**
    * 첨부 미리보기 변환(TRD §6-1-2, FR-OPS-10 S2). 첨부 라우트가 등록되고 저장소에 미리보기 캐시가 있으면 `/preview` 라우트는 항상 등록된다.
-   * enabled가 false면 항상 503 `preview_unavailable`(기능 꺼짐 — 캐시 포함), available이 false면 캐시가 없는 첨부만 503(Docker 불가).
+   * enabled가 false면 항상 503 `preview_unavailable`(기능 꺼짐 — 캐시 포함), available이 false면 캐시가 없는 첨부만 probe로 재확인하고 실패하면 503(Docker 불가).
    */
   readonly preview?: PreviewOptions;
   /** 메시지 검색 저장소(TRD R3.39). authStore와 함께 주어질 때만 `GET /api/search`를 메인 리스너에 등록한다(봇 리스너 미등록). */
@@ -131,6 +131,8 @@ export interface PreviewOptions {
   readonly enabled?: boolean;
   /** 기동 시 가용성 판정 결과(main.ts가 probePreviewAvailable로 1회). 기본 false. */
   readonly available?: boolean;
+  /** 기동 판정이 false일 때 요청이 부르는 재확인(main.ts가 probePreviewAvailable로). 없으면 기동 판정을 유지한다. */
+  readonly probe?: () => Promise<boolean>;
   /** `PREVIEW_HTML_SNAPSHOT_ENABLED`(main.ts가 loadPreviewConfig로). false면 좁은 화면 HTML 스냅샷만 꺼짐. 기본 true. */
   readonly snapshotEnabled?: boolean;
   /** 게이트 상한·시계 주입(테스트). 기본은 shared PREVIEW_* 상수. */
@@ -319,6 +321,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
                 converter: options.preview?.converter ?? unavailableConverter,
                 enabled: options.preview?.enabled ?? true,
                 available: options.preview?.available ?? false,
+                ...(options.preview?.probe === undefined ? {} : { probe: options.preview.probe }),
                 snapshotEnabled: options.preview?.snapshotEnabled ?? true,
                 clock,
                 logger,

@@ -355,6 +355,12 @@ describe('preview-worker 마감·가용성', () => {
     expect(await probePreviewAvailable(config, { spawn: fakeDocker(() => undefined).spawn, canExecute: () => true, timeoutMs: 20 })).toBe(false);
   });
 
+  it('가용성: 응답 없는 docker CLI는 시간 초과 때 끝낸다(재확인이 되풀이돼도 프로세스가 쌓이지 않게)', async () => {
+    const hung = fakeDocker(() => undefined);
+    expect(await probePreviewAvailable(config, { spawn: hung.spawn, canExecute: () => true, timeoutMs: 20 })).toBe(false);
+    expect(hung.children.map((child) => child.killed)).toEqual([['SIGKILL']]);
+  });
+
   it('시작 시 잔여 정리: 오래된 0700 ohmyslack-preview-* 만 지운다', async () => {
     const { mkdir, chmod, utimes, readdir } = await import('node:fs/promises');
     const old = join(root, 'ohmyslack-preview-old');

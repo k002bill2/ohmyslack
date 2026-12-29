@@ -61,13 +61,14 @@ const metricsStore = createPgMetricsStore(pool);
 const metrics = createMetricsRecorder({ store: metricsStore, clock: Date.now, onError: (code) => logger.log({ event: 'metric_error', error_code: code }) });
 const stopMetricRetention = startMetricRetention(metricsStore, Date.now, () => logger.log({ event: 'metric_retention_error', error_code: 'metric_retention_failed' }));
 await sweepSttTempDirs();
-// 첨부 미리보기(TRD §6-1-2): 기동 시 1회 가용성 판정(docker 절대 경로 + 고정 digest 이미지). 불가면 미리보기만 503, 기동은 계속.
+// 첨부 미리보기(TRD §6-1-2): 기동 시 가용성 판정(docker 절대 경로 + 고정 digest 이미지). 불가면 미리보기만 503, 기동은 계속 — 이후 캐시 없는 요청이 같은 판정을 다시 부른다.
 const previewConfig = loadPreviewConfig(process.env);
 // 이전 실행이 남긴 임시 디렉터리·비실행 미리보기 컨테이너(이름 전체 일치, 생성 후 PREVIEW_STALE_DIR_MS 경과분만) 정리 — 기동 시 1회 + 5분 주기
 // (shutdown에서 멈춘다). 시간 상한이 있고 실패해도 기동은 계속.
 await sweepPreviewLeftovers(previewConfig);
 const stopPreviewSweeper = startPreviewSweeper(previewConfig, PREVIEW_SWEEP_INTERVAL_MS);
-const previewAvailable = await probePreviewAvailable(previewConfig);
+const probePreview = (): Promise<boolean> => probePreviewAvailable(previewConfig);
+const previewAvailable = await probePreview();
 const messagesStore = createPgMessagesStore(pool);
 const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: createPgAuthStore(pool),
   membersStore: createPgMembersStore(pool),
@@ -83,7 +84,7 @@ const app = buildApp({ allowedOrigin: required('ALLOWED_ORIGIN'), authStore: cre
   metrics,
   // 음성 입력(TRD §6-3): 코드 기본값(로컬 whisper.cpp 경로)으로 켜진다. 실행 파일·모델이 없으면 available=false.
   stt: loadSttConfig(process.env),
-  preview: { converter: createDockerConverter(previewConfig), enabled: previewConfig.enabled, available: previewAvailable, snapshotEnabled: previewConfig.snapshotEnabled },
+  preview: { converter: createDockerConverter(previewConfig), enabled: previewConfig.enabled, available: previewAvailable, probe: probePreview, snapshotEnabled: previewConfig.snapshotEnabled },
   ...(webDistDir === undefined ? {} : { webDistDir }),
 });
 await listenLoopback(app, process.env, port);
