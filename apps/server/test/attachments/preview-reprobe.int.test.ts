@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createPgPreviewStore } from '../../src/modules/attachments/preview-repo.js';
 import { PREVIEW_UNAVAILABLE_MEMO_MS } from '../../src/shared.js';
@@ -12,11 +13,12 @@ afterEach(async () => {
   ctx = undefined;
 });
 
-async function setup(options: { readonly up: boolean; readonly enabled?: boolean }) {
+async function setup(options: { readonly up: boolean; readonly enabled?: boolean; readonly hold?: Promise<void> }) {
   const state = { up: options.up, probes: 0, now: Date.now() };
   const fake = fakeConverter(() => readyPages(1), true);
   const probe = async (): Promise<boolean> => {
     state.probes += 1;
+    await options.hold;
     return state.up;
   };
   ctx = await setupConvInt({ clock: () => state.now, preview: { converter: fake.converter, enabled: options.enabled ?? true, available: false, probe } });
@@ -69,6 +71,48 @@ describe('미리보기 가용성 재확인(실DB)', () => {
     }
     expect((await getPreview(c.app, a, cached)).statusCode).toBe(200);
     expect(await previewRows(c.schema)).toEqual({ previews: 1, pages: 0 });
+  });
+
+  it.each([
+    { change: '메시지 삭제', route: 'preview', expected: [200, { status: 'unavailable', code: 'expired' }] },
+    { change: '메시지 삭제', route: 'snapshot', expected: [404, 'not_found'] },
+    { change: '대화 접근 상실', route: 'preview', expected: [404, 'not_found'] },
+    { change: '대화 접근 상실', route: 'snapshot', expected: [404, 'not_found'] },
+  ] as const)('FR-OPS-10 재확인을 기다리는 사이 $change: $route 응답은 새 요청과 같고 변환 0건', async ({ change, route, expected }) => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { c, a, channel, fake, state } = await setup({ up: true, hold });
+    const b = await as(c.app, 'b');
+    expect((await req(c.app, 'POST', `/api/conversations/${channel}/join`, b)).statusCode).toBeLessThan(300);
+    const html = route === 'snapshot';
+    const id = html
+      ? await uploadPdf(c.app, a, channel, Buffer.from('<!doctype html><p>x</p>'), 'page.html', 'application/octet-stream')
+      : await uploadPdf(c.app, a, channel, taggedPdf('waiting'));
+    if (html) expect(await createPgPreviewStore(c.schema.pool).saveHtmlIfAlive(id, { status: 'ready', html: Buffer.from('<p>x</p>') }, new Date(state.now))).toBe(true);
+    const posted = await req(c.app, 'POST', `/api/conversations/${channel}/messages`, a, { client_message_id: randomUUID(), body: 'x', attachment_ids: [id] });
+    expect(posted.statusCode).toBe(201);
+    const ask = async () => {
+      const res = await (html ? req(c.app, 'POST', `/api/attachments/${id}/preview/snapshot`, b) : getPreview(c.app, b, id));
+      return [res.statusCode, res.statusCode < 400 ? res.json<unknown>() : codeOf(res)];
+    };
+
+    const waiting = ask();
+    await expect.poll(() => state.probes).toBe(1);
+    const changed =
+      change === '메시지 삭제'
+        ? await req(c.app, 'DELETE', `/api/messages/${posted.json<{ message: { id: string } }>().message.id}`, a)
+        : await req(c.app, 'DELETE', `/api/conversations/${channel}/membership`, b);
+    expect(changed.statusCode).toBeLessThan(300);
+    release();
+
+    expect(await waiting).toEqual(expected);
+    expect(await ask()).toEqual(expected);
+    // 실행 슬롯은 1개·선착순이라, 뒤에 낸 작업이 끝났는데 변환이 그 1건뿐이면 앞선 요청은 작업을 내지 않았다.
+    const after = await uploadPdf(c.app, a, channel, taggedPdf('after'));
+    expect((await settle(c.app, a, after)).statusCode).toBe(200);
+    expect(fake.calls.map((call) => call.bytes.toString('latin1').includes('%after'))).toEqual([true]);
   });
 
   it('FR-OPS-10 권한 없는 사용자는 404, 킬 스위치는 503이고 둘 다 재확인 0회', async () => {

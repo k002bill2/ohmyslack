@@ -15,8 +15,11 @@ const START = Date.parse('2026-12-29T00:00:00Z');
 const UNAVAILABLE = { statusCode: 503, code: 'preview_unavailable' };
 const PENDING = { status: 202, body: { status: 'pending' } };
 
+/** 마지막으로 만든 메타 — 가짜 resolveAccess가 재확인 뒤 돌려주는 「최신 첨부 정보」. */
+const latest = new Map<string, AttachmentMeta>();
+
 function meta(id: string, mime: AttachmentMeta['mime'] = 'application/pdf', expiresAt = START + 86_400_000): AttachmentMeta {
-  return {
+  const value: AttachmentMeta = {
     id,
     conversationId: 'c1',
     uploaderId: 'u1',
@@ -32,6 +35,8 @@ function meta(id: string, mime: AttachmentMeta['mime'] = 'application/pdf', expi
     expiresAt: new Date(expiresAt),
     deletedAt: null,
   };
+  latest.set(id, value);
+  return value;
 }
 
 function memoryStore() {
@@ -65,11 +70,18 @@ interface Options {
 function setup(options: Options) {
   let now = START;
   let probes = 0;
+  const resolved: (readonly [string, string, string])[] = [];
   const logs: Readonly<Record<string, unknown>>[] = [];
   const { store, previews } = memoryStore();
   const fake = fakeConverter(() => readyPages(1));
   const clock = (): number => now;
-  const attachments = { read: async (m: AttachmentMeta) => ({ meta: m, bytes: Buffer.from('%PDF-1.4\n%x\n') }) } as unknown as AttachmentsService;
+  const attachments = {
+    read: async (m: AttachmentMeta) => ({ meta: m, bytes: Buffer.from('%PDF-1.4\n%x\n') }),
+    resolveAccess: async (userId: string, id: string, action: string) => {
+      resolved.push([userId, id, action]);
+      return latest.get(id);
+    },
+  } as unknown as AttachmentsService;
   const service = createPreviewService({
     attachments,
     store,
@@ -89,6 +101,7 @@ function setup(options: Options) {
     fake,
     previews,
     probes: () => probes,
+    resolved,
     advance: (ms: number) => {
       now += ms;
     },
@@ -116,6 +129,25 @@ describe('미리보기 가용성 재확인(FR-OPS-10)', () => {
     expect(t.probes()).toBe(1);
     t.fake.open();
     await t.service.close();
+  });
+
+  it.each(['preview', 'snapshot'] as const)('FR-OPS-10 첨부 정보·권한은 재확인이 성공한 요청만 요청자로 1번 다시 읽고, 실패·평소 경로는 0번이다: %s', async (method) => {
+    const mime = method === 'snapshot' ? PREVIEW_HTML_MIME : 'application/pdf';
+    const down = setup({ probe: async () => false });
+    await expect(down.service[method](meta('a', mime), 'u1')).rejects.toMatchObject(UNAVAILABLE);
+    await expect(down.service[method](meta('a', mime), 'u1')).rejects.toMatchObject(UNAVAILABLE);
+    expect(down.resolved).toEqual([]);
+    const normal = setup({ available: true, probe: async () => true });
+    expect(await normal.service[method](meta('a', mime), 'u1')).toEqual(PENDING);
+    expect(normal.resolved).toEqual([]);
+    const recovered = setup({ probe: async () => true });
+    expect(await recovered.service[method](meta('a', mime), 'u1')).toEqual(PENDING);
+    expect(await recovered.service[method](meta('b', mime), 'u2')).toEqual(PENDING);
+    expect(recovered.resolved).toEqual([['u1', 'a', 'read']]);
+    for (const t of [normal, recovered]) {
+      t.fake.open();
+      await t.service.close();
+    }
   });
 
   it('FR-OPS-10 동시 요청(미리보기·스냅샷 섞임)은 재확인 1건에 합류한다', async () => {

@@ -275,8 +275,8 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       if (cached !== undefined) return cached;
       if (!availability.isAvailable()) {
         if (!(await availability.recheck())) throw previewUnavailable();
-        // 기다리는 사이 만료·저장됐을 수 있어 처음부터 다시 판정한다(true는 유지되므로 1회뿐).
-        return service.preview(meta, userId);
+        // 기다리는 사이 삭제·만료·저장되거나 접근 권한을 잃었을 수 있어, 라우트 가드와 같은 판정으로 최신 첨부 정보를 받아 처음부터 다시 판정한다(true는 유지되므로 1회뿐).
+        return service.preview(await attachments.resolveAccess(userId, meta.id, 'read'), userId);
       }
       const state = gate.state(meta.id);
       if (state === 'pending') return PENDING;
@@ -322,7 +322,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       if (current.status !== 'none') return { status: 200, body: current };
       if (!availability.isAvailable()) {
         if (!(await availability.recheck())) throw previewUnavailable();
-        return service.snapshot(meta, userId);
+        return service.snapshot(await attachments.resolveAccess(userId, meta.id, 'read'), userId);
       }
       if (gate.state(snapshotKey(meta.id)) === 'unavailable') throw previewUnavailable();
       const allowed = quota.check(userId, 1, clock());
