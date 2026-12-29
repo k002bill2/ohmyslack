@@ -13,13 +13,14 @@ import {
 import type { OpsLogger } from '../ops/logger.js';
 import type { AttachmentMeta } from './repo.js';
 import { isExpired, type AttachmentsService } from './service.js';
+import { createPreviewAvailability } from './preview-availability.js';
 import type { JobOutcome, PreviewGate } from './preview-gate.js';
 import type { CachedPreview, PreviewStore, PreviewToSave } from './preview-repo.js';
 import type { ConversionResult, PreviewConverter, PreviewFilter } from './preview-worker.js';
 import { createByteWindow, HUMAN_UPLOAD_BYTES_WINDOW_MS } from './upload-limits.js';
 
 /**
- * 미리보기 상태 판정(정본: TRD §6-1-2 (2)·(3)·(5), DEV_DESIGN 6-8-1). 모든 요청은 즉시 응답한다(폴링 모델).
+ * 미리보기 상태 판정(정본: TRD §6-1-2 (2)·(3)·(5), DEV_DESIGN 6-8-1). 모든 요청은 즉시 응답한다(폴링 모델) — 가용성 재확인에 걸린 요청만 그 결과를 기다린다.
  * 순서: 기능 꺼짐(503) → 원본 만료 → 대상 형식 → DB 캐시 → 가용성(503) → 작업 중(202) → 실행 마감 기억(504) → docker 불가 기억(503)
  * → 일일 생성 바이트 상한(429) → 새 작업(202)·혼잡(503).
  * 작업은 결과를 커밋한 뒤에 게이트에서 빠지므로, DB 캐시는 `readStable`로 읽는다 — 읽는 사이 `gate.settledCount()`가 바뀌면(어느 첨부든
@@ -39,8 +40,10 @@ export interface PreviewServiceDeps {
   readonly converter: PreviewConverter;
   /** `PREVIEW_ENABLED`. false면 캐시가 있어도 `/preview`·페이지 모두 503 `preview_unavailable`(ADR-005 §6 킬 스위치, SEC-02). */
   readonly enabled: boolean;
-  /** 기동 시 1회 판정(설정 활성 && docker 실행 가능 && 이미지 존재). false면 캐시가 없는 첨부만 503 `preview_unavailable`. */
+  /** 기동 시 판정(설정 활성 && docker 실행 가능 && 이미지 존재). false면 캐시가 없는 첨부만 `probe`로 다시 확인하고, 그래도 false면 503 `preview_unavailable`. */
   readonly available: boolean;
+  /** 가용성 재확인(preview-availability.ts). 없으면 기동 판정을 유지한다. */
+  readonly probe?: () => Promise<boolean>;
   readonly clock: () => number;
   readonly logger?: OpsLogger;
   /** 사용자별 일일 생성 바이트 상한(기본 PREVIEW_DAILY_BYTES_PER_USER, 테스트만 덮는다). */
@@ -167,6 +170,7 @@ export class PreviewQuotaError extends HttpError {
 export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
   const { attachments, store, gate, converter, clock } = deps;
   const snapshotEnabled = deps.snapshotEnabled ?? true;
+  const availability = createPreviewAvailability({ initial: deps.available, probe: deps.enabled ? deps.probe : undefined, clock, logger: deps.logger });
   const quota = createByteWindow(deps.dailyBytesPerUser ?? PREVIEW_DAILY_BYTES_PER_USER, HUMAN_UPLOAD_BYTES_WINDOW_MS);
 
   const log = (result: ConversionResult['kind'] | 'encrypted' | 'conversion_failed' | 'discarded', started: number, byteSize: number): void =>
@@ -259,7 +263,7 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     return undefined;
   };
 
-  return {
+  const service: PreviewService = {
     async preview(meta, userId) {
       if (!deps.enabled) throw previewUnavailable();
       if (isExpired(meta, clock())) return unavailable('expired');
@@ -269,7 +273,11 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const read = await readStable(gate, () => cachedReply(meta, filter));
       const cached = read.value;
       if (cached !== undefined) return cached;
-      if (!deps.available) throw previewUnavailable();
+      if (!availability.isAvailable()) {
+        if (!(await availability.recheck())) throw previewUnavailable();
+        // 기다리는 사이 만료·저장됐을 수 있어 처음부터 다시 판정한다(true는 유지되므로 1회뿐).
+        return service.preview(meta, userId);
+      }
       const state = gate.state(meta.id);
       if (state === 'pending') return PENDING;
       if (state === 'timeout') throw new HttpError(504, 'preview_timeout');
@@ -312,7 +320,11 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
       const current = read.value;
       if (current.status === 'pending') return SNAPSHOT_PENDING;
       if (current.status !== 'none') return { status: 200, body: current };
-      if (!deps.available || gate.state(snapshotKey(meta.id)) === 'unavailable') throw previewUnavailable();
+      if (!availability.isAvailable()) {
+        if (!(await availability.recheck())) throw previewUnavailable();
+        return service.snapshot(meta, userId);
+      }
+      if (gate.state(snapshotKey(meta.id)) === 'unavailable') throw previewUnavailable();
       const allowed = quota.check(userId, 1, clock());
       if (!allowed.ok) throw new PreviewQuotaError(allowed.retryAfterSeconds);
       if (gate.submit(snapshotKey(meta.id), userId, snapshotJob(meta, userId)) === 'busy') throw new PreviewBusyError();
@@ -320,4 +332,5 @@ export function createPreviewService(deps: PreviewServiceDeps): PreviewService {
     },
     close: () => gate.close(),
   };
+  return service;
 }
